@@ -369,12 +369,18 @@ final class Shelf {
         pushTask = Task {
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
-            await sync(quiet: true)
+            await sync()
         }
     }
 
     /// Pulls what changed on other devices, then uploads what changed here.
-    func sync(quiet: Bool = false) async {
+    func sync() async {
+        // In a task of its own: SwiftUI cancels the caller's (.task, .refreshable) as soon as the pulled books
+        // redraw the page, which would cut off the next request.
+        await Task { await runSync() }.value
+    }
+
+    private func runSync() async {
         #if DEBUG
         if ephemeral { return }
         #endif
@@ -385,7 +391,7 @@ final class Shelf {
             try await pull()
             try await push(uid)
             save()
-            if !quiet { syncMessage = nil }
+            syncMessage = nil
         } catch {
             save()
             let text = error.localizedDescription

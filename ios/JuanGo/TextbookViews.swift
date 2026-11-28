@@ -55,7 +55,7 @@ struct BookshelfView: View {
         }
         .sheet(isPresented: $newBook) { BookEditor(bookID: nil) }
         .sheet(isPresented: $paywall) { ProPaywall() }
-        .task { await shelf.sync(quiet: true) }
+        .task { await shelf.sync() }
         .refreshable { await shelf.sync() }
         .navigationDestination(item: $openLesson) { LessonReader(lessonID: $0) }
         #if DEBUG
