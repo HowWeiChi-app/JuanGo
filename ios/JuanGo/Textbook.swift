@@ -391,7 +391,7 @@ final class Shelf {
             let text = error.localizedDescription
             DevLog.add("textbook", "sync failed: \(text)")
             if text.contains("textbook_free_limit") {
-                syncMessage = "免費版只能同步 1 課（最多 3 頁），升級 Pro 就能同步全部。"
+                syncMessage = "免費版只能同步 1 課、3 頁，升級 Pro 可同步全部。"
             } else if text.contains("textbook_page_limit") {
                 syncMessage = "已經到 1000 頁的上限，刪掉一些頁面才能再上傳。"
             } else if text.contains("Could not find the table") || text.contains("relation") {

@@ -205,7 +205,7 @@ void main() {
       expect(find.text('通知未開啟'), findsOneWidget);
       await t.shot('${tag}_settings_blocked');
       await t.tapText('每日提醒');
-      expect(find.text('系統沒有允許捲字傳通知，提醒開著也收不到。'), findsOneWidget);
+      expect(find.text('通知未開啟，收不到提醒。'), findsOneWidget);
       expect(find.text('開啟系統設定'), findsOneWidget);
       await t.shot('${tag}_settings_reminder_blocked');
       // 提醒關掉就不用提示
@@ -249,12 +249,12 @@ void main() {
 
       final words = AppStore.shared.words.length;
       await reveal('清除所有單字與紀錄');
-      expect(find.textContaining('需要的話先匯出備份'), findsOneWidget);
+      expect(find.textContaining('包含雲端和其他裝置'), findsOneWidget);
       await t.shot('${tag}_settings_wipe');
       await t.tapText('取消');
       expect(AppStore.shared.words.length, words);
       await reveal('重設所有學習進度');
-      expect(find.textContaining('連續天數會歸零'), findsOneWidget);
+      expect(find.textContaining('進度和紀錄歸零'), findsOneWidget);
       await t.tapText('取消');
       expect(AppStore.shared.logs, isNotEmpty);
 
@@ -286,7 +286,7 @@ void main() {
         AppStore.shared.stats.newToday,
       )!;
       await t.scrollUntilVisible(
-        find.textContaining('關掉倒數才能自己調整'),
+        find.textContaining('由考前倒數自動決定'),
         200,
         scrollable: find.byType(Scrollable).last,
       );

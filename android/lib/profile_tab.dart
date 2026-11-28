@@ -25,7 +25,7 @@ import 'word_report.dart';
 AppStore get _store => AppStore.shared;
 AppSettings get _settings => AppSettings.shared;
 
-/// Android 的字體選項；編號和 iOS 相同（1 是 iOS 才有的圓體）
+/// Android 的字體選項；編號和 iOS 相同（1 圓體和 4 翩翩體只有 iOS 有）
 const fontOptions = [(0, '系統'), (2, '襯線'), (3, '等寬')];
 const appearanceOptions = [(0, '跟隨系統'), (1, '淺色'), (2, '深色')];
 
@@ -431,9 +431,9 @@ class _SettingsRoot extends StatelessWidget {
         : plan.perDay == 0
         ? '目標單字都學過了，不加新字。'
         : plan.capped
-        ? '照這個日期每天要超過 100 個才學得完，先用上限 100 個。'
+        ? '時間較趕，先用每天上限 100 個。'
         : '';
-    return '$why由考前倒數自動決定，關掉倒數才能自己調整。';
+    return '$why由考前倒數自動決定。';
   }
 
   Widget _goalPage() => _SubPage('每日計畫', (p) {
@@ -442,7 +442,7 @@ class _SettingsRoot extends StatelessWidget {
     return [
       Sec(
         header: '考前倒數',
-        footer: '依考試日期和還沒學過的字，自動算出每天要學幾個新字；字不夠時會從大考詞彙補進「我的單字」。考前兩週只複習。',
+        footer: '自動計算每天的新字量，不夠時從大考詞彙補進「我的單字」。',
         children: [
           SwitchRow(
             title: '考前倒數',
@@ -500,7 +500,7 @@ class _SettingsRoot extends StatelessWidget {
         header: '每日新字',
         footer: plan != null
             ? _countdownNote(plan)
-            : (s.examOn ? '考試日期已過，改用這裡設定的數字。' : null),
+            : (s.examOn ? '考試日期已過。' : null),
         children: [
           if (plan != null)
             RowTile(title: '${plan.perDay} 個 / 天')
@@ -651,7 +651,7 @@ class _SettingsRoot extends StatelessWidget {
     final blocked = s.reminderOn && Reminders.denied.value;
     return [
       Sec(
-        footer: blocked ? '系統沒有允許捲字傳通知，提醒開著也收不到。' : null,
+        footer: blocked ? '通知未開啟，收不到提醒。' : null,
         children: [
           SwitchRow(
             title: '每日提醒',
@@ -858,7 +858,6 @@ class _SettingsRoot extends StatelessWidget {
             ),
             Sec(
               header: '備份',
-              footer: '匯出的檔案包含單字、進度、清單和設定。',
               children: [
                 RowTile(
                   title: '匯出備份',
@@ -874,7 +873,6 @@ class _SettingsRoot extends StatelessWidget {
             ),
             Sec(
               header: '說明',
-              footer: '大考詞彙和學測考古題永遠免費。資料來源、授權和隱私說明請見「關於與授權」。',
               children: [
                 RowTile(
                   title: '重看新手導覽',
@@ -882,7 +880,7 @@ class _SettingsRoot extends StatelessWidget {
                   onTap: () => confirmAction(
                     context,
                     '重看新手導覽？',
-                    message: '會離開設定，從頭走一次導覽，走完才回到 App。單字和學習紀錄都會保留。',
+                    message: '單字和學習紀錄會保留。',
                     label: '開始',
                     destructive: false,
                     onConfirm: () {
@@ -913,7 +911,6 @@ class _SettingsRoot extends StatelessWidget {
             ),
             Sec(
               header: '重設與清除',
-              footer: '重設會留下單字，只把熟練度和學習紀錄歸零。清除會把單字、清單和紀錄全部刪掉。',
               children: [
                 RowTile(
                   title: '重設所有學習進度',
@@ -921,7 +918,7 @@ class _SettingsRoot extends StatelessWidget {
                   onTap: () => confirmAction(
                     context,
                     '重設所有學習進度？',
-                    message: '單字和清單會保留；熟練度、複習排程、學習紀錄和連續天數會歸零。有登入的話，同步後其他裝置也會歸零。這個動作無法復原。',
+                    message: '單字保留，進度和紀錄歸零。其他裝置同步後也一樣，無法復原。',
                     label: '重設',
                     onConfirm: _store.resetProgress,
                   ),
@@ -932,7 +929,7 @@ class _SettingsRoot extends StatelessWidget {
                   onTap: () => confirmAction(
                     context,
                     '清除所有單字與紀錄？',
-                    message: '會刪除所有的單字、清單和學習紀錄，設定會保留。有登入的話，同步後雲端和其他裝置上的也會刪掉。這個動作無法復原，需要的話先匯出備份。',
+                    message: '單字、清單和紀錄會全部刪除，包含雲端和其他裝置，無法復原。',
                     label: '全部清除',
                     onConfirm: _store.wipe,
                   ),

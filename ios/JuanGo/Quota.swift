@@ -309,7 +309,7 @@ struct QuotaOverView: View {
         NavigationStack {
             Form { Group {
                 Section {
-                    Text("免費版的「我的單字」最多 \(WordQuota.limit) 個（大考詞彙和考古題加入的字不算）。你現在有 \(used) 個，超過 \(WordQuota.over(used)) 個。")
+                    Text("免費版的「我的單字」最多 \(WordQuota.limit) 個，不含大考詞彙和考古題。你現在有 \(used) 個。")
                         .font(.app(.subheadline))
                     Text(readOnly ? WordQuota.overMessage : WordQuota.graceMessage(date: freezeDay))
                         .font(.app(.subheadline)).foregroundStyle(.secondary)
@@ -317,7 +317,7 @@ struct QuotaOverView: View {
                 Section {
                     Button { paywall = true } label: { Label("訂閱 Pro，不限個數", systemImage: "crown.fill") }
                 } header: { Text("你可以") } footer: {
-                    Text("也可以到「字庫 › 我的單字」自己刪掉一些字，刪到 \(WordQuota.limit) 個以內\(readOnly ? "就能再新增" : "就不會凍結")。")
+                    Text("把「我的單字」刪到 \(WordQuota.limit) 個以內也可以。")
                 }
             }.listRowBackground(Color.cardFill) }
             .themedBackground()

@@ -2,9 +2,10 @@ import SwiftUI
 import UIKit
 import CoreText
 
-/// The 字體 setting changes Chinese too, not only English: SF Rounded is paired with 圓體 (Yuanti TC) and New York
-/// with 宋體 (Songti TC). Both are Apple system fonts that iOS downloads on demand, so nothing is bundled; until a
-/// download finishes (or with no network) the Chinese falls back to 蘋方 and nothing breaks.
+/// The 字體 setting changes Chinese too, not only English: SF Rounded is paired with 圓體 (Yuanti TC), New York
+/// with 宋體 (Songti TC) and Chalkboard SE with 翩翩體 (HanziPen TC). The Chinese faces are Apple system fonts that
+/// iOS downloads on demand, so nothing is bundled; until a download finishes (or with no network) the Chinese falls
+/// back to 蘋方 and nothing breaks.
 @MainActor @Observable
 final class AppFont {
     static let shared = AppFont()
@@ -16,6 +17,8 @@ final class AppFont {
         /// light / regular / bold PostScript names of the Chinese face, nil = 蘋方 (the system default)
         let cjk: [String]?
         let cjkName: String
+        /// light / regular / bold PostScript names of an English face to use instead of the system design
+        var latin: [String]? = nil
     }
     static let options: [Option] = [
         .init(name: "系統", design: .default, swiftDesign: .default, cjk: nil, cjkName: "蘋方"),
@@ -25,6 +28,10 @@ final class AppFont {
               cjk: ["STSongti-TC-Light", "STSongti-TC-Regular", "STSongti-TC-Bold"], cjkName: "宋體"),
         // there is no monospaced Chinese face; CJK glyphs are already fixed-width, so 蘋方 stays
         .init(name: "等寬", design: .monospaced, swiftDesign: .monospaced, cjk: nil, cjkName: "蘋方"),
+        // 翩翩體 has no light weight
+        .init(name: "翩翩體", design: .default, swiftDesign: .default,
+              cjk: ["HanziPenTC-W3", "HanziPenTC-W3", "HanziPenTC-W5"], cjkName: "翩翩體",
+              latin: ["ChalkboardSE-Light", "ChalkboardSE-Regular", "ChalkboardSE-Bold"]),
     ]
 
     /// bumped when a Chinese face finishes downloading, so every `Font.app` is rebuilt
@@ -53,6 +60,11 @@ final class AppFont {
     /// A sample of option `i` (for the font choices themselves), with its Chinese face when it's on the device.
     static func preview(_ i: Int, size: CGFloat) -> Font {
         let o = options[i]
+        if let latin = o.latin {
+            var font = UIFont(name: latin[1], size: size) ?? .systemFont(ofSize: size)
+            if let names = o.cjk, installed(names[1]) { font = cascade(font, names[1]) }
+            return Font(font as CTFont)
+        }
         if let names = o.cjk, installed(names[1]) { return .custom(names[1], fixedSize: size) }
         return .system(size: size, design: o.swiftDesign)
     }
@@ -155,7 +167,7 @@ final class AppFont {
         let opt = option
         let w = weight ?? (style == .headline ? .semibold : .regular)
         // 系統 / 等寬, or the Chinese face isn't on the device yet: plain SwiftUI fonts (keep live Dynamic Type)
-        guard opt.cjk != nil, cjkReady else {
+        guard opt.latin != nil || (opt.cjk != nil && cjkReady) else {
             if let style { return .system(style, design: opt.swiftDesign, weight: w) }
             return .system(size: size ?? 17, weight: w, design: opt.swiftDesign)
         }
@@ -171,10 +183,17 @@ final class AppFont {
         let pointSize = size ?? UIFont.preferredFont(forTextStyle: style ?? .body).pointSize
         var base = UIFont.systemFont(ofSize: pointSize, weight: weight)
         if let d = base.fontDescriptor.withDesign(opt.design) { base = UIFont(descriptor: d, size: pointSize) }
+        let i = weight >= .semibold ? 2 : weight <= .light ? 0 : 1
+        if let latin = opt.latin, let f = UIFont(name: latin[i], size: pointSize) { base = f }
         guard let names = opt.cjk, cjkReady else { return base }
-        let face = weight >= .semibold ? names[2] : weight <= .light ? names[0] : names[1]
-        let desc = base.fontDescriptor.addingAttributes([.cascadeList: [UIFontDescriptor(name: face, size: pointSize)]])
-        return UIFont(descriptor: desc, size: pointSize)
+        return Self.cascade(base, names[i])
+    }
+
+    /// `base` for what it can draw, the Chinese face `name` for the rest.
+    private static func cascade(_ base: UIFont, _ name: String) -> UIFont {
+        let desc = base.fontDescriptor.addingAttributes(
+            [.cascadeList: [UIFontDescriptor(name: name, size: base.pointSize)]])
+        return UIFont(descriptor: desc, size: base.pointSize)
     }
 
     private static func uiStyle(_ s: Font.TextStyle) -> UIFont.TextStyle {
@@ -209,7 +228,7 @@ final class AppFont {
 }
 
 extension Font {
-    /// The app's font for a text style: the 字體 setting's design for English plus the matching Chinese face.
+    /// The app's font for a text style: the 字體 setting's English face plus the matching Chinese face.
     @MainActor static func app(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> Font {
         AppFont.shared.font(style, size: nil, weight: weight)
     }

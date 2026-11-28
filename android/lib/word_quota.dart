@@ -105,7 +105,7 @@ class WordQuota {
 
   /// date 是改為唯讀的日期
   static String graceMessage(String date) =>
-      '$date起如果還超過 1000 個，會暫停新增（存好的字不會刪除）。訂閱 Pro 或刪到 1000 個以內就不會凍結。';
+      '$date起超過 1000 個會暫停新增，存好的字不會刪除。';
 
   static const overMessage = '單字都會保留，可以照常瀏覽和複習；只是暫停新增，刪到 1000 個以內或訂閱 Pro 就能再加。';
 
@@ -468,7 +468,7 @@ class _QuotaOverPageState extends State<QuotaOverPage> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                '免費版的「我的單字」最多 ${WordQuota.limit} 個（大考詞彙和考古題加入的字不算）。你現在有 $used 個，超過 ${WordQuota.over(used)} 個。\n\n$note',
+                '免費版的「我的單字」最多 ${WordQuota.limit} 個，不含大考詞彙和考古題。你現在有 $used 個。\n\n$note',
                 style: ts(F.sub, c: p.ink),
               ),
             ),
@@ -477,7 +477,7 @@ class _QuotaOverPageState extends State<QuotaOverPage> {
         Sec(
           header: '你可以',
           footer:
-              '也可以到「字庫 › 我的單字」自己刪掉一些字，刪到 ${WordQuota.limit} 個以內${readOnly ? '就能再新增' : '就不會凍結'}。',
+              '把「我的單字」刪到 ${WordQuota.limit} 個以內也可以。',
           children: [
             RowTile(
               leading: Icon(Icons.workspace_premium_rounded, color: p.accent),

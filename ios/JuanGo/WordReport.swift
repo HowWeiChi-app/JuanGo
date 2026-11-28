@@ -95,11 +95,11 @@ struct WordReportSheet: View {
                     }
                 } header: { Text("「\(word.term)」哪裡有問題？") }
                 Section {
-                    TextField("補充說明（選填）", text: $note, axis: .vertical)
+                    TextField("補充說明，選填", text: $note, axis: .vertical)
                         .lineLimit(2...5)
                         .onChange(of: note) { if note.count > WordReport.noteLimit { note = String(note.prefix(WordReport.noteLimit)) } }
                 } footer: {
-                    Text("會一起送出這個字目前的解釋、例句和音標，以及 App 版本。\(note.count) / \(WordReport.noteLimit)")
+                    Text("會附上這個字的內容和 App 版本。\(note.count) / \(WordReport.noteLimit)")
                 }
             }.listRowBackground(Color.cardFill) }
             .font(.app(.body))

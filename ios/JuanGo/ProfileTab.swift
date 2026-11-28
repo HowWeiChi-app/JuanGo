@@ -214,8 +214,6 @@ struct SettingsView: View {
                         Text("正在下載\(d)…")
                     } else if let f = AppFont.shared.failed {
                         Text("\(f)下載失敗，連上網路後再選一次。")
-                    } else {
-                        Text("選單和提示視窗是系統字體。")
                     }
                 }
                 Section {
@@ -225,7 +223,7 @@ struct SettingsView: View {
                     }
                     Button("從備份還原") { pickBackup = true }
                 } header: { Text("備份") } footer: {
-                    Text("匯出的檔案包含單字、進度、清單和設定（不含 API key）。")
+                    Text("匯出檔不含 API key。")
                 }
                 Section {
                     Button("重看新手導覽") { confirmReplay = true }
@@ -236,16 +234,12 @@ struct SettingsView: View {
                     LabeledContent("字典", value: "\(Dictionary_.all.count) 個內建單字")
                     LabeledContent("版本", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")(\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
                     NavigationLink("關於與授權") { AboutView() }
-                } header: { Text("說明") } footer: {
-                    Text("大考詞彙和學測考古題永遠免費。資料來源、授權和隱私說明請見「關於與授權」。")
-                }
+                } header: { Text("說明") }
                 UpdateSection()
                 Section {
                     Button("重設所有學習進度", role: .destructive) { confirmReset = true }
                     Button("清除所有單字與紀錄", role: .destructive) { confirmWipe = true }
-                } header: { Text("重設與清除") } footer: {
-                    Text("重設會留下單字，只把熟練度和學習紀錄歸零。清除會把單字、清單和紀錄全部刪掉。")
-                }
+                } header: { Text("重設與清除") }
             }.listRowBackground(Color.cardFill) }.themedBackground()
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } }
@@ -270,15 +264,15 @@ struct SettingsView: View {
             .alert("重看新手導覽？", isPresented: $confirmReplay) {
                 Button("開始") { settings.onboarded = false; dismiss() }
                 Button("取消", role: .cancel) {}
-            } message: { Text("會離開設定，從頭走一次導覽，走完才回到 App。單字和學習紀錄都會保留。") }
+            } message: { Text("單字和學習紀錄會保留。") }
             .alert("重設所有學習進度？", isPresented: $confirmReset) {
                 Button("重設", role: .destructive) { resetProgress() }
                 Button("取消", role: .cancel) {}
-            } message: { Text("單字和清單會保留；熟練度、複習排程、學習紀錄和連續天數會歸零。有登入的話，同步後其他裝置也會歸零。這個動作無法復原。") }
+            } message: { Text("單字保留，進度和紀錄歸零。其他裝置同步後也一樣，無法復原。") }
             .alert("清除所有單字與紀錄？", isPresented: $confirmWipe) {
                 Button("全部清除", role: .destructive) { wipe() }
                 Button("取消", role: .cancel) {}
-            } message: { Text("會刪除所有的單字、清單和學習紀錄，設定會保留。有登入的話，同步後雲端和其他裝置上的也會刪掉。這個動作無法復原，需要的話先匯出備份。") }
+            } message: { Text("單字、清單和紀錄會全部刪除，包含雲端和其他裝置，無法復原。") }
         }
         // 打開設定、或從系統設定回來時，看一下通知有沒有被關掉
         .task { await NotificationAccess.shared.refresh() }
@@ -353,7 +347,7 @@ struct DailyPlanSettings: View {
             } header: {
                 Text("考前倒數")
             } footer: {
-                Text("依考試日期和還沒學過的字，自動算出每天要學幾個新字；字不夠時會從大考詞彙補進「我的單字」。考前兩週只複習。")
+                Text("自動計算每天的新字量，不夠時從大考詞彙補進「我的單字」。")
             }
             Section {
                 if let plan {
@@ -365,7 +359,7 @@ struct DailyPlanSettings: View {
                 Text("每日新字")
             } footer: {
                 if let plan { Text(note(plan)) }
-                else if settings.examOn { Text("考試日期已過，改用這裡設定的數字。") }
+                else if settings.examOn { Text("考試日期已過。") }
             }
             Section("單字程度") {
                 Picker("程度", selection: $settings.level) {
@@ -379,8 +373,8 @@ struct DailyPlanSettings: View {
     private func note(_ plan: ExamPlan) -> String {
         let why = plan.reviewOnly ? "考前兩週只複習，不加新字。"
             : plan.perDay == 0 ? "目標單字都學過了，不加新字。"
-            : plan.capped ? "照這個日期每天要超過 100 個才學得完，先用上限 100 個。" : ""
-        return why + "由考前倒數自動決定，關掉倒數才能自己調整。"
+            : plan.capped ? "時間較趕，先用每天上限 100 個。" : ""
+        return why + "由考前倒數自動決定。"
     }
 }
 
@@ -404,7 +398,7 @@ struct ReminderSettings: View {
                     }
                 }
             } footer: {
-                if blocked { Text("系統沒有允許捲字傳通知，提醒開著也收不到。") }
+                if blocked { Text("通知未開啟，收不到提醒。") }
             }
         }.listRowBackground(Color.cardFill) }.themedBackground()
         .navigationTitle("每日提醒")
@@ -467,7 +461,7 @@ struct AITranslationSettings: View {
             } footer: {
                 Text(settings.aiTranslate
                      ? "字典沒有的字用 AI 翻譯。"
-                     : "改用 Apple 翻譯：較快，但只有一個意思。")
+                     : "Apple 翻譯較快，但只有一個意思。")
             }
             if settings.aiTranslate {
                 Section {
@@ -488,7 +482,7 @@ struct AITranslationSettings: View {
                         }
                     }
                 } footer: {
-                    Text("一般不用填，沒填就用裝置端 Apple Intelligence。key 只存在這台裝置。")
+                    Text("選填。key 只存在這台裝置。")
                 }
                 if translator.cache.count > 0 {
                     Section { LabeledContent("已翻譯", value: "\(translator.cache.count) 個字") }
@@ -542,7 +536,7 @@ struct AccountView: View {
                         }
                     }.tint(.primary)
                 } footer: {
-                    Text("同一個 Email 的裝置（iPhone 和 Android 都可以）回到 App 時會自動同步，單字和進度會合併。設定也存在帳號上，登入新裝置時一起拿回來。點使用者 ID 可以拷貝，回報問題或加好友時用。")
+                    Text("同一個 Email 的裝置會自動同步。點使用者 ID 可拷貝。")
                 }
                 Section {
                     if lists.allSatisfy({ $0.hoursLeft == 0 }) { Text("目前沒有分享中的清單").foregroundStyle(.secondary) }
@@ -564,13 +558,13 @@ struct AccountView: View {
                         .contextMenu { Button("拷貝代碼") { UIPasteboard.general.string = Cloud.pretty(l.code) } }
                     }
                 } header: { Text("我分享的清單") } footer: {
-                    Text("代碼 72 小時後失效並從雲端刪除；從清單再分享一次可以延長。點一下可以拷貝或停止分享。")
+                    Text("代碼 72 小時後失效。點一下可拷貝或停止分享。")
                 }
                 Section {
                     Button(signingOut ? "登出中…" : "登出", role: .destructive) { confirmSignOut = true }.disabled(signingOut)
                     Button(deleting ? "刪除中…" : "刪除帳號", role: .destructive) { confirmDelete = true }.disabled(deleting)
                 } footer: {
-                    Text("登出前會先上傳到雲端，再把這個帳號的單字、紀錄和設定從這台裝置移除；再登入就會回來。刪除帳號會刪掉雲端上的備份和分享中的清單，這台裝置上的單字和進度會保留。")
+                    Text("登出會移除這台裝置上的帳號資料，再登入就回來。刪除帳號會刪掉雲端資料，這台裝置的單字會保留。")
                 }
             } else {
                 Section {
@@ -583,7 +577,7 @@ struct AccountView: View {
                             .disabled(sending || !email.contains("@") || !email.contains("."))
                     }
                 } header: { Text("登入") } footer: {
-                    Text("用 Email 收 6 位數驗證碼登入，資料會同步到雲端，也能參加單字對戰。iPhone 和 Android 用同一個帳號。")
+                    Text("登入後可雲端同步和單字對戰。")
                 }
                 if let sentTo {
                     Section {
@@ -593,7 +587,7 @@ struct AccountView: View {
                         Button("重新寄驗證碼") { Task { await sendCode() } }.disabled(sending)
                         Button("換一個 Email") { self.sentTo = nil; code = "" }
                     } header: { Text("輸入驗證碼") } footer: {
-                        Text("已寄到 \(sentTo)，在任何裝置上看信都可以。沒收到請查看垃圾郵件。")
+                        Text("已寄到 \(sentTo)。沒收到請查看垃圾郵件。")
                     }
                 }
             }

@@ -57,9 +57,9 @@ final class WordTranslator {
     var providerName: String {
         switch provider {
         case .api: AppSettings.shared.apiModel
-        case .onDevice: "Apple Intelligence（裝置端）"
-        case .cloud: "捲字雲端 AI（Pro）"
-        case .none: AppSettings.shared.aiTranslate ? "Apple 翻譯（這台裝置不支援 AI）" : "關閉"
+        case .onDevice: "Apple Intelligence"
+        case .cloud: "捲字雲端 AI"
+        case .none: AppSettings.shared.aiTranslate ? "Apple 翻譯" : "關閉"
         }
     }
 

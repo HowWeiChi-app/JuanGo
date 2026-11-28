@@ -76,7 +76,7 @@ struct StudyTab: View {
                 } header: {
                     Text("大考考古題")
                 } footer: {
-                    Text("題目與答案取自大考中心公布的學測英文試題。")
+                    Text("題目取自大考中心公布試題。")
                 }
                 Section { MasteryCard(distribution: Stats(logs: [], words: h.studyable).distribution, boxed: false) }
                 Section {
@@ -151,7 +151,7 @@ struct StudyTab: View {
                 Text(p.daysLeft == 0 ? "放輕鬆，你準備好了。"
                      : p.reviewOnly ? "最後兩週只複習，不再加新字"
                      : p.remaining == 0 ? "第 1–\(p.top) 級都學過了，專心複習"
-                     : "每天 \(p.perDay) 個\(p.capped ? "（上限）" : "新字")・還剩 \(p.remaining) 字")
+                     : "每天\(p.capped ? "上限" : "") \(p.perDay) 個新字・還剩 \(p.remaining) 字")
                     .font(.app(.caption)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)

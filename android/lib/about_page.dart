@@ -98,7 +98,7 @@ class AboutPage extends StatelessWidget {
         ),
         Sec(
           header: '隱私',
-          footer: '學習資料預設只存在這台裝置；登入後會同步到雲端，每個人只能讀寫自己的資料。設定自訂 API 後，字典沒有的字會傳到該 API 翻譯。',
+          footer: '資料存在這台裝置，登入後同步到雲端。使用自訂 API 時，字典沒有的字會傳給該 API。',
           children: [
             RowTile(
               title: '隱私權政策',
@@ -111,7 +111,7 @@ class AboutPage extends StatelessWidget {
               onTap: () => _open(ProStore.terms.toString()),
             ),
             RowTile(
-              title: '原始碼（GitHub）',
+              title: 'GitHub 原始碼',
               titleColor: p.accent,
               onTap: () => _open('https://github.com/HowWeiChi-app/JuanGo'),
             ),
@@ -158,7 +158,6 @@ class _Licenses extends StatelessWidget {
           title: '套件授權',
           slivers: [
             Sec(
-              footer: 'Android 版用 Flutter 和下列套件製作。',
               children: [
                 if (all == null)
                   RowTile(title: '讀取中…', titleColor: p.sec)

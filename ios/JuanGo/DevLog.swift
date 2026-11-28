@@ -114,7 +114,7 @@ struct DevReportView: View {
                 Toggle("附上 log 紀錄", isOn: $withLog)
                 NavigationLink("看看要送出的 log") { DevLogView() }
             } footer: {
-                Text("Log 只有在按「送出」時才會上傳，平常都只存在這支手機。")
+                Text("按「送出」才會上傳。")
             }
             Section {
                 Button {

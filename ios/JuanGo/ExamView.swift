@@ -141,7 +141,7 @@ struct ExamView: View {
                 .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
                 .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             } footer: {
-                Text("選擇題部分，題目與答案取自大考中心公布的試題。選項是圖片的題目、混合題與非選擇題不收錄。")
+                Text("只收錄大考中心公布試題的選擇題。")
             }
             Section("依題型練習") {
                 ForEach(ExamStore.sections, id: \.self) { s in

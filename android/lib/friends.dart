@@ -637,7 +637,6 @@ class _FriendsPageState extends State<FriendsPage> {
         // 加好友：輸入朋友的代碼，或把自己的 QR code／代碼分享出去
         Sec(
           header: '加好友',
-          footer: '朋友掃 QR code、點連結或輸入代碼，就會互相變成好友。',
           children: [
             Padding(
               padding: const EdgeInsets.only(left: 16, right: 8),
@@ -715,12 +714,12 @@ class _FriendsPageState extends State<FriendsPage> {
           ],
         ),
         Sec(
-          header: friends == null ? '好友' : '好友（${friends.length}）',
+          header: friends == null ? '好友' : '好友 ${friends.length}',
           footer:
               _failed ??
               (friends != null && friends.isEmpty
-                  ? '還沒有好友。把好友代碼、連結或 QR code 傳給朋友吧。'
-                  : '好友開了房間會顯示「加入房間」。點好友可以加入或刪除。'),
+                  ? '還沒有好友。'
+                  : '點好友可加入房間或刪除。'),
           children: [
             if (friends == null && _failed == null)
               const Padding(
@@ -801,8 +800,8 @@ class _PublicRoomsPageState extends State<PublicRoomsPage> {
           footer:
               _failed ??
               (rooms != null && rooms.isEmpty
-                  ? '現在沒有公開房間。你也可以建立房間，再打開「公開房間」。'
-                  : '房間對戰不影響積分。每 5 秒自動更新。'),
+                  ? '目前沒有公開房間。'
+                  : '房間對戰不影響積分。'),
           children: [
             if (rooms == null && _failed == null)
               const Padding(

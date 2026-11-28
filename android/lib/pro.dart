@@ -193,7 +193,7 @@ class _ProPaywallState extends State<ProPaywall> {
         await showAlert(
           context,
           '要同步到其他裝置嗎？',
-          message: '若需在 iPhone 與 Android 之間同步 Pro 資格（含 GOs PRO 套裝）與學習進度，請登入 Email 帳號綁定。',
+          message: '登入 Email 帳號，即可跨裝置同步 Pro 和學習進度。',
           actions: [
             const AlertAction('之後再說'),
             AlertAction(
@@ -309,7 +309,7 @@ class _ProPaywallState extends State<ProPaywall> {
                         p,
                         Icons.auto_stories_rounded,
                         '課文書架不限課數',
-                        '掃描課文變成電子書，免費版可試用 1 課（最多 3 頁）',
+                        '掃描課文變成電子書，免費版可試用 1 課，最多 3 頁',
                       ),
                       _feature(
                         p,
@@ -622,7 +622,7 @@ class ProSettingsPage extends StatelessWidget {
             ],
           ),
           Sec(
-            footer: '大考詞彙和學測考古題不受付費限制。',
+            footer: '大考詞彙和學測考古題永遠免費。',
             children: [
               if (plan != ProPlan.gos || pro.devUnlocked)
                 RowTile(
@@ -644,7 +644,7 @@ class ProSettingsPage extends StatelessWidget {
             Sec(
               header: '開發者選項',
               footer:
-                  '關掉的功能會照免費版運作，方便測試。對戰場次只對測試帳號有效。開發版的 Pro 綁在登入的帳號上，登出就恢復免費版。',
+                  '關掉的功能照免費版運作。登出後恢復免費版。',
               children: [
                 for (final f in ProFeature.values)
                   SwitchRow(
@@ -668,7 +668,7 @@ class ProSettingsPage extends StatelessWidget {
             ),
           if (pro.devUnlocked)
             Sec(
-              footer: 'Log 只存在這支手機，按「回報問題」送出時才會連同你的說明一起上傳。',
+              footer: '按「回報問題」才會上傳 Log。',
               children: [
                 RowTile(
                   leading: Icon(

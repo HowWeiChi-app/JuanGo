@@ -413,7 +413,8 @@ enum SRS {
     }
     @ObservationIgnored private var cachedTheme: AppTheme?
     var colorScheme: ColorScheme? { appearance == 1 ? .light : appearance == 2 ? .dark : nil }
-    var fontDesign: Font.Design { [.default, .rounded, .serif, .monospaced][min(3, max(0, fontStyle))] }
+    /// nil for 翩翩體: any design here would swap its English face back to the system font
+    var fontDesign: Font.Design? { [.default, .rounded, .serif, .monospaced, nil][min(4, max(0, fontStyle))] }
     var reminderDate: Date {
         get { Calendar.current.date(bySettingHour: reminderMinutes / 60, minute: reminderMinutes % 60, second: 0, of: .now)! }
         set { let c = Calendar.current.dateComponents([.hour, .minute], from: newValue); reminderMinutes = c.hour! * 60 + c.minute! }

@@ -193,7 +193,7 @@ class _ReportSheetState extends State<_ReportSheet> {
         ),
         Sec(
           footer:
-              '會一起送出這個字目前的解釋、例句和音標，以及 App 版本。${_note.text.length} / ${WordReport.noteLimit}',
+              '會附上這個字的內容和 App 版本。${_note.text.length} / ${WordReport.noteLimit}',
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
@@ -213,7 +213,7 @@ class _ReportSheetState extends State<_ReportSheet> {
                 decoration: InputDecoration(
                   isCollapsed: true,
                   border: InputBorder.none,
-                  hintText: '補充說明（選填）',
+                  hintText: '補充說明，選填',
                   hintStyle: ts(F.body, c: p.ter),
                 ),
               ),

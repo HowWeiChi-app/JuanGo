@@ -138,7 +138,7 @@ struct TierDetailView: View {
                 }
             }
         } header: {
-            Text(verbatim: end.map { "賽季重置（\($0)）" } ?? "賽季重置")
+            Text(verbatim: end.map { "賽季重置 \($0)" } ?? "賽季重置")
         }
     }
 

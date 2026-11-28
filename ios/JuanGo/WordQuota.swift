@@ -72,6 +72,6 @@ enum WordQuota {
 
     /// `date` is the day adding stops, e.g. 「12/28」.
     static func graceMessage(date: String) -> String {
-        "\(date) 起如果還超過 1000 個，會暫停新增（存好的字不會刪除）。訂閱 Pro 或刪到 1000 個以內就不會凍結。"
+        "\(date) 起超過 1000 個會暫停新增，存好的字不會刪除。"
     }
 }

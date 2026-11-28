@@ -59,13 +59,11 @@ struct ImportTab: View {
                                 LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
                             }
                         }
-                    } footer: {
-                        Text("掃描整篇課文，變成可以點字查詢的電子書。")
                     }
                     Section("其他加入方式") {
                         sourceRow("拍照掃描", "camera.viewfinder") { showCamera = true }
                         sourceRow("從相簿選照片", "photo.stack") { showPhotoPicker = true }
-                        sourceRow("匯入檔案（txt、csv、JuanGo 清單）", "doc.text") { showFileImporter = true }
+                        sourceRow("匯入檔案", "doc.text") { showFileImporter = true }
                         // a word list copied from Notes or a chat; read like a .txt file. The system paste button
                         // doesn't ask for permission each time, as reading the clipboard directly would.
                         HStack {
@@ -118,7 +116,7 @@ struct ImportTab: View {
                         catch { withAnimation { toast = error.localizedDescription } }
                     }
                 }
-            } message: { Text("朋友分享清單時拿到的 8 碼代碼，72 小時內有效，不用登入也能加入。") }
+            } message: { Text("分享代碼 8 碼，72 小時內有效。") }
             .task {   // simulator testing: SIMCTL_CHILD_JUANGO_LOOKUP=word opens the 確認單字 sheet
                 if let t = ProcessInfo.processInfo.environment["JUANGO_LOOKUP"] { lookup = LookupTerm(term: t) }
             }

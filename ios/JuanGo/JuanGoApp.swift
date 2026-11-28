@@ -228,7 +228,7 @@ extension View { func themedBackground() -> some View { modifier(ThemedBackgroun
 
 
 /// A short dissolve between tabs: a picture of the tab being left, laid under the tab bar, fades out over the new one.
-/// A plain theme-coloured cover over the first screen while the Chinese face picked in 字體 (圓體 or 宋體) loads, so the text doesn't
+/// A plain theme-coloured cover over the first screen while the Chinese face picked in 字體 loads, so the text doesn't
 /// draw in 蘋方 and then jump. Gives up after a few seconds (no network on the first download) and fades out.
 struct FontLoadingMask: View {
     @Environment(AppSettings.self) private var settings

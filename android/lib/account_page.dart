@@ -183,7 +183,7 @@ class _AccountPageState extends State<AccountPage> {
 
   List<Widget> _signedIn(Palette p, CloudSession s) => [
     Sec(
-      footer: '同一個 Email 的裝置（iPhone 和 Android 都可以）回到 App 時會自動同步，單字和進度會合併。設定也存在帳號上，登入新裝置時一起拿回來。點使用者 ID 可以拷貝，回報問題或加好友時用。',
+      footer: '同一個 Email 的裝置會自動同步。點使用者 ID 可拷貝。',
       children: [
         RowTile(title: 'Email', value: s.email),
         RowTile(title: '上次同步', value: _time(_cloud.lastSync)),
@@ -206,7 +206,7 @@ class _AccountPageState extends State<AccountPage> {
     ),
     _sharedLists(p),
     Sec(
-      footer: '登出前會先上傳到雲端，再把這個帳號的單字、紀錄和設定從這台裝置移除；再登入就會回來。刪除帳號會刪掉雲端上的備份和分享中的清單，這台裝置上的單字和進度會保留。',
+      footer: '登出會移除這台裝置上的帳號資料，再登入就回來。刪除帳號會刪掉雲端資料，這台裝置的單字會保留。',
       children: [
         RowTile(
           title: _signingOut ? '登出中…' : '登出',
@@ -228,7 +228,7 @@ class _AccountPageState extends State<AccountPage> {
         .toList();
     return Sec(
       header: '我分享的清單',
-      footer: '代碼 72 小時後失效並從雲端刪除；從清單再分享一次可以延長。點一下可以拷貝或停止分享。',
+      footer: '代碼 72 小時後失效。點一下可拷貝或停止分享。',
       children: [
         if (live.isEmpty)
           RowTile(
@@ -253,7 +253,7 @@ class _AccountPageState extends State<AccountPage> {
     return [
       Sec(
         header: '登入',
-        footer: '用 Email 收 6 位數驗證碼登入，資料會同步到雲端，也能參加單字對戰。iPhone 和 Android 用同一個帳號。',
+        footer: '登入後可雲端同步和單字對戰。',
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -288,7 +288,7 @@ class _AccountPageState extends State<AccountPage> {
       if (sent != null)
         Sec(
           header: '輸入驗證碼',
-          footer: '已寄到 $sent，在任何裝置上看信都可以。沒收到請查看垃圾郵件。',
+          footer: '已寄到 $sent。沒收到請查看垃圾郵件。',
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),

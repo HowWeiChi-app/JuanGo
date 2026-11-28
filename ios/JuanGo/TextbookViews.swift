@@ -72,7 +72,7 @@ struct BookshelfView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !shelf.isPro {
-                Text("免費版可以試用 1 課（最多 3 頁），閱讀和點字查詢都能用；AI 修正和更多課要升級 Pro。")
+                Text("免費版可試用 1 課，最多 3 頁。AI 修正和更多課需要 Pro。")
             } else if shelf.pageCount >= Shelf.warnPages {
                 Text("已用 \(shelf.pageCount) / \(Shelf.proPages) 頁，快到上限了。可以刪掉讀完的舊課。")
                     .foregroundStyle(Color.againInk)
@@ -129,9 +129,7 @@ private struct BookEditor: View {
             Form { Group {
                 Section {
                     TextField("書名，例如「龍騰 B3」", text: $title)
-                    TextField("科目（可以不填）", text: $subject)
-                } footer: {
-                    Text("建好以後在書裡新增一課，再拍照或匯入課文。")
+                    TextField("科目，選填", text: $subject)
                 }
             }.listRowBackground(Color.cardFill) }
             .font(.app(.body))
@@ -187,7 +185,7 @@ struct BookView: View {
                         Label { Text("新增一課") } icon: { LIcon(shelf.canAddLesson ? "plus" : "lock.fill") }
                     }
                 } footer: {
-                    if !shelf.isPro { Text("免費版可以建 1 課（最多 3 頁）。") }
+                    if !shelf.isPro { Text("免費版可建 1 課，最多 3 頁。") }
                 }
             }
             .listRowBackground(Color.cardFill)
@@ -816,13 +814,13 @@ private struct LessonWordsView: View {
                         } header: {
                             Text(kind == "dict" ? "這課的生字" : LessonIndex.kindName(kind)).font(.app(.headline))
                         } footer: {
-                            if kind == "dict" { Text("這課出現、還不在「我的單字」裡的大考字和多益字。") }
+                            if kind == "dict" { Text("本課尚未收藏的大考字和多益字。") }
                         }
                     }
                 }
                 if !fresh.isEmpty {
                     Section {
-                        Button("全部加入（\(fresh.count) 個）", pulso: "plus.circle") { addAll(fresh, thenStudy: false) }
+                        Button("全部加入 \(fresh.count) 個", pulso: "plus.circle") { addAll(fresh, thenStudy: false) }
                         Button("加入並開始練習", pulso: "play.circle") { addAll(fresh, thenStudy: true) }
                     } footer: {
                         if fromList { Text("用課本單字表上的意思加入。") }

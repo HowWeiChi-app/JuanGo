@@ -343,7 +343,7 @@ struct EditWordSheet: View {
                     }
                 }
                 Section("詞性與音標") {
-                    TextField("詞性（例如 n. / v. / adj.）", text: $entry.pos)
+                    TextField("詞性，如 n. / v. / adj.", text: $entry.pos)
                     TextField("音標", text: $entry.ipa)
                 }
                 Section("英文解釋") { TextField("Definition", text: $entry.def, axis: .vertical) }

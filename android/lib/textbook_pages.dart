@@ -119,7 +119,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
   Widget _footer(Palette p) {
     final lines = <(String, Color?)>[
       if (!_shelf.isPro)
-        ('免費版可以試用 1 課（最多 3 頁），閱讀和點字查詢都能用；更多課要升級 Pro。', null)
+        ('免費版可試用 1 課，最多 3 頁。更多課需要 Pro。', null)
       else if (_shelf.pageCount >= Shelf.warnPages)
         ('已用 ${_shelf.pageCount} / ${Shelf.proPages} 頁，快到上限了。可以刪掉讀完的舊課。', p.againInk)
       else if (_shelf.pageCount > 0)
@@ -225,7 +225,7 @@ class _BookEditorState extends State<_BookEditor> {
             decoration: deco('書名，例如「龍騰 B3」'),
             onChanged: (_) => setState(() {})),
         const SizedBox(height: 10),
-        TextField(controller: _subject, style: ts(F.body, c: p.ink), decoration: deco('科目（可以不填）')),
+        TextField(controller: _subject, style: ts(F.body, c: p.ink), decoration: deco('科目，選填')),
         const SizedBox(height: 10),
         Text('建好以後在書裡新增一課，再拍照或匯入課文。', style: ts(F.foot, c: p.sec)),
       ]),
@@ -282,7 +282,7 @@ class BookPage extends StatelessWidget {
               ),
             ],
             slivers: [
-              Sec(footer: _shelf.isPro ? null : '免費版可以建 1 課（最多 3 頁）。', children: [
+              Sec(footer: _shelf.isPro ? null : '免費版可建 1 課，最多 3 頁。', children: [
                 for (final l in lessons)
                   SwipeRow(
                     actions: [SwipeAction('刪除', Icons.delete_rounded, p.destructive, () => _shelf.deleteLesson(l.id))],
@@ -986,7 +986,7 @@ class _LessonWords extends StatelessWidget {
               if (fresh.where((w) => w.kind == kind).toList() case final list when list.isNotEmpty)
                 Sec(
                   headerWidget: Text(kind == 'dict' ? '這課的生字' : LessonIndex.kindName(kind), style: ts(F.headline, w: w6)),
-                  footer: kind == 'dict' ? '這課出現、還不在「我的單字」裡的大考字和多益字。' : null,
+                  footer: kind == 'dict' ? '本課尚未收藏的大考字和多益字。' : null,
                   children: [
                     for (final w in list)
                       RowTile(
@@ -1007,7 +1007,7 @@ class _LessonWords extends StatelessWidget {
               Sec(footer: fromList ? '用課本單字表上的意思加入。' : null, children: [
                 RowTile(
                     leading: Icon(Icons.add_circle_outline_rounded, size: 22, color: p.accent),
-                    title: '全部加入（${fresh.length} 個）',
+                    title: '全部加入 ${fresh.length} 個',
                     titleColor: p.accent,
                     onTap: () => addAll(false)),
                 RowTile(

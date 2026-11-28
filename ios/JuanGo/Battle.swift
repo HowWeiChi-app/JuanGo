@@ -816,9 +816,9 @@ private struct BattleHome: View {
                         Text(model.me?.season.map { "\($0) 排位賽" } ?? "排位賽")
                     } footer: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("配對積分相近的對手，一局 10 題，每題 10 秒，答錯不倒扣。")
+                            Text("一局 10 題，每題 10 秒，答錯不扣分。")
                             if let left = model.me?.freeLeft {
-                                Text(left > 0 ? "免費版今天還能打 \(left) 場排名賽。" : "今天的 10 場免費排名賽打完了，升級 Pro 就不限場次。")
+                                Text(left > 0 ? "今天還能打 \(left) 場。" : "今天的免費場次已用完。")
                             }
                         }
                     }
@@ -840,7 +840,7 @@ private struct BattleHome: View {
                     Section {
                         NavigationLink { AccountView() } label: { Text("登入後就能對戰") }
                     } footer: {
-                        Text("對手只會看到你的對戰名稱和積分，不會看到 Email。")
+                        Text("對手看得到名稱和積分，看不到 Email。")
                     }
                 }
             }.listRowBackground(Color.cardFill) }
@@ -926,7 +926,7 @@ private struct BattleRename: View {
                         .autocorrectionDisabled().focused($typing).submitLabel(.done)
                         .onSubmit(save)
                 } footer: {
-                    Text(problem ?? "2 到 12 個字，對手會看到這個名稱。")
+                    Text(problem ?? "2 到 12 個字。")
                 }
             }.listRowBackground(Color.cardFill) }
             .font(.app(.body))
@@ -1988,7 +1988,7 @@ struct BattleBoardView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.app(.subheadline, .semibold)).lineLimit(1)
                 Text(mine && r.rank == nil
-                     ? "場數不足（\(r.games ?? 0) / \(min) 場）"
+                     ? "場數不足 \(r.games ?? 0) / \(min)"
                      : "\(r.tierName)・勝率 \(Int((r.winRate * 100).rounded()))%")
                     .font(.app(.caption)).foregroundStyle(.secondary)
             }
@@ -2022,7 +2022,7 @@ struct BattleSettingsView: View {
             Section {
                 Toggle("不顯示在排行榜", isOn: $hidden).disabled(!loaded)
             } footer: {
-                Text("開啟後，其他人在排行榜上看到的是「匿名玩家」，名次照算。")
+                Text("排行榜上會顯示為「匿名玩家」。")
             }
             Section {
                 if let blocked {
@@ -2036,7 +2036,7 @@ struct BattleSettingsView: View {
                     HStack { Spacer(); ProgressView(); Spacer() }
                 }
             } header: { Text("已封鎖的玩家") } footer: {
-                Text("封鎖後不會再配到對方，排行榜上對方會顯示成匿名玩家。向左滑可以解除封鎖。最多封鎖 200 人。")
+                Text("向左滑可解除封鎖。")
             }
             if let error { Text(error).font(.app(.footnote)).foregroundStyle(.secondary) }
         }.listRowBackground(Color.cardFill) }

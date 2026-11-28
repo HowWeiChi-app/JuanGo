@@ -529,7 +529,7 @@ class _OnboardingViewState extends State<OnboardingView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _header('外觀', '字體和顏色會套用到整個 App，之後在設定也能改。'),
+        _header('外觀', '之後可在設定更改。'),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 20),
           child: ThemePreview(),

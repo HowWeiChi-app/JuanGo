@@ -175,7 +175,7 @@ class HomeTab extends StatelessWidget {
             if (ExamStore.all.isNotEmpty)
               Sec(
                 header: '大考考古題',
-                footer: '題目與答案取自大考中心公布的學測英文試題。',
+                footer: '題目取自大考中心公布試題。',
                 children: [
                   for (final e in ExamStore.all)
                     _actionRow(
@@ -227,7 +227,7 @@ class HomeTab extends StatelessWidget {
         ? '最後兩週只複習，不再加新字'
         : e.remaining == 0
         ? '第 1–${e.top} 級都學過了，專心複習'
-        : '每天 ${e.perDay} 個${e.capped ? '（上限）' : '新字'}・還剩 ${e.remaining} 字';
+        : '每天${e.capped ? '上限' : ''} ${e.perDay} 個新字・還剩 ${e.remaining} 字';
     return MergeSemantics(
       child: Row(
         children: [

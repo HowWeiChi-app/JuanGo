@@ -188,7 +188,7 @@ struct ProPaywall: View {
                 Button("登入 Email") { signingIn = true }
                 Button("之後再說", role: .cancel) {}
             } message: {
-                Text("若需在 iPhone 與 Android 之間同步 Pro 資格（含 GOs PRO 套裝）與學習進度，請登入 Email 帳號綁定。")
+                Text("登入 Email 帳號，即可跨裝置同步 Pro 和學習進度。")
             }
             .sheet(isPresented: $signingIn) { NavigationStack { AccountView() } }
             .offerCodeRedemption(isPresented: $redeeming) { _ in }
@@ -257,7 +257,7 @@ struct ProPaywall: View {
             feature("infinity", "「我的單字」不限個數", "免費版最多 1000 個")
             feature("character.bubble", "AI 智慧引擎", "無上限智慧例句生成、課文掃描自動校對與免填 Key 翻譯")
             feature("bolt.fill", "單字對戰不限場次", "免費版每天 10 場")
-            feature("books.vertical.fill", "課文書架不限課數", "掃描課文變成電子書，免費版可試用 1 課（最多 3 頁）")
+            feature("books.vertical.fill", "課文書架不限課數", "掃描課文變成電子書，免費版可試用 1 課，最多 3 頁")
             feature("chart.bar.xaxis", "進階統計", "每週報告、常錯字、學測詞彙涵蓋率")
             feature("paintpalette.fill", "額外主題色和 App 圖示", "即將推出")
         }
@@ -374,7 +374,7 @@ struct ProSettingsView: View {
                     Button("管理訂閱") { managing = true }
                 }
             } footer: {
-                Text("大考詞彙和學測考古題不受付費限制。")
+                Text("大考詞彙和學測考古題永遠免費。")
             }
             if pro.devUnlocked {
                 Section {
@@ -388,13 +388,13 @@ struct ProSettingsView: View {
                 } header: {
                     Text("開發者選項")
                 } footer: {
-                    Text("關掉的功能會照免費版運作，方便測試。對戰場次只對測試帳號有效。開發版的 Pro 綁在登入的帳號上，登出就恢復免費版。")
+                    Text("關掉的功能照免費版運作。登出後恢復免費版。")
                 }
                 Section {
                     NavigationLink { DevLogView() } label: { Label("Log 紀錄", pulso: "doc.text.magnifyingglass") }
                     NavigationLink { DevReportView() } label: { Label("回報問題", pulso: "exclamationmark.bubble") }
                 } footer: {
-                    Text("Log 只存在這支手機，按「回報問題」送出時才會連同你的說明一起上傳。")
+                    Text("按「回報問題」才會上傳 Log。")
                 }
             }
         }.listRowBackground(Color.cardFill) }

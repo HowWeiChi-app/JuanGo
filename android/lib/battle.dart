@@ -1368,11 +1368,11 @@ class _HomeState extends State<_Home> {
               Sec(
                 header: me?.season == null ? '排位賽' : '${me!.season} 排位賽',
                 footer: [
-                  '配對積分相近的對手，一局 10 題，每題 10 秒，答錯不倒扣。',
+                  '一局 10 題，每題 10 秒，答錯不扣分。',
                   if (me?.freeLeft case final left?)
                     left > 0
-                        ? '免費版今天還能打 $left 場排名賽。'
-                        : '今天的 10 場免費排名賽打完了，升級 Pro 就不限場次。',
+                        ? '今天還能打 $left 場。'
+                        : '今天的免費場次已用完。',
                 ].join('\n'),
                 children: [
                   if (me == null && m.meFailed)
@@ -1585,7 +1585,7 @@ class _HomeState extends State<_Home> {
             ]
           : [
               Sec(
-                footer: '對手只會看到你的對戰名稱和積分，不會看到 Email。',
+                footer: '對手看得到名稱和積分，看不到 Email。',
                 children: [
                   RowTile(
                     title: '登入後就能對戰',
@@ -1648,7 +1648,7 @@ class _RenamePageState extends State<_RenamePage> {
       ],
       slivers: [
         Sec(
-          footer: _problem ?? '2 到 12 個字，對手會看到這個名稱。',
+          footer: _problem ?? '2 到 12 個字。',
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -3811,7 +3811,7 @@ class _TierDetailPageState extends State<TierDetailPage> {
         ),
         // 重置分數：和伺服器的 battle_season_reset 同一條規則（依賽季最後的積分所在段位）
         Sec(
-          header: end == null ? '賽季重置' : '賽季重置（${end.month}/${end.day}）',
+          header: end == null ? '賽季重置' : '賽季重置 ${end.month}/${end.day}',
           children: [
             for (final t in tiers)
               if (t['reset'] != null)
@@ -4003,7 +4003,7 @@ class _BattleBoardPageState extends State<BattleBoardPage> {
                   ),
                   Text(
                     mine && rank == null
-                        ? '場數不足（${r['games'] ?? 0} / $min 場）'
+                        ? '場數不足 ${r['games'] ?? 0} / $min'
                         : '${r['tier_name']}・勝率 $rate%',
                     style: ts(F.cap, c: p.sec),
                   ),
@@ -4102,7 +4102,7 @@ class _BattleSettingsPageState extends State<BattleSettingsPage> {
       title: '單字對戰',
       slivers: [
         Sec(
-          footer: '開啟後，其他人在排行榜上看到的是「匿名玩家」，名次照算。',
+          footer: '排行榜上會顯示為「匿名玩家」。',
           children: [
             SwitchRow(
               title: '不顯示在排行榜',
@@ -4114,7 +4114,7 @@ class _BattleSettingsPageState extends State<BattleSettingsPage> {
         Sec(
           header: '已封鎖的玩家',
           footer:
-              '封鎖後不會再配到對方，排行榜上對方會顯示成匿名玩家。最多封鎖 200 人。${_error != null ? '\n$_error' : ''}',
+              _error,
           children: [
             if (blocked == null)
               const SizedBox(

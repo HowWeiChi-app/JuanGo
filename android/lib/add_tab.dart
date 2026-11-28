@@ -220,10 +220,10 @@ class _AddTabState extends State<AddTab> {
           ),
         ],
       ),
-      const Sec(footer: '掃描整篇課文，變成可以點字查詢的電子書。', children: [BookshelfRow()]),
+      const Sec(children: [BookshelfRow()]),
       Sec(
         header: '其他加入方式',
-        footer: '分享代碼是朋友分享清單時拿到的 8 碼，72 小時內有效，不用登入也能加入。',
+        footer: '分享代碼 8 碼，72 小時內有效。',
         children: [
           RowTile(
             leading: Icon(
@@ -231,7 +231,7 @@ class _AddTabState extends State<AddTab> {
               size: 22,
               color: p.accent,
             ),
-            title: '匯入檔案（txt、csv、JuanGo 清單）',
+            title: '匯入檔案',
             onTap: _importFile,
           ),
           RowTile(

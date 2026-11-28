@@ -1178,7 +1178,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
     final typed = _text.text.toLowerCase(), term = w.term.toLowerCase();
     final text = checked
         ? (_hints > 0
-              ? '拼對了（用了 $_hints 次提示）'
+              ? '拼對了，用了 $_hints 次提示'
               : (sameWord(typed, term) ? '拼對了！另一種拼法是 ${w.term}' : '拼對了！'))
         : (_nearMiss ? '差一點！答案是 ${w.term}' : '答案是 ${w.term}');
     final color = checked ? p.knowInk : (_nearMiss ? p.unsureInk : p.accent);

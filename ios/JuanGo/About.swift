@@ -56,9 +56,9 @@ struct AboutView: View {
             Section {
                 Link("隱私權政策", destination: ProStore.privacyURL)
                 Link("服務條款", destination: ProStore.termsURL)
-                Link("原始碼（GitHub）", destination: URL(string: "https://github.com/HowWeiChi-app/JuanGo")!)
+                Link("GitHub 原始碼", destination: URL(string: "https://github.com/HowWeiChi-app/JuanGo")!)
             } header: { Text("隱私") } footer: {
-                Text("學習資料預設只存在這台裝置；登入後會同步到雲端，每個人只能讀寫自己的資料。設定自訂 API 後，字典沒有的字會傳到該 API 翻譯。")
+                Text("資料存在這台裝置，登入後同步到雲端。使用自訂 API 時，字典沒有的字會傳給該 API。")
             }
         }.listRowBackground(Color.cardFill) }
         .themedBackground()

@@ -623,7 +623,7 @@ class Shelf extends ChangeNotifier {
       final t = e.message;
       DevLog.add('textbook', '同步失敗：$t');
       if (t.contains('textbook_free_limit')) {
-        syncMessage = '免費版只能同步 1 課（最多 3 頁），升級 Pro 就能同步全部。';
+        syncMessage = '免費版只能同步 1 課、3 頁，升級 Pro 可同步全部。';
       } else if (t.contains('textbook_page_limit')) {
         syncMessage = '已經到 1000 頁的上限，刪掉一些頁面才能再上傳。';
       } else if (t.contains('Could not find the table') || t.contains('relation')) {

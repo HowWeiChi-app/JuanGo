@@ -302,7 +302,7 @@ class _ExamViewState extends State<ExamView> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Text(
-                  '選擇題部分，題目與答案取自大考中心公布的試題。選項是圖片的題目、混合題與非選擇題不收錄。',
+                  '只收錄大考中心公布試題的選擇題。',
                   style: ts(F.foot, c: p.sec),
                 ),
               ),

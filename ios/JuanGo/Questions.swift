@@ -433,7 +433,7 @@ struct SpellingQuestion: View {
                 .accessibilityLabel("拼出單字，已輸入 \(text.count) 個字母，共 \(word.term.count) 個")
                 .accessibilityAddTraits(.isButton)
             if let checked {
-                Label(checked ? (hints > 0 ? "拼對了（用了 \(hints) 次提示）" : Self.sameWord(text.lowercased(), word.term.lowercased()) ? "拼對了！另一種拼法是 \(word.term)" : "拼對了！") : nearMiss ? "差一點！答案是 \(word.term)" : "答案是 \(word.term)",
+                Label(checked ? (hints > 0 ? "拼對了，用了 \(hints) 次提示" : Self.sameWord(text.lowercased(), word.term.lowercased()) ? "拼對了！另一種拼法是 \(word.term)" : "拼對了！") : nearMiss ? "差一點！答案是 \(word.term)" : "答案是 \(word.term)",
                       pulso: checked ? "checkmark.circle.fill" : nearMiss ? "exclamationmark.circle.fill" : "xmark.circle.fill")
                     .font(.app(.headline)).foregroundStyle(checked ? Color.knowInk : nearMiss ? Color.unsureInk : Color.themeAccent)
             } else {

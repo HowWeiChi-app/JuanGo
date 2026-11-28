@@ -277,7 +277,7 @@ struct OnboardingView: View {
         @Bindable var settings = settings
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                header("外觀", "字體和顏色會套用到整個 App，之後在設定也能改。")
+                header("外觀", "之後可在設定更改。")
                 ThemePreview().padding(.horizontal, 20)
                 Picker("外觀", selection: $settings.appearance) {
                     Text("跟隨系統").tag(0); Text("淺色").tag(1); Text("深色").tag(2)

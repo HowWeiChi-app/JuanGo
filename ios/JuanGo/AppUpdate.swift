@@ -109,13 +109,13 @@ struct UpdateSection: View {
     var body: some View {
         Section {
             if let e = AppUpdate.signatureExpiry {
-                LabeledContent("簽名到期", value: "\(e.formatted(date: .abbreviated, time: .omitted))（還剩 \(max(AppUpdate.daysLeft ?? 0, 0)) 天）")
+                LabeledContent("簽名到期", value: "\(e.formatted(date: .abbreviated, time: .omitted))，剩 \(max(AppUpdate.daysLeft ?? 0, 0)) 天")
             }
             Button(hasUpdate ? "更新到 \(latest!.version)（\(latest!.build)）" : "刷新簽名") {
                 Task { await AppUpdate.installLatest() }
             }
         } header: { Text("更新") } footer: {
-            Text("會交給 SideInstaller 重新安裝最新版，順便刷新簽名，學習紀錄都會留著。")
+            Text("由 SideInstaller 安裝，學習紀錄會保留。")
         }
         .task { latest = await AppUpdate.latest() }
     }

@@ -484,7 +484,7 @@ class _EditWordSheetState extends State<_EditWordSheet> {
         ),
         Sec(
           header: '詞性與音標',
-          children: [_field(_pos, '詞性（例如 n. / v. / adj.）'), _field(_ipa, '音標')],
+          children: [_field(_pos, '詞性，如 n. / v. / adj.'), _field(_ipa, '音標')],
         ),
         Sec(
           header: '英文解釋',

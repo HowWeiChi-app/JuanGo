@@ -226,7 +226,7 @@ class _DevReportPageState extends State<DevReportPage> {
         ),
         SliverToBoxAdapter(
           child: Sec(
-            footer: 'Log 只有在按「送出」時才會上傳，平常都只存在這支手機。',
+            footer: '按「送出」才會上傳。',
             children: [
               SwitchRow(
                 title: '附上 log 紀錄',
