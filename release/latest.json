@@ -1,7 +1,7 @@
 {
   "version": "0.2.2",
-  "build": 15,
-  "notes": "・設定頁重新整理\n・刪除單字、清除紀錄和重設進度會一起同步到其他裝置\n・單字超過免費上限不再自動刪字\n・新的 App 圖示",
+  "build": 16,
+  "notes": "・修正 iPhone 課文書架同步錯誤\n・iPhone 新增翩翩體\n・精簡說明文字",
   "ipa": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v0.2.2/JuanGo-0.2.2.ipa",
   "apk": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v0.2.2/JuanGo-0.2.2.apk"
 }
