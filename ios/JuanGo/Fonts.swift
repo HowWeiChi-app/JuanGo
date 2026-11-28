@@ -191,8 +191,13 @@ final class AppFont {
 
     /// `base` for what it can draw, the Chinese face `name` for the rest.
     private static func cascade(_ base: UIFont, _ name: String) -> UIFont {
+        // 翩翩體 has no 「・」; left to the system it becomes Japanese Mincho, and so does the Chinese after it
+        let dot = UIFontDescriptor(fontAttributes: [
+            .name: "HiraginoSans-W3",
+            .init(rawValue: kCTFontCharacterSetAttribute as String): CharacterSet(charactersIn: "・"),
+        ])
         let desc = base.fontDescriptor.addingAttributes(
-            [.cascadeList: [UIFontDescriptor(name: name, size: base.pointSize)]])
+            [.cascadeList: [UIFontDescriptor(name: name, size: base.pointSize), dot]])
         return UIFont(descriptor: desc, size: base.pointSize)
     }
 
