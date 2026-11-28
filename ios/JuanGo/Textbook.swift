@@ -405,6 +405,8 @@ final class Shelf {
     private func rest(_ table: String, _ query: [URLQueryItem]) -> URL {
         var c = URLComponents(url: CloudConfig.url.appendingPathComponent("rest/v1/" + table), resolvingAgainstBaseURL: false)!
         c.queryItems = query
+        // URLComponents leaves "+" as is and the server reads it as a space, which breaks the "+00:00" in `cursor`
+        c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return c.url!
     }
 
