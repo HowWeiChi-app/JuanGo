@@ -1,7 +1,7 @@
 {
-  "version": "0.2.1",
-  "build": 13,
-  "notes": "重大安全更新：修正 Android 返回鍵被狀態列蓋住、課文書架拍照辨識閃退；防止資料庫被灌爆",
-  "ipa": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v0.2.1/JuanGo-0.2.1.ipa",
-  "apk": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v0.2.1/JuanGo-0.2.1.apk"
+  "version": "0.2.2",
+  "build": 15,
+  "notes": "・設定頁重新整理\n・刪除單字、清除紀錄和重設進度會一起同步到其他裝置\n・單字超過免費上限不再自動刪字\n・新的 App 圖示",
+  "ipa": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v0.2.2/JuanGo-0.2.2.ipa",
+  "apk": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v0.2.2/JuanGo-0.2.2.apk"
 }
