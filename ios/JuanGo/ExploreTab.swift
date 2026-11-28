@@ -159,7 +159,7 @@ struct ExploreTab: View {
 
     private func toggle(_ e: DictEntry) {
         if let w = Library.word(e.w, in: ctx), w.inMyWords {
-            if w.lists.isEmpty && !w.favorite { Library.remove(w, in: ctx) } else { w.inMyWords = false; try? ctx.save() }
+            if w.lists.isEmpty && !w.favorite { Library.remove(w, in: ctx) } else { Library.unfile(w, from: nil); try? ctx.save() }
         } else {
             Library.add(e, in: ctx)
             if tipStep == 1 { withAnimation { settings.exploreTipsDone = true } }

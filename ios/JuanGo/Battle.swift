@@ -3,7 +3,7 @@ import SwiftData
 
 // MARK: - Server data
 
-/// What supabase/battle.sql returns. The server keeps the answers, the clock and the scores;
+/// What supabase/05_對戰基礎.sql returns. The server keeps the answers, the clock and the scores;
 /// the app only draws this and sends taps.
 struct BattleState: Decodable {
     struct Side: Decodable {
@@ -160,7 +160,7 @@ final class BattleModel {
         return try await call("battle_board")
     }
 
-    /// 段位詳細：分數分布、各段位人數和勝率（supabase/battle_social.sql 的 battle_tier_detail）
+    /// 段位詳細：分數分布、各段位人數和勝率（supabase/08_對戰社交.sql 的 battle_tier_detail）
     func tierDetail() async throws -> TierDetail {
         #if DEBUG
         if isDemo { return .demo }
@@ -224,7 +224,7 @@ final class BattleModel {
             do {
                 let t: BattleTicket = try await call(fromPublic ? "battle_join_public" : "battle_join", ["p_code": code, "p_level": levelArg])
                 guard let id = t.match else { return }
-                // newer server (battle_lobby.sql): wait in the room, tap 準備, and the host starts; older ones start at once
+                // newer server (09_房間等候室.sql): wait in the room, tap 準備, and the host starts; older ones start at once
                 if t.lobby == true {
                     roomHost = false; roomGuest = true
                     phase = .room(code.uppercased())
@@ -234,7 +234,7 @@ final class BattleModel {
         }
     }
 
-    // MARK: 房間等候室（supabase/battle_lobby.sql）
+    // MARK: 房間等候室（supabase/09_房間等候室.sql）
 
     /// 房主 or 房客, whether a guest is in the room and whether they tapped 準備
     private(set) var roomHost = true
@@ -322,7 +322,7 @@ final class BattleModel {
                 let m = Self.clean(error)
                 // asked to leave, or not in the room any more: no point trying again
                 if m.contains("請你離開") || m.contains("已經離開這個房間") { fail(error); return }
-                // the server hasn't run battle_lobby.sql yet: fall back to the old poll
+                // the server hasn't run 09_房間等候室.sql yet: fall back to the old poll
                 if m.contains("還沒開通"), case .room = phase, !noLobby { noLobby = true; continue }
                 failures += 1
                 if failures >= 16 { fail(error); return }
@@ -396,7 +396,7 @@ final class BattleModel {
     }
 
     #if DEBUG
-    // MARK: Auto-play for testing (tools/battle_autoplay.sh)
+    // MARK: Auto-play for testing (tools/自動對戰_iPhone.sh)
     // `JUANGO_BATTLE_AUTOPLAY=0.7` opens 單字對戰, finds a ranked match, picks the right answer 0.7 s after each
     // question opens, and starts the next match a few seconds after each one ends, until the app is stopped.
     // Every step is written to stderr, which `devicectl … --console` shows in the terminal.
@@ -536,7 +536,7 @@ final class BattleModel {
     var openBoard = false
 
     /// Nobody came: a computer takes the seat (counted as ready) and the host taps 開始 (rooms never change ratings).
-    /// An older server (battle_lobby.sql not re-run) starts the match at once; the poll sees it start.
+    /// An older server (09_房間等候室.sql not re-run) starts the match at once; the poll sees it start.
     func addBot() {
         #if DEBUG
         if isDemo { return }

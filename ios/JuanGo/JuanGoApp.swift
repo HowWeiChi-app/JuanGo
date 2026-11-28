@@ -40,7 +40,7 @@ struct RootView: View {
     private var cloud: Cloud { .shared }
     /// juango://friend/… or juango://room/… opened the app
     @State private var battleLink: BattleLink?
-    /// a friend's invite to their room (supabase/battle_lobby.sql)
+    /// a friend's invite to their room (supabase/09_房間等候室.sql)
     @State private var invite: BattleInvite?
     /// Debug hook: `SIMCTL_CHILD_JUANGO_ONBOARD=1` shows the onboarding again without resetting settings.
     static var forceOnboarding: Bool {

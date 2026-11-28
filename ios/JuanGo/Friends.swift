@@ -1,5 +1,5 @@
-// 好友和公開房間：好友代碼（就是對戰的 pid）、連結、QR code、Instagram 限動圖片。和 Android 版 app/lib/friends.dart 相同。
-// 伺服器端在 supabase/battle_social.sql。連結格式：juango://friend/<好友代碼>、juango://room/<房間代碼>。
+// 好友和公開房間：好友代碼（就是對戰的 pid）、連結、QR code、Instagram 限動圖片。和 Android 版 android/lib/friends.dart 相同。
+// 伺服器端在 supabase/08_對戰社交.sql。連結格式：juango://friend/<好友代碼>、juango://room/<房間代碼>。
 
 import CoreImage.CIFilterBuiltins
 import SwiftUI

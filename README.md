@@ -55,23 +55,27 @@ Android 版有帳號與同步，用同一個 Email 登入後，iPhone 和 Androi
 
 ## 專案結構
 
+完整的資料夾地圖、iOS 與 Android 依功能分類的檔案對照、兩邊必須一致的規則，寫在 [`docs/專案架構.md`](docs/專案架構.md)。
+
 | 路徑 | 內容 |
 |---|---|
 | `ios/` | iPhone App（原生 SwiftUI），程式碼在 `ios/JuanGo/`。主頁在 `StudyTab.swift`，練習流程拆成 `StudyFlow`（設定）、`SessionEngine`（出題與排程）、`SessionView`、`Questions`（各題型）、`Summary`（結算、學習紀錄） |
-| `app/` | Android App（Flutter）。`android/` 和字典檔由 `tool/prepare_android.sh` 產生，不進版本控制 |
+| `android/` | Android App（Flutter），程式碼在 `android/lib/`、測試在 `android/test/`。內層的 `android/`（Gradle 外殼）和字典檔由 `tool/產生Android專案.sh` 產生，不進版本控制 |
 | `ios/JuanGo/words.json` | 內建字典（10,492 個字，含分級、標記、例句和相似字詞），兩個平台共用 |
 | `ios/JuanGo/exams.json` | 學測英文考古題，兩個平台共用 |
-| `supabase/` | 雲端同步、單字對戰、好友、課文書架、訂閱和 AI 配額的資料表與權限規則；對戰相關檔案的執行順序寫在 `docs/單字對戰規則.md` |
-| `tools/examples/` | 在 Mac 上用 Apple Intelligence 批次產生例句，產生後用 `merge.py` 併進 `words.json`。比對單字的 `WordMatch.swift` 和 App 裡是同一套規則，修改時兩邊要一起改 |
+| `supabase/` | 雲端同步、單字對戰、好友、課文書架、訂閱和 AI 配額的資料表與權限規則；每個 SQL 檔的分類和執行順序寫在 [`supabase/README.md`](supabase/README.md) |
+| `supabase/functions/` | Edge Functions：雲端 AI、可疑異動通知、社群活動；部署和測試見 `supabase/functions/README.md` |
+| `tools/examples/` | 在 Mac 上用 Apple Intelligence 批次產生例句，產生後用 `合併例句.py` 併進 `words.json`。比對單字的 `WordMatch.swift` 和 App 裡是同一套規則，修改時兩邊要一起改 |
 | `tools/exams/` | 把大考中心公布的試題和答案 PDF 轉成 `exams.json` |
 | `tools/similar/` | 產生相似字詞，寫進 `words.json` |
-| `tools/battle/` | 從 `words.json` 產生對戰題庫 `supabase/battle_words.sql` |
-| `tools/build_release.sh` | 編譯要發布的 APK 和 IPA |
-| `tools/release_link.sh` | 把 Android 安裝檔放上 Supabase，給舊的 1.0.0 開發版抓更新（說明在 `docs/帳號與資料庫管理.md`） |
-| `docs/` | 介面設計規則（`DESIGN.md`）、單字對戰規則（`單字對戰規則.md`）、帳號與資料庫管理（`帳號與資料庫管理.md`）、iPhone 安裝教學（`iPhone安裝教學.md`） |
+| `tools/battle/` | 從 `words.json` 產生對戰題庫 `supabase/06_對戰題庫.sql` |
+| `tools/發版.sh` | 編譯要發布的 APK 和 IPA |
+| `tools/舊開發版更新檔.sh` | 把 Android 安裝檔放上 Supabase，給舊的 1.0.0 開發版抓更新（說明在 `docs/帳號與資料庫管理.md`） |
+| `docs/` | 專案架構（`專案架構.md`）、介面設計規則（`DESIGN.md`）、單字對戰規則（`單字對戰規則.md`）、帳號與資料庫管理（`帳號與資料庫管理.md`）、iPhone 安裝教學（`iPhone安裝教學.md`） |
 | `.github/workflows/` | 自動化流程：編譯 Android App、編譯 iPhone App |
-| `release/` | 更新資訊 `latest.json`：已經安裝的 App 讀它檢查有沒有新版，`tools/build_release.sh` 發版時重寫 |
-| `dist/` | 本機的發版輸出，不進 repo |
+| `release/` | 更新資訊 `latest.json`：已經安裝的 App 讀它檢查有沒有新版，`tools/發版.sh` 發版時重寫 |
+| `dist/` | 本機的發版輸出，不進 repo；舊的截圖放在 `dist/archive/` |
+| `截圖/`、`*.command` | 本機的實機截圖和開發用捷徑（自動對戰、裝到手機並上傳），不進 repo |
 
 ## 安裝
 
@@ -174,19 +178,19 @@ iOS 26 的 iPhone 要先用電腦做一個「配對檔」，之後就可以在�
 - **自己編譯**：需要 Flutter 3.50、JDK 21 和 Android SDK 36。
 
 ```bash
-cd app
-bash tool/prepare_android.sh
+cd android
+bash tool/產生Android專案.sh
 flutter test
 flutter build apk --release
 ```
 
 ## 發版
 
-1. 改版本號：`app/pubspec.yaml` 的 `version`（例如 `0.2.0+4`）、`app/lib/word_report.dart` 的 `appVersion` 和 `appBuild`，以及 `ios/JuanGo.xcodeproj` 的 `MARKETING_VERSION` 和 `CURRENT_PROJECT_VERSION`。兩個平台的版本要相同，`+` 後面的數字每版都要變大，手機才能直接更新，App 也是比這個數字判斷有沒有新版。
+1. 改版本號：`android/pubspec.yaml` 的 `version`（例如 `0.2.0+4`）、`android/lib/word_report.dart` 的 `appVersion` 和 `appBuild`，以及 `ios/JuanGo.xcodeproj` 的 `MARKETING_VERSION` 和 `CURRENT_PROJECT_VERSION`。兩個平台的版本要相同，`+` 後面的數字每版都要變大，手機才能直接更新，App 也是比這個數字判斷有沒有新版。
 2. 在 repo 根目錄編譯，後面加上這版改了什麼（App 的更新提醒會顯示）。指令會跑檢查和測試，把 APK、IPA 放到 `dist/release/`，重寫 `release/latest.json`，最後印出 SHA-256。
 
    ```bash
-   bash tools/build_release.sh "這版改了什麼"
+   bash tools/發版.sh "這版改了什麼"
    ```
 
 3. 到 GitHub Releases 建立 `v` 開頭的版本，附上這兩個檔案。測試版要勾選 Pre-release。
@@ -205,6 +209,68 @@ Android 版要用同一把簽名金鑰編譯，已安裝的手機才能直接更
 - 多益：[TOEIC Service List 1.2](https://newgeneralservicelist.com/toeic-service-list)（Browne, C. \& Culligan, B.），[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)；`words.json` 中由它而來的 `toeic` 標記同樣以 CC BY-SA 4.0 釋出。
 - 雅思、托福字表，以及中文解釋與音標：整理自 [ECDICT](https://github.com/skywind3000/ECDICT)（MIT License），並轉為繁體中文（台灣用語），內容可能有誤。
 - 圖示：Apple SF Symbols（iPhone）、Material Icons（Android，Apache 2.0）。
-- 學習資料預設只存在自己的裝置上；登入帳號後會同步到 JuanGo 的 Supabase 專案（每個人只能讀寫自己的資料，分享清單只能用代碼取得，資料表與權限規則見 `supabase/schema.sql`）。打開 API 翻譯並設定 key 後，字典沒有的單字會傳到該 API 的伺服器翻譯；key 存在裝置的鑰匙圈，不在程式碼裡。
+- 學習資料預設只存在自己的裝置上；登入帳號後會同步到 JuanGo 的 Supabase 專案（每個人只能讀寫自己的資料，分享清單只能用代碼取得，資料表與權限規則見 `supabase/01_基礎資料表.sql`）。打開 API 翻譯並設定 key 後，字典沒有的單字會傳到該 API 的伺服器翻譯；key 存在裝置的鑰匙圈，不在程式碼裡。
 
 這是一個高中自主學習專案。
+
+## Dia Cowork 修改紀錄
+
+### DC-0C65C737（2026-11-25）整理檔案結構
+
+只整理文件和本機輸出，沒有搬動或修改任何程式碼。
+
+| 檔案 | 改了什麼 | 為什麼 |
+|---|---|---|
+| `docs/專案架構.md`（新增） | 資料夾地圖、iOS ↔ Android 依功能分類的檔案對照表、兩平台必須一致的規則、共用資料怎麼產生、測試在哪 | 兩個平台各 35～40 個檔案，改功能時要知道兩邊各改哪裡 |
+| `supabase/README.md`（新增） | 21 個 SQL 檔依分類列出用途、完整執行順序與重跑規則、Edge Functions 對照 | 原本執行順序散在各檔開頭註解和 `docs/單字對戰規則.md` |
+| `docs/單字對戰規則.md` | 移除不存在的 `supabase/check_bot_match.sql`，改成可直接貼上的一行檢查 SQL | 文件指向的檔案不存在 |
+| `README.md` | 「專案結構」表連到上面兩份文件，補 `app/lib`、`app/test`、`supabase/functions/`、`截圖/`、`*.command` | 讓入口文件涵蓋所有資料夾 |
+| `dist/`（本機，不進版控） | 舊截圖資料夾 `screenshots-*` 移到 `dist/archive/` | `tools/官網截圖.sh` 只用 `dist/screenshots/`，舊的混在一起不好找 |
+
+驗證：逐檔確認 `ios/JuanGo/*.swift`、`app/lib/*.dart` 都在 `docs/專案架構.md`，`supabase/*.sql` 都在 `supabase/README.md`（缺漏 0）；`tools/`、`.github/` 沒有引用舊截圖資料夾。
+
+### DC-AE767B8E（2026-11-25）把上次修改帶進正式資料夾
+
+上一次（DC-0C65C737）的修改只留在 `捲字 JuanGo_tmp-2`，原資料夾沒有被覆蓋。這次把那些修改原樣搬進新的副本，讓「覆蓋原資料夾」可以一次套用。內容和上一節完全相同，沒有新的修改。
+
+- 複製：`docs/專案架構.md`、`supabase/README.md`、`docs/單字對戰規則.md`、`README.md`（取自 `_tmp-2`）
+- 搬移：`dist/screenshots-010-1617`、`dist/screenshots-main-partial-1539`、`dist/screenshots-old-20261119-1520` → `dist/archive/`
+- 驗證：`diff -rq` 比對 `_tmp-2` 和這次的副本，除了本次的 PLAN.md／MEMORY.md／SUMMARY.md 與這一節之外沒有差異。
+
+### DC-43C549C2（2026-11-25）清掉舊的工作副本
+
+專案檔案沒有改。這次只刪了 `~/DiaWorkspace/` 裡兩份舊的 Dia Cowork 副本：
+
+- `捲字 JuanGo_tmp-2`：上一次任務的副本，裡面的修改都已經在 `_tmp-3`（比對後只差紀錄檔）。
+- `捲字 JuanGo_tmp`：11/24 調查 APK 大小用的副本（沒有改程式）。和現在的版本不同的檔案都是舊版，調查筆記已經記到 `MEMORY.md`。
+- 保留：`捲字 JuanGo_tmp-3`（現在的副本）、`捲字 JuanGo 開發版_tmp*`（另一個專案）、`.backups`、`.history`。
+- 驗證：`ls ~/DiaWorkspace` 已經沒有這兩個資料夾。第一次刪除時 Finder 剛好寫入 `.DS_Store`，所以重試了一次。
+
+### DC-43C549C2（2026-11-25）正式資料夾整理：SQL 與腳本改中文檔名
+
+直接在正式資料夾改（改之前完整備份在 `~/DiaWorkspace/.backups/改名前-20261125T104733`，追蹤中的檔案用 `git mv`）。資料夾名稱、Swift／Dart 程式檔、Xcode 專案、`supabase/functions/`、`.github/` 的檔名都沒改。
+
+| 原檔名 | 新檔名 |
+|---|---|
+| `supabase/schema.sql` … `admin.sql`（20 個） | `supabase/01_基礎資料表.sql` … `20_資料庫整理.sql`，編號＝建議執行順序 |
+| `supabase/battle_rules.json` | `supabase/對戰規則.json` |
+| `tools/build_release.sh`、`deploy_dev.sh`、`release_dev.sh`、`release_link.sh`、`make_release_key.sh`、`capture_screens.sh` | `tools/發版.sh`、`裝到手機並上傳.sh`、`開發版發版.sh`、`舊開發版更新檔.sh`、`建立發版金鑰.sh`、`官網截圖.sh` |
+| `tools/battle_autoplay.sh`、`battle_autoplay_android.sh` | `tools/自動對戰_iPhone.sh`、`自動對戰_Android.sh` |
+| `tools/word_quota_test.sh`、`word_quota_cases.json` | `tools/單字上限測試.sh`、`單字上限案例.json` |
+| `tools/battle_sim.py`、`write_latest.py` | `tools/對戰模擬.py`、`寫更新資訊.py` |
+| `tools/battle/make_words.py`、`similar/merge.py`、`examples/merge.py`、`exams/parse.py` | `產生對戰題庫.py`、`合併相似字.py`、`合併例句.py`、`解析考古題.py` |
+| `app/tool/prepare_android.sh` | `app/tool/產生Android專案.sh` |
+
+所有引用舊檔名的地方（README、docs、SQL 註解、腳本內的路徑、`.command`、`.github/workflows/`、Swift／Dart 註解、Dart 測試讀的案例檔路徑）都換成新檔名。
+
+驗證：整個專案 grep 舊檔名 0 筆；所有 `.sh`、`.command` 用 `bash -n` 檢查語法、`.py` 用 `py_compile` 都通過；`python3 tools/對戰模擬.py` 正常跑完（會核對 `07_排位賽.sql` 和 `對戰規則.json` 一致）；`sh tools/單字上限測試.sh` 14 個案例通過；`flutter test test/word_quota_test.dart test/textbook_test.dart` 24 個測試全部通過。
+
+⚠️ 已經在 Supabase 執行過的 SQL 不受影響（資料庫不記檔名）；之後在 SQL Editor 找檔案改看編號。
+
+### DC-43C549C2（2026-11-25）Android 資料夾改成和 iOS 並排
+
+- `app/` 改名成 `android/`（`git mv`），讓根目錄變成 `ios/`、`android/` 並排。裡面的 `lib/`、`test/`、`assets/`、`tool/`、`pubspec.yaml` 是 Flutter 規定的名稱，沒改。內層的 `android/android/` 是 `tool/產生Android專案.sh` 自動產生的 Gradle 外殼，不進版控。
+- 刪掉 IDE 自動產生的 `.idea/`、`juango.iml`（本來就不進版控）。
+- 更新引用：`.github/workflows/build-app.yml`（觸發路徑、working-directory、APK 路徑）、`tools/` 裡的發版和安裝腳本（`cd android`、`android/pubspec.yaml`、APK 路徑）、README、`docs/專案架構.md`、Swift／Dart 註解。
+- 驗證：整個專案找不到舊的 `app/` 路徑；`bash tool/產生Android專案.sh` 成功；`flutter test` 98 個測試全部通過；`flutter build apk --debug` 編譯成功。
+- 備份：`~/DiaWorkspace/.backups/搬android前-20261125T110447`。

@@ -18,8 +18,10 @@ struct BackupFile: Codable {
     var lists: [ListRecord]
     var logs: [LogRecord]? = nil
     var settings: [String: SettingValue]? = nil
-    /// words deleted for the free word limit, so a sync doesn't bring them back from the cloud or another device
+    /// deleted words, so a sync deletes them on the other devices too instead of bringing them back
     var removed: [RemovedRecord]? = nil
+    /// favorites, list memberships, lists and progress that were taken away (or put back later), for the same reason
+    var changes: [ChangeRecord]? = nil
 
     struct WordRecord: Codable {
         var term, ipa, pos: String
@@ -76,6 +78,15 @@ struct BackupFile: Codable {
     }
     struct RemovedRecord: Codable {
         var term: String
+        var at: Date
+    }
+    struct ChangeRecord: Codable {
+        /// fav, my, in (a word in a list), list (the list itself) or progress (a progress reset)
+        var kind: String
+        var term: String? = nil
+        var list: String? = nil
+        /// false: taken away; true: put back after that
+        var on: Bool
         var at: Date
     }
     struct LogRecord: Codable {
@@ -162,6 +173,7 @@ enum Backup {
 
     /// Everything on this device.
     static func full(_ ctx: ModelContext) -> BackupFile {
+        SyncRecords.reconcile(ctx)
         let words = (try? ctx.fetch(FetchDescriptor<Word>(sortBy: [SortDescriptor(\.addedAt)]))) ?? []
         let lists = (try? ctx.fetch(FetchDescriptor<WordList>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
         let logs = (try? ctx.fetch(FetchDescriptor<ReviewLog>(sortBy: [SortDescriptor(\.date)]))) ?? []
@@ -170,8 +182,9 @@ enum Backup {
                           lists: lists.map { .init(name: $0.name, createdAt: $0.createdAt, terms: $0.words.map(\.term)) },
                           logs: logs.map { .init(term: $0.term, date: $0.date, result: $0.result, wasNew: $0.wasNew) },
                           settings: AppSettings.shared.backupValues,
-                          removed: Removed.all.isEmpty ? nil : Removed.all.map { .init(term: $0.key, at: $0.value) }
-                            .sorted { $0.at < $1.at })
+                          removed: SyncRecords.removed.isEmpty ? nil : SyncRecords.removed.map { .init(term: $0.key, at: $0.value) }
+                            .sorted { $0.at < $1.at },
+                          changes: SyncRecords.changes.isEmpty ? nil : SyncRecords.changes)
     }
 
     /// One list to give to someone else: the words and their meanings, without progress.
@@ -228,25 +241,28 @@ enum Backup {
         return f
     }
 
-    /// Merges a file into this device; nothing already here is deleted.
-    /// Words already saved keep whichever progress was reviewed more recently.
-    @discardableResult
+    /// Merges a file into this device. Words already saved keep whichever progress was reviewed more recently.
+    /// With `sync` (the cloud backup) what was deleted somewhere else is deleted here too; importing a file
+    /// never deletes anything.
     /// `only`: the terms of a shared list that fit under the free word limit (nil: all of them).
-    static func restore(_ f: BackupFile, into ctx: ModelContext, settings: Bool = true, only: Set<String>? = nil) -> String {
+    @discardableResult
+    static func restore(_ f: BackupFile, into ctx: ModelContext, settings: Bool = true, only: Set<String>? = nil,
+                        sync: Bool = false) -> String {
+        if sync { SyncRecords.reconcile(ctx) }
         var existing: [String: Word] = [:]
         for w in (try? ctx.fetch(FetchDescriptor<Word>())) ?? [] { existing[w.term] = w }
         var added = 0, updated = 0
 
-        // words another device deleted for the word limit: delete them here too, and don't take them back
+        // words another device deleted: delete them here too, and don't take them back
         var gone: [String: Date] = [:]
-        if f.kind == .backup {
-            Removed.merge(f.removed ?? [])
-            gone = Removed.all
-            for (t, at) in gone { if let w = existing[t], w.addedAt <= at { ctx.delete(w); existing[t] = nil } }
+        if sync {
+            SyncRecords.merge(f)
+            gone = SyncRecords.removed
+            for (t, at) in gone { if let w = existing[t], SyncRecords.notAfter(w.addedAt, at) { ctx.delete(w); existing[t] = nil } }
         }
 
         for r in f.words where !r.term.isEmpty && only?.contains(r.term) != false {
-            if let at = gone[r.term], existing[r.term] == nil, (r.addedAt ?? .distantPast) <= at { continue }
+            if let at = gone[r.term], existing[r.term] == nil, SyncRecords.notAfter(r.addedAt ?? .distantPast, at) { continue }
             let w: Word
             if let e = existing[r.term] {
                 w = e
@@ -300,7 +316,10 @@ enum Backup {
         if let logs = f.logs, !logs.isEmpty {
             let key = { (t: String, d: Date) in "\(t)|\(Int(d.timeIntervalSince1970))" }
             var have = Set(((try? ctx.fetch(FetchDescriptor<ReviewLog>())) ?? []).map { key($0.term, $0.date) })
+            let reset = sync ? SyncRecords.progressReset : nil
             for r in logs where !have.contains(key(r.term, r.date)) {
+                // records from before a progress reset stay gone
+                if let reset, SyncRecords.notAfter(r.date, reset) { continue }
                 let log = ReviewLog(term: r.term, result: r.result, wasNew: r.wasNew)
                 log.date = r.date
                 ctx.insert(log); have.insert(key(r.term, r.date)); logCount += 1
@@ -309,6 +328,16 @@ enum Backup {
 
         if f.kind == .backup, settings, let s = f.settings { AppSettings.shared.apply(backup: s) }
         try? ctx.save()
+        if sync {
+            SyncRecords.apply(ctx)
+        } else {
+            // a file the user imported: what it brought back must survive the next sync
+            if f.kind == .backup, let reset = SyncRecords.progressReset,
+               (f.logs ?? []).contains(where: { SyncRecords.notAfter($0.date, reset) }) {
+                SyncRecords.mark("progress", on: true)
+            }
+            SyncRecords.reconcile(ctx)
+        }
 
         var parts = ["新增 \(added) 個單字"]
         if updated > 0 { parts.append("更新 \(updated) 個字的進度") }
@@ -386,28 +415,145 @@ extension AppSettings {
     }
 }
 
-/// Words deleted for the free word limit and when, kept on this device and carried in backups (`removed`).
-enum Removed {
-    private static let key = "quota.removed"
+/// What was deleted or taken off a list and when, kept on this device and carried in backups (`removed`, `changes`),
+/// so a sync does the same on the other devices instead of bringing it back.
+@MainActor
+enum SyncRecords {
+    /// tests use their own
+    static var defaults = UserDefaults.standard
+    /// deleted words: term → when
+    private static let removedKey = "quota.removed"
+    /// "kind\nlist\nterm" → when, negative when it was taken away and positive when it was put back
+    private static let changesKey = "sync.changes"
+    private static let ownerKey = "sync.owner"
 
-    static var all: [String: Date] {
-        ((UserDefaults.standard.dictionary(forKey: key) as? [String: Double]) ?? [:])
-            .mapValues { Date(timeIntervalSince1970: $0) }
+    /// Backups keep whole seconds, so records and comparisons do too.
+    private static func seconds(_ d: Date) -> Double { d.timeIntervalSince1970.rounded(.down) }
+    static func notAfter(_ a: Date, _ b: Date) -> Bool { seconds(a) <= seconds(b) }
+
+    private static func table(_ key: String) -> [String: Double] { (defaults.dictionary(forKey: key) as? [String: Double]) ?? [:] }
+    private static func key(_ kind: String, _ term: String, _ list: String) -> String { "\(kind)\n\(list)\n\(term)" }
+
+    static var removed: [String: Date] { table(removedKey).mapValues { Date(timeIntervalSince1970: $0) } }
+
+    static var changes: [BackupFile.ChangeRecord] {
+        table(changesKey).compactMap { k, v in
+            let p = k.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            guard p.count == 3 else { return nil }
+            return .init(kind: p[0], term: p[2].isEmpty ? nil : p[2], list: p[1].isEmpty ? nil : p[1],
+                         on: v > 0, at: Date(timeIntervalSince1970: abs(v)))
+        }.sorted { $0.at < $1.at }
     }
 
-    static func add(_ terms: [String], at: Date = .now) {
-        var d = (UserDefaults.standard.dictionary(forKey: key) as? [String: Double]) ?? [:]
-        for t in terms { d[t] = at.timeIntervalSince1970 }
-        UserDefaults.standard.set(d, forKey: key)
+    /// When all progress was last reset, if that still stands.
+    static var progressReset: Date? {
+        table(changesKey)[key("progress", "", "")].flatMap { $0 < 0 ? Date(timeIntervalSince1970: -$0) : nil }
     }
 
-    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+    /// Call before deleting the words. A record is never older than what it deletes, even with a slow clock.
+    static func deleted(_ words: [Word]) {
+        guard !words.isEmpty else { return }
+        var d = table(removedKey)
+        for w in words { d[w.term] = max(seconds(.now), seconds(w.addedAt)) }
+        defaults.set(d, forKey: removedKey)
+    }
 
-    static func merge(_ records: [BackupFile.RemovedRecord]) {
-        guard !records.isEmpty else { return }
-        var d = (UserDefaults.standard.dictionary(forKey: key) as? [String: Double]) ?? [:]
-        for r in records { d[r.term] = max(d[r.term] ?? 0, r.at.timeIntervalSince1970) }
-        UserDefaults.standard.set(d, forKey: key)
+    /// A change made on this device; `after` is when the word or list it is about was created.
+    static func mark(_ kind: String, on: Bool, term: String = "", list: String = "", after: Date? = nil) {
+        var d = table(changesKey)
+        let k = key(kind, term, list)
+        var at = max(seconds(.now), after.map(seconds) ?? 0)
+        // newer than the record it replaces, so two changes within a second keep their order
+        if let had = d[k] { at = max(at, abs(had) + 1) }
+        d[k] = on ? at : -at
+        defaults.set(d, forKey: changesKey)
+    }
+
+    /// Takes in another backup's records; the newer one wins, and within a second putting back wins.
+    static func merge(_ f: BackupFile) {
+        if let records = f.removed, !records.isEmpty {
+            var d = table(removedKey)
+            for r in records { d[r.term] = max(d[r.term] ?? 0, seconds(r.at)) }
+            defaults.set(d, forKey: removedKey)
+        }
+        if let records = f.changes, !records.isEmpty {
+            var d = table(changesKey)
+            for c in records {
+                let k = key(c.kind, c.term ?? "", c.list ?? ""), at = seconds(c.at)
+                if let had = d[k], !(at > abs(had) || (at == abs(had) && c.on)) { continue }
+                d[k] = c.on ? at : -at
+            }
+            defaults.set(d, forKey: changesKey)
+        }
+    }
+
+    /// Anything recorded as gone that is on this device anyway was put back since: this device wins.
+    static func reconcile(_ ctx: ModelContext) {
+        let gone = removed, changed = changes.filter { !$0.on }
+        guard !gone.isEmpty || !changed.isEmpty else { return }
+        var words: [String: Word] = [:]
+        for w in (try? ctx.fetch(FetchDescriptor<Word>())) ?? [] { words[w.term] = w }
+        let lists = (try? ctx.fetch(FetchDescriptor<WordList>())) ?? []
+        for (t, at) in gone { if let w = words[t], notAfter(w.addedAt, at) { w.addedAt = at.addingTimeInterval(1) } }
+        for c in changed {
+            let w = c.term.flatMap { words[$0] }
+            let back = switch c.kind {
+            case "fav": w?.favorite == true
+            case "my": w?.inMyWords == true
+            case "in": w?.lists.contains { $0.name == c.list } == true
+            case "list": lists.contains { $0.name == c.list }
+            default: false
+            }
+            if back { mark(c.kind, on: true, term: c.term ?? "", list: c.list ?? "") }
+        }
+        try? ctx.save()
+    }
+
+    /// Takes away what the records say was taken away. Words and lists created after a record are left alone.
+    /// (Deleted words are handled by `Backup.restore`.)
+    static func apply(_ ctx: ModelContext) {
+        let changed = changes.filter { !$0.on }
+        guard !changed.isEmpty else { return }
+        var words: [String: Word] = [:]
+        for w in (try? ctx.fetch(FetchDescriptor<Word>())) ?? [] { words[w.term] = w }
+        var lists = (try? ctx.fetch(FetchDescriptor<WordList>())) ?? []
+        for c in changed {
+            switch c.kind {
+            case "list":
+                for l in lists where l.name == c.list && notAfter(l.createdAt, c.at) {
+                    for w in l.words { w.lists.removeAll { $0.persistentModelID == l.persistentModelID } }
+                    ctx.delete(l)
+                }
+                lists.removeAll { $0.name == c.list && notAfter($0.createdAt, c.at) }
+            case "progress":
+                for log in (try? ctx.fetch(FetchDescriptor<ReviewLog>())) ?? [] where notAfter(log.date, c.at) { ctx.delete(log) }
+                for w in words.values { if let d = w.lastReviewed, notAfter(d, c.at) { w.resetProgress() } }
+            default:
+                guard let w = c.term.flatMap({ words[$0] }), notAfter(w.addedAt, c.at) else { continue }
+                if c.kind == "fav" { w.favorite = false }
+                if c.kind == "my" { w.inMyWords = false }
+                if c.kind == "in" { w.lists.removeAll { $0.name == c.list } }
+            }
+        }
+        try? ctx.save()
+    }
+
+    /// Call on sign-in. Records of another account (or made before ever signing in) are dropped;
+    /// true when they belonged to another account.
+    @discardableResult
+    static func attach(_ owner: String) -> Bool {
+        let old = defaults.string(forKey: ownerKey)
+        guard old != owner else { return false }
+        clear()
+        defaults.set(owner, forKey: ownerKey)
+        return old != nil
+    }
+
+    /// After a successful sync: the records belong to this account.
+    static func claim(_ owner: String) { defaults.set(owner, forKey: ownerKey) }
+
+    static func clear() {
+        for k in [removedKey, changesKey, ownerKey] { defaults.removeObject(forKey: k) }
     }
 }
 

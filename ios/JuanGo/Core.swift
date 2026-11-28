@@ -47,6 +47,8 @@ import UserNotifications
     var isNew: Bool { srsLevel == 0 }
     var isDue: Bool { !isNew && (dueDate ?? .distantPast) <= .now }
     var isMastered: Bool { srsLevel >= 5 }
+
+    func resetProgress() { srsLevel = 0; dueDate = nil; lastReviewed = nil; reviewCount = 0 }
 }
 
 @Model final class WordList {
@@ -479,6 +481,16 @@ struct ExamPlan {
     }
 }
 
+/// Whether the system is blocking our notifications, so the settings pages can say so.
+@Observable final class NotificationAccess {
+    static let shared = NotificationAccess()
+    private(set) var denied = false
+
+    func refresh() async {
+        denied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+    }
+}
+
 enum Reminders {
     /// One notification for each of the next two weeks instead of a single repeating one, so today's can be
     /// left out once the day's practice is done: a reminder after you've already studied is just noise.
@@ -491,6 +503,7 @@ enum Reminders {
         let minutes = s.reminderMinutes
         Task {
             let ok = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+            await NotificationAccess.shared.refresh()
             guard ok else { return }
             let cal = Calendar.current, today = cal.startOfDay(for: .now)
             for d in 0..<14 {
@@ -740,7 +753,7 @@ enum Library {
 
     /// Saves a word. Returns nil when the free 1,000-word limit stops it (the limit's alert then shows,
     /// unless `QuotaGate.shared.quiet`); words from `fromExam` don't count and always go in.
-    @discardableResult
+    @MainActor @discardableResult
     static func add(_ entry: DictEntry, meanings: [String]? = nil, to list: WordList? = nil, myWords: Bool = true,
                     fromExam: Bool = false, in ctx: ModelContext) -> Word? {
         let entry = ExampleStore.shared.filled(entry)
@@ -754,22 +767,93 @@ enum Library {
         if let existing {
             w = existing
             if let meanings, !meanings.isEmpty { w.meanings = meanings }
-            if myWords { w.inMyWords = true }
+            if myWords { file(w, in: nil) }
+            if let list { file(w, in: list) }
         } else {
             w = Word(entry: entry, meanings: meanings)
             w.inMyWords = myWords
             w.fromExam = fromExam
             ctx.insert(w)
-        }
-        if let list, !w.lists.contains(where: { $0.persistentModelID == list.persistentModelID }) {
-            w.lists.append(list)
+            if let list { w.lists.append(list) }
         }
         try? ctx.save()
         return w
     }
 
-    static func remove(_ w: Word, in ctx: ModelContext) {
-        ctx.delete(w)
+    // Everything that adds to or takes from the saved words goes through here, so a sync can do the same on the
+    // other devices (`SyncRecords`).
+
+    /// Puts a word on a list; nil is 我的單字. The caller saves.
+    @MainActor static func file(_ w: Word, in list: WordList?) {
+        if let list {
+            guard !w.lists.contains(where: { $0.persistentModelID == list.persistentModelID }) else { return }
+            w.lists.append(list)
+            SyncRecords.mark("in", on: true, term: w.term, list: list.name)
+        } else if !w.inMyWords {
+            w.inMyWords = true
+            SyncRecords.mark("my", on: true, term: w.term)
+        }
+    }
+
+    /// Takes a word off a list; nil is 我的單字. The caller saves.
+    @MainActor static func unfile(_ w: Word, from list: WordList?) {
+        if let list {
+            guard w.lists.contains(where: { $0.persistentModelID == list.persistentModelID }) else { return }
+            w.lists.removeAll { $0.persistentModelID == list.persistentModelID }
+            SyncRecords.mark("in", on: false, term: w.term, list: list.name, after: w.addedAt)
+        } else if w.inMyWords {
+            w.inMyWords = false
+            SyncRecords.mark("my", on: false, term: w.term, after: w.addedAt)
+        }
+    }
+
+    @MainActor static func setFavorite(_ w: Word, _ value: Bool, in ctx: ModelContext) {
+        guard w.favorite != value else { return }
+        w.favorite = value
+        SyncRecords.mark("fav", on: value, term: w.term, after: w.addedAt)
+        try? ctx.save()
+    }
+
+    @MainActor static func remove(_ w: Word, in ctx: ModelContext) { remove([w], in: ctx) }
+
+    @MainActor static func remove(_ words: [Word], in ctx: ModelContext) {
+        SyncRecords.deleted(words)
+        words.forEach(ctx.delete)
+        try? ctx.save()
+    }
+
+    /// Deletes lists; their words stay saved.
+    @MainActor static func remove(_ lists: [WordList], in ctx: ModelContext) {
+        for l in lists {
+            SyncRecords.mark("list", on: false, list: l.name, after: l.createdAt)
+            ctx.delete(l)
+        }
+        try? ctx.save()
+    }
+
+    @MainActor static func resetProgress(in ctx: ModelContext) {
+        for w in (try? ctx.fetch(FetchDescriptor<Word>())) ?? [] { w.resetProgress() }
+        try? ctx.delete(model: ReviewLog.self)
+        try? ctx.save()
+        SyncRecords.mark("progress", on: false)
+    }
+
+    /// 清除所有單字與紀錄: after a sync the cloud and the other devices lose them too.
+    @MainActor static func wipe(in ctx: ModelContext) {
+        SyncRecords.deleted((try? ctx.fetch(FetchDescriptor<Word>())) ?? [])
+        for l in (try? ctx.fetch(FetchDescriptor<WordList>())) ?? [] {
+            SyncRecords.mark("list", on: false, list: l.name, after: l.createdAt)
+        }
+        SyncRecords.mark("progress", on: false)
+        deleteEverything(in: ctx)
+    }
+
+    /// Removes every word, list and record without noting it (signing out).
+    @MainActor static func deleteEverything(in ctx: ModelContext) {
+        try? ctx.delete(model: ReviewLog.self)
+        // one at a time: a batch delete of words or lists fails as soon as any word is on a list
+        for w in (try? ctx.fetch(FetchDescriptor<Word>())) ?? [] { ctx.delete(w) }
+        for l in (try? ctx.fetch(FetchDescriptor<WordList>())) ?? [] { ctx.delete(l) }
         try? ctx.save()
     }
 }

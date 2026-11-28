@@ -4,7 +4,7 @@ import Security
 import UIKit
 
 /// JuanGo's Supabase project. The publishable key is meant to ship inside apps: what it can reach is limited by
-/// the row-level security in supabase/schema.sql (each account sees only its own backup; shared lists only by code).
+/// the row-level security in supabase/01_基礎資料表.sql (each account sees only its own backup; shared lists only by code).
 enum CloudConfig {
     static let url = URL(string: "https://zqvxfundqjegjveifqus.supabase.co")!
     static let key = "sb_publishable_gUOXTGlBLJQPrfEE1edEag_NAo5mI68"
@@ -56,7 +56,7 @@ final class Cloud {
     }
 
     private(set) var session: Session?
-    /// What supabase/account.sql `my_account()` says about the signed-in account; nil until it answers.
+    /// What supabase/02_帳號資訊.sql `my_account()` says about the signed-in account; nil until it answers.
     struct Account: Decodable {
         /// 10-character user ID (the battle friend code)
         var id: String
@@ -71,6 +71,11 @@ final class Cloud {
     private(set) var account: Account?
     private(set) var syncing = false
     private(set) var lastSync: Date?
+    /// `updated_at` of the cloud backup this phone wrote last, in this sign-in. The background push only replaces
+    /// that very backup, so it can't overwrite one that was never merged here or that another device wrote since.
+    private var cloudStamp: String?
+    private var syncTask: Task<String, Error>?
+    private var signingOut = false
     private var refreshing: Task<String, Error>?
     /// set when a sign-in link comes back, so the UI can show what happened
     var notice: String?
@@ -80,6 +85,7 @@ final class Cloud {
     private init() {
         session = Keychain.read("session").flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
         lastSync = UserDefaults.standard.object(forKey: "cloud.lastSync") as? Date
+        cloudStamp = UserDefaults.standard.string(forKey: "cloud.stamp")
     }
 
     // MARK: Sign in
@@ -148,15 +154,17 @@ final class Cloud {
     /// Uploads everything first, then removes this account's words, lists, records and settings from the phone,
     /// so the next person who signs in starts clean. Throws (and stays signed in) when the upload fails.
     func signOut(_ ctx: ModelContext) async throws {
+        // nothing else syncs from here on: one that ran after the wipe would put the words back
+        signingOut = true
+        defer { signingOut = false }
         if signedIn {
-            do { try await sync(ctx) }
+            // a sync already running may have read the phone before the latest changes: let it finish, then sync again
+            if let syncTask { _ = try? await syncTask.value }
+            do { _ = try await runSync(ctx) }
             catch { throw Failure(message: "沒有登出：資料還沒傳到雲端（\(error.localizedDescription)）。連上網路再試一次。") }
         }
-        try? ctx.delete(model: ReviewLog.self)
-        try? ctx.delete(model: Word.self)
-        try? ctx.delete(model: WordList.self)
-        try? ctx.save()
-        Removed.clear()
+        Library.deleteEverything(in: ctx)
+        SyncRecords.clear()
         AppSettings.shared.resetAccount()
         endSession()
     }
@@ -172,8 +180,8 @@ final class Cloud {
         store(nil)
         account = nil
         DevLog.on = DevFlags.gosPro
-        lastSync = nil
-        UserDefaults.standard.removeObject(forKey: "cloud.lastSync")
+        forgetSync()
+        QuotaGrace.shared.reset()
     }
 
     /// Deletes the account and everything stored for it in the cloud; this device's words stay.
@@ -182,13 +190,37 @@ final class Cloud {
         store(nil)
         account = nil
         DevLog.on = DevFlags.gosPro
+        forgetSync()
+        SyncRecords.clear()
+    }
+
+    private func forgetSync() {
         lastSync = nil
+        cloudStamp = nil
         UserDefaults.standard.removeObject(forKey: "cloud.lastSync")
+        UserDefaults.standard.removeObject(forKey: "cloud.stamp")
+    }
+
+    private func markSynced(_ stamp: String) {
+        lastSync = .now
+        cloudStamp = stamp
+        UserDefaults.standard.set(lastSync, forKey: "cloud.lastSync")
+        UserDefaults.standard.set(stamp, forKey: "cloud.stamp")
     }
 
     private func store(_ s: Session?) {
         if (s == nil) != (session == nil) { DevLog.add("cloud", s == nil ? "signed out" : "signed in") }
         let signingIn = session == nil && s != nil
+        // a new sign-in (not a token refresh), even after an expired one, must sync before the background push
+        if let s, s.userID != session?.userID {
+            let switched = session != nil
+            if SyncRecords.attach(s.userID) || switched {
+                lastSync = nil
+                UserDefaults.standard.removeObject(forKey: "cloud.lastSync")
+            }
+            cloudStamp = nil
+            UserDefaults.standard.removeObject(forKey: "cloud.stamp")
+        }
         session = s
         if signingIn { Task { await loadAccount() } }
         if let s, let d = try? JSONEncoder().encode(s) { Keychain.write("session", d) } else { Keychain.delete("session") }
@@ -249,41 +281,79 @@ final class Cloud {
 
     // MARK: Backup sync
 
-    /// Pulls the cloud backup into this device (merge, nothing deleted), then pushes the merged result back.
+    /// Pulls the cloud backup into this device (merge; only what was deleted somewhere is deleted), then pushes
+    /// the merged result back. Asking while one is running waits for that one.
     @discardableResult
     func sync(_ ctx: ModelContext) async throws -> String {
-        guard signedIn, !syncing else { return "" }
+        guard signedIn, !signingOut else { return "" }
+        return try await runSync(ctx)
+    }
+
+    private func runSync(_ ctx: ModelContext) async throws -> String {
+        if let syncTask { return try await syncTask.value }
         syncing = true
-        defer { syncing = false }
+        let task = Task {
+            defer { syncTask = nil; syncing = false }
+            return try await mergeAndUpload(ctx)
+        }
+        syncTask = task
+        return try await task.value
+    }
+
+    private func mergeAndUpload(_ ctx: ModelContext) async throws -> String {
+        guard let owner = session?.userID else { throw Failure(message: "請先登入") }
         var result = "已上傳"
         if let remote = try await download() {
+            // signed out or switched accounts while waiting: this backup no longer belongs on the phone
+            try stillSignedIn(owner)
             // the first sync after signing in takes the account's settings; later ones keep this phone's
-            let r = Backup.restore(remote, into: ctx, settings: lastSync == nil)
+            let r = Backup.restore(remote, into: ctx, settings: lastSync == nil, sync: true)
             result = "已同步（\(r)）"
         }
-        try await upload(Backup.full(ctx))
+        try stillSignedIn(owner)
+        let stamp = Self.stamp()
+        try await upload(Backup.full(ctx), owner: owner, stamp: stamp)
+        try stillSignedIn(owner)
         if account == nil { Task { await loadAccount() } }
-        lastSync = .now
-        UserDefaults.standard.set(lastSync, forKey: "cloud.lastSync")
+        SyncRecords.claim(owner)
+        markSynced(stamp)
         return result
     }
 
-    /// Quiet push when the app goes to the background. An expired token waits for the next launch,
-    /// because iOS may suspend the app before the refreshed token comes back.
+    private func stillSignedIn(_ owner: String) throws {
+        guard session?.userID == owner else { throw Failure(message: "登入狀態變了，這次沒有同步") }
+    }
+
+    /// Quiet push when the app goes to the background. It replaces only the backup this phone wrote last: before the
+    /// first successful sync, or after another device uploaded, it does nothing and the next sync merges instead.
+    /// An expired token also waits for the next launch, because iOS may suspend the app before the new one arrives.
     func backgroundPush(_ ctx: ModelContext) {
-        guard let s = session, s.expiresAt > .now, !syncing else { return }
+        guard let s = session, s.expiresAt > .now, !syncing, !signingOut, let seen = cloudStamp else { return }
         let file = Backup.full(ctx)
         Task {
-            try? await upload(file)
-            lastSync = .now
-            UserDefaults.standard.set(lastSync, forKey: "cloud.lastSync")
+            var c = URLComponents(url: rest("user_backups"), resolvingAgainstBaseURL: false)!
+            c.queryItems = [URLQueryItem(name: "user_id", value: "eq.\(s.userID)"),
+                            URLQueryItem(name: "updated_at", value: "eq.\(seen)"),
+                            URLQueryItem(name: "select", value: "user_id")]
+            let stamp = Self.stamp()
+            guard let data = try? Self.json(file),
+                  let d = try? await send(c.url!, method: "PATCH", json: ["data": data, "updated_at": stamp],
+                                          prefer: "return=representation"),
+                  let rows = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]], !rows.isEmpty,
+                  session?.userID == s.userID, cloudStamp == seen else { return }
+            markSynced(stamp)
         }
     }
 
-    private func upload(_ f: BackupFile) async throws {
-        guard let s = session else { return }
+    private static func stamp() -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: .now)
+    }
+
+    private func upload(_ f: BackupFile, owner: String, stamp: String) async throws {
         _ = try await send(rest("user_backups"), method: "POST",
-                           json: ["user_id": s.userID, "data": try Self.json(f), "updated_at": ISO8601DateFormatter().string(from: .now)],
+                           json: ["user_id": owner, "data": try Self.json(f), "updated_at": stamp],
                            prefer: "resolution=merge-duplicates,return=minimal")
     }
 
@@ -355,9 +425,23 @@ final class Cloud {
         return c.count == 8 ? "\(c.prefix(4))-\(c.suffix(4))" : c
     }
 
+    // MARK: Word limit
+
+    /// supabase/24_單字上限提醒.sql: tells the server how many counted words this account has while over the limit
+    /// (for the reminder emails) and returns when it went over, the same on every device. nil when the server
+    /// has nothing to say: not over, Pro, offline, or not set up yet.
+    func reportQuota(used: Int, since: Date?) async -> Date? {
+        var args: [String: Any] = ["p_used": used]
+        if let since { args["p_since"] = ISO8601DateFormatter().string(from: since) }
+        guard let d = try? await rpc("quota_report", args, timeout: 10),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let seconds = o["over_since"] as? Double else { return nil }
+        return Date(timeIntervalSince1970: seconds)
+    }
+
     // MARK: Battles
 
-    /// Calls one of the battle_* functions in supabase/battle.sql.
+    /// Calls one of the battle_* functions in supabase/05_對戰基礎.sql.
     func rpc(_ name: String, _ args: [String: Any] = [:], timeout: TimeInterval = 30) async throws -> Data {
         do {
             return try await send(rest("rpc/" + name), method: "POST", json: args, timeout: timeout)

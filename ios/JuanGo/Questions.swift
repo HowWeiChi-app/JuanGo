@@ -42,7 +42,7 @@ struct FlashcardQuestion: View {
             HStack(spacing: 20) {
                 Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }.disabled(!canUndo)
                 Spacer()
-                Button { word.favorite.toggle(); try? ctx.save() } label: { LIcon(word.favorite ? "heart.fill" : "heart") }
+                Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: { LIcon(word.favorite ? "heart.fill" : "heart") }
                     .foregroundStyle(word.favorite ? AnyShapeStyle(Color.themeAccent) : AnyShapeStyle(.secondary))
                     .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
                 // no speaker here: the one beside the phonetics on the card already says the word
@@ -222,7 +222,7 @@ struct ChoiceQuestion: View {
             HStack(spacing: 18) {
                 Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }
                     .disabled(!canUndo)
-                Button { word.favorite.toggle(); try? ctx.save() } label: {
+                Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: {
                     LIcon(word.favorite ? "heart.fill" : "heart")
                 }
                 .foregroundStyle(word.favorite ? AnyShapeStyle(Color.themeAccent) : AnyShapeStyle(.secondary))
@@ -452,7 +452,7 @@ struct SpellingQuestion: View {
             HStack(spacing: 18) {
                 Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }
                     .disabled(!canUndo)
-                Button { word.favorite.toggle(); try? ctx.save() } label: {
+                Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: {
                     LIcon(word.favorite ? "heart.fill" : "heart")
                 }
                 .foregroundStyle(word.favorite ? AnyShapeStyle(Color.themeAccent) : AnyShapeStyle(.secondary))

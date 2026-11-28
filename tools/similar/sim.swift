@@ -6,7 +6,7 @@
 //
 //   swift tools/similar/sim.swift ios/JuanGo/words.json > /tmp/sim.json
 //
-// Prints {"word": ["a", "b", "c"], ...}; tools/similar/merge.py writes it into words.json as "sim".
+// Prints {"word": ["a", "b", "c"], ...}; tools/similar/合併相似字.py writes it into words.json as "sim".
 import Foundation
 import NaturalLanguage
 

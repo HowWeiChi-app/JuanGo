@@ -1,5 +1,5 @@
-# 編譯 Android App（Flutter）：app/ 有變動就會執行，確認測試和編譯都通過。
-# 發版用 tools/build_release.sh，見 README。
+# 編譯 Android App（Flutter）：android/ 有變動就會執行，確認測試和編譯都通過。
+# 發版用 tools/發版.sh，見 README。
 
 name: 編譯 Android App
 
@@ -7,7 +7,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "app/**"
+      - "android/**"
       - "ios/JuanGo/words.json"
       - "ios/JuanGo/exams.json"
       - ".github/workflows/build-app.yml"
@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: app
+        working-directory: android
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +35,7 @@ jobs:
           cache: true
 
       - name: 產生 Android 專案檔
-        run: bash tool/prepare_android.sh
+        run: bash tool/產生Android專案.sh
 
       - name: 確認網路權限有加上
         run: grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml
@@ -50,11 +50,11 @@ jobs:
         run: flutter test
 
       - name: 編譯 APK
-        run: flutter build apk --release
+        run: flutter build apk --release --target-platform android-arm64
 
       - name: 上傳 APK
         uses: actions/upload-artifact@v4
         with:
           name: juango-apk
-          path: app/build/app/outputs/flutter-apk/app-release.apk
+          path: android/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30

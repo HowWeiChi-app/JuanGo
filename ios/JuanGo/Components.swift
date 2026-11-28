@@ -253,7 +253,7 @@ struct WordConfirmSheet: View {
     }
 
     private func removeFromMyWords(_ w: Word) {
-        if w.lists.isEmpty && !w.favorite { Library.remove(w, in: ctx); saved = nil } else { w.inMyWords = false; try? ctx.save() }
+        if w.lists.isEmpty && !w.favorite { Library.remove(w, in: ctx); saved = nil } else { Library.unfile(w, from: nil); try? ctx.save() }
     }
 }
 
@@ -267,6 +267,7 @@ struct AddToListSheet: View {
     @State private var newName = ""
     @State private var creating = false
     @State private var search = ""
+    private var shown: [WordList] { lists.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) } }
 
     var body: some View {
         NavigationStack {
@@ -278,12 +279,12 @@ struct AddToListSheet: View {
                 }
                 Section {
                     Button { onPick(nil); dismiss() } label: { Label("我的單字", pulso: "folder.fill") }
-                    ForEach(lists.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { l in
+                    ForEach(shown) { l in
                         Button { onPick(l); dismiss() } label: {
                             LabeledContent { Text("\(l.words.count)") } label: { Label(l.name, pulso: "folder") }
                         }
                     }
-                    .onDelete { idx in idx.map { lists[$0] }.forEach(ctx.delete); try? ctx.save() }
+                    .onDelete { idx in let rows = shown; Library.remove(idx.map { rows[$0] }, in: ctx) }
                 }
             }.listRowBackground(Color.cardFill) }.themedBackground()
             .foregroundStyle(.primary)

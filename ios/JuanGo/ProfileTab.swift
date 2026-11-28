@@ -154,6 +154,10 @@ struct SettingsView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @Query private var words: [Word]
+    @Query(sort: \ReviewLog.date) private var logs: [ReviewLog]
+    @State private var confirmReplay = false
     @State private var confirmReset = false
     @State private var confirmWipe = false
     @State private var pickBackup = false
@@ -164,74 +168,35 @@ struct SettingsView: View {
         @Bindable var settings = settings
         NavigationStack {
             Form { Group {
-                Section {
+                Section("帳號") {
+                    NavigationLink { AccountView() } label: {
+                        row("person.crop.circle.fill", "帳號",
+                            Cloud.shared.session.map { "已登入 \($0.email)" } ?? "登入後可雲端備份和單字對戰")
+                    }
                     NavigationLink { ProSettingsView() } label: {
                         row("sparkles", "捲字 Pro", ProStore.shared.plan.map { $0.name + (ProStore.shared.devUnlocked ? "・開發版" : "") } ?? "免費版")
                     }
+                    if Cloud.shared.signedIn {
+                        NavigationLink { BattleSettingsView() } label: {
+                            row("hand.raised.fill", "排行榜與封鎖", "不顯示在排行榜、已封鎖的玩家")
+                        }
+                    }
                 }
                 Section("學習") {
-                    NavigationLink {
-                        Form { Group {
-                            Section {
-                                Toggle("考前倒數", isOn: $settings.examOn)
-                                if settings.examOn {
-                                    Picker("考試", selection: $settings.examName) {
-                                        ForEach(ExamPlan.names, id: \.self) { Text($0).tag($0) }
-                                    }
-                                    DatePicker("考試日期", selection: $settings.examDate,
-                                               in: Calendar.current.startOfDay(for: .now)..., displayedComponents: .date)
-                                    Picker("要學完", selection: $settings.examTop) {
-                                        Text("大考第 1–2 級").tag(2)
-                                        Text("大考第 1–4 級").tag(4)
-                                        Text("大考第 1–6 級").tag(6)
-                                    }
-                                }
-                            } header: {
-                                Text("考前倒數")
-                            } footer: {
-                                Text("依考試日期和還沒學過的字，自動算出每天要學幾個新字；字不夠時會從大考詞彙補進「我的單字」。考前兩週只複習。")
-                            }
-                            Section("每日新字") {
-                                Stepper("\(settings.dailyGoal) 個 / 天", value: $settings.dailyGoal, in: 1...100)
-                                    .disabled(settings.examOn)
-                            }
-                            Section("單字程度") {
-                                Picker("程度", selection: $settings.level) {
-                                    ForEach(examLevels, id: \.self) { Text("\(levelLabel($0))・\(LevelTest.blurb($0))").tag($0) }
-                                }.pickerStyle(.inline).labelsHidden()
-                            }
-                        }.listRowBackground(Color.cardFill) }.themedBackground().navigationTitle("每日計畫")
-                    } label: { row("smallcircle.filled.circle", "每日計畫", "每日新字與單字程度") }
-                    NavigationLink {
-                        Form { Group {
-                            Toggle("顯示例句翻譯", isOn: $settings.showTranslation)
-                            Toggle("自動唸單字", isOn: $settings.autoSpeak)
-                            Toggle("震動回饋", isOn: $settings.haptics)
-                            VStack(alignment: .leading) {
-                                Text("發音速度")
-                                Slider(value: $settings.speechRate, in: 0.3...0.6) { Text("速度") } minimumValueLabel: { LIcon("tortoise") } maximumValueLabel: { LIcon("hare") }
-                            }
-                            Button("試聽") { Speech.say("resilient") }
-                            Button("重新顯示學習規則與探索教學") { settings.studyRulesSeen = false; settings.exploreTipsDone = false }
-                        }.listRowBackground(Color.cardFill) }.themedBackground().navigationTitle("答題與發音")
-                    } label: { row("graduationcap.fill", "答題與發音", "例句翻譯、發音與震動") }
-                    NavigationLink {
-                        Form { Group {
-                            Toggle("每日提醒", isOn: $settings.reminderOn)
-                            if settings.reminderOn {
-                                DatePicker("提醒時間", selection: $settings.reminderDate, displayedComponents: .hourAndMinute)
-                            }
-                        }.listRowBackground(Color.cardFill) }.themedBackground().navigationTitle("每日提醒")
-                    } label: { row("bell.fill", "每日提醒", settings.reminderOn ? "每天 \(settings.reminderText)" : "關閉") }
+                    NavigationLink { DailyPlanSettings() } label: {
+                        row("smallcircle.filled.circle", "每日計畫", planSummary)
+                    }
+                    NavigationLink { ReminderSettings() } label: {
+                        row("bell.fill", "每日提醒", reminderSummary)
+                    }
                 }
                 Section("單字") {
-                    NavigationLink {
-                        Form { Group {
-                            Toggle("清單顯示中文意思", isOn: $settings.listShowMeaning)
-                            Toggle("單字卡顯示音標", isOn: $settings.exploreShowIPA)
-                            Toggle("查看單字時自動發音", isOn: $settings.detailAutoSpeak)
-                        }.listRowBackground(Color.cardFill) }.themedBackground().navigationTitle("單字顯示")
-                    } label: { row("text.book.closed.fill", "單字顯示", "中文意思、音標與自動發音") }
+                    NavigationLink { SoundSettings() } label: {
+                        row("speaker.wave.2.fill", "發音與震動", "自動唸\(settings.autoSpeak ? "開" : "關")・震動\(settings.haptics ? "開" : "關")")
+                    }
+                    NavigationLink { DisplaySettings() } label: {
+                        row("text.book.closed.fill", "顯示內容", displaySummary)
+                    }
                     NavigationLink { AITranslationSettings() } label: {
                         row("sparkles", "AI 翻譯", WordTranslator.shared.providerName)
                     }
@@ -253,19 +218,6 @@ struct SettingsView: View {
                         Text("選單和提示視窗是系統字體。")
                     }
                 }
-                Section("帳號") {
-                    NavigationLink { AccountView() } label: {
-                        row("person.crop.circle.fill", "帳號登入",
-                            Cloud.shared.session.map { "已登入 \($0.email)" } ?? "登入後可雲端備份和單字對戰")
-                    }
-                }
-                if Cloud.shared.signedIn {
-                    Section("單字對戰") {
-                        NavigationLink { BattleSettingsView() } label: {
-                            row("hand.raised.fill", "排行榜與封鎖", "不顯示在排行榜、已封鎖的玩家")
-                        }
-                    }
-                }
                 Section {
                     Button("匯出備份") {
                         do { presentShareSheet(try Backup.write(Backup.full(ctx))) }
@@ -275,18 +227,24 @@ struct SettingsView: View {
                 } header: { Text("備份") } footer: {
                     Text("匯出的檔案包含單字、進度、清單和設定（不含 API key）。")
                 }
-                Section("資料") {
-                    Button("重設所有學習進度") { confirmReset = true }
-                    Button("清除所有單字與紀錄", role: .destructive) { confirmWipe = true }
-                    Button("重新進行新手導覽") { settings.onboarded = false; dismiss() }
+                Section {
+                    Button("重看新手導覽") { confirmReplay = true }
+                    Button("重看學習教學") {
+                        settings.studyRulesSeen = false; settings.exploreTipsDone = false
+                        message = "下次開始練習、回到探索時會再顯示教學。"
+                    }
+                    LabeledContent("字典", value: "\(Dictionary_.all.count) 個內建單字")
+                    LabeledContent("版本", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")(\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
+                    NavigationLink("關於與授權") { AboutView() }
+                } header: { Text("說明") } footer: {
+                    Text("大考詞彙和學測考古題永遠免費。資料來源、授權和隱私說明請見「關於與授權」。")
                 }
                 UpdateSection()
                 Section {
-                    LabeledContent("字典", value: "\(Dictionary_.all.count) 個內建單字")
-                    LabeledContent("版本", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                    NavigationLink("關於與授權") { AboutView() }
-                } footer: {
-                    Text("大考詞彙和學測考古題永遠免費。資料來源、授權和隱私說明請見「關於與授權」。")
+                    Button("重設所有學習進度", role: .destructive) { confirmReset = true }
+                    Button("清除所有單字與紀錄", role: .destructive) { confirmWipe = true }
+                } header: { Text("重設與清除") } footer: {
+                    Text("重設會留下單字，只把熟練度和學習紀錄歸零。清除會把單字、清單和紀錄全部刪掉。")
                 }
             }.listRowBackground(Color.cardFill) }.themedBackground()
             .navigationTitle("設定")
@@ -309,15 +267,47 @@ struct SettingsView: View {
             .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("好") { message = nil }
             }
+            .alert("重看新手導覽？", isPresented: $confirmReplay) {
+                Button("開始") { settings.onboarded = false; dismiss() }
+                Button("取消", role: .cancel) {}
+            } message: { Text("會離開設定，從頭走一次導覽，走完才回到 App。單字和學習紀錄都會保留。") }
             .alert("重設所有學習進度？", isPresented: $confirmReset) {
                 Button("重設", role: .destructive) { resetProgress() }
                 Button("取消", role: .cancel) {}
-            } message: { Text("單字會保留，但熟練度和學習紀錄會歸零。") }
+            } message: { Text("單字和清單會保留；熟練度、複習排程、學習紀錄和連續天數會歸零。有登入的話，同步後其他裝置也會歸零。這個動作無法復原。") }
             .alert("清除所有單字與紀錄？", isPresented: $confirmWipe) {
                 Button("全部清除", role: .destructive) { wipe() }
                 Button("取消", role: .cancel) {}
-            } message: { Text("這個動作無法復原。") }
+            } message: { Text("會刪除所有的單字、清單和學習紀錄，設定會保留。有登入的話，同步後雲端和其他裝置上的也會刪掉。這個動作無法復原，需要的話先匯出備份。") }
         }
+        // 打開設定、或從系統設定回來時，看一下通知有沒有被關掉
+        .task { await NotificationAccess.shared.refresh() }
+        .onChange(of: phase) { _, p in
+            guard p == .active else { return }
+            Task {
+                let was = NotificationAccess.shared.denied
+                await NotificationAccess.shared.refresh()
+                if was, !NotificationAccess.shared.denied { Reminders.sync(settings) }
+            }
+        }
+    }
+
+    private var planSummary: String {
+        if let p = ExamPlan(settings: settings, words: words, newToday: Stats(logs: logs, words: words).newToday) {
+            return "\(p.name)倒數・今天 \(p.perDay) 個新字"
+        }
+        return "每天 \(settings.dailyGoal) 個・\(levelLabel(settings.level))"
+    }
+
+    private var reminderSummary: String {
+        guard settings.reminderOn else { return "關閉" }
+        return NotificationAccess.shared.denied ? "通知未開啟" : "每天 \(settings.reminderText)"
+    }
+
+    private var displaySummary: String {
+        let on = [(settings.showTranslation, "例句翻譯"), (settings.listShowMeaning, "中文意思"), (settings.exploreShowIPA, "音標")]
+            .filter(\.0).map(\.1)
+        return on.isEmpty ? "全部隱藏" : "顯示" + on.joined(separator: "、")
     }
 
     private func row(_ icon: String, _ title: String, _ sub: String) -> some View {
@@ -330,17 +320,132 @@ struct SettingsView: View {
         .padding(.vertical, 4)
     }
 
-    private func resetProgress() {
-        for w in (try? ctx.fetch(FetchDescriptor<Word>())) ?? [] { w.srsLevel = 0; w.dueDate = nil; w.lastReviewed = nil; w.reviewCount = 0 }
-        try? ctx.delete(model: ReviewLog.self)
-        try? ctx.save()
+    private func resetProgress() { Library.resetProgress(in: ctx) }
+
+    private func wipe() { Library.wipe(in: ctx) }
+}
+
+/// 設定 › 每日計畫: the exam countdown, new words a day and the word level.
+struct DailyPlanSettings: View {
+    @Environment(AppSettings.self) private var settings
+    @Query private var words: [Word]
+    @Query(sort: \ReviewLog.date) private var logs: [ReviewLog]
+
+    var body: some View {
+        @Bindable var settings = settings
+        // with the countdown on, it decides the number of new words, so that is the number to show
+        let plan = ExamPlan(settings: settings, words: words, newToday: Stats(logs: logs, words: words).newToday)
+        Form { Group {
+            Section {
+                Toggle("考前倒數", isOn: $settings.examOn)
+                if settings.examOn {
+                    Picker("考試", selection: $settings.examName) {
+                        ForEach(ExamPlan.names, id: \.self) { Text($0).tag($0) }
+                    }
+                    DatePicker("考試日期", selection: $settings.examDate,
+                               in: Calendar.current.startOfDay(for: .now)..., displayedComponents: .date)
+                    Picker("要學完", selection: $settings.examTop) {
+                        Text("大考第 1–2 級").tag(2)
+                        Text("大考第 1–4 級").tag(4)
+                        Text("大考第 1–6 級").tag(6)
+                    }
+                }
+            } header: {
+                Text("考前倒數")
+            } footer: {
+                Text("依考試日期和還沒學過的字，自動算出每天要學幾個新字；字不夠時會從大考詞彙補進「我的單字」。考前兩週只複習。")
+            }
+            Section {
+                if let plan {
+                    Text("\(plan.perDay) 個 / 天")
+                } else {
+                    Stepper("\(settings.dailyGoal) 個 / 天", value: $settings.dailyGoal, in: 1...100)
+                }
+            } header: {
+                Text("每日新字")
+            } footer: {
+                if let plan { Text(note(plan)) }
+                else if settings.examOn { Text("考試日期已過，改用這裡設定的數字。") }
+            }
+            Section("單字程度") {
+                Picker("程度", selection: $settings.level) {
+                    ForEach(examLevels, id: \.self) { Text("\(levelLabel($0))・\(LevelTest.blurb($0))").tag($0) }
+                }.pickerStyle(.inline).labelsHidden()
+            }
+        }.listRowBackground(Color.cardFill) }.themedBackground()
+        .navigationTitle("每日計畫")
     }
 
-    private func wipe() {
-        try? ctx.delete(model: ReviewLog.self)
-        try? ctx.delete(model: Word.self)
-        try? ctx.delete(model: WordList.self)
-        try? ctx.save()
+    private func note(_ plan: ExamPlan) -> String {
+        let why = plan.reviewOnly ? "考前兩週只複習，不加新字。"
+            : plan.perDay == 0 ? "目標單字都學過了，不加新字。"
+            : plan.capped ? "照這個日期每天要超過 100 個才學得完，先用上限 100 個。" : ""
+        return why + "由考前倒數自動決定，關掉倒數才能自己調整。"
+    }
+}
+
+/// 設定 › 每日提醒
+struct ReminderSettings: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        @Bindable var settings = settings
+        let blocked = settings.reminderOn && NotificationAccess.shared.denied
+        Form { Group {
+            Section {
+                Toggle("每日提醒", isOn: $settings.reminderOn)
+                if settings.reminderOn {
+                    DatePicker("提醒時間", selection: $settings.reminderDate, displayedComponents: .hourAndMinute)
+                }
+                if blocked {
+                    Button("開啟系統設定") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                    }
+                }
+            } footer: {
+                if blocked { Text("系統沒有允許捲字傳通知，提醒開著也收不到。") }
+            }
+        }.listRowBackground(Color.cardFill) }.themedBackground()
+        .navigationTitle("每日提醒")
+    }
+}
+
+/// 設定 › 發音與震動
+struct SoundSettings: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        @Bindable var settings = settings
+        Form { Group {
+            Section("自動發音") {
+                Toggle("練習和探索時自動唸", isOn: $settings.autoSpeak)
+                Toggle("打開單字詳情時自動唸", isOn: $settings.detailAutoSpeak)
+            }
+            Section("發音速度") {
+                Slider(value: $settings.speechRate, in: 0.3...0.6) { Text("速度") } minimumValueLabel: { LIcon("tortoise") } maximumValueLabel: { LIcon("hare") }
+                Button("試聽") { Speech.say("resilient") }
+            }
+            Section {
+                Toggle("震動回饋", isOn: $settings.haptics)
+            }
+        }.listRowBackground(Color.cardFill) }.themedBackground()
+        .navigationTitle("發音與震動")
+    }
+}
+
+/// 設定 › 顯示內容
+struct DisplaySettings: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        @Bindable var settings = settings
+        Form { Group {
+            Toggle("顯示例句翻譯", isOn: $settings.showTranslation)
+            Toggle("清單顯示中文意思", isOn: $settings.listShowMeaning)
+            Toggle("單字卡顯示音標", isOn: $settings.exploreShowIPA)
+        }.listRowBackground(Color.cardFill) }.themedBackground()
+        .navigationTitle("顯示內容")
     }
 }
 
@@ -366,22 +471,24 @@ struct AITranslationSettings: View {
             }
             if settings.aiTranslate {
                 Section {
-                    TextField("API 網址", text: $settings.apiBaseURL)
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("模型", text: $settings.apiModel)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("API key", text: $key)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button(saved ? "更新 key" : "儲存 key") {
-                        APIKey.value = key; saved = !APIKey.value.isEmpty; testResult = nil
-                    }.disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
-                    if saved {
-                        Button(testing ? "測試中…" : "測試翻譯 serendipity") { Task { await test() } }.disabled(testing)
-                        if let testResult { Text(testResult).font(.app(.footnote)).foregroundStyle(.secondary) }
-                        Button("移除 key", role: .destructive) { APIKey.value = ""; key = ""; saved = false; testResult = nil }
+                    DisclosureGroup("進階：自訂 API") {
+                        TextField("API 網址", text: $settings.apiBaseURL)
+                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        TextField("模型", text: $settings.apiModel)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("API key", text: $key)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button(saved ? "更新 key" : "儲存 key") {
+                            APIKey.value = key; saved = !APIKey.value.isEmpty; testResult = nil
+                        }.disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
+                        if saved {
+                            Button(testing ? "測試中…" : "測試翻譯 serendipity") { Task { await test() } }.disabled(testing)
+                            if let testResult { Text(testResult).font(.app(.footnote)).foregroundStyle(.secondary) }
+                            Button("移除 key", role: .destructive) { APIKey.value = ""; key = ""; saved = false; testResult = nil }
+                        }
                     }
-                } header: { Text("自訂 API（選填）") } footer: {
-                    Text("沒填就用裝置端 Apple Intelligence。key 只存在這台裝置。")
+                } footer: {
+                    Text("一般不用填，沒填就用裝置端 Apple Intelligence。key 只存在這台裝置。")
                 }
                 if translator.cache.count > 0 {
                     Section { LabeledContent("已翻譯", value: "\(translator.cache.count) 個字") }
@@ -401,7 +508,7 @@ struct AITranslationSettings: View {
     }
 }
 
-/// 設定 › 帳號登入: sign in with an emailed link; the backup syncs to the cloud, and share codes are listed here.
+/// 設定 › 帳號: sign in with an emailed link; the backup syncs to the cloud, and share codes are listed here.
 struct AccountView: View {
     @Environment(\.modelContext) private var ctx
     @State private var email = ""
@@ -415,13 +522,18 @@ struct AccountView: View {
     @State private var deleting = false
     @State private var confirmSignOut = false
     @State private var signingOut = false
+    @State private var openList: Cloud.SharedList?
     private var cloud: Cloud { .shared }
 
     var body: some View {
         Form { Group {
             if let s = cloud.session {
                 Section {
-                    LabeledContent("帳號", value: s.email)
+                    LabeledContent("Email", value: s.email)
+                    LabeledContent("上次同步", value: cloud.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "還沒同步")
+                    Button(cloud.syncing ? "同步中…" : "立即同步") {
+                        Task { do { message = try await cloud.sync(ctx) } catch { message = error.localizedDescription } }
+                    }.disabled(cloud.syncing)
                     Button {
                         if let id = cloud.account?.id { UIPasteboard.general.string = id; message = "已拷貝使用者 ID" }
                     } label: {
@@ -429,33 +541,30 @@ struct AccountView: View {
                             Text(cloud.account?.id ?? "讀取中…").font(.app(.body).monospaced())
                         }
                     }.tint(.primary)
-                    LabeledContent("上次同步", value: cloud.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "還沒同步")
-                    Button(cloud.syncing ? "同步中…" : "立即同步") {
-                        Task { do { message = try await cloud.sync(ctx) } catch { message = error.localizedDescription } }
-                    }.disabled(cloud.syncing)
                 } footer: {
-                    Text("同一個 Email 的裝置會互相同步，單字、紀錄和設定都存在帳號上。點使用者 ID 可以拷貝，回報問題或加好友時用。")
+                    Text("同一個 Email 的裝置（iPhone 和 Android 都可以）回到 App 時會自動同步，單字和進度會合併。設定也存在帳號上，登入新裝置時一起拿回來。點使用者 ID 可以拷貝，回報問題或加好友時用。")
                 }
                 Section {
                     if lists.allSatisfy({ $0.hoursLeft == 0 }) { Text("目前沒有分享中的清單").foregroundStyle(.secondary) }
                     ForEach(lists.filter { $0.hoursLeft > 0 }) { l in
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(l.name).font(.app(.headline))
-                                Text("\(l.word_count) 個字・剩 \(l.hoursLeft) 小時").font(.app(.footnote)).foregroundStyle(.secondary)
+                        Button { openList = l } label: {
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(l.name).font(.app(.headline))
+                                    Text("\(l.word_count) 個字・剩 \(l.hoursLeft) 小時").font(.app(.footnote)).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(Cloud.pretty(l.code)).font(.body.monospaced())
                             }
-                            Spacer()
-                            Text(Cloud.pretty(l.code)).font(.body.monospaced()).textSelection(.enabled)
                         }
+                        .tint(.primary)
                         .swipeActions {
-                            Button("停止分享", role: .destructive) {
-                                Task { try? await cloud.deleteList(l.code); await loadLists() }
-                            }
+                            Button("停止分享", role: .destructive) { stopSharing(l) }
                         }
                         .contextMenu { Button("拷貝代碼") { UIPasteboard.general.string = Cloud.pretty(l.code) } }
                     }
                 } header: { Text("我分享的清單") } footer: {
-                    Text("代碼 72 小時後失效並從雲端刪除；從清單再分享一次可以延長。左滑停止分享。")
+                    Text("代碼 72 小時後失效並從雲端刪除；從清單再分享一次可以延長。點一下可以拷貝或停止分享。")
                 }
                 Section {
                     Button(signingOut ? "登出中…" : "登出", role: .destructive) { confirmSignOut = true }.disabled(signingOut)
@@ -474,7 +583,7 @@ struct AccountView: View {
                             .disabled(sending || !email.contains("@") || !email.contains("."))
                     }
                 } header: { Text("登入") } footer: {
-                    Text("用 Email 收 6 位數驗證碼登入，資料會同步到雲端，也能參加單字對戰。")
+                    Text("用 Email 收 6 位數驗證碼登入，資料會同步到雲端，也能參加單字對戰。iPhone 和 Android 用同一個帳號。")
                 }
                 if let sentTo {
                     Section {
@@ -489,7 +598,15 @@ struct AccountView: View {
                 }
             }
         }.listRowBackground(Color.cardFill) }.themedBackground()
-        .navigationTitle("帳號登入")
+        .navigationTitle("帳號")
+        .alert(openList?.name ?? "", isPresented: Binding(get: { openList != nil }, set: { if !$0 { openList = nil } }),
+               presenting: openList) { l in
+            Button("拷貝代碼") { UIPasteboard.general.string = Cloud.pretty(l.code) }
+            Button("停止分享", role: .destructive) { stopSharing(l) }
+            Button("好", role: .cancel) {}
+        } message: { l in
+            Text("代碼 \(Cloud.pretty(l.code))・\(l.word_count) 個字・剩 \(l.hoursLeft) 小時")
+        }
         .task { await loadLists(); if cloud.signedIn, cloud.account == nil { await cloud.loadAccount() } }
         .alert("登出？", isPresented: $confirmSignOut) {
             Button("登出", role: .destructive) {
@@ -524,6 +641,13 @@ struct AccountView: View {
     private func loadLists() async {
         guard cloud.signedIn else { return }
         lists = (try? await cloud.myLists()) ?? []
+    }
+
+    private func stopSharing(_ l: Cloud.SharedList) {
+        Task {
+            do { try await cloud.deleteList(l.code) } catch { message = error.localizedDescription }
+            await loadLists()
+        }
     }
 
     private func sendCode() async {

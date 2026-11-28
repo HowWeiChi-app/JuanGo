@@ -1,5 +1,5 @@
 # 編譯 iPhone App（原生 SwiftUI）：ios/ 有變動就會執行，確認程式能編譯成功。
-# 發版用 tools/build_release.sh，見 README。
+# 發版用 tools/發版.sh，見 README。
 
 name: 編譯 iPhone App
 

@@ -3,7 +3,7 @@ import SwiftData
 
 // MARK: - Past papers (大考考古題)
 
-/// One year's 學測英文 multiple-choice part, from exams.json (tools/exams/parse.py): the 大考中心 papers and
+/// One year's 學測英文 multiple-choice part, from exams.json (tools/exams/解析考古題.py): the 大考中心 papers and
 /// their official answers. Questions whose options are pictures, the 混合題 and the written part are left out.
 struct Exam: Decodable, Identifiable, Hashable {
     let year: Int

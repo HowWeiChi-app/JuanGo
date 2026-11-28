@@ -1,0 +1,294 @@
+{
+  "counts": [
+    {
+      "note": "我的單字裡的一般字",
+      "cefr": "托福",
+      "fromExam": false,
+      "inMyWords": true,
+      "favorite": false,
+      "inList": false,
+      "counts": true
+    },
+    {
+      "note": "只在自訂清單",
+      "cefr": "",
+      "fromExam": false,
+      "inMyWords": false,
+      "favorite": false,
+      "inList": true,
+      "counts": true
+    },
+    {
+      "note": "只在喜歡",
+      "cefr": "多益",
+      "fromExam": false,
+      "inMyWords": false,
+      "favorite": true,
+      "inList": false,
+      "counts": true
+    },
+    {
+      "note": "大考詞彙不算",
+      "cefr": "4",
+      "fromExam": false,
+      "inMyWords": true,
+      "favorite": true,
+      "inList": true,
+      "counts": false
+    },
+    {
+      "note": "考古題答錯加入的字不算",
+      "cefr": "雅思",
+      "fromExam": true,
+      "inMyWords": true,
+      "favorite": false,
+      "inList": false,
+      "counts": false
+    },
+    {
+      "note": "沒有收進任何地方",
+      "cefr": "國中小",
+      "fromExam": false,
+      "inMyWords": false,
+      "favorite": false,
+      "inList": false,
+      "counts": false
+    }
+  ],
+  "fit": [
+    {
+      "note": "空位夠",
+      "wanted": [
+        true,
+        true,
+        false
+      ],
+      "used": 10,
+      "unlimited": false,
+      "allowed": [
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "note": "只剩 2 個空位，不算的字照樣加入",
+      "wanted": [
+        true,
+        false,
+        true,
+        true,
+        false
+      ],
+      "used": 998,
+      "unlimited": false,
+      "allowed": [
+        true,
+        true,
+        true,
+        false,
+        true
+      ]
+    },
+    {
+      "note": "已經超過上限",
+      "wanted": [
+        true,
+        false
+      ],
+      "used": 1200,
+      "unlimited": false,
+      "allowed": [
+        false,
+        true
+      ]
+    },
+    {
+      "note": "Pro 沒有上限",
+      "wanted": [
+        true,
+        true
+      ],
+      "used": 5000,
+      "unlimited": true,
+      "allowed": [
+        true,
+        true
+      ]
+    }
+  ],
+  "usage": [
+    {
+      "used": 899,
+      "unlimited": false,
+      "text": null
+    },
+    {
+      "used": 900,
+      "unlimited": false,
+      "text": "已用 900 / 1000"
+    },
+    {
+      "used": 1003,
+      "unlimited": false,
+      "text": "已用 1003 / 1000"
+    },
+    {
+      "used": 950,
+      "unlimited": true,
+      "text": null
+    }
+  ],
+  "grace": [
+    {
+      "note": "剛好 1000 個不算超過",
+      "used": 1000,
+      "daysSince": 40,
+      "unlimited": false,
+      "status": "ok",
+      "daysLeft": null,
+      "warning": null,
+      "hadPro": true
+    },
+    {
+      "note": "Pro 沒有上限",
+      "used": 1500,
+      "daysSince": 40,
+      "unlimited": true,
+      "status": "ok",
+      "daysLeft": null,
+      "warning": null,
+      "hadPro": true
+    },
+    {
+      "note": "剛超過還沒記時間",
+      "used": 1001,
+      "daysSince": null,
+      "unlimited": false,
+      "status": "grace",
+      "daysLeft": 30,
+      "warning": 1,
+      "hadPro": true
+    },
+    {
+      "note": "剛超過",
+      "used": 1001,
+      "daysSince": 0,
+      "unlimited": false,
+      "status": "grace",
+      "daysLeft": 30,
+      "warning": 1,
+      "hadPro": true
+    },
+    {
+      "note": "還剩 8 天，第一次提醒",
+      "used": 1200,
+      "daysSince": 22.5,
+      "unlimited": false,
+      "status": "grace",
+      "daysLeft": 8,
+      "warning": 1,
+      "hadPro": true
+    },
+    {
+      "note": "剩 7 天，第二次提醒",
+      "used": 1200,
+      "daysSince": 23,
+      "unlimited": false,
+      "status": "grace",
+      "daysLeft": 7,
+      "warning": 2,
+      "hadPro": true
+    },
+    {
+      "note": "剩 2 天",
+      "used": 1200,
+      "daysSince": 28.5,
+      "unlimited": false,
+      "status": "grace",
+      "daysLeft": 2,
+      "warning": 2,
+      "hadPro": true
+    },
+    {
+      "note": "剩 1 天，第三次提醒",
+      "used": 1200,
+      "daysSince": 29,
+      "unlimited": false,
+      "status": "grace",
+      "daysLeft": 1,
+      "warning": 3,
+      "hadPro": true
+    },
+    {
+      "note": "最後幾小時",
+      "used": 1200,
+      "daysSince": 29.9,
+      "unlimited": false,
+      "status": "grace",
+      "daysLeft": 1,
+      "warning": 3,
+      "hadPro": true
+    },
+    {
+      "note": "滿 30 天改為唯讀",
+      "used": 1200,
+      "daysSince": 30,
+      "unlimited": false,
+      "status": "readOnly",
+      "daysLeft": null,
+      "warning": null,
+      "hadPro": true
+    },
+    {
+      "note": "超過很久",
+      "used": 1200,
+      "daysSince": 200,
+      "unlimited": false,
+      "status": "readOnly",
+      "daysLeft": null,
+      "warning": null,
+      "hadPro": true
+    },
+    {
+      "note": "刪回上限內就解除",
+      "used": 999,
+      "daysSince": 200,
+      "unlimited": false,
+      "status": "ok",
+      "daysLeft": null,
+      "warning": null,
+      "hadPro": true
+    },
+    {
+      "note": "沒訂過 Pro 超過上限直接唯讀",
+      "used": 1200,
+      "daysSince": null,
+      "unlimited": false,
+      "status": "readOnly",
+      "daysLeft": null,
+      "warning": null,
+      "hadPro": false
+    },
+    {
+      "note": "沒訂過 Pro 就算記了時間也唯讀",
+      "used": 1200,
+      "daysSince": 1,
+      "unlimited": false,
+      "status": "readOnly",
+      "daysLeft": null,
+      "warning": null,
+      "hadPro": false
+    },
+    {
+      "note": "沒訂過 Pro、沒超過",
+      "used": 1000,
+      "daysSince": null,
+      "unlimited": false,
+      "status": "ok",
+      "daysLeft": null,
+      "warning": null,
+      "hadPro": false
+    }
+  ]
+}

@@ -93,7 +93,7 @@ struct WordsTab: View {
             .sheet(isPresented: $moveSheet) {
                 AddToListSheet { list in
                     for w in words where selection.contains(w.persistentModelID) && WordQuota.admit(w, in: ctx) {
-                        if let list { if !w.lists.contains(list) { w.lists.append(list) } } else { w.inMyWords = true }
+                        Library.file(w, in: list)
                     }
                     try? ctx.save(); selecting = false; selection = []
                 }
@@ -218,9 +218,9 @@ struct WordsTab: View {
 
     private func merge(_ dups: [(junk: Word, keep: Word)]) {
         for (junk, keep) in dups {
-            keep.inMyWords = keep.inMyWords || junk.inMyWords
-            keep.favorite = keep.favorite || junk.favorite
-            for l in junk.lists where !keep.lists.contains(where: { $0.persistentModelID == l.persistentModelID }) { keep.lists.append(l) }
+            if junk.inMyWords { Library.file(keep, in: nil) }
+            if junk.favorite { Library.setFavorite(keep, true, in: ctx) }
+            for l in junk.lists { Library.file(keep, in: l) }
             for m in junk.meanings where !keep.meanings.contains(m) { keep.meanings.append(m) }
             if junk.srsLevel > keep.srsLevel {
                 keep.srsLevel = junk.srsLevel; keep.dueDate = junk.dueDate; keep.lastReviewed = junk.lastReviewed
@@ -228,7 +228,7 @@ struct WordsTab: View {
             keep.reviewCount += junk.reviewCount
             let old = junk.term, new = keep.term
             for log in (try? ctx.fetch(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.term == old }))) ?? [] { log.term = new }
-            ctx.delete(junk)
+            Library.remove(junk, in: ctx)
         }
         try? ctx.save()
     }
@@ -263,7 +263,7 @@ struct WordsTab: View {
         .gesture(TapGesture().onEnded { toggleSel(w) }, isEnabled: selecting)
         .swipeActions {
             Button("刪除", pulso: "trash", role: .destructive) { Library.remove(w, in: ctx) }
-            Button(w.favorite ? "取消喜歡" : "喜歡", pulso: "heart") { w.favorite.toggle(); try? ctx.save() }.tint(.themeAccent)
+            Button(w.favorite ? "取消喜歡" : "喜歡", pulso: "heart") { if WordQuota.admit(w, in: ctx) { Library.setFavorite(w, !w.favorite, in: ctx) } }.tint(.themeAccent)
         }
     }
 
@@ -285,7 +285,7 @@ struct WordsTab: View {
             ForEach(lists.filter { matches($0.name) }) { l in
                 NavigationLink(value: ListRoute.custom(l.persistentModelID)) { listLabel(l.name, "folder", l.words.count) }
             }
-            .onDelete { idx in let shown = lists.filter { matches($0.name) }; idx.map { shown[$0] }.forEach(ctx.delete); try? ctx.save() }
+            .onDelete { idx in let shown = lists.filter { matches($0.name) }; Library.remove(idx.map { shown[$0] }, in: ctx) }
         }
     }
 
@@ -335,8 +335,8 @@ struct WordsTab: View {
     }
 
     private func deleteSelected() {
-        for w in words where selection.contains(w.persistentModelID) { ctx.delete(w) }
-        try? ctx.save(); selection = []; selecting = false
+        Library.remove(words.filter { selection.contains($0.persistentModelID) }, in: ctx)
+        selection = []; selecting = false
     }
 }
 
@@ -445,7 +445,7 @@ struct ListWordsView: View {
     }
 
     private func shareCode() async {
-        guard Cloud.shared.signedIn else { shareResult = "要先到「設定 › 帳號登入」登入，才能產生分享代碼。也可以改用「分享成檔案」。"; return }
+        guard Cloud.shared.signedIn else { shareResult = "要先到「設定 › 帳號」登入，才能產生分享代碼。也可以改用「分享成檔案」。"; return }
         sharing = true; defer { sharing = false }
         do {
             let code = try await Cloud.shared.share(Backup.list(name: title, words: routeWords), key: "\(route)")
@@ -485,9 +485,9 @@ struct ListWordsView: View {
     }
     private func removeFromRoute(_ w: Word) {
         switch route {
-        case .myWords: w.inMyWords = false
-        case .favorites: w.favorite = false
-        case .custom(let id): w.lists.removeAll { $0.persistentModelID == id }
+        case .myWords: Library.unfile(w, from: nil)
+        case .favorites: Library.setFavorite(w, false, in: ctx)
+        case .custom(let id): if let l = ctx.model(for: id) as? WordList { Library.unfile(w, from: l) }
         default: break
         }
         try? ctx.save()
@@ -594,7 +594,7 @@ struct WordDetailView: View {
         .toolbar {
             ToolbarItemGroup {
                 Button("加入清單", pulso: "folder") { showLists = true }
-                Button("喜歡", pulso: word.favorite ? "heart.fill" : "heart") { word.favorite.toggle(); try? ctx.save() }
+                Button("喜歡", pulso: word.favorite ? "heart.fill" : "heart") { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } }
                     .tint(word.favorite ? .pink : nil)
                 Menu {
                     Button("編輯詳細資料", pulso: "square.and.pencil") { editing = true }
@@ -613,7 +613,7 @@ struct WordDetailView: View {
         .sheet(isPresented: $showLists) {
             AddToListSheet { list in
                 guard WordQuota.admit(word, in: ctx) else { return }
-                if let list { if !word.lists.contains(list) { word.lists.append(list) } } else { word.inMyWords = true }
+                Library.file(word, in: list)
                 try? ctx.save()
             }
         }

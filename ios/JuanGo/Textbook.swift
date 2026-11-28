@@ -6,7 +6,7 @@ import FoundationModels
 #endif
 
 // MARK: - Page content
-// The same JSON on iPhone, Android and in Supabase (see supabase/textbook.sql). A lesson text page:
+// The same JSON on iPhone, Android and in Supabase (see supabase/11_課文書架.sql). A lesson text page:
 // {"v":1,"paragraphs":[{"style":"title","sentences":[{"words":[{"t":"modem,","conf":0.42,"bold":true}]}]}],
 //  "marks":[{"p":0,"s":1,"g":"not only … but also …","why":"not only … but also"}],"checked":["…"],"checked_by":"ai"}
 // A word-list page (單字表) has "kind":"vocab", with "entries":[{"t":"bench","pos":"n.","zh":["長椅"],"kind":"word"}]
@@ -265,7 +265,7 @@ final class Shelf {
         return pages.filter { $0.deletedAt == nil && live.contains($0.lessonID) }.count
     }
 
-    // MARK: limits (the server checks the same in supabase/textbook.sql)
+    // MARK: limits (the server checks the same in supabase/11_課文書架.sql)
 
     var isPro: Bool { ProStore.shared.has(.textbook) }
     var canAddBook: Bool { isPro || liveBooks.isEmpty }

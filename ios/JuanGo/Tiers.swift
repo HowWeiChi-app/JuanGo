@@ -1,6 +1,6 @@
 // 段位詳細：自己的勝率和名次百分比、這個賽季的分數分布、各段位的人數和平均勝率。
-// 點單字對戰首頁戰績卡上的段位名稱打開。和 Android 版 app/lib/battle.dart 的 TierDetailPage 相同。
-// 伺服器端是 supabase/battle_social.sql 的 battle_tier_detail（只回統計數字，不回任何人的名字）。
+// 點單字對戰首頁戰績卡上的段位名稱打開。和 Android 版 android/lib/battle.dart 的 TierDetailPage 相同。
+// 伺服器端是 supabase/08_對戰社交.sql 的 battle_tier_detail（只回統計數字，不回任何人的名字）。
 
 import SwiftUI
 

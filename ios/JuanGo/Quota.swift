@@ -12,6 +12,18 @@ extension WordQuota {
 
     static func isOver(_ words: [Word]) -> Bool { !unlimited && words.filter(counts).count > limit }
 
+    /// Where this device stands with `used` counted words.
+    @MainActor static func status(_ used: Int) -> Status {
+        status(used: used, since: QuotaGrace.shared.since, hadPro: QuotaGrace.shared.hadPro, now: .now, unlimited: unlimited)
+    }
+
+    /// Adding isn't limited: Pro, or over the limit and still within the 30 days.
+    @MainActor static func isOpen(_ used: Int) -> Bool {
+        if unlimited { return true }
+        if case .grace = status(used) { return true }
+        return false
+    }
+
     /// Words now taking one of the 1,000 places.
     static func used(in ctx: ModelContext) -> Int {
         let lv = examLevels
@@ -22,7 +34,11 @@ extension WordQuota {
         return ((try? ctx.fetch(FetchDescriptor<Word>())) ?? []).filter(counts).count
     }
 
-    static func hasRoom(in ctx: ModelContext) -> Bool { unlimited || used(in: ctx) < limit }
+    @MainActor static func hasRoom(in ctx: ModelContext) -> Bool {
+        if unlimited { return true }
+        let n = used(in: ctx)
+        return n < limit || isOpen(n)
+    }
 
     /// Whether saving this entry (to 我的單字 when `myWords`, and to `list`) would take a new place.
     static func takesPlace(_ e: DictEntry, existing: Word?, myWords: Bool, list: WordList?) -> Bool {
@@ -35,20 +51,21 @@ extension WordQuota {
     }
 
     /// Of these entries, the ones that may still be added, in order.
-    static func admitted(_ entries: [DictEntry], myWords: Bool = true, list: WordList? = nil, in ctx: ModelContext) -> [DictEntry] {
-        if unlimited { return entries }
+    @MainActor static func admitted(_ entries: [DictEntry], myWords: Bool = true, list: WordList? = nil, in ctx: ModelContext) -> [DictEntry] {
+        let n = used(in: ctx)
+        if isOpen(n) { return entries }
         var seen = Set<String>()
         let wanted = entries.map { e in
             let t = e.w.lowercased()
             guard seen.insert(t).inserted else { return false }
             return takesPlace(e, existing: Library.word(t, in: ctx), myWords: myWords, list: list)
         }
-        return zip(entries, fit(wanted, used: used(in: ctx), unlimited: false)).filter(\.1).map(\.0)
+        return zip(entries, fit(wanted, used: n, unlimited: false)).filter(\.1).map(\.0)
     }
 
     /// For a word already in the store being put in 我的單字, 喜歡 or a list: false (and the card shows)
     /// when that would take a place there is no room for.
-    static func admit(_ w: Word, in ctx: ModelContext) -> Bool {
+    @MainActor static func admit(_ w: Word, in ctx: ModelContext) -> Bool {
         if counts(w) || !counts(cefr: w.cefr, fromExam: w.fromExam, inMyWords: true, favorite: false, inList: false)
             || hasRoom(in: ctx) { return true }
         QuotaGate.shared.stopped()
@@ -129,7 +146,7 @@ extension View {
 extension WordQuota {
     /// Before adding a batch: runs `add` when it all fits, shows the limit card when none does,
     /// otherwise returns how many fit for `quotaPartial`.
-    static func batch(_ entries: [DictEntry], list: WordList?, in ctx: ModelContext, add: () -> Void) -> Int? {
+    @MainActor static func batch(_ entries: [DictEntry], list: WordList?, in ctx: ModelContext, add: () -> Void) -> Int? {
         let fits = admitted(entries, list: list, in: ctx).count
         if fits == entries.count { add(); return nil }
         if fits == 0 { QuotaGate.shared.stopped(); return nil }
@@ -152,14 +169,97 @@ struct QuotaUsage: View {
     }
 }
 
-// MARK: - Over the limit (e.g. after Pro ends): keep every word, only pause adding
+// MARK: - Over the limit (e.g. after Pro ends): 30 days of grace with three warnings, then read-only
 
 extension Date {
     var monthDay: String { formatted(.dateTime.month(.defaultDigits).day().locale(.zh)) }
 }
 
-/// The note at the top of 主頁 and 我的單字 while over the limit. Nothing is ever deleted: the words can still be
-/// browsed and reviewed, only adding counted words is paused until back within the limit or on Pro.
+/// Whether Pro ended here, when the limit was first passed after that, and the in-app warnings already shown.
+/// A signed-in account shares the date through supabase/24_單字上限提醒.sql, which also sends the same three
+/// warnings by email.
+@MainActor @Observable
+final class QuotaGrace {
+    static let shared = QuotaGrace()
+
+    struct Warning: Equatable {
+        var stage, over, daysLeft: Int
+        var date: String
+    }
+
+    /// this device has seen Pro, or the server says the account's Pro ended
+    private(set) var hadPro = UserDefaults.standard.bool(forKey: "quota.hadPro")
+    private(set) var since = UserDefaults.standard.object(forKey: "quota.overSince") as? Date
+    /// the warning waiting to be shown
+    var warning: Warning?
+    private var shown = UserDefaults.standard.integer(forKey: "quota.warned")
+
+    private func note(_ date: Date?) {
+        since = date
+        UserDefaults.standard.set(date, forKey: "quota.overSince")
+    }
+
+    private func notePro() {
+        hadPro = true
+        UserDefaults.standard.set(true, forKey: "quota.hadPro")
+    }
+
+    /// Signing out: the next account starts clean (the server remembers each account's own date).
+    func reset() {
+        note(nil)
+        hadPro = false
+        shown = 0
+        warning = nil
+        for k in ["quota.hadPro", "quota.warned"] { UserDefaults.standard.removeObject(forKey: k) }
+    }
+
+    /// Marks the warning as seen, so each of the three shows once.
+    func acknowledge() {
+        guard let w = warning else { return }
+        shown = w.stage
+        UserDefaults.standard.set(shown, forKey: "quota.warned")
+        warning = nil
+    }
+
+    /// Called when the app opens or comes back, and after the account or a sync changes things.
+    func check(_ ctx: ModelContext) async {
+        let cloud = Cloud.shared
+        let used = WordQuota.used(in: ctx)
+        if WordQuota.unlimited {
+            // Pro: the next time it ends gets its own 30 days
+            let noted = since != nil
+            note(nil)
+            notePro()
+            shown = 0
+            warning = nil
+            UserDefaults.standard.removeObject(forKey: "quota.warned")
+            if noted, cloud.signedIn { _ = await cloud.reportQuota(used: 0, since: nil) }
+            return
+        }
+        guard used > WordQuota.limit else {
+            // back within the limit: the emails stop, the date stays
+            warning = nil
+            if since != nil, cloud.signedIn { _ = await cloud.reportQuota(used: used, since: since) }
+            return
+        }
+        if hadPro, since == nil { note(.now) }
+        // until the account has answered, a Pro bought on another phone isn't known yet
+        if cloud.signedIn, cloud.account == nil { return }
+        if cloud.signedIn, let server = await cloud.reportQuota(used: used, since: since) {
+            notePro()
+            note(server)
+        }
+        guard let since, case .grace(let days) = WordQuota.status(used) else { warning = nil; return }
+        let stage = WordQuota.warning(daysLeft: days)
+        if stage > shown {
+            warning = Warning(stage: stage, over: WordQuota.over(used), daysLeft: days,
+                              date: WordQuota.freezeDate(since: since).monthDay)
+        }
+    }
+}
+
+/// The note at the top of 主頁 and 我的單字 while over the limit. Nothing is ever deleted: for 30 days words can
+/// still be added, after that adding counted words is paused until back within the limit or on Pro.
 struct QuotaBanner: View {
     let words: [Word]
     @State private var details = false
@@ -167,13 +267,20 @@ struct QuotaBanner: View {
     var body: some View {
         let used = words.filter(WordQuota.counts).count
         if !WordQuota.unlimited, used > WordQuota.limit {
+            let status = WordQuota.status(used)
             Button { details = true } label: {
                 HStack(alignment: .top, spacing: 12) {
-                    LIcon("lock.fill").font(.app(.title3)).foregroundStyle(Color.hsnuMagenta)
+                    LIcon(status == .readOnly ? "lock.fill" : "hourglass").font(.app(.title3)).foregroundStyle(Color.hsnuMagenta)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("單字超過上限 \(WordQuota.over(used)) 個，暫停新增").font(.app(.subheadline, .bold))
-                        Text(WordQuota.overMessage)
-                            .font(.app(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                        if case .grace(let days) = status {
+                            Text("單字超過上限 \(WordQuota.over(used)) 個，還有 \(days) 天").font(.app(.subheadline, .bold))
+                            Text(WordQuota.graceMessage(date: freezeDay))
+                                .font(.app(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                        } else {
+                            Text("單字超過上限 \(WordQuota.over(used)) 個，暫停新增").font(.app(.subheadline, .bold))
+                            Text(WordQuota.overMessage)
+                                .font(.app(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                        }
                     }
                     Spacer(minLength: 0)
                     LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
@@ -185,9 +292,11 @@ struct QuotaBanner: View {
             .sheet(isPresented: $details) { QuotaOverView() }
         }
     }
+
+    private var freezeDay: String { WordQuota.freezeDate(since: QuotaGrace.shared.since ?? .now).monthDay }
 }
 
-/// Why adding is paused and the two ways out: Pro, or deleting words yourself.
+/// How long is left (or why adding is paused) and the two ways out: Pro, or deleting words yourself.
 struct QuotaOverView: View {
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
@@ -195,17 +304,20 @@ struct QuotaOverView: View {
 
     var body: some View {
         let used = WordQuota.used(in: ctx)
+        let readOnly = WordQuota.status(used) == .readOnly
+        let freezeDay = WordQuota.freezeDate(since: QuotaGrace.shared.since ?? .now).monthDay
         NavigationStack {
             Form { Group {
                 Section {
                     Text("免費版的「我的單字」最多 \(WordQuota.limit) 個（大考詞彙和考古題加入的字不算）。你現在有 \(used) 個，超過 \(WordQuota.over(used)) 個。")
                         .font(.app(.subheadline))
-                    Text(WordQuota.overMessage).font(.app(.subheadline)).foregroundStyle(.secondary)
+                    Text(readOnly ? WordQuota.overMessage : WordQuota.graceMessage(date: freezeDay))
+                        .font(.app(.subheadline)).foregroundStyle(.secondary)
                 }
                 Section {
                     Button { paywall = true } label: { Label("訂閱 Pro，不限個數", systemImage: "crown.fill") }
                 } header: { Text("你可以") } footer: {
-                    Text("也可以到「字庫 › 我的單字」自己刪掉一些字，刪到 \(WordQuota.limit) 個以內就能再新增。")
+                    Text("也可以到「字庫 › 我的單字」自己刪掉一些字，刪到 \(WordQuota.limit) 個以內\(readOnly ? "就能再新增" : "就不會凍結")。")
                 }
             }.listRowBackground(Color.cardFill) }
             .themedBackground()
@@ -217,9 +329,37 @@ struct QuotaOverView: View {
     }
 }
 
-/// Clears the countdown older versions saved (they deleted words 30 days after going over the limit).
+/// Shows the three warnings of the 30 days, and clears the countdown older versions saved
+/// (they deleted words 30 days after going over the limit).
 struct QuotaReminders: ViewModifier {
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.scenePhase) private var phase
+    @State private var paywall = false
+    private var grace: QuotaGrace { .shared }
+
+    private struct Trigger: Equatable {
+        var phase: ScenePhase
+        var plan: String?
+        var account: Bool
+        var synced: Date?
+    }
+
     func body(content: Content) -> some View {
-        content.task { UserDefaults.standard.removeObject(forKey: "quota.countdown") }
+        content
+            .task { UserDefaults.standard.removeObject(forKey: "quota.countdown") }
+            .task(id: Trigger(phase: phase, plan: Cloud.shared.account?.plan, account: Cloud.shared.account != nil,
+                              synced: Cloud.shared.lastSync)) {
+                guard phase == .active, AppSettings.shared.onboarded else { return }
+                await grace.check(ctx)
+            }
+            .alert("單字超過上限 \(grace.warning?.over ?? 0) 個",
+                   isPresented: Binding(get: { grace.warning != nil }, set: { if !$0 { grace.acknowledge() } }),
+                   presenting: grace.warning) { _ in
+                Button("升級 Pro") { grace.acknowledge(); paywall = true }
+                Button("知道了", role: .cancel) { grace.acknowledge() }
+            } message: { w in
+                Text("還有 \(w.daysLeft) 天。\(WordQuota.graceMessage(date: w.date))")
+            }
+            .sheet(isPresented: $paywall) { ProPaywall() }
     }
 }

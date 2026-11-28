@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Self-update for the sideloaded build. `release/latest.json` on GitHub (rewritten by
-/// tools/build_release.sh) names the newest build; a bigger `build` means an update. Installing
+/// tools/發版.sh) names the newest build; a bigger `build` means an update. Installing
 /// hands the IPA to SideInstaller (`sideinstaller://install`), falling back to its web page.
 /// Installing the latest IPA again is also how the signature is refreshed before the 7-day
 /// free-account profile runs out.

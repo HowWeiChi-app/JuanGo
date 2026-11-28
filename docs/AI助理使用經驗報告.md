@@ -22,11 +22,11 @@
 
 | 挑戰 | 實際情況 | 解決方法 | 可參考的做法 |
 | --- | --- | --- | --- |
-| 重跑舊 SQL 把線上設定改回去 | 重跑 `battle_ranked.sql` 收回所有 battle_* 函式權限，好友列表壞掉；同一件事也讓電腦從排行消失、配對分數亂掉 | 新增可重跑的 `supabase/battle_grants.sql`，SQL 檔開頭寫明重跑順序，檢查查詢最後輸出 true/false（DC-241D8F5F、DC-AAC4982F） | 每個 SQL 檔都做成可重跑，最後附一段「檢查結果」；兩個檔案定義同一個函式時要保持同一版（本次的 `report_word` 也照這樣做） |
+| 重跑舊 SQL 把線上設定改回去 | 重跑 `07_排位賽.sql` 收回所有 battle_* 函式權限，好友列表壞掉；同一件事也讓電腦從排行消失、配對分數亂掉 | 新增可重跑的 `supabase/16_對戰權限.sql`，SQL 檔開頭寫明重跑順序，檢查查詢最後輸出 true/false（DC-241D8F5F、DC-AAC4982F） | 每個 SQL 檔都做成可重跑，最後附一段「檢查結果」；兩個檔案定義同一個函式時要保持同一版（本次的 `report_word` 也照這樣做） |
 | AI 不能替使用者動正式資料庫 | 所有 SQL 都要使用者自己在 Supabase SQL Editor 執行 | AI 只寫檔、寫好執行順序和檢查查詢，摘要裡列待辦 | 待辦寫進 SUMMARY.md，下次任務開頭先看，不會忘 |
 | 裝置不一定連得上 | iPhone 16 Pro 某次 unavailable、BlueStacks 某次沒連線、`adb` 不在 PATH | 改裝另一支 iPhone；用 BlueStacks 內建的 `hd-adb`；沒裝到就照實寫進摘要 | 裝置 ID、adb 路徑記在 MEMORY.md |
 | 只看程式碼猜畫面會猜錯 | 返回鍵位置、官網排版都是截圖才看出問題 | 規定顯示問題先截圖再改、改完再截圖對照 | 本次返回鍵修好後也是截 BlueStacks 確認 |
-| release 版才出現的錯 | Android 正式版課文書架辨識 NullPointerException，debug 版正常 | 查出是 R8 縮減掉 ML Kit 類別，加 keep 規則（DC-ADB05CF6 發現，本次正式修進 `app/tool/prepare_android.sh`） | 改產生檔要改「產生它的腳本」，不然下次重新產生就不見 |
+| release 版才出現的錯 | Android 正式版課文書架辨識 NullPointerException，debug 版正常 | 查出是 R8 縮減掉 ML Kit 類別，加 keep 規則（DC-ADB05CF6 發現，本次正式修進 `android/tool/產生Android專案.sh`） | 改產生檔要改「產生它的腳本」，不然下次重新產生就不見 |
 | 工具有自己的限制 | Dia 瀏覽器工具開不了 localhost；headless 截圖手機畫面是黑的 | 請使用者自己打開確認，摘要裡註明「AI 沒看過畫面」 | 看不到就說看不到，不假裝確認過 |
 | 指令輸出太長被截斷 | 一次跑太多步驟，回報中間被省略 | 輸出導到 log 檔，只 grep 關鍵行 | 一個區塊只驗證一件事 |
 | 使用者一句話意思不清 | 「重來」「繼續」「這排版都一樣啊」 | 先問一題選擇題再動手（例如本次問要做哪幾件） | 問「要做哪一件」比猜錯重做省時間 |
