@@ -1,5 +1,5 @@
 // 用 node 測活動的 Edge Function 邏輯：node --test supabase/functions/test/
-// 資料庫換成記憶體裡的假資料庫，行為照 supabase/promo.sql 的函式。SQL 本身要在 Supabase 上測。
+// 資料庫換成記憶體裡的假資料庫，行為照 supabase/17_社群活動.sql 的函式。SQL 本身要在 Supabase 上測。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parsePost, checkApplication } from "../_shared/rules.ts";
@@ -66,7 +66,7 @@ function fakeDb(quota = 3) {
 
 const env = (extra: Record<string, string> = {}) => (k: string) => ({ PROMO_SKIP_TURNSTILE: "1", PROMO_IP_SALT: "salt", ...extra })[k];
 const post = (fn: string, b: unknown, ip = "1.2.3.4", headers: Record<string, string> = {}) =>
-  new Request(`https://x.test/${fn}`, { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip, origin: "https://howweichi-app.github.io", ...headers }, body: JSON.stringify(b) });
+  new Request(`https://x.test/${fn}`, { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip, origin: "https://howweichi.me", ...headers }, body: JSON.stringify(b) });
 const good = { step: "submit", email: "Student@Example.com", post_url: "instagram.com/p/DAbcdEFgh12/?igsh=x", platform: "instagram", likes: 20, views: 12000, app: "juango", device: "ios", agreed: true };
 
 test("連結規則：限動、一般貼文、Threads", () => {
@@ -90,7 +90,7 @@ test("promo-apply：成功、重複 Email、重複貼文、限動、沒達門檻
   const { s, db } = fakeDb();
   let r = await apply(post("promo-apply", good), db, env());
   assert.equal(r.status, 200);
-  assert.equal(r.headers.get("access-control-allow-origin"), "https://howweichi-app.github.io");
+  assert.equal(r.headers.get("access-control-allow-origin"), "https://howweichi.me");
   r = await apply(post("promo-apply", { ...good, post_url: "https://www.instagram.com/p/Other123/" }, "5.5.5.5"), db, env());
   assert.equal(r.status, 409);
   r = await apply(post("promo-apply", { ...good, email: "b@example.com" }, "5.5.5.6"), db, env());

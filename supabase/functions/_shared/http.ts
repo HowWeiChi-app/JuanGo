@@ -1,13 +1,14 @@
 // Edge Function 共用：CORS、JSON 回應、取 IP、雜湊、Cloudflare Turnstile 驗證。不依賴 Deno，node 也能跑。
 
 // 只讓官網（和本機預覽）呼叫
-const ORIGINS = ["https://howweichi-app.github.io", "http://localhost:4173", "http://127.0.0.1:4173"];
+const ORIGINS = ["https://howweichi.me", "https://howweichi-app.github.io", "http://localhost:4173", "http://127.0.0.1:4173"];
 
 export function cors(req: Request): Record<string, string> {
   const o = req.headers.get("origin") ?? "";
   return {
     "Access-Control-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0],
-    "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+    // x-admin-key：官網測試版後台（beta-admin）用。少了它瀏覽器的預檢會擋下來
+    "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-admin-key",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
@@ -32,7 +33,19 @@ export const MESSAGES: Record<string, string> = {
   not_found: "找不到這個啟用連結，請確認網址跟信裡的一樣。",
   server: "伺服器出了一點問題，請稍後再試。",
 };
-const STATUS: Record<string, number> = { duplicate: 409, closed: 410, rate: 429, invalid: 400, bot: 403, expired: 410, redeemed: 410, sold_out: 409, not_found: 404, server: 500 };
+const STATUS: Record<string, number> = {
+  duplicate: 409, closed: 410, rate: 429, invalid: 400, bot: 403, expired: 410, redeemed: 410, sold_out: 409, not_found: 404, server: 500,
+  // 測試版（beta-*）另外用到的
+  unauthorized: 401, no_account: 409, revenuecat: 502, config: 500,
+};
+
+// 比對密碼，花的時間跟哪裡不一樣無關
+export function sameSecret(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
 
 export function fail(req: Request, code: string, message?: string, field?: string): Response {
   return json(req, { error: code, message: message ?? MESSAGES[code], ...(field ? { field } : {}) }, STATUS[code] ?? 400);
@@ -63,9 +76,12 @@ export function newToken(): string {
   return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export async function turnstileOk(token: unknown, ip: string, secret: string | undefined, fetcher = fetch): Promise<boolean> {
+// why：沒通過時拿到原因（Cloudflare 的 error-codes，不含任何密鑰），用來分辨是密鑰設錯還是 token 的問題
+export async function turnstileOk(
+  token: unknown, ip: string, secret: string | undefined, fetcher = fetch, why: (codes: string) => void = () => {},
+): Promise<boolean> {
   if (!secret) return false;
-  if (typeof token !== "string" || !token || token.length > 2048) return false;
+  if (typeof token !== "string" || !token || token.length > 2048) { why("no-token"); return false; }
   const form = new FormData();
   form.append("secret", secret);
   form.append("response", token);
@@ -73,8 +89,10 @@ export async function turnstileOk(token: unknown, ip: string, secret: string | u
   try {
     const r = await fetcher("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body: form });
     const d = await r.json();
-    return d.success === true;
-  } catch { return false; }
+    if (d.success === true) return true;
+    why([d["error-codes"]].flat().filter(Boolean).join(",") || "unknown");
+    return false;
+  } catch { why("siteverify-unreachable"); return false; }
 }
 
 export type Env = (k: string) => string | undefined;

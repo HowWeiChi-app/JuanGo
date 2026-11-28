@@ -1,13 +1,13 @@
 // POST promo-send：開發者自己呼叫（不是給官網用的）。Header 要帶 x-admin-secret: <PROMO_ADMIN_SECRET>。
 //   { action: 'send', claim_ids?: string[], limit?: number, dry_run?: boolean }
-//     把 status = 'approved' 的申請產生一次性 token、寄啟用信（Gmail，跟登入連結同一個寄信帳號）、改成 'sent'。寄信失敗會退回 'approved'。
+//     把 status = 'approved' 的申請產生一次性 token、寄啟用信（Brevo，寄件人 no-reply@howweichi.me）、改成 'sent'。寄信失敗會退回 'approved'。
 //     回傳 { sent: [id], failed: [{ id, error }], skipped: [id] }，不會回傳 token。
 //   { action: 'cleanup' }：活動結束 90 天後刪除申請資料和截圖檔案。
 import { body, type Env, newToken, sha256 } from "../_shared/http.ts";
 import type { Db } from "../_shared/db.ts";
 import type { Mail } from "../_shared/mail-type.ts";
 
-const SITE = "https://howweichi-app.github.io";
+const SITE = "https://howweichi.me";
 const APP_NAME: Record<string, string> = { juango: "捲字 JuanGo", bango: "校板 BanGo" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -33,6 +33,8 @@ ${url}
 兌換前先在 App 裡登入，換手機也不會不見。
 ${RENEW_LINE}
 
+有問題到 ${SITE}/contact/ 告訴我們。這封信是自動寄出的，請不要直接回覆。
+
 HowWeiChi`;
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const html = `<div style="font:16px/1.6 -apple-system,'PingFang TC',sans-serif;color:#262421">
@@ -40,6 +42,7 @@ HowWeiChi`;
 <p><a href="${esc(url)}" style="display:inline-block;padding:12px 22px;border-radius:999px;background:#960e25;color:#fff;text-decoration:none">啟用免費一年</a></p>
 <p style="font-size:14px;color:#5f5a50">按鈕打不開的話，複製這個網址：<br>${esc(url)}</p>
 <p>連結 30 天內有效，只能用一次。<br>兌換前先在 App 裡登入，換手機也不會不見。<br>${esc(RENEW_LINE)}</p>
+<p style="font-size:14px;color:#5f5a50">有問題到<a href="${esc(SITE)}/contact/">聯絡表單</a>告訴我們。這封信是自動寄出的，請不要直接回覆。</p>
 <p>HowWeiChi</p></div>`;
   return { subject: `你的${name} Pro 免費一年`, text, html };
 }
@@ -66,7 +69,7 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null):
   const claims = (list.data as { id: string; email: string; app: string }[] | null) ?? [];
   if (b.dry_run === true) return out({ would_send: claims.map((c) => ({ id: c.id, app: c.app })) });
 
-  if (!mail) return out({ error: "缺少 GMAIL_USER 或 GMAIL_APP_PASSWORD" }, 500);
+  if (!mail) return out({ error: "缺少 BREVO_API_KEY" }, 500);
   const sent: string[] = [], skipped: string[] = [], failed: { id: string; error: string }[] = [];
   for (const c of claims) {
     const token = newToken();

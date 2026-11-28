@@ -6,6 +6,7 @@ export function serviceDb(): Db {
   const url = Deno.env.get("SUPABASE_URL")!, key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const bucket = sb.storage.from("promo-proofs");
+  const builds = sb.storage.from("beta-builds");
   return {
     rpc: async (fn, args) => {
       const { data, error } = await sb.rpc(fn, args ?? {});
@@ -17,6 +18,15 @@ export function serviceDb(): Db {
     },
     removeFiles: async (paths) => {
       for (let i = 0; i < paths.length; i += 100) await bucket.remove(paths.slice(i, i + 100));
+    },
+    removeFrom: async (name, paths) => {
+      const { error } = await sb.storage.from(name).remove(paths);
+      if (error) throw new Error(error.message);
+    },
+    // download: 檔名 → Storage 回應帶 Content-Disposition: attachment; filename=…，瀏覽器直接下載、不離開官網
+    signedDownload: async (path, seconds, filename) => {
+      const { data, error } = await builds.createSignedUrl(path, seconds, { download: filename });
+      return error || !data ? null : data.signedUrl;
     },
   };
 }

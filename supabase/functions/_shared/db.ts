@@ -4,4 +4,8 @@ export type Db = {
   rpc: Rpc;
   signedUpload: (path: string) => Promise<{ url: string } | null>;
   removeFiles: (paths: string[]) => Promise<void>;
+  // 刪任一個 bucket 的檔案，失敗時丟錯誤（account-cleanup 用）
+  removeFrom?: (bucket: string, paths: string[]) => Promise<void>;
+  // 測試版安裝檔（私人 bucket beta-builds）的簽名下載網址；filename 會變成 Content-Disposition: attachment 的檔名
+  signedDownload?: (path: string, seconds: number, filename: string) => Promise<string | null>;
 };
