@@ -60,16 +60,13 @@ struct ImportTab: View {
                         sourceRow("拍照掃描", "camera.viewfinder") { showCamera = true }
                         sourceRow("從相簿選照片", "photo.stack") { showPhotoPicker = true }
                         sourceRow("匯入檔案", "doc.text") { showFileImporter = true }
-                        // a word list copied from Notes or a chat; read like a .txt file. The system paste button
-                        // doesn't ask for permission each time, as reading the clipboard directly would.
+                        // a word list copied from Notes or a chat; read like a .txt file. Our own button, so it's
+                        // in the app font; the system's PasteButton can't be, though it skips iOS's paste prompt.
                         HStack {
                             Label { Text("貼上單字清單").foregroundStyle(.primary) } icon: { LIcon("doc.on.clipboard").foregroundStyle(.tint) }
                             Spacer()
-                            PasteButton(payloadType: String.self) { strings in
-                                let text = strings.joined(separator: "\n")
-                                Task { @MainActor in candidates = OCRCandidates(text: text, fromFile: true) }
-                            }
-                            .labelStyle(.titleOnly).buttonBorderShape(.capsule).controlSize(.small)
+                            Button(action: paste) { Text("貼上").font(.app(.subheadline, .semibold)) }
+                                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
                         }
                         sourceRow("輸入分享代碼", "square.and.arrow.down.fill") { codeInput = ""; askCode = true }
                     }
@@ -201,6 +198,14 @@ struct ImportTab: View {
                 }
             }
         }
+    }
+
+    /// Opens the clipboard's text in the word picker. For text from another app iOS asks the reader first;
+    /// answering 不允許 reads the same as an empty clipboard.
+    private func paste() {
+        let text = UIPasteboard.general.strings?.joined(separator: "\n") ?? ""
+        if text.isEmpty { toast = "沒有讀到可貼上的文字" }
+        else { candidates = OCRCandidates(text: text, fromFile: true) }
     }
 
     private func submit() {
