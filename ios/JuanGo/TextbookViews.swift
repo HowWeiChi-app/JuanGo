@@ -207,7 +207,7 @@ struct BookView: View {
         .navigationDestination(item: $open) { LessonReader(lessonID: $0) }
         .sheet(isPresented: $editing) { BookEditor(bookID: bookID) }
         .sheet(isPresented: $paywall) { ProPaywall() }
-        .alert(naming == .some(nil) ? "新增一課" : "重新命名", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+        .appAlert(naming == .some(nil) ? "新增一課" : "重新命名", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField("例如 Lesson 3", text: $name)
             Button("取消", role: .cancel) {}
             Button(naming == .some(nil) ? "新增" : "儲存") {
@@ -216,7 +216,7 @@ struct BookView: View {
                 if let id = target { shelf.renameLesson(id, title: t) } else { open = shelf.addLesson(to: bookID, title: t).id }
             }
         } message: { Text("標題之後也可以改。") }
-        .alert("刪除「\(shelf.book(bookID)?.title ?? "")」？", isPresented: $confirmDelete) {
+        .appAlert("刪除「\(shelf.book(bookID)?.title ?? "")」？", isPresented: $confirmDelete) {
             Button("刪除這本書和所有課", role: .destructive) { shelf.deleteBook(bookID); dismiss() }
             Button("取消", role: .cancel) {}
         } message: { Text("所有裝置上的這本書都會刪掉，無法復原。") }
@@ -318,12 +318,12 @@ struct LessonReader: View {
             add(images)
         }
         .sheet(isPresented: $paywall) { ProPaywall() }
-        .alert("重新命名", isPresented: $renaming) {
+        .appAlert("重新命名", isPresented: $renaming) {
             TextField("課名", text: $name)
             Button("取消", role: .cancel) {}
             Button("儲存") { let t = name.trimmingCharacters(in: .whitespaces); if !t.isEmpty { shelf.renameLesson(lessonID, title: t) } }
         }
-        .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+        .appAlert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("好", role: .cancel) {}
         }
         #if DEBUG
@@ -737,7 +737,7 @@ private struct TBWordSheet: View {
         .presentationBackground(.regularMaterial)
         .task { saved = Library.word(entry?.w ?? shown, in: ctx) }
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) { w in saved = w } }
-        .alert("修改辨識結果", isPresented: $editing) {
+        .appAlert("修改辨識結果", isPresented: $editing) {
             TextField("正確的字", text: $editText).autocorrectionDisabled().textInputAutocapitalization(.never)
             Button("取消", role: .cancel) {}
             Button("儲存") { manual(page) }

@@ -352,7 +352,7 @@ struct QuotaReminders: ViewModifier {
                 guard phase == .active, AppSettings.shared.onboarded else { return }
                 await grace.check(ctx)
             }
-            .alert("單字超過上限 \(grace.warning?.over ?? 0) 個",
+            .appAlert("單字超過上限 \(grace.warning?.over ?? 0) 個",
                    isPresented: Binding(get: { grace.warning != nil }, set: { if !$0 { grace.acknowledge() } }),
                    presenting: grace.warning) { _ in
                 Button("升級 Pro") { grace.acknowledge(); paywall = true }

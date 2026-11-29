@@ -76,7 +76,7 @@ struct ImportTab: View {
             .listStyle(.insetGrouped)
             .scrollDismissesKeyboard(.immediately)
             // 加入結果、錯誤一律用 alert（以前是畫面下方自己跳出來的提示）
-            .alert(toast ?? "", isPresented: Binding(get: { toast != nil }, set: { if !$0 { toast = nil } })) {
+            .appAlert(toast ?? "", isPresented: Binding(get: { toast != nil }, set: { if !$0 { toast = nil } })) {
                 Button("好", role: .cancel) {}
             }
             .overlay { if busy { ProgressView("正在辨識文字…").padding(24).background(.regularMaterial, in: .rect(cornerRadius: Radius.lg)) } }
@@ -98,7 +98,7 @@ struct ImportTab: View {
                 }
             }
             .backupImport($sharedFile, ctx: ctx) { r in withAnimation { toast = r } }
-            .alert("輸入分享代碼", isPresented: $askCode) {
+            .appAlert("輸入分享代碼", isPresented: $askCode) {
                 TextField("例如 K7Q3-P9XM", text: $codeInput).textInputAutocapitalization(.characters).autocorrectionDisabled()
                 Button("取消", role: .cancel) {}
                 Button("查詢") {

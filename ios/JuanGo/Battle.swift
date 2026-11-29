@@ -691,7 +691,7 @@ struct BattleView: View {
                 if let i = await Social.nextInvite(fromBattleHome: true), !placing, model?.phase == .home { invite = i }
             }
         }
-        .alert("\(invite?.name ?? "") 邀請你對戰", isPresented: Binding(get: { invite != nil }, set: { if !$0 { invite = nil } }),
+        .appAlert("\(invite?.name ?? "") 邀請你對戰", isPresented: Binding(get: { invite != nil }, set: { if !$0 { invite = nil } }),
                presenting: invite) { i in
             Button("加入") { if model?.phase == .home { model?.join(i.code) } }
             Button("不要", role: .cancel) {}
@@ -860,7 +860,7 @@ private struct BattleHome: View {
             .navigationDestination(item: Binding(get: { model.pendingFriend }, set: { model.pendingFriend = $0 })) { c in
                 FriendsView(model: model, myPid: model.me?.pid, addCode: c)
             }
-            .alert("無法對戰", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+            .appAlert("無法對戰", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
                 Button("好", role: .cancel) {}
             } message: { Text(model.error ?? "") }
         }
@@ -1117,7 +1117,7 @@ private struct BattleRoom: View {
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 if host, let o = other {
                     Button("請 \(o.name) 離開", role: .destructive) { kicking = true }
-                        .alert("請 \(o.name) 離開房間？", isPresented: $kicking) {
+                        .appAlert("請 \(o.name) 離開房間？", isPresented: $kicking) {
                             Button("請他離開", role: .destructive) { model.kickGuest() }
                             Button("取消", role: .cancel) {}
                         } message: { Text("他之後不能再加入這個房間。") }
@@ -1262,7 +1262,7 @@ private struct BattleGame: View {
                     .id(s.id)
             }
         }
-        .alert("離開這場對戰？", isPresented: $confirmLeave) {
+        .appAlert("離開這場對戰？", isPresented: $confirmLeave) {
             Button("繼續對戰", role: .cancel) {}
             Button("離開並判負", role: .destructive) { model.leave() }
         } message: { Text("對戰進行中離開會算輸。") }
@@ -1874,11 +1874,11 @@ private struct PlayerMenu: ViewModifier {
                         AppMenuRow(title: "封鎖這位玩家", icon: "hand.raised", destructive: true) { block(pid) }
                     }
                 }
-                .alert("謝謝，我們會處理", isPresented: $askBlock) {
+                .appAlert("謝謝，我們會處理", isPresented: $askBlock) {
                     Button("一併封鎖", role: .destructive) { block(pid) }
                     Button("不用", role: .cancel) {}
                 } message: { Text("要不要一併封鎖這位玩家？") }
-                .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+                .appAlert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                     Button("好", role: .cancel) {}
                 }
         } else {

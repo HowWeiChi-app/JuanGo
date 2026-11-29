@@ -69,7 +69,7 @@ struct WordsTab: View {
                 }
             }
             .navigationDestination(for: Word.self) { WordDetailView(word: $0) }
-            .alert("刪除 \(selection.count) 個單字？", isPresented: $confirmBulkDelete) {
+            .appAlert("刪除 \(selection.count) 個單字？", isPresented: $confirmBulkDelete) {
                 Button("刪除", role: .destructive) { deleteSelected() }
                 Button("取消", role: .cancel) {}
             } message: { Text("這些字的學習進度會一起刪除；每天的練習紀錄會保留。") }
@@ -80,7 +80,7 @@ struct WordsTab: View {
                 if let v = ProcessInfo.processInfo.environment["JUANGO_SORT"].flatMap(WordSort.init(rawValue:)) { sort = v }   // JUANGO_SORT=下次複習
             }
             .navigationDestination(for: ListRoute.self) { ListWordsView(route: $0) }
-            .alert("建立新清單", isPresented: $newList) {
+            .appAlert("建立新清單", isPresented: $newList) {
                 TextField("清單名稱", text: $newListName)
                 Button("建立") {
                     let n = newListName.trimmingCharacters(in: .whitespaces)
@@ -204,7 +204,7 @@ struct WordsTab: View {
                 Button("合併到正確的字") { confirmMerge = true }
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 44, glass: true))
                     // on the button, so the confirmation points at it rather than at the top of the screen
-                    .alert("合併 \(dups.count) 個重複字？", isPresented: $confirmMerge) {
+                    .appAlert("合併 \(dups.count) 個重複字？", isPresented: $confirmMerge) {
                         Button("合併並刪除重複的 \(dups.count) 筆", role: .destructive) { merge(dups) }
                         Button("取消", role: .cancel) {}
                     } message: {
@@ -409,11 +409,11 @@ struct ListWordsView: View {
         .themedBackground()
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) }
         .overlay { if sharing { ProgressView("上傳中…").padding(24).background(.regularMaterial, in: .rect(cornerRadius: Radius.lg)) } }
-        .alert(shareCodeValue == nil ? "分享清單" : "已建立分享代碼",
+        .appAlert(shareCodeValue == nil ? "分享清單" : "已建立分享代碼",
                isPresented: Binding(get: { shareResult != nil }, set: { if !$0 { shareResult = nil; shareCodeValue = nil } })) {
             if let c = shareCodeValue {
                 Button("拷貝代碼") { UIPasteboard.general.string = c }
-                ShareLink(item: "用 JuanGo 輸入分享代碼 \(c)，加入我的單字清單「\(title)」") { Text("傳給朋友") }
+                Button("傳給朋友") { presentShareSheet(["用 JuanGo 輸入分享代碼 \(c)，加入我的單字清單「\(title)」"]) }
             }
             Button("好", role: .cancel) {}
         } message: { Text(shareResult ?? "") }
@@ -628,17 +628,17 @@ struct WordDetailView: View {
                 try? ctx.save()
             }
         }
-        .alert("刪除「\(word.term)」？", isPresented: $confirmDelete) {
+        .appAlert("刪除「\(word.term)」？", isPresented: $confirmDelete) {
             Button("刪除", role: .destructive) { dismiss(); Library.remove(word, in: ctx) }
             Button("取消", role: .cancel) {}
         } message: { Text("這個字的學習進度會一起刪除；每天的練習紀錄會保留。") }
-        .alert("改用字典的解釋？", isPresented: $confirmDictMeaning) {
+        .appAlert("改用字典的解釋？", isPresented: $confirmDictMeaning) {
             Button("改用") { if let d = dictMeanings { word.meanings = d; try? ctx.save() } }
             Button("取消", role: .cancel) {}
         } message: {
             Text("目前：\(word.meanings.joined(separator: "、"))\n字典：\((dictMeanings ?? []).joined(separator: "、"))")
         }
-        .alert("重設「\(word.term)」的學習進度？", isPresented: $confirmReset) {
+        .appAlert("重設「\(word.term)」的學習進度？", isPresented: $confirmReset) {
             Button("重設", role: .destructive) { word.srsLevel = 0; word.dueDate = nil; word.reviewCount = 0; try? ctx.save() }
             Button("取消", role: .cancel) {}
         } message: { Text("這個字會回到「未學」，之後當作新字重新練習。") }

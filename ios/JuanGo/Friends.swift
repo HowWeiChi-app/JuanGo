@@ -234,7 +234,7 @@ struct FriendsView: View {
                 if cloud.signedIn { await loadFriends() }
             }
         }
-        .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+        .appAlert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("好", role: .cancel) {}
         }
     }

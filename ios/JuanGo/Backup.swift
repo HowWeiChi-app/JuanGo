@@ -594,7 +594,7 @@ private struct BackupImportConfirm: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.alert(file?.title ?? "", isPresented: Binding(get: { file != nil }, set: { if !$0 { file = nil } }),
+        content.appAlert(file?.title ?? "", isPresented: Binding(get: { file != nil }, set: { if !$0 { file = nil } }),
                                    presenting: file) { f in
             let fits = fitting(f)
             Button(f.kind == .backup ? "合併還原" : fits.map { "加入前 \($0.count) 個" } ?? "加入清單") {

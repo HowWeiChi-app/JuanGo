@@ -79,7 +79,7 @@ struct RootView: View {
                 if invite == nil, battleLink == nil, let i = await Social.nextInvite() { invite = i }
             }
         }
-        .alert("\(invite?.name ?? "") 邀請你對戰", isPresented: Binding(get: { invite != nil }, set: { if !$0 { invite = nil } }),
+        .appAlert("\(invite?.name ?? "") 邀請你對戰", isPresented: Binding(get: { invite != nil }, set: { if !$0 { invite = nil } }),
                presenting: invite) { i in
             Button("加入") { battleLink = BattleLink(room: i.code) }
             Button("不要", role: .cancel) {}
@@ -101,7 +101,7 @@ struct RootView: View {
             if p == .active, cloud.signedIn { Task { try? await cloud.sync(ctx) } }
             if p == .active { Task { await WordReport.flush() } }
         }
-        .alert(cloud.notice ?? "", isPresented: Binding(get: { cloud.notice != nil }, set: { if !$0 { cloud.notice = nil } })) {
+        .appAlert(cloud.notice ?? "", isPresented: Binding(get: { cloud.notice != nil }, set: { if !$0 { cloud.notice = nil } })) {
             Button("好") { cloud.notice = nil }
         }
     }

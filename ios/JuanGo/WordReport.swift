@@ -112,7 +112,7 @@ struct WordReportSheet: View {
                     Button("送出") { send() }.disabled(kind == nil || sending)
                 }
             }
-            .alert(done ?? "", isPresented: Binding(get: { done != nil }, set: { if !$0 { done = nil; dismiss() } })) {
+            .appAlert(done ?? "", isPresented: Binding(get: { done != nil }, set: { if !$0 { done = nil; dismiss() } })) {
                 Button("好") { done = nil; dismiss() }
             }
         }

@@ -82,13 +82,13 @@ struct UpdateReminders: ViewModifier {
                 if let l = await AppUpdate.latest(), l.build > AppUpdate.currentBuild { update = l; return }
                 if let d = AppUpdate.daysLeft, d <= 2 { expiring = true }
             }
-            .alert("有新版本", isPresented: Binding(get: { update != nil }, set: { if !$0 { update = nil } }), presenting: update) { l in
+            .appAlert("有新版本", isPresented: Binding(get: { update != nil }, set: { if !$0 { update = nil } }), presenting: update) { l in
                 Button("更新") { AppUpdate.install(l.ipa) }
                 Button("稍後", role: .cancel) {}
             } message: { l in
                 Text("捲字 \(l.version)（\(l.build)）\n\n\(l.notes.isEmpty ? "" : l.notes + "\n\n")會交給 SideInstaller 安裝，學習紀錄都會留著。")
             }
-            .alert("簽名快到期了", isPresented: $expiring) {
+            .appAlert("簽名快到期了", isPresented: $expiring) {
                 Button("刷新簽名") { Task { await AppUpdate.installLatest() } }
                 Button("稍後", role: .cancel) {}
             } message: {

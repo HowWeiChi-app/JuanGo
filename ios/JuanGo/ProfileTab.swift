@@ -256,18 +256,18 @@ struct SettingsView: View {
                 }
             }
             #endif
-            .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            .appAlert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("好") { message = nil }
             }
-            .alert("重看新手導覽？", isPresented: $confirmReplay) {
+            .appAlert("重看新手導覽？", isPresented: $confirmReplay) {
                 Button("開始") { settings.onboarded = false; dismiss() }
                 Button("取消", role: .cancel) {}
             } message: { Text("單字和學習紀錄會保留。") }
-            .alert("重設所有學習進度？", isPresented: $confirmReset) {
+            .appAlert("重設所有學習進度？", isPresented: $confirmReset) {
                 Button("重設", role: .destructive) { resetProgress() }
                 Button("取消", role: .cancel) {}
             } message: { Text("單字保留，進度和紀錄歸零。其他裝置同步後也一樣，無法復原。") }
-            .alert("清除所有單字與紀錄？", isPresented: $confirmWipe) {
+            .appAlert("清除所有單字與紀錄？", isPresented: $confirmWipe) {
                 Button("全部清除", role: .destructive) { wipe() }
                 Button("取消", role: .cancel) {}
             } message: { Text("單字、清單和紀錄會全部刪除，包含雲端和其他裝置，無法復原。") }
@@ -588,7 +588,7 @@ struct AccountView: View {
             }
         }.listRowBackground(Color.cardFill) }.themedBackground()
         .navigationTitle("帳號")
-        .alert(openList?.name ?? "", isPresented: Binding(get: { openList != nil }, set: { if !$0 { openList = nil } }),
+        .appAlert(openList?.name ?? "", isPresented: Binding(get: { openList != nil }, set: { if !$0 { openList = nil } }),
                presenting: openList) { l in
             Button("拷貝代碼") { UIPasteboard.general.string = Cloud.pretty(l.code) }
             Button("停止分享", role: .destructive) { stopSharing(l) }
@@ -597,7 +597,7 @@ struct AccountView: View {
             Text("代碼 \(Cloud.pretty(l.code))・\(l.word_count) 個字・剩 \(l.hoursLeft) 小時")
         }
         .task { await loadLists(); if cloud.signedIn, cloud.account == nil { await cloud.loadAccount() } }
-        .alert("登出？", isPresented: $confirmSignOut) {
+        .appAlert("登出？", isPresented: $confirmSignOut) {
             Button("登出", role: .destructive) {
                 Task {
                     signingOut = true; defer { signingOut = false }
@@ -610,7 +610,7 @@ struct AccountView: View {
             Text("會先把資料傳到雲端，再從這台裝置移除這個帳號的單字、紀錄和設定。再登入同一個帳號就會回來。")
         }
         .onChange(of: cloud.signedIn) { _, _ in Task { await loadLists() } }
-        .alert("刪除帳號？", isPresented: $confirmDelete) {
+        .appAlert("刪除帳號？", isPresented: $confirmDelete) {
             Button("刪除帳號", role: .destructive) {
                 Task {
                     deleting = true; defer { deleting = false }
@@ -622,7 +622,7 @@ struct AccountView: View {
         } message: {
             Text("會永久刪除這個帳號和雲端上的所有資料，無法復原。這台裝置上的單字和進度會保留。有訂閱的話，要另外到 App Store 取消。")
         }
-        .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+        .appAlert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("好") { message = nil }
         }
     }

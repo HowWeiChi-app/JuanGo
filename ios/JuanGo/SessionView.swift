@@ -80,7 +80,7 @@ struct SessionView: View {
         .sheet(isPresented: $showRules) { RulesSheet() }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(item: $detail) { WordDetailSheet(word: $0) }
-        .alert("先休息一下？", isPresented: $confirmExit) {
+        .appAlert("先休息一下？", isPresented: $confirmExit) {
             Button("繼續練", role: .cancel) {}
             Button("離開") { onClose() }
         } message: {

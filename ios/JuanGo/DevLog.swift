@@ -84,7 +84,7 @@ struct DevLogView: View {
                 Button("清除", role: .destructive) { confirmClear = true }.disabled(text.isEmpty)
             }
         }
-        .alert("清除這支手機上的 log？", isPresented: $confirmClear) {
+        .appAlert("清除這支手機上的 log？", isPresented: $confirmClear) {
             Button("清除", role: .destructive) { DevLog.clear(); text = "" }
             Button("取消", role: .cancel) {}
         }
@@ -129,7 +129,7 @@ struct DevReportView: View {
         .themedBackground()
         .navigationTitle("回報問題")
         .navigationBarTitleDisplayMode(.inline)
-        .alert(result ?? "", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
+        .appAlert(result ?? "", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
             Button("好", role: .cancel) { if sent { dismiss() } }
         }
         .onAppear { typing = true }

@@ -292,7 +292,7 @@ struct AddToListSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("取消", pulso: "xmark") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) { EditButton() }
             }
-            .alert("建立新清單", isPresented: $creating) {
+            .appAlert("建立新清單", isPresented: $creating) {
                 TextField("清單名稱", text: $newName)
                 Button("建立") {
                     let n = newName.trimmingCharacters(in: .whitespaces)
@@ -390,7 +390,7 @@ struct MasteryCard: View {
         Group {
             if boxed { ladder.card() } else { ladder }
         }
-        .alert("熟練階梯", isPresented: $showInfo) {
+        .appAlert("熟練階梯", isPresented: $showInfo) {
             Button("好") {}
         } message: {
             Text("答「會」往上爬一階，答「不會」退一階。\n初見 翻卡片 → 認得 英翻中 → 熟悉 中翻英 → 穩固 克漏字 → 精通 拼單字。\n爬到精通並再答對一次，就算真正學會。")
@@ -721,6 +721,147 @@ private struct AppMenuPlacement: Layout {
 extension EnvironmentValues {
     /// Closes the menu a row is in, then runs the closure once it's gone.
     @Entry fileprivate var appMenuClose: ((_ then: (() -> Void)?) -> Void)? = nil
+}
+
+// MARK: - Alerts in the app font
+// The system's alert can't use the app font. `appAlert` takes what `.alert` takes: a title, buttons and
+// text fields, and a message.
+
+extension View {
+    func appAlert<A: View>(_ title: String, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> A) -> some View {
+        modifier(AppAlert(title: title, isPresented: isPresented, actions: actions, message: { EmptyView() }))
+    }
+
+    func appAlert<A: View, M: View>(_ title: String, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> A,
+                                    @ViewBuilder message: @escaping () -> M) -> some View {
+        modifier(AppAlert(title: title, isPresented: isPresented, actions: actions, message: message))
+    }
+
+    func appAlert<T, A: View, M: View>(_ title: String, isPresented: Binding<Bool>, presenting data: T?,
+                                       @ViewBuilder actions: @escaping (T) -> A,
+                                       @ViewBuilder message: @escaping (T) -> M) -> some View {
+        appAlert(title, isPresented: isPresented) {
+            if let data { actions(data) }
+        } message: {
+            if let data { message(data) }
+        }
+    }
+}
+
+private struct AppAlert<A: View, M: View>: ViewModifier {
+    let title: String
+    @Binding var isPresented: Bool
+    let actions: () -> A
+    let message: () -> M
+    @State private var cover = false
+    @State private var state = AppMenuState()
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isPresented, initial: true) { _, now in setAppMenu($cover, now) }
+            .fullScreenCover(isPresented: $cover, onDismiss: finish) {
+                AppAlertScreen(title: title, actions: actions, message: message) { then in
+                    state.then = then
+                    setAppMenu($cover, false)
+                }
+                .presentationBackground(.clear)
+            }
+    }
+
+    /// The button's action runs once the card is gone, and before the caller hears that it closed, so the
+    /// action still sees what was being asked about.
+    private func finish() {
+        guard let then = state.then else { return }
+        state.then = nil
+        Task { then(); isPresented = false }
+    }
+}
+
+private struct AppAlertScreen<A: View, M: View>: View {
+    let title: String
+    let actions: () -> A
+    let message: () -> M
+    let close: (@escaping () -> Void) -> Void
+    @State private var shown = false
+
+    var body: some View {
+        let card = VStack(spacing: 16) {
+            VStack(spacing: 6) {
+                Text(title).font(.app(.headline))
+                VStack(spacing: 4, content: message).font(.app(.subheadline)).foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+            Group(subviews: actions()) { items in
+                AppAlertStack {
+                    items
+                    if items.isEmpty { Button("好", role: .cancel) {} }
+                }
+            }
+            .textFieldStyle(.roundedBorder)
+            .buttonStyle(AppAlertButton(close: close))
+        }
+        .padding(18)
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        ZStack {
+            Color.black.opacity(shown ? 0.3 : 0).ignoresSafeArea()
+            ViewThatFits(in: .vertical) {
+                card
+                ScrollView { card }
+            }
+            .frame(width: 300)
+            .font(.app(.body))
+            .clipShape(shape)
+            .background(.regularMaterial, in: shape)
+            .scaleEffect(shown ? 1 : 1.08)
+            .opacity(shown ? 1 : 0)
+            .padding(.vertical, 24)
+        }
+        .accessibilityAddTraits(.isModal)
+        .onAppear { withAnimation(.easeOut(duration: 0.18)) { shown = true } }
+    }
+}
+
+private struct AppAlertButton: PrimitiveButtonStyle {
+    let close: (@escaping () -> Void) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        let role = configuration.role
+        Button { close { configuration.trigger() } } label: {
+            configuration.label
+                .font(.app(.body, .semibold))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .foregroundStyle(role == .destructive ? Color.red : role == .cancel ? Color.primary : Color.themeAccent)
+                .background(Capsule().fill(Color.primary.opacity(0.08)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .layoutValue(key: AppAlertCancel.self, value: role == .cancel)
+    }
+}
+
+private struct AppAlertCancel: LayoutValueKey {
+    static let defaultValue = false
+}
+
+/// Buttons and fields in the order written, except cancel, which goes last as in the system's alert.
+private struct AppAlertStack: Layout {
+    private let gap: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        return CGSize(width: width, height: heights.reduce(0, +) + gap * CGFloat(max(0, heights.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for v in subviews.filter({ !$0[AppAlertCancel.self] }) + subviews.filter({ $0[AppAlertCancel.self] }) {
+            let p = ProposedViewSize(width: bounds.width, height: nil)
+            v.place(at: CGPoint(x: bounds.minX, y: y), proposal: p)
+            y += v.sizeThatFits(p).height + gap
+        }
+    }
 }
 
 struct AppMenuHeader: View {
