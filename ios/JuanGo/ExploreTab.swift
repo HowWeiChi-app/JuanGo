@@ -294,7 +294,7 @@ struct ExploreCard: View {
             }
         }
         .padding(22)
-        .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.cardFill))
+        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
         .overlay {
             LIcon("bookmark.fill").font(.app(size: 80)).foregroundStyle(Color.themeAccent)
                 .scaleEffect(pop ? 1.1 : 0.4).opacity(pop ? 0.9 : 0)
