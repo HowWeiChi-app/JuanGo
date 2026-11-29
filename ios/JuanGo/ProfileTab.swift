@@ -202,12 +202,10 @@ struct SettingsView: View {
                     }
                 }
                 Section {
-                    Picker("外觀", selection: $settings.appearance) { Text("跟隨系統").tag(0); Text("淺色").tag(1); Text("深色").tag(2) }
-                    Picker("字體", selection: $settings.fontStyle) {
-                        ForEach(Array(AppFont.options.enumerated()), id: \.offset) { i, o in
-                            Text(o.name).tag(i)
-                        }
-                    }
+                    AppMenuPicker(title: "外觀", selection: $settings.appearance,
+                                  options: [("跟隨系統", 0), ("淺色", 1), ("深色", 2)])
+                    AppMenuPicker(title: "字體", selection: $settings.fontStyle,
+                                  options: AppFont.options.enumerated().map { ($0.element.name, $0.offset) })
                     ThemeGrid(selection: $settings.themeID).padding(.vertical, 6)
                 } header: { Text("外觀") } footer: {
                     if let d = AppFont.shared.downloading {
@@ -333,16 +331,12 @@ struct DailyPlanSettings: View {
             Section {
                 Toggle("考前倒數", isOn: $settings.examOn)
                 if settings.examOn {
-                    Picker("考試", selection: $settings.examName) {
-                        ForEach(ExamPlan.names, id: \.self) { Text($0).tag($0) }
-                    }
+                    AppMenuPicker(title: "考試", selection: $settings.examName,
+                                  options: ExamPlan.names.map { ($0, $0) })
                     DatePicker("考試日期", selection: $settings.examDate,
                                in: Calendar.current.startOfDay(for: .now)..., displayedComponents: .date)
-                    Picker("要學完", selection: $settings.examTop) {
-                        Text("大考第 1–2 級").tag(2)
-                        Text("大考第 1–4 級").tag(4)
-                        Text("大考第 1–6 級").tag(6)
-                    }
+                    AppMenuPicker(title: "要學完", selection: $settings.examTop,
+                                  options: [2, 4, 6].map { ("大考第 1–\($0) 級", $0) })
                 }
             } header: {
                 Text("考前倒數")

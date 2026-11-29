@@ -38,12 +38,8 @@ struct ImportTab: View {
                     suggestionList
                 } else {
                     Section {
-                        Picker(selection: $destination) {
-                            Text("我的單字").tag(WordList?.none)
-                            ForEach(lists) { l in Text(l.name).tag(WordList?.some(l)) }
-                        } label: {
-                            Label { Text("存到") } icon: { LIcon("folder").foregroundStyle(.tint) }
-                        }
+                        AppMenuPicker(title: "存到", icon: "folder", selection: $destination,
+                                      options: [("我的單字", WordList?.none)] + lists.map { ($0.name, WordList?.some($0)) })
                     } footer: {
                         Text("查過的字會存在這裡。")
                     }

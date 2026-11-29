@@ -543,3 +543,47 @@ struct ScoreRing: View {
         .accessibilityLabel("一次就會 \(Int((Double(good) / Double(max(1, good + unsure + again)) * 100).rounded()))%：會 \(good) 個、不確定 \(unsure) 個、不會 \(again) 個")
     }
 }
+
+// MARK: - Menu picker
+
+/// A menu-style picker row whose value is in the app font (iOS draws a plain Picker's value in its own).
+/// The pop-up menu itself is still drawn by iOS.
+struct AppMenuPicker<Value: Hashable>: View {
+    let title: String
+    var icon: String? = nil
+    @Binding var selection: Value
+    let options: [(label: String, value: Value)]
+
+    private var current: String { options.first { $0.value == selection }?.label ?? "" }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Group {
+                if let icon {
+                    Label { Text(title) } icon: { LIcon(icon).foregroundStyle(.tint) }
+                } else {
+                    Text(title)
+                }
+            }
+            .accessibilityHidden(true)   // the menu reads it
+            Spacer(minLength: 0)
+            Menu {
+                Picker(title, selection: $selection) {
+                    ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                HStack(spacing: 4) {
+                    Text(current).lineLimit(1)
+                    LIcon("chevron.up.chevron.down").font(.app(.footnote, .medium))
+                }
+                .foregroundStyle(Color.secondary)
+                .contentShape(Rectangle().inset(by: -11))
+            }
+            .accessibilityLabel(title)
+            .accessibilityValue(current)
+        }
+        .font(.app(.body))
+    }
+}
