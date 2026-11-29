@@ -548,7 +548,9 @@ struct AccountView: View {
                         .swipeActions {
                             Button("停止分享", role: .destructive) { stopSharing(l) }
                         }
-                        .contextMenu { Button("拷貝代碼") { UIPasteboard.general.string = Cloud.pretty(l.code) } }
+                        .appContextMenu {
+                            AppMenuRow(title: "拷貝代碼", icon: "doc.on.doc") { UIPasteboard.general.string = Cloud.pretty(l.code) }
+                        }
                     }
                 } header: { Text("我分享的清單") } footer: {
                     Text("代碼 72 小時後失效。點一下可拷貝或停止分享。")

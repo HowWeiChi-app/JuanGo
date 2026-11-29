@@ -27,9 +27,9 @@ struct SessionView: View {
                     .foregroundStyle(.primary)
                     .accessibilityLabel("結束練習")
                     progressTrack
-                    Menu {
-                        Button("學習規則", pulso: "questionmark.circle") { showRules = true }
-                        Button("設定", pulso: "slider.horizontal.3") { showSettings = true }
+                    AppPopMenu {
+                        AppMenuRow(title: "學習規則", icon: "questionmark.circle") { showRules = true }
+                        AppMenuRow(title: "設定", icon: "slider.horizontal.3") { showSettings = true }
                     } label: {
                         LIcon("ellipsis").font(.app(.headline)).frame(width: 36, height: 36)
                             .glassEffect(.regular.interactive(), in: .circle)

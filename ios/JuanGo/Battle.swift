@@ -1858,17 +1858,20 @@ private struct PlayerMenu: ViewModifier {
     func body(content: Content) -> some View {
         if let pid, pid != model.me?.pid {
             content
-                .contextMenu {
-                    Button("檢舉暱稱", pulso: "exclamationmark.bubble") { reporting = true }
-                    Button("封鎖這位玩家", pulso: "hand.raised", role: .destructive) { block(pid) }
-                }
-                .confirmationDialog("檢舉「\(name)」這個暱稱", isPresented: $reporting, titleVisibility: .visible) {
-                    ForEach(BattleModel.reportReasons, id: \.0) { r in
-                        Button(r.1) {
-                            Task {
-                                if let e = await model.report(pid, r.0) { message = e } else { askBlock = true }
+                // the reasons replace the first two rows in the same pop-up
+                .appContextMenu(onOpen: { reporting = false }) {
+                    if reporting {
+                        AppMenuHeader("檢舉「\(name)」這個暱稱")
+                        ForEach(BattleModel.reportReasons, id: \.0) { r in
+                            AppMenuRow(title: r.1, icon: "exclamationmark.bubble") {
+                                Task {
+                                    if let e = await model.report(pid, r.0) { message = e } else { askBlock = true }
+                                }
                             }
                         }
+                    } else {
+                        AppMenuRow(title: "檢舉暱稱", icon: "exclamationmark.bubble", closes: false) { reporting = true }
+                        AppMenuRow(title: "封鎖這位玩家", icon: "hand.raised", destructive: true) { block(pid) }
                     }
                 }
                 .alert("謝謝，我們會處理", isPresented: $askBlock) {

@@ -208,10 +208,7 @@ struct WordConfirmSheet: View {
                 ForEach(entry.zh, id: \.self) { m in
                     AppMenuRow(title: m, on: chosen.first == m) { chosen = [m] + entry.zh.filter { $0 != m } }
                 }
-                AppMenuRow(title: "選擇多個意思…", on: false) {
-                    // the sheet can only come up once the pop-up is gone
-                    Task { try? await Task.sleep(for: .milliseconds(400)); showEdit = true }
-                }
+                AppMenuRow(title: "選擇多個意思…", icon: "checklist") { showEdit = true }
             } label: {
                 HStack(spacing: 4) { Text((aiSource != nil && !entry.pos.isEmpty ? entry.pos + " " : "") + (chosen.first ?? entry.zh[0])); LIcon("chevron.up.chevron.down").font(.app(.caption)) }
                     .font(.app(.title3, .semibold)).foregroundStyle(.secondary)
@@ -545,30 +542,185 @@ struct ScoreRing: View {
     }
 }
 
-// MARK: - Pickers in the app font
-// The system's pop-up menu and compact date picker can't use the app font, so the pickers are drawn here.
+// MARK: - Menus and pickers in the app font
+// The system's menus and compact date picker can't use the app font, and its pop-overs always have an arrow,
+// so the menus are drawn here: a rounded card by the button.
 
-/// A button whose pop-up is a list of `AppMenuRow`s: the app's replacement for `Menu { Picker }`.
+/// A button whose pop-up is a list of `AppMenuRow`s: the app's replacement for `Menu`.
 struct AppPopMenu<Items: View, Label: View>: View {
-    /// where the pop-up points, within the button
+    /// which part of the button the menu lines up with
     var anchor: UnitPoint = .center
     @ViewBuilder let items: () -> Items
     @ViewBuilder let label: () -> Label
     @State private var open = false
 
     var body: some View {
-        Button { open = true } label: { label() }
-            .popover(isPresented: $open, attachmentAnchor: .point(anchor)) {
+        Button { setAppMenu($open, true) } label: { label() }
+            .modifier(AppMenu(open: $open, anchor: anchor, items: items))
+    }
+}
+
+extension View {
+    /// Long press for a pop-up of `AppMenuRow`s: the app's replacement for `.contextMenu`.
+    func appContextMenu<Items: View>(onOpen: @escaping () -> Void = {}, @ViewBuilder items: @escaping () -> Items) -> some View {
+        modifier(AppContextMenu(onOpen: onOpen, items: items))
+    }
+}
+
+private struct AppContextMenu<Items: View>: ViewModifier {
+    let onOpen: () -> Void
+    let items: () -> Items
+    @State private var open = false
+
+    private func show() { onOpen(); setAppMenu($open, true) }
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .gesture(AppLongPress(action: show))
+            .accessibilityAction(named: "更多選項", show)
+            .modifier(AppMenu(open: $open, items: items))
+    }
+}
+
+/// UIKit's long press: it cancels the tap underneath and leaves scrolling alone.
+private struct AppLongPress: UIGestureRecognizerRepresentable {
+    let action: () -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer { UILongPressGestureRecognizer() }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        guard recognizer.state == .began else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        action()
+    }
+}
+
+/// Where a menu's button is on screen, and what to do once the menu is gone.
+@MainActor private final class AppMenuState {
+    weak var view: UIView?
+    var frame = CGRect.zero
+    var then: (() -> Void)?
+}
+
+/// Reads the button's frame in the window, which is right in toolbars too.
+private struct AppMenuSource: UIViewRepresentable {
+    let state: AppMenuState
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.isUserInteractionEnabled = false
+        state.view = v
+        return v
+    }
+
+    func updateUIView(_ v: UIView, context: Context) { state.view = v }
+}
+
+/// The menu animates itself; the full-screen cover it sits in must not slide.
+private func setAppMenu(_ open: Binding<Bool>, _ value: Bool) {
+    var t = Transaction()
+    t.disablesAnimations = true
+    withTransaction(t) { open.wrappedValue = value }
+}
+
+/// Puts the menu over the whole screen, so no list row or sheet can clip it.
+private struct AppMenu<Items: View>: ViewModifier {
+    @Binding var open: Bool
+    var anchor: UnitPoint = .center
+    let items: () -> Items
+    @State private var state = AppMenuState()
+
+    func body(content: Content) -> some View {
+        content
+            .background(AppMenuSource(state: state))
+            .onChange(of: open) { _, now in
+                if now, let v = state.view { state.frame = v.convert(v.bounds, to: nil) }
+            }
+            .fullScreenCover(isPresented: $open, onDismiss: {
+                // a sheet or an alert can't come up before the menu is gone
+                let then = state.then
+                state.then = nil
+                if let then { Task { then() } }
+            }) {
+                AppMenuScreen(state: state, anchor: anchor, items: items) { setAppMenu($open, false) }
+                    .presentationBackground(.clear)
+            }
+    }
+}
+
+private struct AppMenuScreen<Items: View>: View {
+    let state: AppMenuState
+    let anchor: UnitPoint
+    let items: () -> Items
+    let dismiss: () -> Void
+    @State private var shown = false
+
+    private func close(_ then: (() -> Void)?) {
+        state.then = then
+        withAnimation(.easeOut(duration: 0.12)) { shown = false } completion: { dismiss() }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let origin = geo.frame(in: .global).origin
+            let source = state.frame.offsetBy(dx: -origin.x, dy: -origin.y)
+            AppMenuPlacement(source: source, x: source.minX + source.width * anchor.x) {
                 let list = VStack(alignment: .leading, spacing: 0, content: items).padding(.vertical, 8).frame(width: 260)
+                let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
                 ViewThatFits(in: .vertical) {
                     list
-                    ScrollView { list }
+                    ScrollView { list }.frame(width: 260)
                 }
                 .font(.app(.body))
                 .foregroundStyle(.primary)
-                .presentationCompactAdaptation(.popover)
+                .clipShape(shape)
+                .background(.regularMaterial, in: shape)
+                .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
+                .scaleEffect(shown ? 1 : 0.92)
+                .opacity(shown ? 1 : 0)
+                .environment(\.appMenuClose, close)
             }
+        }
+        .background {
+            Color.clear.contentShape(Rectangle()).ignoresSafeArea()
+                .onTapGesture { close(nil) }
+                .accessibilityLabel("關閉選單")
+                .accessibilityAddTraits(.isButton)
+        }
+        .accessibilityAction(.escape) { close(nil) }
+        .onAppear { withAnimation(.spring(duration: 0.25)) { shown = true } }
     }
+}
+
+/// Under the button, or above it when only that fits; always inside the screen.
+private struct AppMenuPlacement: Layout {
+    let source: CGRect
+    let x: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let menu = subviews.first else { return }
+        let gap: CGFloat = 6, margin: CGFloat = 12
+        let tallest = bounds.height - margin * 2
+        let ideal = menu.sizeThatFits(ProposedViewSize(width: nil, height: nil))
+        let size = menu.sizeThatFits(ProposedViewSize(width: ideal.width, height: min(ideal.height, tallest)))
+        let under = source.maxY + gap, over = source.minY - gap - size.height
+        let top: CGFloat
+        if under + size.height <= bounds.height - margin { top = max(margin, under) }
+        else if over >= margin { top = min(over, bounds.height - margin - size.height) }
+        else { top = bounds.height - source.maxY >= source.minY ? bounds.height - margin - size.height : margin }
+        let left = min(max(x - size.width / 2, margin), bounds.width - margin - size.width)
+        menu.place(at: CGPoint(x: bounds.minX + left, y: bounds.minY + top), proposal: ProposedViewSize(size))
+    }
+}
+
+extension EnvironmentValues {
+    /// Closes the menu a row is in, then runs the closure once it's gone.
+    @Entry fileprivate var appMenuClose: ((_ then: (() -> Void)?) -> Void)? = nil
 }
 
 struct AppMenuHeader: View {
@@ -585,19 +737,27 @@ struct AppMenuHeader: View {
 struct AppMenuRow: View {
     let title: String
     var subtitle: String? = nil
-    let on: Bool
+    /// set for a row that does something rather than picks a value; shown where the checkmark goes
+    var icon: String? = nil
+    var on = false
+    var destructive = false
     /// false for rows where more than one can be picked
     var closes = true
     let action: () -> Void
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appMenuClose) private var close
 
     var body: some View {
         Button {
-            action()
-            if closes { dismiss() }
+            // an action waits for the menu to go; a choice shows at once
+            if closes, icon != nil {
+                close?(action)
+            } else {
+                action()
+                if closes { close?(nil) }
+            }
         } label: {
             HStack(spacing: 10) {
-                LIcon("checkmark").font(.app(.subheadline, .semibold)).opacity(on ? 1 : 0).frame(width: 20)
+                LIcon(icon ?? "checkmark").font(.app(.subheadline, .semibold)).opacity(icon != nil || on ? 1 : 0).frame(width: 20)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.app(.body))
                     if let subtitle { Text(subtitle).font(.app(.caption)).foregroundStyle(.secondary) }
@@ -607,6 +767,7 @@ struct AppMenuRow: View {
             .padding(.horizontal, 16).padding(.vertical, 6)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .foregroundStyle(destructive ? Color.red : Color.primary)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])

@@ -208,8 +208,6 @@ struct FriendsView: View {
     @State private var busy = false
     @State private var notice: String?
     @State private var card: UIImage?
-    @State private var tapped: Friend?
-    @State private var sharing = false
     private var cloud: Cloud { .shared }
     private var myCode: String? { (pid ?? myPid).map { $0.uppercased() } }
     private var cleanCode: String { code.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) } }
@@ -238,13 +236,6 @@ struct FriendsView: View {
         }
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("好", role: .cancel) {}
-        }
-        .confirmationDialog(tapped?.name ?? "", isPresented: Binding(get: { tapped != nil }, set: { if !$0 { tapped = nil } }),
-                            titleVisibility: .visible, presenting: tapped) { f in
-            if let r = f.room { Button("加入房間") { model.join(r) } }
-            Button("刪除好友", role: .destructive) { remove(f) }
-        } message: { f in
-            Text("\(f.tierText)・\(f.rating)")
         }
     }
 
@@ -289,20 +280,20 @@ struct FriendsView: View {
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-                Button { sharing = true } label: {
-                    Label("分享我的好友代碼", systemImage: "square.and.arrow.up")
-                }
-                .confirmationDialog("分享好友代碼", isPresented: $sharing, titleVisibility: .visible) {
-                    Button("複製代碼") { UIPasteboard.general.string = c; notice = "已複製好友代碼" }
-                    Button("分享連結") {
+                AppPopMenu {
+                    AppMenuHeader("分享好友代碼")
+                    AppMenuRow(title: "複製代碼", icon: "doc.on.doc") { UIPasteboard.general.string = c; notice = "已複製好友代碼" }
+                    AppMenuRow(title: "分享連結", icon: "link") {
                         presentShareSheet(["加我捲字 JuanGo 好友，一起單字對戰！\n好友代碼：\(c)\n\(BattleLink.friendURL(c))"])
                     }
                     if let card {
-                        Button("分享 QR code 圖片") {
+                        AppMenuRow(title: "分享 QR code 圖片", icon: "qrcode") {
                             presentShareSheet([card, "加我捲字 JuanGo 好友：\(c)\n\(BattleLink.friendURL(c))"])
                         }
-                        Button("分享到 Instagram 限動") { story(card) }
+                        AppMenuRow(title: "分享到 Instagram 限動", icon: "camera") { story(card) }
                     }
+                } label: {
+                    Label("分享我的好友代碼", systemImage: "square.and.arrow.up")
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity)
@@ -325,7 +316,11 @@ struct FriendsView: View {
         Section {
             if friends == nil && failed == nil { ProgressView().frame(maxWidth: .infinity) }
             ForEach(friends ?? []) { f in
-                Button { tapped = f } label: {
+                AppPopMenu {
+                    AppMenuHeader("\(f.name)　\(f.tierText)・\(f.rating)")
+                    if let r = f.room { AppMenuRow(title: "加入房間", icon: "play.fill") { model.join(r) } }
+                    AppMenuRow(title: "刪除好友", icon: "person.badge.minus", destructive: true) { remove(f) }
+                } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(f.name).foregroundStyle(.primary)

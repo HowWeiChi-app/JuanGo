@@ -433,9 +433,9 @@ struct ListWordsView: View {
                     Button("練習", pulso: "play.fill") { practice = StudyRequest(title: title, words: routeWords.shuffled()) }
                 }
                 ToolbarItem {
-                    Menu {
-                        Button("產生分享代碼") { Task { await shareCode() } }
-                        Button("分享成檔案") {
+                    AppPopMenu {
+                        AppMenuRow(title: "產生分享代碼", icon: "number") { Task { await shareCode() } }
+                        AppMenuRow(title: "分享成檔案", icon: "doc") {
                             if let url = try? Backup.write(Backup.list(name: title, words: routeWords)) { presentShareSheet(url) }
                         }
                     } label: { Label("分享清單", pulso: "square.and.arrow.up") }
@@ -596,14 +596,14 @@ struct WordDetailView: View {
                 Button("加入清單", pulso: "folder") { showLists = true }
                 Button("喜歡", pulso: word.favorite ? "heart.fill" : "heart") { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } }
                     .tint(word.favorite ? .pink : nil)
-                Menu {
-                    Button("編輯詳細資料", pulso: "square.and.pencil") { editing = true }
+                AppPopMenu {
+                    AppMenuRow(title: "編輯詳細資料", icon: "square.and.pencil") { editing = true }
                     if dictMeanings != nil {
-                        Button("改用字典的解釋", pulso: "book") { confirmDictMeaning = true }
+                        AppMenuRow(title: "改用字典的解釋", icon: "book") { confirmDictMeaning = true }
                     }
-                    Button("重設學習進度", pulso: "arrow.counterclockwise") { confirmReset = true }
-                    Button("回報問題", pulso: "exclamationmark.bubble") { reporting = true }
-                    Button("刪除單字", pulso: "trash", role: .destructive) { confirmDelete = true }
+                    AppMenuRow(title: "重設學習進度", icon: "arrow.counterclockwise") { confirmReset = true }
+                    AppMenuRow(title: "回報問題", icon: "exclamationmark.bubble") { reporting = true }
+                    AppMenuRow(title: "刪除單字", icon: "trash", destructive: true) { confirmDelete = true }
                 } label: { LIcon("ellipsis") }
                 .accessibilityLabel("更多")
             }

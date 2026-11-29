@@ -192,9 +192,9 @@ struct ImportTab: View {
                 .swipeActions {
                     Button("刪除", pulso: "trash", role: .destructive) { Library.remove(w, in: ctx) }
                 }
-                .contextMenu {
-                    Button("念出來", pulso: "speaker.wave.2") { Speech.say(w.term) }
-                    Button("刪除", pulso: "trash", role: .destructive) { Library.remove(w, in: ctx) }
+                .appContextMenu {
+                    AppMenuRow(title: "念出來", icon: "speaker.wave.2") { Speech.say(w.term) }
+                    AppMenuRow(title: "刪除", icon: "trash", destructive: true) { Library.remove(w, in: ctx) }
                 }
             }
         }

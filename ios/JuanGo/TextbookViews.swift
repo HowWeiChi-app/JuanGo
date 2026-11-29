@@ -48,8 +48,11 @@ struct BookshelfView: View {
                 Button { add() } label: { LIcon("plus") }.accessibilityLabel("新增書")
             }
             if Cloud.shared.signedIn {
-                ToolbarItem(placement: .secondaryAction) {
-                    Button("立即同步", pulso: "arrow.triangle.2.circlepath") { Task { await shelf.sync() } }
+                ToolbarItem(placement: .primaryAction) {
+                    AppPopMenu {
+                        AppMenuRow(title: "立即同步", icon: "arrow.triangle.2.circlepath") { Task { await shelf.sync() } }
+                    } label: { LIcon("ellipsis") }
+                    .accessibilityLabel("更多")
                 }
             }
         }
@@ -176,9 +179,9 @@ struct BookView: View {
                     ForEach(lessons) { l in
                         NavigationLink { LessonReader(lessonID: l.id) } label: { row(l) }
                             .swipeActions { Button("刪除", pulso: "trash", role: .destructive) { shelf.deleteLesson(l.id) } }
-                            .contextMenu {
-                                Button("重新命名", pulso: "pencil") { name = l.title; naming = .some(l.id) }
-                                Button("刪除", pulso: "trash", role: .destructive) { shelf.deleteLesson(l.id) }
+                            .appContextMenu {
+                                AppMenuRow(title: "重新命名", icon: "pencil") { name = l.title; naming = .some(l.id) }
+                                AppMenuRow(title: "刪除", icon: "trash", destructive: true) { shelf.deleteLesson(l.id) }
                             }
                     }
                     Button { newLesson(count: lessons.count) } label: {
@@ -193,9 +196,12 @@ struct BookView: View {
         .themedBackground()
         .navigationTitle(shelf.book(bookID)?.title ?? "")
         .toolbar {
-            ToolbarItem(placement: .secondaryAction) { Button("編輯書名", pulso: "pencil") { editing = true } }
-            ToolbarItem(placement: .secondaryAction) {
-                Button("刪除這本書", pulso: "trash", role: .destructive) { confirmDelete = true }
+            ToolbarItem(placement: .primaryAction) {
+                AppPopMenu {
+                    AppMenuRow(title: "編輯書名", icon: "pencil") { editing = true }
+                    AppMenuRow(title: "刪除這本書", icon: "trash", destructive: true) { confirmDelete = true }
+                } label: { LIcon("ellipsis") }
+                .accessibilityLabel("更多")
             }
         }
         .navigationDestination(item: $open) { LessonReader(lessonID: $0) }
@@ -343,20 +349,20 @@ struct LessonReader: View {
     }
 
     private func menu(_ pages: [TBPage]) -> some View {
-        Menu {
-            Section("字級") {
-                Button("放大字", pulso: "textformat.size.larger") { scale = min(2, scale + 0.1) }
-                Button("縮小字", pulso: "textformat.size.smaller") { scale = max(0.8, scale - 0.1) }
-            }
-            Toggle("顯示大考等級顏色", isOn: $levels)
-            Section("新增頁面") {
-                Button("拍照", pulso: "camera.viewfinder") { start { camera = true } }
-                Button("從相簿選照片", pulso: "photo.stack") { start { photos = true } }
-                Button("匯入 PDF 或圖片檔", pulso: "doc") { start { files = true } }
-            }
-            Button("重新命名這課", pulso: "pencil") { name = shelf.lesson(lessonID)?.title ?? ""; renaming = true }
+        AppPopMenu {
+            AppMenuHeader("字級")
+            AppMenuRow(title: "放大字", icon: "textformat.size.larger") { scale = min(2, scale + 0.1) }
+            AppMenuRow(title: "縮小字", icon: "textformat.size.smaller") { scale = max(0.8, scale - 0.1) }
+            Divider()
+            AppMenuRow(title: "顯示大考等級顏色", on: levels) { levels.toggle() }
+            AppMenuHeader("新增頁面")
+            AppMenuRow(title: "拍照", icon: "camera.viewfinder") { start { camera = true } }
+            AppMenuRow(title: "從相簿選照片", icon: "photo.stack") { start { photos = true } }
+            AppMenuRow(title: "匯入 PDF 或圖片檔", icon: "doc") { start { files = true } }
+            Divider()
+            AppMenuRow(title: "重新命名這課", icon: "pencil") { name = shelf.lesson(lessonID)?.title ?? ""; renaming = true }
             if index < pages.count {
-                Button("刪除這一頁", pulso: "trash", role: .destructive) {
+                AppMenuRow(title: "刪除這一頁", icon: "trash", destructive: true) {
                     shelf.deletePage(pages[index].id)
                     index = max(0, index - 1)
                 }
@@ -517,12 +523,12 @@ private struct PageView: View {
                 if parts.count == 3 { tap = WordTap(page: page.id, pos: TBPos(p: parts[0], s: parts[1], w: parts[2])) }
                 return .handled
             })
-            .contextMenu {
+            .appContextMenu {
                 ForEach(para.sentences.indices, id: \.self) { s in
                     let text = page.sentence(p: p, s: s)
-                    Button("聽：\(text.prefix(28))\(text.count > 28 ? "…" : "")", pulso: "speaker.wave.2") { Speech.say(text) }
+                    AppMenuRow(title: "聽：\(text.prefix(28))\(text.count > 28 ? "…" : "")", icon: "speaker.wave.2") { Speech.say(text) }
                 }
-                Button("翻譯這段", pulso: "translate") {
+                AppMenuRow(title: "翻譯這段", icon: "translate") {
                     translateText = para.sentences.indices.map { page.sentence(p: p, s: $0) }.joined(separator: " ")
                     translating = true
                 }
