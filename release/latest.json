@@ -1,6 +1,6 @@
 {
   "version": "0.2.2",
-  "build": 16,
+  "build": 17,
   "notes": "・修正 iPhone 課文書架同步錯誤\n・iPhone 新增翩翩體\n・精簡說明文字",
   "ipa": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v0.2.2/JuanGo-0.2.2.ipa",
   "apk": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v0.2.2/JuanGo-0.2.2.apk"
