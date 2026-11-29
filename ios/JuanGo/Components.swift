@@ -204,13 +204,14 @@ struct WordConfirmSheet: View {
         } else if let entry, !entry.pos.isEmpty, entry.zh.count <= 1, let m = chosen.first {
             Text("\(entry.pos) \(m)").font(.app(.title3, .semibold)).foregroundStyle(.secondary)
         } else if let entry, entry.zh.count > 1 {
-            Menu {
+            AppPopMenu {
                 ForEach(entry.zh, id: \.self) { m in
-                    Button { chosen = [m] + entry.zh.filter { $0 != m } } label: {
-                        if chosen.first == m { Label(m, pulso: "checkmark") } else { Text(m) }
-                    }
+                    AppMenuRow(title: m, on: chosen.first == m) { chosen = [m] + entry.zh.filter { $0 != m } }
                 }
-                Button("選擇多個意思…") { showEdit = true }
+                AppMenuRow(title: "選擇多個意思…", on: false) {
+                    // the sheet can only come up once the pop-up is gone
+                    Task { try? await Task.sleep(for: .milliseconds(400)); showEdit = true }
+                }
             } label: {
                 HStack(spacing: 4) { Text((aiSource != nil && !entry.pos.isEmpty ? entry.pos + " " : "") + (chosen.first ?? entry.zh[0])); LIcon("chevron.up.chevron.down").font(.app(.caption)) }
                     .font(.app(.title3, .semibold)).foregroundStyle(.secondary)
@@ -544,10 +545,87 @@ struct ScoreRing: View {
     }
 }
 
-// MARK: - Menu picker
+// MARK: - Pickers in the app font
+// The system's pop-up menu and compact date picker can't use the app font, so the pickers are drawn here.
 
-/// A menu-style picker row whose value is in the app font (iOS draws a plain Picker's value in its own).
-/// The pop-up menu itself is still drawn by iOS.
+/// A button whose pop-up is a list of `AppMenuRow`s: the app's replacement for `Menu { Picker }`.
+struct AppPopMenu<Items: View, Label: View>: View {
+    /// where the pop-up points, within the button
+    var anchor: UnitPoint = .center
+    @ViewBuilder let items: () -> Items
+    @ViewBuilder let label: () -> Label
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: { label() }
+            .popover(isPresented: $open, attachmentAnchor: .point(anchor)) {
+                let list = VStack(alignment: .leading, spacing: 0, content: items).padding(.vertical, 8).frame(width: 260)
+                ViewThatFits(in: .vertical) {
+                    list
+                    ScrollView { list }
+                }
+                .font(.app(.body))
+                .foregroundStyle(.primary)
+                .presentationCompactAdaptation(.popover)
+            }
+    }
+}
+
+struct AppMenuHeader: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title).font(.app(.footnote, .semibold)).foregroundStyle(.secondary)
+            .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct AppMenuRow: View {
+    let title: String
+    var subtitle: String? = nil
+    let on: Bool
+    /// false for rows where more than one can be picked
+    var closes = true
+    let action: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button {
+            action()
+            if closes { dismiss() }
+        } label: {
+            HStack(spacing: 10) {
+                LIcon("checkmark").font(.app(.subheadline, .semibold)).opacity(on ? 1 : 0).frame(width: 20)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.app(.body))
+                    if let subtitle { Text(subtitle).font(.app(.caption)).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// One choice out of a few; picking closes the pop-up.
+struct AppChoices<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(label: String, value: Value)]
+
+    var body: some View {
+        ForEach(options, id: \.value) { o in
+            AppMenuRow(title: o.label, on: o.value == selection) { selection = o.value }
+        }
+    }
+}
+
+/// A list row that picks one value, with the whole row tappable.
 struct AppMenuPicker<Value: Hashable>: View {
     let title: String
     var icon: String? = nil
@@ -557,33 +635,75 @@ struct AppMenuPicker<Value: Hashable>: View {
     private var current: String { options.first { $0.value == selection }?.label ?? "" }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Group {
+        AppPopMenu(anchor: UnitPoint(x: 0.85, y: 0.5)) {
+            AppChoices(selection: $selection, options: options)
+        } label: {
+            HStack(spacing: 12) {
                 if let icon {
                     Label { Text(title) } icon: { LIcon(icon).foregroundStyle(.tint) }
                 } else {
                     Text(title)
                 }
-            }
-            .accessibilityHidden(true)   // the menu reads it
-            Spacer(minLength: 0)
-            Menu {
-                Picker(title, selection: $selection) {
-                    ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } label: {
+                Spacer(minLength: 0)
                 HStack(spacing: 4) {
                     Text(current).lineLimit(1)
                     LIcon("chevron.up.chevron.down").font(.app(.footnote, .medium))
                 }
                 .foregroundStyle(Color.secondary)
-                .contentShape(Rectangle().inset(by: -11))
             }
-            .accessibilityLabel(title)
-            .accessibilityValue(current)
+            .font(.app(.body))
+            .contentShape(Rectangle())
         }
-        .font(.app(.body))
+        .buttonStyle(.plain)
+    }
+}
+
+/// A list row for a date or a time. The value is in the app font; the calendar and wheels are iOS's own.
+struct AppDateRow: View {
+    let title: String
+    @Binding var date: Date
+    var earliest: Date = .distantPast
+    var time = false
+    @State private var open = false
+
+    private var current: String {
+        date.formatted(Date.FormatStyle(date: time ? .omitted : .long, time: time ? .shortened : .omitted, locale: .zh))
+    }
+
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 12) {
+                Text(title)
+                Spacer(minLength: 0)
+                Text(current).lineLimit(1)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(.quaternary, in: .capsule)
+            }
+            .font(.app(.body))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // a short sheet: the calendar is too wide for a pop-up beside the row
+        .sheet(isPresented: $open) {
+            NavigationStack {
+                Group {
+                    if time {
+                        DatePicker(title, selection: $date, displayedComponents: .hourAndMinute)
+                            .datePickerStyle(.wheel)
+                    } else {
+                        DatePicker(title, selection: $date, in: earliest..., displayedComponents: .date)
+                            .datePickerStyle(.graphical)
+                    }
+                }
+                .labelsHidden()
+                .tint(Color.themeAccent)
+                .padding(.horizontal, 16)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { open = false } } }
+            }
+            .presentationDetents([.height(time ? 320 : 480)])
+        }
     }
 }

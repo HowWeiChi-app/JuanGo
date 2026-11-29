@@ -333,8 +333,7 @@ struct DailyPlanSettings: View {
                 if settings.examOn {
                     AppMenuPicker(title: "考試", selection: $settings.examName,
                                   options: ExamPlan.names.map { ($0, $0) })
-                    DatePicker("考試日期", selection: $settings.examDate,
-                               in: Calendar.current.startOfDay(for: .now)..., displayedComponents: .date)
+                    AppDateRow(title: "考試日期", date: $settings.examDate, earliest: Calendar.current.startOfDay(for: .now))
                     AppMenuPicker(title: "要學完", selection: $settings.examTop,
                                   options: [2, 4, 6].map { ("大考第 1–\($0) 級", $0) })
                 }
@@ -384,7 +383,7 @@ struct ReminderSettings: View {
             Section {
                 Toggle("每日提醒", isOn: $settings.reminderOn)
                 if settings.reminderOn {
-                    DatePicker("提醒時間", selection: $settings.reminderDate, displayedComponents: .hourAndMinute)
+                    AppDateRow(title: "提醒時間", date: $settings.reminderDate, time: true)
                 }
                 if blocked {
                     Button("開啟系統設定") {

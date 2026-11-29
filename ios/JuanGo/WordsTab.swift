@@ -50,8 +50,8 @@ struct WordsTab: View {
             .toolbar {
                 ToolbarItemGroup {
                     if segment == 0 {
-                        Menu {
-                            Picker("排序", selection: $sort) { ForEach(WordSort.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                        AppPopMenu {
+                            AppChoices(selection: $sort, options: WordSort.allCases.map { ($0.rawValue, $0) })
                         } label: { Label("排序", pulso: "arrow.up.arrow.down") }
                     }
                     if segment == 0 {

@@ -126,13 +126,9 @@ struct SessionSetupView: View {
                 if smart { smartPanel } else { customPanel }
             }
             VStack(spacing: 10) {
-                Menu {
-                    Picker("題數", selection: Binding(get: { limit }, set: { limit = $0; savedLimit = $0 })) {
-                        Text("全部 \(request.words.count) 個").tag(0)
-                        ForEach(drawOptions, id: \.self) { Text("\($0) 個").tag($0) }
-                        Text("無盡模式").tag(-1)
-                    }
-                    .pickerStyle(.inline)
+                AppPopMenu {
+                    AppChoices(selection: Binding(get: { limit }, set: { limit = $0; savedLimit = $0 }),
+                               options: [("全部 \(request.words.count) 個", 0)] + drawOptions.map { ("\($0) 個", $0) } + [("無盡模式", -1)])
                 } label: {
                     HStack(spacing: 10) {
                         LIcon(endless ? "infinity" : "list.number", size: 20, play: endless).fontWeight(.semibold).foregroundStyle(Color.themeAccent)
@@ -144,7 +140,7 @@ struct SessionSetupView: View {
                     .font(.app(.subheadline)).foregroundStyle(.primary)
                     .card(padding: 14)
                 }
-                .menuOrder(.fixed).tint(.primary)
+                .buttonStyle(.plain)
                 Button { onStart(endless ? request.words : words, smart ? nil : Array(types), listening, endless) } label: {
                     Label("開始練習", pulso: "play.fill")
                 }

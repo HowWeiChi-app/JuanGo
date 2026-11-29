@@ -392,6 +392,10 @@ struct ScanView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
+                // the dark bar above replaces the title font set on UINavigationBar, so the title is drawn here
+                ToolbarItem(placement: .principal) {
+                    Text("圈選單字").font(.app(.headline)).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
+                }
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("加入 \(selected.count) 個") { tryAdd() }.disabled(selected.isEmpty).bold()
@@ -635,20 +639,24 @@ struct ScanView: View {
     }
 
     private var filterMenu: some View {
-        Menu {
-            Section("等級") {
-                Picker("最低", selection: $filter.minLevel) { ForEach(1...6, id: \.self) { Text("從第\($0)級").tag($0) } }
-                Picker("最高", selection: $filter.maxLevel) { ForEach(1...6, id: \.self) { Text("到第\($0)級").tag($0) } }
+        AppPopMenu {
+            ForEach([("最低等級", $filter.minLevel), ("最高等級", $filter.maxLevel)], id: \.0) { title, level in
+                AppMenuHeader(title)
+                Picker(title, selection: level) { ForEach(1...6, id: \.self) { Text("\($0)").tag($0) } }
+                    .pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 4)
             }
-            Section("詞性") {
-                ForEach(["n.", "v.", "adj.", "adv."], id: \.self) { p in
-                    Button { if filter.pos.contains(p) { filter.pos.remove(p) } else { filter.pos.insert(p) } } label: {
-                        if filter.pos.contains(p) { Label(ScanFilter.posNames[p]!, pulso: "checkmark") } else { Text(ScanFilter.posNames[p]!) }
-                    }
+            AppMenuHeader("詞性")
+            ForEach(["n.", "v.", "adj.", "adv."], id: \.self) { p in
+                AppMenuRow(title: ScanFilter.posNames[p]!, on: filter.pos.contains(p), closes: false) {
+                    if filter.pos.contains(p) { filter.pos.remove(p) } else { filter.pos.insert(p) }
                 }
             }
-            Toggle("只找還沒加入的", isOn: $filter.onlyNew)
-            Toggle("包含 7000 單以外的字", isOn: $filter.includeOffList)
+            Divider()
+            Group {
+                Toggle("只找還沒加入的", isOn: $filter.onlyNew)
+                Toggle("包含 7000 單以外的字", isOn: $filter.includeOffList)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
         } label: {
             Label(filter.summary, pulso: "line.3.horizontal.decrease.circle.fill")
                 .font(.app(.footnote, .semibold))

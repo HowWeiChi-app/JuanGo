@@ -252,7 +252,7 @@ struct OnboardingView: View {
             VStack(spacing: 10) {
                 Toggle(isOn: $settings.reminderOn) { Label("學習與複習提醒", pulso: "bell.fill").font(.app(.headline)) }
                 if settings.reminderOn {
-                    DatePicker("提醒時間", selection: $settings.reminderDate, displayedComponents: .hourAndMinute)
+                    AppDateRow(title: "提醒時間", date: $settings.reminderDate, time: true)
                 }
             }
             .card(padding: 16)
