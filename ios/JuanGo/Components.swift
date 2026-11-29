@@ -543,20 +543,18 @@ struct ScoreRing: View {
 }
 
 // MARK: - Menus and pickers in the app font
-// The system's menus and compact date picker can't use the app font, and its pop-overs always have an arrow,
-// so the menus are drawn here: a rounded card by the button.
+// The system's menus and compact date picker can't use the app font, so a menu is a list of the app's own
+// rows in a system pop-over, which iOS draws as glass.
 
 /// A button whose pop-up is a list of `AppMenuRow`s: the app's replacement for `Menu`.
 struct AppPopMenu<Items: View, Label: View>: View {
-    /// which part of the button the menu lines up with
-    var anchor: UnitPoint = .center
     @ViewBuilder let items: () -> Items
     @ViewBuilder let label: () -> Label
     @State private var open = false
 
     var body: some View {
-        Button { setAppMenu($open, true) } label: { label() }
-            .modifier(AppMenu(open: $open, anchor: anchor, items: items))
+        Button { open = true } label: { label() }
+            .modifier(AppMenu(open: $open, items: items))
     }
 }
 
@@ -572,7 +570,7 @@ private struct AppContextMenu<Items: View>: ViewModifier {
     let items: () -> Items
     @State private var open = false
 
-    private func show() { onOpen(); setAppMenu($open, true) }
+    private func show() { onOpen(); open = true }
 
     func body(content: Content) -> some View {
         content
@@ -596,125 +594,39 @@ private struct AppLongPress: UIGestureRecognizerRepresentable {
     }
 }
 
-/// Where a menu's button is on screen, and what to do once the menu is gone.
-@MainActor private final class AppMenuState {
-    weak var view: UIView?
-    var frame = CGRect.zero
+/// What to do once a menu or an alert is gone.
+@MainActor private final class AppAfterClose {
     var then: (() -> Void)?
 }
 
-/// Reads the button's frame in the window, which is right in toolbars too.
-private struct AppMenuSource: UIViewRepresentable {
-    let state: AppMenuState
-
-    func makeUIView(context: Context) -> UIView {
-        let v = UIView()
-        v.isUserInteractionEnabled = false
-        state.view = v
-        return v
-    }
-
-    func updateUIView(_ v: UIView, context: Context) { state.view = v }
-}
-
-/// The menu animates itself; the full-screen cover it sits in must not slide.
-private func setAppMenu(_ open: Binding<Bool>, _ value: Bool) {
-    var t = Transaction()
-    t.disablesAnimations = true
-    withTransaction(t) { open.wrappedValue = value }
-}
-
-/// Puts the menu over the whole screen, so no list row or sheet can clip it.
+/// The menu's pop-over. It points at the edge of the view it's on, so its arrow never lies over that view.
+/// From a toolbar iOS grows it out of the button and draws no arrow.
 private struct AppMenu<Items: View>: ViewModifier {
     @Binding var open: Bool
-    var anchor: UnitPoint = .center
     let items: () -> Items
-    @State private var state = AppMenuState()
+    @State private var after = AppAfterClose()
 
     func body(content: Content) -> some View {
-        content
-            .background(AppMenuSource(state: state))
-            .onChange(of: open) { _, now in
-                if now, let v = state.view { state.frame = v.convert(v.bounds, to: nil) }
+        content.popover(isPresented: $open) {
+            let list = VStack(alignment: .leading, spacing: 0, content: items).padding(.vertical, 8).frame(width: 260)
+            ViewThatFits(in: .vertical) {
+                list
+                ScrollView { list }.frame(width: 260)
             }
-            .fullScreenCover(isPresented: $open, onDismiss: {
+            .font(.app(.body))
+            .foregroundStyle(.primary)
+            .environment(\.appMenuClose) { then in
+                after.then = then
+                open = false
+            }
+            .presentationCompactAdaptation(.popover)
+            .onDisappear {
                 // a sheet or an alert can't come up before the menu is gone
-                let then = state.then
-                state.then = nil
+                let then = after.then
+                after.then = nil
                 if let then { Task { then() } }
-            }) {
-                AppMenuScreen(state: state, anchor: anchor, items: items) { setAppMenu($open, false) }
-                    .presentationBackground(.clear)
-            }
-    }
-}
-
-private struct AppMenuScreen<Items: View>: View {
-    let state: AppMenuState
-    let anchor: UnitPoint
-    let items: () -> Items
-    let dismiss: () -> Void
-    @State private var shown = false
-
-    private func close(_ then: (() -> Void)?) {
-        state.then = then
-        withAnimation(.easeOut(duration: 0.12)) { shown = false } completion: { dismiss() }
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            let origin = geo.frame(in: .global).origin
-            let source = state.frame.offsetBy(dx: -origin.x, dy: -origin.y)
-            AppMenuPlacement(source: source, x: source.minX + source.width * anchor.x) {
-                let list = VStack(alignment: .leading, spacing: 0, content: items).padding(.vertical, 8).frame(width: 260)
-                let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-                ViewThatFits(in: .vertical) {
-                    list
-                    ScrollView { list }.frame(width: 260)
-                }
-                .font(.app(.body))
-                .foregroundStyle(.primary)
-                .clipShape(shape)
-                .background(.regularMaterial, in: shape)
-                .shadow(color: .black.opacity(0.18), radius: 24, y: 8)
-                .scaleEffect(shown ? 1 : 0.92)
-                .opacity(shown ? 1 : 0)
-                .environment(\.appMenuClose, close)
             }
         }
-        .background {
-            Color.clear.contentShape(Rectangle()).ignoresSafeArea()
-                .onTapGesture { close(nil) }
-                .accessibilityLabel("關閉選單")
-                .accessibilityAddTraits(.isButton)
-        }
-        .accessibilityAction(.escape) { close(nil) }
-        .onAppear { withAnimation(.spring(duration: 0.25)) { shown = true } }
-    }
-}
-
-/// Under the button, or above it when only that fits; always inside the screen.
-private struct AppMenuPlacement: Layout {
-    let source: CGRect
-    let x: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        proposal.replacingUnspecifiedDimensions()
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard let menu = subviews.first else { return }
-        let gap: CGFloat = 6, margin: CGFloat = 12
-        let tallest = bounds.height - margin * 2
-        let ideal = menu.sizeThatFits(ProposedViewSize(width: nil, height: nil))
-        let size = menu.sizeThatFits(ProposedViewSize(width: ideal.width, height: min(ideal.height, tallest)))
-        let under = source.maxY + gap, over = source.minY - gap - size.height
-        let top: CGFloat
-        if under + size.height <= bounds.height - margin { top = max(margin, under) }
-        else if over >= margin { top = min(over, bounds.height - margin - size.height) }
-        else { top = bounds.height - source.maxY >= source.minY ? bounds.height - margin - size.height : margin }
-        let left = min(max(x - size.width / 2, margin), bounds.width - margin - size.width)
-        menu.place(at: CGPoint(x: bounds.minX + left, y: bounds.minY + top), proposal: ProposedViewSize(size))
     }
 }
 
@@ -754,25 +666,32 @@ private struct AppAlert<A: View, M: View>: ViewModifier {
     let actions: () -> A
     let message: () -> M
     @State private var cover = false
-    @State private var state = AppMenuState()
+    @State private var after = AppAfterClose()
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: isPresented, initial: true) { _, now in setAppMenu($cover, now) }
+            .onChange(of: isPresented, initial: true) { _, now in show(now) }
             .fullScreenCover(isPresented: $cover, onDismiss: finish) {
                 AppAlertScreen(title: title, actions: actions, message: message) { then in
-                    state.then = then
-                    setAppMenu($cover, false)
+                    after.then = then
+                    show(false)
                 }
                 .presentationBackground(.clear)
             }
     }
 
+    /// The card animates itself; the full-screen cover it sits in must not slide.
+    private func show(_ value: Bool) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { cover = value }
+    }
+
     /// The button's action runs once the card is gone, and before the caller hears that it closed, so the
     /// action still sees what was being asked about.
     private func finish() {
-        guard let then = state.then else { return }
-        state.then = nil
+        guard let then = after.then else { return }
+        after.then = nil
         Task { then(); isPresented = false }
     }
 }
@@ -811,7 +730,7 @@ private struct AppAlertScreen<A: View, M: View>: View {
             .frame(width: 300)
             .font(.app(.body))
             .clipShape(shape)
-            .background(.regularMaterial, in: shape)
+            .glassEffect(.regular, in: shape)
             .scaleEffect(shown ? 1 : 1.08)
             .opacity(shown ? 1 : 0)
             .padding(.vertical, 24)
@@ -933,13 +852,12 @@ struct AppMenuPicker<Value: Hashable>: View {
     var icon: String? = nil
     @Binding var selection: Value
     let options: [(label: String, value: Value)]
+    @State private var open = false
 
     private var current: String { options.first { $0.value == selection }?.label ?? "" }
 
     var body: some View {
-        AppPopMenu(anchor: UnitPoint(x: 0.85, y: 0.5)) {
-            AppChoices(selection: $selection, options: options)
-        } label: {
+        Button { open = true } label: {
             HStack(spacing: 12) {
                 if let icon {
                     Label { Text(title) } icon: { LIcon(icon).foregroundStyle(.tint) }
@@ -952,6 +870,8 @@ struct AppMenuPicker<Value: Hashable>: View {
                     LIcon("chevron.up.chevron.down").font(.app(.footnote, .medium))
                 }
                 .foregroundStyle(Color.secondary)
+                // on the value, so the pop-over's arrow points there and covers none of the row
+                .modifier(AppMenu(open: $open) { AppChoices(selection: $selection, options: options) })
             }
             .font(.app(.body))
             .contentShape(Rectangle())
