@@ -654,8 +654,9 @@ nonisolated enum PageReader {
     }
 
     /// "title", "subtitle" or nil: a line clearly taller than the page's usual line, or a short line all in bold
-    /// that doesn't end like a sentence.
+    /// that doesn't end like a sentence. A long line is always text: its box can come out tall without bigger print.
     static func style(_ l: Line, lineH: CGFloat) -> String? {
+        guard l.words.count <= 8 else { return nil }
         let r = l.box.height / lineH
         if r >= 1.45 { return "title" }
         if r >= 1.18 { return "subtitle" }

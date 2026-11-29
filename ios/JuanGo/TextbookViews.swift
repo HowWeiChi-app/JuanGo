@@ -514,7 +514,7 @@ private struct PageView: View {
         let weight: Font.Weight? = para.style == "title" ? .bold : para.style == "subtitle" ? .semibold : nil
         return Text(attributed(page, p, saved: saved, found: found, grammar: grammar, size: size))
             .font(.app(size: size, weight))
-            .lineSpacing(size * (para.style == nil ? 0.35 : 0.15))
+            .lineSpacing(size * (para.style == nil ? 0.12 : 0.05))
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, para.style == "subtitle" && p > 0 ? 6 : 0)
             .accessibilityAddTraits(para.style != nil ? .isHeader : [])
