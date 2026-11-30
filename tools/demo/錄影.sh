@@ -7,6 +7,8 @@ cd "$(dirname "$0")/../.."
 
 BUNDLE=io.github.howweichi.juango.demo
 STEP="${1:-all}"
+# maestro-runner 裝到手機上的控制程式；個人開發帳號用不了它預設的 ID
+export DEVICELAB_IOS_AGENT_BUNDLE_ID="${DEVICELAB_IOS_AGENT_BUNDLE_ID:-io.github.howweichi.juango.agent}"
 TEAM="${DEVELOPMENT_TEAM:-$(awk -F'= ' '/DEVELOPMENT_TEAM/{gsub(";","",$2); print $2; exit}' ios/JuanGo.xcodeproj/project.pbxproj)}"
 : "${IPHONE_UDID:?請設定 IPHONE_UDID（xcrun devicectl list devices）}"
 
