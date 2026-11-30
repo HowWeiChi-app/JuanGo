@@ -1,0 +1,195 @@
+# 捲字 demo 影片流程（maestro-runner，實體 iPhone）。用法見 tools/demo/錄影.sh。
+# 只操作 .demo 版：本機電腦對手、靜音、每次先清空展示版資料。
+appId: io.github.howweichi.juango.demo
+---
+- launchApp:
+    stopApp: true
+    arguments:
+      onboarded: "YES"
+      levelTested: "YES"
+      exploreTipsDone: "YES"
+      reminderAsked: "YES"
+      muted: "YES"
+      dailyGoal: "5"
+      appearance: "1"
+      themeID: "phoenix"
+      localBot: "YES"
+      resetDemo: "YES"
+      exploreFirst: "vehicle"
+- extendedWaitUntil:
+    visible: "主頁"
+    timeout: 20000
+- wait: 2500
+
+# 1. 單字對戰（主推）
+- tapOn: ".*單字對戰.*"
+- wait: 1800
+- scrollUntilVisible:
+    element: "建立房間"
+- tapOn: "建立房間"
+- wait: 2000
+- tapOn: "加入電腦"
+- wait: 1800
+- tapOn: "開始"
+- extendedWaitUntil:
+    visible: "第 1 / 10 題"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "persuade"
+    timeout: 20000
+- wait: 700
+- tapOn: ".*說服.*"
+- extendedWaitUntil:
+    visible: "第 2 / 10 題"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "scarce"
+    timeout: 20000
+- wait: 700
+- tapOn: ".*稀少的.*"
+- extendedWaitUntil:
+    visible: "第 3 / 10 題"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "放棄"
+    timeout: 20000
+- wait: 700
+- tapOn: ".*abandon.*"
+- extendedWaitUntil:
+    visible: "第 4 / 10 題"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "vivid"
+    timeout: 20000
+- wait: 700
+- tapOn: ".*生動的.*"
+- extendedWaitUntil:
+    visible: "第 5 / 10 題"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "reluctant"
+    timeout: 20000
+- wait: 700
+- tapOn: ".*不情願的.*"
+- extendedWaitUntil:
+    visible: "第 6 / 10 題"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "增加"
+    timeout: 20000
+- wait: 700
+- tapOn: ".*increase.*"
+- extendedWaitUntil:
+    visible: "第 7 / 10 題"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "hesitate"
+    timeout: 20000
+- wait: 700
+- tapOn: ".*猶豫.*"
+- extendedWaitUntil:
+    visible: "第 8 / 10 題"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "fragile"
+    timeout: 20000
+- wait: 700
+- tapOn: ".*流利的.*"
+- extendedWaitUntil:
+    visible: "第 9 / 10 題"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "保護"
+    timeout: 20000
+- wait: 700
+- tapOn: ".*protect.*"
+- extendedWaitUntil:
+    visible: "第 10 / 10 題"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "generous"
+    timeout: 20000
+- wait: 700
+- tapOn: ".*慷慨的.*"
+- extendedWaitUntil:
+    visible: "完成"
+    timeout: 20000
+- wait: 4000
+- tapOn: "完成"
+- wait: 1500
+- tapOn: "關閉"
+- wait: 1500
+
+# 2. 探索：收藏三個字
+- tapOn: "探索"
+- wait: 2000
+- repeat:
+    times: 3
+    commands:
+      - tapOn: "收進我的單字"
+      - wait: 1500
+      - swipe:
+          direction: LEFT
+          duration: 500
+      - wait: 1500
+
+# 3. 今日學習
+- tapOn: "主頁"
+- wait: 1800
+- tapOn: "開始今日學習"
+- wait: 1800
+- tapOn: "開始練習"
+- wait: 2000
+- repeat:
+    while:
+      visible: "不確定"
+    commands:
+      - tapOn: "點一下翻面"
+      - wait: 1600
+      - tapOn: "會"
+      - wait: 1200
+- runFlow:
+    when:
+      visible: "繼續"
+    commands:
+      - wait: 2000
+      - tapOn: "繼續"
+- wait: 2500
+- tapOn: "結束"
+- wait: 1500
+
+# 4. 字庫：搜尋並打開單字頁
+- tapOn: "字庫"
+- wait: 1500
+- tapOn: "搜尋英文或中文"
+- inputText: "vehicle"
+- wait: 1500
+- tapOn:
+    text: "vehicle"
+    index: 1
+- wait: 3500
+- tapOn: "關閉"
+- wait: 1200
+
+# 5. 我的：換主題色、深色模式
+- tapOn: "我的"
+- wait: 1500
+- tapOn: "設定"
+- wait: 1200
+- scrollUntilVisible:
+    element: ".*天空藍.*"
+- wait: 800
+- tapOn: ".*天空藍.*"
+- wait: 1800
+- tapOn: ".*松針.*"
+- wait: 1800
+- tapOn: ".*淺色.*"
+- wait: 800
+- tapOn: "深色"
+- wait: 2500
+- tapOn: "關閉"
+- wait: 1200
+
+# 6. 回主頁收尾
+- tapOn: "主頁"
+- wait: 3000

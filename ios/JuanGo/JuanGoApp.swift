@@ -64,6 +64,9 @@ struct RootView: View {
         .modifier(WordRepair())
         .modifier(QuotaReminders())
         .modifier(UpdateReminders())
+        #if DEBUG
+        .task { LocalBattle.resetDemoData(ctx) }
+        #endif
         // the emailed sign-in link comes back as juango://login-callback#access_token=…
         .onOpenURL { url in
             if let l = BattleLink(url: url) { battleLink = l; return }

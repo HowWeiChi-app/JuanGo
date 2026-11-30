@@ -1,0 +1,108 @@
+#if DEBUG
+import Foundation
+import SwiftData
+
+/// 本機電腦對手（錄 demo 影片用，只在 Debug 版）。啟動參數 `-localBot YES`：不用登入、不連網，
+/// 建立房間 → 加入電腦 → 開始，題目、選項和電腦的作答都固定，每次跑出來一樣。流程見 tools/demo。
+enum LocalBattle {
+    static let on = UserDefaults.standard.bool(forKey: "localBot")
+    static let matchID = "local-bot"
+    static let code = "K7Q3"
+    private static let roundMs = 10_000.0
+
+    @MainActor private static var didReset = false
+    /// `-resetDemo YES`：清掉單字和紀錄，讓每次錄影從同一個畫面開始。只有 .demo 版會做，平常用的捲字不受影響。
+    @MainActor
+    static func resetDemoData(_ ctx: ModelContext) {
+        guard !didReset, UserDefaults.standard.bool(forKey: "resetDemo"),
+              Bundle.main.bundleIdentifier?.hasSuffix(".demo") == true else { return }
+        didReset = true
+        try? ctx.delete(model: ReviewLog.self)
+        try? ctx.delete(model: WordList.self)
+        try? ctx.delete(model: Word.self)
+        try? ctx.save()
+    }
+
+    struct Round {
+        let prompt: String, zh: String, pos: String, toZh: Bool
+        let options: [String], answer: Int
+        /// the computer's pick and how long it takes
+        let bot: Int, botMs: Double
+    }
+
+    static let rounds: [Round] = [
+        .init(prompt: "persuade", zh: "說服", pos: "v.", toZh: true, options: ["猶豫", "說服", "承認", "避免"], answer: 1, bot: 1, botMs: 3600),
+        .init(prompt: "scarce", zh: "稀少的", pos: "adj.", toZh: true, options: ["稀少的", "明顯的", "謹慎的", "巨大的"], answer: 0, bot: 2, botMs: 2800),
+        .init(prompt: "放棄", zh: "abandon", pos: "v.", toZh: false, options: ["absorb", "admire", "abandon", "arrange"], answer: 2, bot: 2, botMs: 4200),
+        .init(prompt: "vivid", zh: "生動的", pos: "adj.", toZh: true, options: ["模糊的", "古老的", "安靜的", "生動的"], answer: 3, bot: 3, botMs: 3100),
+        .init(prompt: "reluctant", zh: "不情願的", pos: "adj.", toZh: true, options: ["熱心的", "不情願的", "可靠的", "多餘的"], answer: 1, bot: 0, botMs: 3900),
+        .init(prompt: "增加", zh: "increase", pos: "v.", toZh: false, options: ["increase", "include", "insist", "inform"], answer: 0, bot: 0, botMs: 3300),
+        .init(prompt: "hesitate", zh: "猶豫", pos: "v.", toZh: true, options: ["慶祝", "抱怨", "猶豫", "允許"], answer: 2, bot: 2, botMs: 2500),
+        .init(prompt: "fragile", zh: "易碎的", pos: "adj.", toZh: true, options: ["易碎的", "流利的", "新鮮的", "常見的"], answer: 0, bot: 3, botMs: 4500),
+        .init(prompt: "保護", zh: "protect", pos: "v.", toZh: false, options: ["provide", "protest", "produce", "protect"], answer: 3, bot: 3, botMs: 3800),
+        .init(prompt: "generous", zh: "慷慨的", pos: "adj.", toZh: true, options: ["天才的", "慷慨的", "溫和的", "一般的"], answer: 1, bot: 1, botMs: 2900),
+    ]
+
+    static let me = BattlePlayer(name: "勇敢的水獺08", rating: 1218, tier: 3, games: 12, wins: 7, losses: 4, draws: 1,
+                                 pid: "demo-me", tierName: "至尊星耀", tierFrom: 1200, tierNext: 1400, nextName: "無雙卷哥",
+                                 season: "2026 S6", open: true)
+
+    static var nowMs: Double { Date.now.timeIntervalSince1970 * 1000 }
+
+    static func side(bot: Bool, score: Int = 0) -> BattleState.Side {
+        bot ? .init(name: "電腦", rating: 1236, tier: 3, score: score, pid: "demo-bot", tierName: "至尊星耀")
+            : .init(name: me.name, rating: me.rating, tier: me.tier, score: score, pid: me.pid, tierName: me.tierName)
+    }
+
+    static func waiting(withBot: Bool) -> BattleState {
+        .init(id: matchID, status: "waiting", rated: false, code: code, round: 0, now: nowMs,
+              you: side(bot: false), opponent: withBot ? side(bot: true) : nil)
+    }
+
+    /// 33 for a right answer plus up to 67 for speed, close to the server's curve
+    static func points(_ ms: Double) -> Int { 33 + Int((67 * (1 - min(max(ms - 1000, 0), roundMs - 1000) / (roundMs - 1000))).rounded()) }
+
+    /// Plays the whole match, handing every new state to `apply`. `pick` is the player's answer to a round so far.
+    @MainActor
+    static func play(pick: (Int) -> (option: Int, ms: Double)?, apply: (BattleState) -> Void) async throws {
+        var you = side(bot: false), bot = side(bot: true)
+        var last: BattleState.Last?
+        for (i, r) in rounds.enumerated() {
+            let n = i + 1
+            // the countdown before the first question; later, how long the last answer stays on screen
+            let starts = nowMs + (n == 1 ? 3500 : 2600)
+            var s = BattleState(id: matchID, status: "playing", rated: false, code: nil, round: n, now: nowMs,
+                                you: you, opponent: bot, starts: starts, ends: starts + roundMs,
+                                answered: false, opponentAnswered: false, last: last, rounds: rounds.count, roundMs: Int(roundMs))
+            apply(s)
+            try await Task.sleep(for: .milliseconds(Int(max(0, starts - nowMs - 900))))
+            s.question = .init(n: n, toZh: r.toZh, prompt: r.prompt, options: r.options, pos: r.pos)
+            s.now = nowMs
+            apply(s)
+            while pick(n) == nil || nowMs < starts + r.botMs {
+                if nowMs >= starts + roundMs { break }
+                if s.opponentAnswered == false, nowMs >= starts + r.botMs { s.opponentAnswered = true; s.now = nowMs; apply(s) }
+                try await Task.sleep(for: .milliseconds(80))
+            }
+            // both answers in: a short beat before they are revealed
+            try await Task.sleep(for: .milliseconds(350))
+            let mine = pick(n)
+            let got = mine.map { $0.option == r.answer ? points($0.ms) : 0 } ?? 0
+            let theirs = r.bot == r.answer ? points(r.botMs) : 0
+            you.score += got
+            bot.score += theirs
+            let term = r.toZh ? r.prompt : r.zh, zh = r.toZh ? r.zh : r.prompt
+            last = .init(n: n, answer: r.answer, term: term, zh: zh, pick: mine?.option, points: got,
+                         opponentPick: r.bot, opponentPoints: theirs)
+            if n < rounds.count { continue }
+            let words = rounds.enumerated().map { j, w in
+                BattleState.Word(term: w.toZh ? w.prompt : w.zh, zh: w.toZh ? w.zh : w.prompt, right: pick(j + 1)?.option == w.answer)
+            }
+            s.status = "finished"; s.question = nil; s.now = nowMs; s.you = you; s.opponent = bot; s.last = last
+            s.result = .init(outcome: you.score > bot.score ? "win" : you.score < bot.score ? "loss" : "draw",
+                             reason: "score", delta: 0, words: words)
+            apply(s)
+        }
+    }
+}
+#endif

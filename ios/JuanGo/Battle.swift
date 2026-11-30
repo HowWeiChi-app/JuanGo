@@ -175,6 +175,7 @@ final class BattleModel {
     func load() async {
         #if DEBUG
         if isDemo { return }
+        if LocalBattle.on { me = LocalBattle.me; return }
         #endif
         guard Cloud.shared.signedIn else { me = nil; return }
         do {
@@ -206,6 +207,9 @@ final class BattleModel {
     }
 
     func createRoom() {
+        #if DEBUG
+        if LocalBattle.on { reset(.room(LocalBattle.code)); state = LocalBattle.waiting(withBot: false); return }
+        #endif
         reset(.searching)
         loop = Task {
             do {
@@ -261,6 +265,13 @@ final class BattleModel {
         guard let id = roomID, roomHost, !roomBusy else { return }
         #if DEBUG
         if isDemo { return }
+        if LocalBattle.on {
+            loop = Task {
+                try? await LocalBattle.play(pick: { n in picks[n].map { ($0, pickMs[n] ?? 0) } },
+                                            apply: { apply($0, sent: LocalBattle.nowMs) })
+            }
+            return
+        }
         #endif
         roomBusy = true
         Task {
@@ -387,6 +398,9 @@ final class BattleModel {
         guard let s = state, let q = current, q.n == s.round, picks[q.n] == nil, let starts = s.starts else { return }
         picks[q.n] = i
         let ms = max(0, Int(serverNow - starts))
+        #if DEBUG
+        if LocalBattle.on { pickMs[q.n] = Double(ms); return }
+        #endif
         Task {
             let sent = Date.now.timeIntervalSince1970 * 1000
             if let r: BattleState = try? await call("battle_answer", ["p_match": s.id, "p_round": q.n, "p_pick": i, "p_ms": ms]) {
@@ -405,6 +419,8 @@ final class BattleModel {
     @ObservationIgnored private var reported = 0
     @ObservationIgnored private var games = 0
     @ObservationIgnored private var wins = 0
+    /// 本機電腦對手：每題作答花的時間
+    @ObservationIgnored private var pickMs: [Int: Double] = [:]
 
     static func log(_ line: String) {
         let t = Date.now.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
@@ -510,6 +526,9 @@ final class BattleModel {
         let searching = phase == .searching
         loop?.cancel()
         reset(.home)
+        #if DEBUG
+        if LocalBattle.on { return }
+        #endif
         Task {
             if let id { _ = try? await Cloud.shared.rpc("battle_quit", ["p_match": id]) }
             else if searching { _ = try? await Cloud.shared.rpc("battle_cancel_find") }
@@ -521,6 +540,9 @@ final class BattleModel {
         let id = roomID
         loop?.cancel()
         reset(.home)
+        #if DEBUG
+        if LocalBattle.on { return }
+        #endif
         if let id { Task { _ = try? await Cloud.shared.rpc("battle_quit", ["p_match": id]) } }
     }
     var roomID: String? { state?.id }
@@ -543,6 +565,17 @@ final class BattleModel {
         #endif
         guard let id = roomID, !addingBot else { return }
         addingBot = true
+        #if DEBUG
+        if LocalBattle.on {
+            loop = Task {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                state = LocalBattle.waiting(withBot: true)
+                addingBot = false; roomGuest = true; guestReady = true
+            }
+            return
+        }
+        #endif
         Task {
             do {
                 _ = try await Cloud.shared.rpc("battle_room_add_bot", ["p_match": id], timeout: 5)
@@ -571,6 +604,9 @@ final class BattleModel {
         roomPublic = false; addingBot = false
         roomHost = true; roomGuest = false; guestReady = false; roomBusy = false; invited = []
         bestTrip = .infinity
+        #if DEBUG
+        pickMs = [:]
+        #endif
     }
 
     private func fail(_ e: Error) {
@@ -1174,7 +1210,7 @@ private struct BattleRoom: View {
     private func loadFriends() async {
         guard host else { return }
         #if DEBUG
-        if model.isDemo {
+        if model.isDemo || LocalBattle.on {
             friends = [Friend(name: "柚子", rating: 1342, tier: 3, pid: "d2", tierName: "至尊星耀"),
                        Friend(name: "單字狂人", rating: 1684, tier: 5, pid: "d1", tierName: "璀璨卷王")]
             return
