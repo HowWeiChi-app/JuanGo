@@ -14,7 +14,8 @@ enum LocalBattle {
     /// `-resetDemo YES`：清掉單字和紀錄，讓每次錄影從同一個畫面開始。只有 .demo 版會做，平常用的捲字不受影響。
     @MainActor
     static func resetDemoData(_ ctx: ModelContext) {
-        guard !didReset, UserDefaults.standard.bool(forKey: "resetDemo"),
+        // 登入帳號的話不清：清掉的字會被當成刪除，同步到雲端
+        guard !didReset, !Cloud.shared.signedIn, UserDefaults.standard.bool(forKey: "resetDemo"),
               Bundle.main.bundleIdentifier?.hasSuffix(".demo") == true else { return }
         didReset = true
         try? ctx.delete(model: ReviewLog.self)
