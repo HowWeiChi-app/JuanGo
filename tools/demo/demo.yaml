@@ -9,10 +9,12 @@ appId: io.github.howweichi.juango.demo
       levelTested: "YES"
       exploreTipsDone: "YES"
       reminderAsked: "YES"
+      studyRulesSeen: "YES"
       muted: "YES"
       dailyGoal: "5"
       appearance: "1"
       themeID: "phoenix"
+      fontStyle: "4"   # 翩翩體（手機第一次用要連網下載）
       localBot: "YES"
       resetDemo: "YES"
       exploreFirst: "vehicle"
@@ -28,8 +30,15 @@ appId: io.github.howweichi.juango.demo
     element: "建立房間"
 - tapOn: "建立房間"
 - wait: 2000
+- scrollUntilVisible:
+    element: "加入電腦"
+- wait: 800
 - tapOn: "加入電腦"
-- wait: 1800
+- wait: 1500
+- scrollUntilVisible:
+    element: "開始"
+    direction: UP
+- wait: 800
 - tapOn: "開始"
 - extendedWaitUntil:
     visible: "第 1 / 10 題"
@@ -168,8 +177,6 @@ appId: io.github.howweichi.juango.demo
     text: "vehicle"
     index: 1
 - wait: 3500
-- tapOn: "關閉"
-- wait: 1200
 
 # 5. 我的：換主題色、深色模式
 - tapOn: "我的"
@@ -183,11 +190,17 @@ appId: io.github.howweichi.juango.demo
 - wait: 1800
 - tapOn: ".*松針.*"
 - wait: 1800
+# 把「外觀」那一列從標題列底下拉出來
+- swipe:
+    start: "50%, 35%"
+    end: "50%, 62%"
+    duration: 600
+- wait: 1000
 - tapOn: ".*淺色.*"
 - wait: 800
 - tapOn: "深色"
 - wait: 2500
-- tapOn: "關閉"
+- tapOn: "完成"
 - wait: 1200
 
 # 6. 回主頁收尾
