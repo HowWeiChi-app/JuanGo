@@ -132,7 +132,7 @@ if alpha, args.count == 4, args[2] == "--still" {
     let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
         AVVideoCodecKey: AVVideoCodecType.hevcWithAlpha, AVVideoWidthKey: Int(canvas.width), AVVideoHeightKey: Int(canvas.height),
         AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-                                    AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                                    AVVideoTransferFunctionKey: kCVImageBufferTransferFunction_sRGB as String,
                                     AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
         AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 10_000_000]])
     let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: bgra.merging(
@@ -140,6 +140,8 @@ if alpha, args.count == 4, args[2] == "--still" {
     writer.add(video)
     guard reader.startReading(), writer.startWriting() else { print(reader.error ?? writer.error!); exit(1) }
     writer.startSession(atSourceTime: .zero)
+    // 不做色彩轉換，錄影的像素值原樣寫回去，色彩標記也和 QuickTime 錄影一樣（sRGB），否則深色會偏亮
+    let raw = CIContext(options: [.workingColorSpace: NSNull()])
     var last = CMTime.invalid
     while let sample = frames.copyNextSampleBuffer() {
         guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
@@ -149,7 +151,7 @@ if alpha, args.count == 4, args[2] == "--still" {
         let ok = autoreleasepool { () -> Bool in
             var buffer: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &buffer)
-            ci.render(framed(CIImage(cvPixelBuffer: pixels)), to: buffer!, bounds: CGRect(origin: .zero, size: canvas), colorSpace: srgb)
+            raw.render(framed(CIImage(cvPixelBuffer: pixels)), to: buffer!, bounds: CGRect(origin: .zero, size: canvas), colorSpace: nil)
             return adaptor.append(buffer!, withPresentationTime: time)
         }
         guard ok else { print(writer.error!); exit(1) }
