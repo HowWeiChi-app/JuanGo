@@ -1,11 +1,13 @@
 // 幫 iPhone 16 Pro 的螢幕錄影套上玫瑰金外框（含動態島），輸出 1080x1920 的 mp4。只用系統內建框架。
 // 用法：swift tools/demo/外框.swift 錄影.mov 輸出.mp4 [起秒 迄秒]
 //       swift tools/demo/外框.swift 錄影.mov 預覽.png --still 秒
+// 加 --alpha 就不畫背景和陰影，輸出透明背景的 HEVC with alpha（副檔名用 .mov，不含聲音）
 import AVFoundation
 import AppKit
 import CoreImage
 
-let args = Array(CommandLine.arguments.dropFirst())
+let alpha = CommandLine.arguments.contains("--alpha")
+let args = CommandLine.arguments.dropFirst().filter { $0 != "--alpha" }
 guard args.count >= 2 else { print("用法：外框.swift 輸入 輸出 [起秒 迄秒 | --still 秒]"); exit(2) }
 let input = URL(fileURLWithPath: args[0]), output = URL(fileURLWithPath: args[1])
 
@@ -58,7 +60,7 @@ let screenRect = bodyRect.insetBy(dx: bezel + rim, dy: bezel + rim)
 
 let base = layer { c in
     let bg = CGGradient(colorsSpace: srgb, colors: [color(0xFCF6F3), color(0xE9D3CD)] as CFArray, locations: [0, 1])!
-    c.drawLinearGradient(bg, start: CGPoint(x: 0, y: canvas.height), end: .zero, options: [])
+    if !alpha { c.drawLinearGradient(bg, start: CGPoint(x: 0, y: canvas.height), end: .zero, options: []) }
     phoneSpace(c)
     // 側鍵：左邊是動作按鈕和音量鍵，右邊是側邊按鈕和相機控制（數字是離機身頂端的距離和長度）
     for (left, top, len, out) in [(true, 500.0, 140.0, 13.0), (true, 730, 250, 13), (true, 1030, 250, 13), (false, 830, 390, 13), (false, 1720, 270, 7)] {
@@ -68,7 +70,7 @@ let base = layer { c in
     }
     let outer = outline("body", bodyRect)
     c.saveGState()
-    c.setShadow(offset: CGSize(width: 0, height: -26), blur: 60, color: color(0x5A2E2A, 0.32))
+    if !alpha { c.setShadow(offset: CGSize(width: 0, height: -26), blur: 60, color: color(0x5A2E2A, 0.32)) }
     c.addPath(outer); c.setFillColor(color(0xC68C82)); c.fillPath()
     c.restoreGState()
     roseGold(c, outer)
@@ -105,11 +107,59 @@ let composition = try await AVMutableVideoComposition.videoComposition(with: ass
 composition.renderSize = canvas
 composition.frameDuration = CMTime(value: 1, timescale: 60)
 
-if args.count == 4, args[2] == "--still" {
+let ci = CIContext()
+if alpha, args.count == 4, args[2] == "--still" {
+    let source = try await AVAssetImageGenerator(asset: asset).image(at: CMTime(seconds: Double(args[3])!, preferredTimescale: 600)).image
+    let image = ci.createCGImage(framed(CIImage(cgImage: source)), from: CGRect(origin: .zero, size: canvas))!
+    try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: output)
+} else if args.count == 4, args[2] == "--still" {
     let g = AVAssetImageGenerator(asset: asset)
     g.videoComposition = composition
     let image = try await g.image(at: CMTime(seconds: Double(args[3])!, preferredTimescale: 600)).image
     try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: output)
+} else if alpha {
+    // 系統的匯出流程會把透明度丟掉，所以逐格讀出、合成、寫入
+    guard !FileManager.default.fileExists(atPath: output.path) else { print("\(output.path) 已經存在"); exit(1) }
+    let whole = try await asset.load(.duration)
+    let range = args.count == 4 ? CMTimeRange(start: CMTime(seconds: Double(args[2])!, preferredTimescale: 600),
+                                              end: CMTime(seconds: Double(args[3])!, preferredTimescale: 600))
+                                : CMTimeRange(start: .zero, duration: whole)
+    let bgra: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+    let reader = try AVAssetReader(asset: asset)
+    let frames = AVAssetReaderTrackOutput(track: try await asset.loadTracks(withMediaType: .video)[0], outputSettings: bgra)
+    reader.add(frames); reader.timeRange = range
+    let writer = try AVAssetWriter(outputURL: output, fileType: .mov)
+    let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        AVVideoCodecKey: AVVideoCodecType.hevcWithAlpha, AVVideoWidthKey: Int(canvas.width), AVVideoHeightKey: Int(canvas.height),
+        AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                                    AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                                    AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
+        AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 10_000_000]])
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: bgra.merging(
+        [kCVPixelBufferWidthKey as String: Int(canvas.width), kCVPixelBufferHeightKey as String: Int(canvas.height)]) { a, _ in a })
+    writer.add(video)
+    guard reader.startReading(), writer.startWriting() else { print(reader.error ?? writer.error!); exit(1) }
+    writer.startSession(atSourceTime: .zero)
+    var last = CMTime.invalid
+    while let sample = frames.copyNextSampleBuffer() {
+        guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
+        let time = max(.zero, CMSampleBufferGetPresentationTimeStamp(sample) - range.start)
+        if last.isValid, time <= last { continue }
+        while !video.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 3_000_000) }
+        let ok = autoreleasepool { () -> Bool in
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &buffer)
+            ci.render(framed(CIImage(cvPixelBuffer: pixels)), to: buffer!, bounds: CGRect(origin: .zero, size: canvas), colorSpace: srgb)
+            return adaptor.append(buffer!, withPresentationTime: time)
+        }
+        guard ok else { print(writer.error!); exit(1) }
+        last = time
+    }
+    guard reader.status == .completed else { print(reader.error!); exit(1) }
+    video.markAsFinished()
+    writer.endSession(atSourceTime: range.duration)
+    await writer.finishWriting()
+    guard writer.status == .completed else { print(writer.error!); exit(1) }
 } else {
     // 不覆蓋已經有的檔案
     guard !FileManager.default.fileExists(atPath: output.path) else { print("\(output.path) 已經存在"); exit(1) }
