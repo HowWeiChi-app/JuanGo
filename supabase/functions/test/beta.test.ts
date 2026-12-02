@@ -1,5 +1,5 @@
 // 用 node 測捲字測試版的 Edge Function：node --test supabase/functions/test/
-// 資料庫換成記憶體裡的假資料庫，行為照 supabase/21_測試版下載.sql、22_校板測試版下載.sql 的函式。SQL 本身要在 Supabase 上測。
+// 資料庫換成記憶體裡的假資料庫，行為照 supabase/21_測試版下載.sql 的函式。SQL 本身要在 Supabase 上測。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkName, checkSignup, SOURCES } from "../_shared/beta-rules.ts";

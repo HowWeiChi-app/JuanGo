@@ -123,7 +123,7 @@ node --test supabase/functions/test/
 
 照這個順序做，捲字下載頁中途不會壞：
 
-1. Supabase › SQL Editor 執行 `supabase/22_校板測試版下載.sql`。
+1. Supabase › SQL Editor 執行 `supabase/21_測試版下載.sql`。
 2. `beta-builds` 上傳兩個檔（檔名不要改）：校板的 `dist/release/BanGo-<版本>.ipa` 和 APK。APK 只包 arm64（約 25MB），之後的版本 `bash tools/build_release.sh` 直接產生在 `dist/release/`；目前的 0.1.0 用 `dist/release-arm64/BanGo-0.1.0.apk`（`dist/release/` 裡那個是約 67MB 的舊通用版，超過單檔上限 50MB）。
 3. 設定 secrets：
 

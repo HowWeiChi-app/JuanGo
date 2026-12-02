@@ -1,24 +1,18 @@
--- JuanGo cloud: account sync + word lists shared by code.
--- Run once in Supabase → SQL Editor → New query → Run.
+-- 帳號備份、分享清單、單字回報，以及防灌滿的上限。新專案第一個跑，可重跑。
 
--- 1. Each signed-in user's backup (the same JSON as 設定 › 匯出備份).
 create table if not exists public.user_backups (
   user_id    uuid primary key references auth.users on delete cascade default auth.uid(),
-  data       jsonb not null,
-  updated_at timestamptz not null default now(),
-  constraint backup_size check (pg_column_size(data) < 5000000)
+  data       jsonb not null check (pg_column_size(data) < 5000000),
+  updated_at timestamptz not null default now()
 );
 alter table public.user_backups enable row level security;
-
 drop policy if exists "own backup" on public.user_backups;
-create policy "own backup" on public.user_backups
-  for all to authenticated
+create policy "own backup" on public.user_backups for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 
--- 2. Shared word lists: anyone with the code can copy one; only the owner can change or delete it.
+-- 分享清單：知道 8 碼就能複製；只有主人能改。代碼 72 小時過期，再分享一次重新計時。
 create or replace function public.new_share_code() returns text
 language sql volatile as $$
-  -- 8 characters without look-alikes (no 0/O, 1/I/L)
   select string_agg(substr('23456789ABCDEFGHJKMNPQRSTUVWXYZ', 1 + floor(random() * 31)::int, 1), '')
   from generate_series(1, 8)
 $$;
@@ -27,24 +21,16 @@ create table if not exists public.shared_lists (
   code       text primary key default public.new_share_code(),
   owner      uuid not null references auth.users on delete cascade default auth.uid(),
   name       text not null check (char_length(name) between 1 and 60),
-  data       jsonb not null,
-  word_count int  not null default 0,
+  data       jsonb not null check (pg_column_size(data) < 1000000),
+  word_count int not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint list_size check (pg_column_size(data) < 1000000)
+  expires_at timestamptz not null default now() + interval '72 hours'
 );
 alter table public.shared_lists enable row level security;
--- 每人最多 10 個分享清單的上限在 supabase/04_寫入上限.sql（另外的觸發器，重跑這個檔不會拿掉）
-
--- owners see and manage their own lists; nobody can browse other people's
 drop policy if exists "owner manages" on public.shared_lists;
-create policy "owner manages" on public.shared_lists
-  for all to authenticated
+create policy "owner manages" on public.shared_lists for all to authenticated
   using (owner = auth.uid()) with check (owner = auth.uid());
-
--- 3. Codes last 72 hours from when the list was last shared. Sharing it again restarts the clock;
---    the app can't choose its own expiry because the trigger always sets it.
-alter table public.shared_lists add column if not exists expires_at timestamptz not null default now() + interval '72 hours';
 
 create or replace function public.shared_list_expiry() returns trigger
 language plpgsql set search_path = public as $$
@@ -57,34 +43,86 @@ drop trigger if exists shared_list_expiry on public.shared_lists;
 create trigger shared_list_expiry before insert or update on public.shared_lists
   for each row execute function public.shared_list_expiry();
 
--- fetching by code goes through this function only, so lists can't be listed or searched;
--- an expired code finds nothing even before the hourly clean-up removes it
+-- 每人同時最多 10 個沒過期的（更新同一代碼不算新增）
+create or replace function public.shared_list_limit() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform pg_advisory_xact_lock(hashtext('shared_lists:' || new.owner::text));
+  if (select count(*) from shared_lists where owner = new.owner and expires_at > now()) >= 10 then
+    raise exception '分享清單最多 10 個，請先到「我的分享」刪掉不用的，或等舊的 72 小時過期';
+  end if;
+  return new;
+end $$;
+revoke all on function public.shared_list_limit() from public, anon, authenticated;
+drop trigger if exists shared_list_limit on public.shared_lists;
+create trigger shared_list_limit before insert on public.shared_lists
+  for each row execute function public.shared_list_limit();
+
+-- 只能用代碼取，不能列出或搜尋
 drop function if exists public.get_shared_list(text);
 create function public.get_shared_list(p_code text)
 returns table (code text, name text, data jsonb, word_count int, updated_at timestamptz, expires_at timestamptz)
 language sql stable security definer set search_path = public as $$
-  select s.code, s.name, s.data, s.word_count, s.updated_at, s.expires_at
-  from public.shared_lists s
-  where s.code = upper(replace(trim(p_code), '-', '')) and s.expires_at > now()
+  select s.code, s.name, s.data, s.word_count, s.updated_at, s.expires_at from shared_lists s
+   where s.code = upper(replace(trim(p_code), '-', '')) and s.expires_at > now()
 $$;
 revoke all on function public.get_shared_list(text) from public;
 grant execute on function public.get_shared_list(text) to anon, authenticated;
 
--- 4. Expired lists are deleted every hour so they stop taking space.
-create or replace function public.delete_expired_shared_lists() returns void
-language sql security definer set search_path = public as $$
-  delete from public.shared_lists where expires_at <= now()
-$$;
-revoke all on function public.delete_expired_shared_lists() from public, anon, authenticated;
-
 create extension if not exists pg_cron;
-select cron.schedule('delete-expired-shared-lists', '17 * * * *', 'select public.delete_expired_shared_lists()');
+select cron.unschedule('delete-expired-shared-lists') where exists (select 1 from cron.job where jobname = 'delete-expired-shared-lists');
+select cron.schedule('delete-expired-shared-lists', '17 * * * *', 'delete from public.shared_lists where expires_at <= now()');
 
--- 5. Deleting an account (Settings › Cloud backup › Delete account). Removing the auth user
--- cascades to every table that references auth.users (backups, shared lists, battle records).
-create or replace function public.delete_my_account() returns void
-language sql security definer set search_path = public as $$
-  delete from auth.users where id = auth.uid()
-$$;
-revoke all on function public.delete_my_account() from public, anon;
-grant execute on function public.delete_my_account() to authenticated;
+-- 單字回報：不登入也能送，API 讀不回來。回 'ok'，或 'duplicate'／'limited'（App 都當作送出）。
+-- 上限：每台裝置或帳號每天 30 則；沒登入的全部加起來每小時 200 則。
+create table if not exists public.word_reports (
+  id          bigserial primary key,
+  user_id     uuid references auth.users on delete set null,
+  device      text check (char_length(device) <= 64),
+  client_id   uuid unique,
+  word        text check (char_length(word) <= 80),
+  exam_ref    text check (char_length(exam_ref) <= 20),
+  kind        text not null check (kind in ('meaning','ipa','pos','example','example_zh','audio','similar','level','exam','other')),
+  note        text check (char_length(note) <= 200),
+  snapshot    jsonb not null check (pg_column_size(snapshot) < 8000),
+  app_version text check (char_length(app_version) <= 20),
+  platform    text check (platform in ('ios','android')),
+  status      text not null default 'pending' check (status in ('pending','fixed','wontfix')),
+  created_at  timestamptz not null default now()
+);
+create index if not exists word_reports_status on public.word_reports (status, created_at);
+create index if not exists word_reports_device_day on public.word_reports (device, created_at);
+create index if not exists word_reports_user_day on public.word_reports (user_id, created_at);
+create index if not exists word_reports_created on public.word_reports (created_at);
+alter table public.word_reports enable row level security;
+
+create or replace function public.report_word(
+  p_client_id uuid, p_word text, p_exam_ref text, p_kind text, p_note text, p_snapshot jsonb,
+  p_app_version text, p_platform text, p_device text
+) returns text
+language plpgsql security definer set search_path = public as $$
+declare
+  who uuid := auth.uid();
+  today timestamptz := date_trunc('day', now() at time zone 'Asia/Taipei') at time zone 'Asia/Taipei';
+begin
+  if p_word is null and p_exam_ref is null then raise exception '沒有要回報的單字或題目'; end if;
+  if exists (select 1 from word_reports where client_id = p_client_id) then return 'duplicate'; end if;
+  if exists (
+    select 1 from word_reports r
+     where r.kind = p_kind and r.word is not distinct from lower(p_word) and r.exam_ref is not distinct from p_exam_ref
+       and r.created_at >= today
+       and (case when who is not null then r.user_id = who else r.user_id is null and r.device = p_device end)
+  ) then return 'duplicate'; end if;
+  if (select count(*) from word_reports r where r.created_at >= today
+        and ((who is not null and r.user_id = who) or (p_device is not null and r.device = p_device))) >= 30
+  then return 'limited'; end if;
+  if who is null and (select count(*) from word_reports r
+                       where r.user_id is null and r.created_at >= now() - interval '1 hour') >= 200
+  then return 'limited'; end if;
+  insert into word_reports (user_id, device, client_id, word, exam_ref, kind, note, snapshot, app_version, platform)
+  values (who, p_device, p_client_id, lower(p_word), p_exam_ref, p_kind, nullif(trim(p_note), ''),
+          coalesce(p_snapshot, '{}'::jsonb), p_app_version, p_platform);
+  return 'ok';
+end $$;
+revoke all on function public.report_word(uuid, text, text, text, text, jsonb, text, text, text) from public;
+grant execute on function public.report_word(uuid, text, text, text, text, jsonb, text, text, text) to anon, authenticated;

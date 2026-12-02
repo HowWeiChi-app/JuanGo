@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 回報單字問題 (supabase/03_單字回報.sql). Reports wait on this device until they reach the server,
+/// 回報單字問題 (supabase/01_基礎資料表.sql). Reports wait on this device until they reach the server,
 /// so one made offline is sent later, and each carries its own id so a resend counts once.
 enum WordReport {
     struct Kind: Identifiable, Hashable {

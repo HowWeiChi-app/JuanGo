@@ -6,38 +6,10 @@ create index if not exists battle_matches_public on public.battle_matches (creat
   where is_public and status = 'waiting';
 
 -- 房主在房間裡等不到人：補一台電腦進來，馬上開始。房間對戰一律不計分。
-create or replace function public.battle_room_add_bot(p_match uuid) returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare
-  rules  jsonb := battle_rules();
-  me     uuid := auth.uid();
-  m      public.battle_matches;
-  r      int;
-  spread int := coalesce((rules->'bot'->>'rating_spread')::int, 0);
-begin
-  perform battle_check_open();
-  select * into m from battle_matches where id = p_match for update;
-  if not found or m.p1 <> me or m.code is null then raise exception '找不到這個房間'; end if;
-  if m.status <> 'waiting' or m.p2 is not null then raise exception '房間已經開始了'; end if;
-  r := (battle_rating(me)).rating;
-  update battle_matches set
-    bot_name = coalesce(battle_bot_name(me), battle_new_name()),
-    bot_rating = greatest((rules->>'min_rating')::int, r + floor(random() * (2 * spread + 1))::int - spread),
-    is_public = false
-  where id = m.id;
-  perform battle_start(m.id);
-  return jsonb_build_object('match', m.id);
-end $$;
+
 
 -- 公開房間會出現在「公開房間」列表，任何人都能直接加入；私人房間只能用代碼、連結或 QR code
-create or replace function public.battle_room_set_public(p_match uuid, p_public boolean) returns jsonb
-language plpgsql security definer set search_path = public as $$
-begin
-  update battle_matches set is_public = coalesce(p_public, false)
-  where id = p_match and p1 = auth.uid() and status = 'waiting' and code is not null and p2 is null;
-  if not found then raise exception '找不到這個房間'; end if;
-  return jsonb_build_object('public', coalesce(p_public, false));
-end $$;
+
 
 create or replace function public.battle_public_rooms() returns jsonb
 language sql security definer set search_path = public as $$
@@ -389,12 +361,8 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 權限
-revoke all on function public.battle_room_add_bot(uuid), public.battle_room_set_public(uuid, boolean),
-  public.battle_public_rooms(), public.battle_join_public(text, int), public.battle_add_friend(text), public.battle_remove_friend(text),
-  public.battle_friend_list(), public.battle_tier_detail() from public, anon;
-grant execute on function public.battle_room_add_bot(uuid), public.battle_room_set_public(uuid, boolean),
-  public.battle_public_rooms(), public.battle_join_public(text, int), public.battle_add_friend(text), public.battle_remove_friend(text),
-  public.battle_friend_list(), public.battle_tier_detail() to authenticated;
+revoke all on function public.battle_public_rooms(), public.battle_join_public(text, int), public.battle_add_friend(text), public.battle_remove_friend(text), public.battle_friend_list(), public.battle_tier_detail() from public, anon;
+grant execute on function public.battle_public_rooms(), public.battle_join_public(text, int), public.battle_add_friend(text), public.battle_remove_friend(text), public.battle_friend_list(), public.battle_tier_detail() to authenticated;
 -- 內部用：只給其他函式和觸發器呼叫，App 不能直接呼叫（新建的函式預設所有人都能執行）
 revoke all on function public.battle_bot_seed(text), public.battle_season_pool(text, int), public.battle_bot_name(uuid),
   public.battle_bot_match_rating(), public.battle_bot_match_done() from public, anon, authenticated;
@@ -552,6 +520,7 @@ language sql stable security definer set search_path = public as $$
   ) y
 $$;
 revoke all on function public.battle_human_avg(int) from public, anon, authenticated;
+
 
 -- 這位同學現在這場（或剛配到的）電腦的積分；找不到就用同學自己的積分
 create or replace function public.battle_bot_rating_for(p_user uuid) returns int

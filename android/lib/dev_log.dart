@@ -1,5 +1,5 @@
 // 開發版的 log 和「回報問題」。Log 只存在這支手機（開啟、切到背景、伺服器錯誤、登入登出、課文書架同步和辨識結果），
-// 只有在開發者選項按「回報問題 › 送出」時才會連同說明一起上傳到 Supabase 的 dev_reports（supabase/19_開發回報.sql）。
+// 只有在開發者選項按「回報問題 › 送出」時才會連同說明一起上傳到 Supabase 的 dev_reports（supabase/18_開發帳號.sql）。
 
 import 'dart:async';
 import 'dart:convert';

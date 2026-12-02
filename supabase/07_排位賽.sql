@@ -315,34 +315,7 @@ $$;
 -- Speed points fall in three parts (DC-416473F0): min_ms→knee_ms steady, knee_ms→steep_ms faster and faster
 -- (slope grows, joins both straight parts smoothly), steep_ms→round_ms steady again down to 0.
 -- tools/對戰模擬.py has the same formula in points().
-create or replace function public.battle_points(ms int, right_answer boolean) returns int
-language plpgsql stable set search_path = public as $$
-declare
-  p jsonb := battle_rules()->'points';
-  lim numeric := (battle_rules()->>'round_ms')::numeric;
-  t0 numeric := (p->>'min_ms')::numeric;
-  t1 numeric := coalesce((p->>'knee_ms')::numeric, t0);
-  t2 numeric := coalesce((p->>'steep_ms')::numeric, t0);
-  s0 numeric := (p->>'speed')::numeric;
-  s1 numeric := coalesce((p->>'knee')::numeric, s0);
-  s2 numeric := coalesce((p->>'steep')::numeric, s0);
-  t numeric := least(greatest(ms, 0), lim);
-  a numeric; c numeric; u numeric; v numeric;
-begin
-  if not right_answer then return 0; end if;
-  if ms < t0 then return (p->>'correct')::int; end if;
-  if t <= t1 then
-    v := s0 - (s0 - s1) * (t - t0) / nullif(t1 - t0, 0);
-  elsif t <= t2 then
-    a := (s0 - s1) / nullif(t1 - t0, 0);            -- slope of the first straight part (points per ms)
-    u := t - t1;
-    c := (s1 - s2 - a * (t2 - t1)) / ((t2 - t1) ^ 2);
-    v := s1 - a * u - c * u * u;
-  else
-    v := s2 * (lim - t) / nullif(lim - t2, 0);
-  end if;
-  return floor((p->>'correct')::numeric + greatest(coalesce(v, s0), 0) + 0.5)::int;
-end $$;
+
 
 -- Test accounts that play without the daily limit (the dev build turns on every Pro feature in the app;
 -- this is the server's side of that). Not a subscription, so it stays out of entitlements.
@@ -402,14 +375,7 @@ $$;
 -- Not part of battle_rules() on purpose, so nothing in the apps describes it.
 create or replace function public.battle_boss_name() returns text language sql immutable as $$ select '優質霸王' $$;
 
-create or replace function public.battle_bot_name(p_for uuid) returns text
-language sql volatile security definer set search_path = public as $$
-  select n from unnest(battle_bot_names()) as n
-  where not exists (select 1 from battle_players p where lower(p.name) = lower(n))
-    and not exists (select 1 from battle_bot_removed x where x.name = n)
-    and not exists (select 1 from battle_blocks b where b.blocker = p_for and b.bot_name = n)
-  order by random() limit 1
-$$;
+
 
 create or replace function public.battle_name_problem(p_name text) returns text
 language sql stable security definer set search_path = public as $$
@@ -429,30 +395,7 @@ end $$;
 
 -- How accurate the computer is against this player: its tier's rate, the rookie rate during the first games,
 -- or after three wins or losses against it in a row, the player's own average over those three.
-create or replace function public.battle_bot_target(p_user uuid) returns numeric
-language plpgsql stable security definer set search_path = public as $$
-declare
-  rules jsonb := battle_rules();
-  b  jsonb := rules->'bot';
-  ro jsonb := rules->'rookie';
-  r  public.battle_ratings;
-  t  jsonb;
-  lv int;
-  a  numeric;
-begin
-  select * into r from battle_ratings where user_id = p_user and season = battle_season();
-  t := battle_tier_info(r.rating);
-  select placed_level into lv from battle_players where user_id = p_user;
-  if not r.rookie_done and coalesce(lv, 3) <= 3 then
-    return least((ro->>'bot_max')::numeric, (rules->'tiers'->(coalesce(lv, 3) - 1)->>'bot')::numeric + (ro->>'bot_bonus')::numeric);
-  end if;
-  if abs(r.bot_streak) >= (b->>'streak')::int and coalesce(array_length(r.bot_recent, 1), 0) >= (b->>'streak')::int then
-    select avg(x) into a from unnest(r.bot_recent[array_length(r.bot_recent, 1) - (b->>'streak')::int + 1:]) x;
-    a := least((t->>'bot')::numeric + (b->>'adjust')::numeric, greatest((t->>'bot')::numeric - (b->>'adjust')::numeric, a));
-    return least((b->>'max')::numeric, greatest((b->>'min')::numeric, a));
-  end if;
-  return (t->>'bot')::numeric;
-end $$;
+
 
 -- Two words clash when a player could fairly pick either: a shared meaning, the same meaning once 使/被/把 and
 -- 的/地 are dropped, or one shown meaning inside the other's (二字以上), e.g. 痛苦 / 痛苦的, 興奮的 / 令人興奮的.
@@ -505,34 +448,7 @@ end $$;
 -- Ten questions at the word level of the pair's average rating, only English→Chinese and Chinese→English.
 -- How long the computer takes on one question: a normal curve over its tier's range (so the middle is most
 -- likely), moved by up to a second toward how fast the player answered their last five questions.
-create or replace function public.battle_bot_ms(p_user uuid, p_tier int) returns int
-language plpgsql security definer set search_path = public as $$
-declare
-  rules jsonb := battle_rules();
-  b   jsonb := rules->'bot';
-  rng jsonb := b->'speed_ms'->(least(greatest(p_tier, 1), jsonb_array_length(b->'speed_ms')) - 1);
-  lo  numeric := (rng->>0)::numeric;
-  hi  numeric := (rng->>1)::numeric;
-  mid numeric := (lo + hi) / 2;
-  adj numeric := (b->>'speed_adjust_ms')::numeric;
-  recent numeric;
-  shift numeric := 0;
-  x   numeric;
-begin
-  select avg(coalesce(ms, (rules->>'round_ms')::int)) into recent from (
-    select case when mm.p1 = p_user then r.p1_ms else r.p2_ms end as ms
-    from battle_rounds r join battle_matches mm on mm.id = r.match_id
-    where (mm.p1 = p_user or mm.p2 = p_user) and r.closed_at is not null
-    order by r.closed_at desc limit (b->>'speed_recent')::int
-  ) q;
-  if recent is not null then shift := least(adj, greatest(-adj, recent - mid)); end if;
-  -- Box-Muller; the range is ±2 standard deviations, and a draw outside it is drawn again
-  for i in 1..10 loop
-    x := mid + sqrt(-2 * ln(greatest(random(), 1e-9))) * cos(2 * pi() * random()) * (hi - lo) / 4;
-    exit when x between lo and hi;
-  end loop;
-  return round(least(hi, greatest(lo, x)) + shift)::int;
-end $$;
+
 
 -- Against the computer, which questions it gets right follows how players of the tier do on each word.
 create or replace function public.battle_start(p_match uuid) returns void
@@ -719,24 +635,7 @@ begin
   return jsonb_build_object('match', mid, 'code', c);
 end $$;
 
-create or replace function public.battle_join(p_code text, p_level int) returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare
-  me public.battle_players := battle_ready(p_level);
-  m  public.battle_matches;
-begin
-  perform battle_check_open();
-  select * into m from battle_matches
-  where code = upper(replace(trim(p_code), '-', '')) and status = 'waiting' for update;
-  if not found or m.p1_seen < clock_timestamp() - interval '15 seconds' then
-    raise exception '找不到這個房間，請朋友重新建立';
-  end if;
-  if m.p1 = me.user_id then raise exception '這是你自己建立的房間'; end if;
-  if battle_blocked_between(m.p1, me.user_id) then raise exception '無法加入'; end if;
-  update battle_matches set p2 = me.user_id where id = m.id;
-  perform battle_start(m.id);
-  return jsonb_build_object('match', m.id);
-end $$;
+
 
 -- 再來一場 after a room match: the first of the two to ask opens a new room (no code), the second joins it
 -- and it starts. Returns {match, waiting}.
@@ -1272,52 +1171,10 @@ $$;
 
 -- One season's top 20 among players with at least p_min ranked games, and the viewer's own row
 -- (rank null when they haven't played enough).
-create or replace function public.battle_board_season(p_season text, p_min int, p_viewer uuid) returns jsonb
-language plpgsql stable security definer set search_path = public as $$
-declare
-  top  jsonb;
-  mine jsonb;
-begin
-  with ranked as (
-    select r.*, row_number() over (order by r.rating desc, r.peak_rating desc, r.user_id) as place
-    from battle_ratings r where r.season = p_season and r.games >= p_min
-  )
-  select coalesce(jsonb_agg(jsonb_build_object(
-           'rank', place, 'name', battle_board_name(user_id, p_viewer),
-           'pid', case when battle_board_name(user_id, p_viewer) = '匿名玩家' then null
-                       else (select pid from battle_players where user_id = ranked.user_id) end,
-           'rating', rating, 'tier_name', battle_tier_info(rating)->>'name',
-           'win_rate', round(wins::numeric / greatest(games, 1), 3), 'me', user_id = p_viewer) order by place)
-           filter (where place <= (battle_rules()->'leaderboard'->>'top')::int), '[]'::jsonb),
-         (select jsonb_build_object('rank', place, 'rating', rating, 'tier_name', battle_tier_info(rating)->>'name',
-                                    'win_rate', round(wins::numeric / greatest(games, 1), 3), 'games', games)
-            from ranked where user_id = p_viewer)
-    into top, mine
-  from ranked;
-  if mine is null then
-    select jsonb_build_object('rank', null, 'rating', rating, 'tier_name', battle_tier_info(rating)->>'name',
-                              'win_rate', round(wins::numeric / greatest(games, 1), 3), 'games', games)
-      into mine from battle_ratings where user_id = p_viewer and season = p_season and games > 0;
-  end if;
-  return jsonb_build_object('top', top, 'me', mine);
-end $$;
+
 
 -- This season live (10 games to be listed) and last season's final board (60 games).
-create or replace function public.battle_board() returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare
-  lb   jsonb := battle_rules()->'leaderboard';
-  me   uuid := auth.uid();
-  s    text := battle_season();
-  prev text := battle_season_prev(s);
-begin
-  if me is null then raise exception '請先登入'; end if;
-  return jsonb_build_object('season', battle_season_label(s), 'previous', battle_season_label(prev),
-    'has_previous', exists (select 1 from battle_ratings where season = prev and games > 0),
-    'min_games', (lb->>'min_games')::int, 'live_min_games', (lb->>'live_min_games')::int,
-    'current', battle_board_season(s, (lb->>'live_min_games')::int, me),
-    'last', battle_board_season(prev, (lb->>'min_games')::int, me));
-end $$;
+
 
 -- 00:05 every day: how this season's ratings are spread, for next season's estimates
 create or replace function public.battle_snapshot() returns void
@@ -1448,11 +1305,7 @@ begin
   end loop;
 end $$;
 
-grant execute on function public.battle_me(int), public.battle_set_name(text, int), public.battle_find(int), public.battle_cancel_find(),
-  public.battle_create_room(int), public.battle_join(text, int), public.battle_rematch(uuid), public.battle_state(uuid),
-  public.battle_answer(uuid, int, int, int), public.battle_quit(uuid), public.battle_board(), public.battle_report(text, text),
-  public.battle_block(text), public.battle_blocked(), public.battle_unblock(bigint), public.battle_set_hidden(boolean),
-  public.battle_dev_limit(boolean)
+grant execute on function public.battle_me(int), public.battle_set_name(text, int), public.battle_find(int), public.battle_cancel_find(), public.battle_create_room(int), public.battle_rematch(uuid), public.battle_state(uuid), public.battle_answer(uuid, int, int, int), public.battle_report(text, text), public.battle_block(text), public.battle_blocked(), public.battle_unblock(bigint), public.battle_set_hidden(boolean), public.battle_dev_limit(boolean)
   to authenticated;
 
 -- 上面的迴圈也會收回 08_對戰社交.sql／09_房間等候室.sql 的函式（好友列表、房間等候室、邀請…），

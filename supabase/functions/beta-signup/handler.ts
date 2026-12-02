@@ -68,7 +68,7 @@ export async function handle(
   const r = await db.rpc("beta_signup", {
     p_email: a.email, p_source: a.source, p_nickname: a.nickname, p_os: a.os,
     p_token_hash: await sha256(token), p_ip_hash: ipHash, p_minutes: TOKEN_MINUTES,
-    // 捲字不帶 p_app，22_校板測試版下載.sql 還沒跑也照樣能用
+    // 捲字不帶 p_app，舊版資料庫（沒有 p_app）也照樣能用
     ...(app === "juango" ? {} : { p_app: app }),
   });
   if (r.error || (r.data !== "ok" && r.data !== "new")) return fail(req, "server", M.server);

@@ -1,28 +1,6 @@
 -- JuanGo 課文書架 (textbook shelf): books › lessons › pages, synced across devices, plus the private
 -- Storage bucket for the page photos. Pro feature; a free account may keep 1 lesson of up to 3 pages.
--- Run once in Supabase → SQL Editor → New query → Run. Safe to run again.
-
--- ------------------------------------------------------------------ subscriptions (same as 07_排位賽.sql)
-
-create table if not exists public.entitlements (
-  user_id     uuid not null references auth.users on delete cascade,
-  entitlement text not null,
-  primary key (user_id, entitlement),
-  source      text not null check (source in ('app_store', 'play_store', 'promo')),
-  product_id  text,
-  status      text not null check (status in ('active', 'grace', 'canceled', 'expired')),
-  expires_at  timestamptz not null,
-  updated_at  timestamptz not null default now()
-);
-alter table public.entitlements enable row level security;
-drop policy if exists "read own entitlement" on public.entitlements;
-create policy "read own entitlement" on public.entitlements for select using (auth.uid() = user_id);
-
-create or replace function public.has_pro(p_user uuid, p_app text default 'juango_pro') returns boolean
-language sql stable security definer set search_path = public as $$
-  select exists (select 1 from entitlements e where e.user_id = p_user and e.entitlement = p_app
-                 and e.status in ('active', 'grace', 'canceled') and e.expires_at > now())
-$$;
+-- 在 07_排位賽.sql 之後執行（用它的 entitlements、has_pro），可重跑。
 
 -- ------------------------------------------------------------------ tables
 -- Ids are made by the apps (UUIDs), so a book made offline keeps its id when it syncs.
