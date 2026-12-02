@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// Self-update for the sideloaded build. `release/latest.json` on GitHub (rewritten by
-/// tools/發版.sh) names the newest build; a bigger `build` means an update. Installing
-/// hands the IPA to SideInstaller (`sideinstaller://install`), falling back to its web page.
-/// Installing the latest IPA again is also how the signature is refreshed before the 7-day
-/// free-account profile runs out.
+/// The sideloaded build no longer updates itself: JuanGo moved to TestFlight. A TestFlight / App Store build has no
+/// embedded.mobileprovision, so it shows none of this (no update prompt, no SideInstaller, no signature refresh).
+///
+/// What is left for sideloaded builds: `release/latest.json` (rewritten by tools/發版.sh) still names the newest
+/// IPA, which "刷新簽名" hands to SideInstaller (`sideinstaller://install`, else its web page) to renew the 7-day
+/// free-account profile.
 enum AppUpdate {
     static let manifest = URL(string: "https://raw.githubusercontent.com/HowWeiChi-app/JuanGo/main/release/latest.json")!
 
@@ -14,6 +15,11 @@ enum AppUpdate {
         let notes: String
         let ipa: URL
     }
+
+    /// Installed through SideInstaller or Xcode (a signing profile is embedded); false for TestFlight and the App Store
+    static let isSideloaded = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") != nil
+
+    static let movedNotice = "捲字已移到 TestFlight，這個版本不再提供更新。請到 TestFlight 下載新版；換之前先在「我的 › 設定」匯出備份，或登入雲端備份，學習紀錄就不會不見。"
 
     static var currentBuild: Int {
         Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
@@ -67,9 +73,9 @@ enum AppUpdate {
     }
 }
 
-/// On launch: offer a newer build, or warn when the signature has two days or less left.
+/// On launch (sideloaded builds only): say updates moved to TestFlight, and warn when the signature has two days or less left.
 struct UpdateReminders: ViewModifier {
-    @State private var update: AppUpdate.Latest?
+    @State private var moved = false
     @State private var expiring = false
     /// once per launch
     @State private var checked = false
@@ -77,16 +83,14 @@ struct UpdateReminders: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task {
-                guard !checked else { return }
+                guard !checked, AppUpdate.isSideloaded else { return }
                 checked = true
-                if let l = await AppUpdate.latest(), l.build > AppUpdate.currentBuild { update = l; return }
-                if let d = AppUpdate.daysLeft, d <= 2 { expiring = true }
+                moved = true
             }
-            .alert("有新版本", isPresented: Binding(get: { update != nil }, set: { if !$0 { update = nil } }), presenting: update) { l in
-                Button("更新") { AppUpdate.install(l.ipa) }
-                Button("稍後", role: .cancel) {}
-            } message: { l in
-                Text("捲字 \(l.version)（\(l.build)）\n\n\(l.notes.isEmpty ? "" : l.notes + "\n\n")會交給 SideInstaller 安裝，學習紀錄都會留著。")
+            .alert("不再提供更新", isPresented: $moved) {
+                Button("好") { if let d = AppUpdate.daysLeft, d <= 2 { expiring = true } }
+            } message: {
+                Text(AppUpdate.movedNotice)
             }
             .alert("簽名快到期了", isPresented: $expiring) {
                 Button("刷新簽名") { Task { await AppUpdate.installLatest() } }
@@ -102,23 +106,18 @@ struct UpdateReminders: ViewModifier {
     }
 }
 
-/// Settings rows: signature expiry and the update / refresh button
+/// Settings rows for sideloaded builds: signature expiry, refresh, and the TestFlight notice. Nothing on TestFlight / App Store.
 struct UpdateSection: View {
-    @State private var latest: AppUpdate.Latest?
-
     var body: some View {
-        Section {
-            if let e = AppUpdate.signatureExpiry {
-                LabeledContent("簽名到期", value: "\(e.formatted(date: .abbreviated, time: .omitted))，剩 \(max(AppUpdate.daysLeft ?? 0, 0)) 天")
+        if AppUpdate.isSideloaded {
+            Section {
+                if let e = AppUpdate.signatureExpiry {
+                    LabeledContent("簽名到期", value: "\(e.formatted(date: .abbreviated, time: .omitted))，剩 \(max(AppUpdate.daysLeft ?? 0, 0)) 天")
+                }
+                Button("刷新簽名") { Task { await AppUpdate.installLatest() } }
+            } header: { Text("更新") } footer: {
+                Text(AppUpdate.movedNotice)
             }
-            Button(hasUpdate ? "更新到 \(latest!.version)（\(latest!.build)）" : "刷新簽名") {
-                Task { await AppUpdate.installLatest() }
-            }
-        } header: { Text("更新") } footer: {
-            Text("由 SideInstaller 安裝，學習紀錄會保留。")
         }
-        .task { latest = await AppUpdate.latest() }
     }
-
-    private var hasUpdate: Bool { (latest?.build ?? 0) > AppUpdate.currentBuild }
 }
