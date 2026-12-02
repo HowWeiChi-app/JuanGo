@@ -345,7 +345,7 @@ class Cloud extends ChangeNotifier {
 
   /// 刪除帳號和雲端上的所有資料；這台裝置上的單字會保留
   Future<void> deleteAccount() async {
-    await _send(_rest('rpc/delete_my_account'), 'POST', json: {});
+    await _send(_rest('rpc/delete_my_app_data'), 'POST', json: {'p_app': 'juango'});
     _store(null);
     account = null;
     DevLog.on = devGosPro;

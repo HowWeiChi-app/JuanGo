@@ -184,9 +184,9 @@ final class Cloud {
         QuotaGrace.shared.reset()
     }
 
-    /// Deletes the account and everything stored for it in the cloud; this device's words stay.
+    /// Deletes JuanGo's data in the cloud (the shared sign-in stays, so other apps are untouched); this device's words stay.
     func deleteAccount() async throws {
-        _ = try await send(rest("rpc/delete_my_account"), method: "POST", json: [:])
+        _ = try await send(rest("rpc/delete_my_app_data"), method: "POST", json: ["p_app": "juango"])
         store(nil)
         account = nil
         DevLog.on = DevFlags.gosPro
