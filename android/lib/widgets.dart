@@ -2140,7 +2140,7 @@ class BadgeMedal extends StatelessWidget {
   }
 }
 
-/// 選主題色：紙張顏色的小方塊，下面一條主色寫著名字（和 BanGo 一樣）；名字用紙張色，深色模式也看得清楚
+/// 選主題色：紙張顏色的小方塊，下面一條主色寫著名字；名字用紙張色，深色模式也看得清楚
 class ThemeGrid extends StatelessWidget {
   const ThemeGrid({super.key, required this.selection, required this.onSelect});
   final String selection;

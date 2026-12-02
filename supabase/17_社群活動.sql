@@ -21,7 +21,7 @@ create table if not exists public.promo_claims (
   post_platform    text not null check (post_platform in ('instagram','threads')),
   likes            int  not null check (likes >= 0),
   views            int  not null check (views >= 0),
-  app              text not null check (app in ('juango','bango')),      -- 要哪個 App 的 Pro
+  app              text not null check (app in ('juango','lingo')),      -- 要哪個 App 的 Pro
   device           text not null check (device in ('ios','android')),    -- 申請時填的手機
   proof_image_path text,                                                  -- Storage promo-proofs，選填
   status           text not null default 'pending' check (status in ('pending','approved','rejected','sent','redeemed')),
@@ -41,7 +41,7 @@ alter table public.promo_claims enable row level security;
 create table if not exists public.promo_codes (
   code       text primary key,
   platform   text not null check (platform in ('ios','android')),
-  app        text not null check (app in ('juango','bango')),
+  app        text not null check (app in ('juango','lingo')),
   campaign   text not null default 'social_2026' references public.promo_campaigns on update cascade,
   claimed_by uuid unique references public.promo_claims on delete set null,
   claimed_at timestamptz

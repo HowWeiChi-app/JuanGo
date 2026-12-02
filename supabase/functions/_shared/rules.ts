@@ -45,7 +45,7 @@ export const reached = (likes: number, views: number) => likes >= LIKES_MIN || v
 
 export type Application = {
   email: string; post_url: string; post_platform: "instagram" | "threads"; likes: number; views: number;
-  app: "juango" | "bango"; device: "ios" | "android"; proof_path: string | null;
+  app: "juango" | "lingo"; device: "ios" | "android"; proof_path: string | null;
 };
 
 // 檢查整份申請。成功回傳正規化的資料，失敗回傳 { field, message }。
@@ -58,7 +58,7 @@ export function checkApplication(b: Record<string, unknown>): Application | { fi
   if (!isCount(b.likes)) return { field: "likes", message: "讚數要是整數。" };
   if (!isCount(b.views)) return { field: "views", message: "瀏覽數要是整數。" };
   if (!reached(b.likes, b.views)) return { field: "views", message: `還沒達到門檻（${LIKES_MIN} 個讚或 ${VIEWS_MIN.toLocaleString("en-US")} 次瀏覽）。` };
-  if (b.app !== "juango" && b.app !== "bango") return { field: "app", message: "請選捲字或校板。" };
+  if (b.app !== "juango" && b.app !== "lingo") return { field: "app", message: "請選捲字或零記。" };
   if (b.device !== "ios" && b.device !== "android") return { field: "device", message: "請選 iPhone 或 Android。" };
   if (b.agreed !== true) return { field: "agree", message: "請先勾選，確認貼文符合規則。" };
   let proof: string | null = null;

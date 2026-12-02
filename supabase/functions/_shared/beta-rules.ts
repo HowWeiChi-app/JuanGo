@@ -1,4 +1,4 @@
-// 捲字和校板測試版（官網 /download/juango/、/download/bango/ 和本機後台）的檢查規則和訊息。
+// 捲字和零記測試版（官網 /download/juango/、/download/lingo/ 和本機後台）的檢查規則和訊息。
 // 跟官網 js/beta-api.js 一樣；前端的檢查可以被繞過，所以 beta-signup 再檢查一次。改選項要兩邊一起改。
 // 這個檔不依賴 Deno 或 Supabase，可以用 node 直接測（supabase/functions/test/）。
 import { checkEmail } from "./rules.ts";
@@ -41,16 +41,16 @@ export const BETA_MESSAGES: Record<string, string> = {
   no_account: "這個 Email 還沒登入過捲字。請對方先用這個 Email 在 App 裡登入一次，再按啟用。",
   revenuecat: "RevenueCat 沒有回應，Pro 還沒開，請稍後再試。",
   config: "後端還沒設定好（缺少 Secrets），請看 supabase/README.md。",
-  no_pro: "這是校板的申請。校板目前沒有 Pro，不能開通。",
+  no_pro: "這是零記的申請。零記目前沒有 Pro，不能開通。",
   server: "伺服器出了一點問題，請稍後再試。",
 };
 
 // 有下載頁的 App。page：beta-download 出錯時轉回這裡，帶 ?link=used|expired|invalid|error；ipa、apk：安裝檔路徑的 secret 名稱
 export const APPS = {
   juango: { name: "捲字", page: "https://howweichi.me/download/juango/", ipa: "BETA_IPA_PATH", apk: "BETA_APK_PATH" },
-  bango: { name: "校板", page: "https://howweichi.me/download/bango/", ipa: "BETA_BANGO_IPA_PATH", apk: "BETA_BANGO_APK_PATH" },
+  lingo: { name: "零記", page: "https://howweichi.me/download/lingo/", ipa: "BETA_LINGO_IPA_PATH", apk: "BETA_LINGO_APK_PATH" },
 } as const;
 export type AppId = keyof typeof APPS;
-export const appOf = (v: unknown): AppId | null => (v === "juango" || v === "bango" ? v : null);
+export const appOf = (v: unknown): AppId | null => (v === "juango" || v === "lingo" ? v : null);
 export const TOKEN_MINUTES = 30;
 export const SIGNED_SECONDS = 60;

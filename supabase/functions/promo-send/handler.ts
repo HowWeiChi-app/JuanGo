@@ -8,7 +8,7 @@ import type { Db } from "../_shared/db.ts";
 import type { Mail } from "../_shared/mail-type.ts";
 
 const SITE = "https://howweichi.me";
-const APP_NAME: Record<string, string> = { juango: "捲字 JuanGo", bango: "校板 BanGo" };
+const APP_NAME: Record<string, string> = { juango: "捲字 JuanGo", lingo: "零記 LinGo" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const out = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json; charset=utf-8" } });

@@ -353,7 +353,7 @@ struct OnboardingView: View {
 
 struct ThemeGrid: View {
     @Binding var selection: String
-    /// Swatches: a paper square with the theme colour as a band along the bottom (the same picker as BanGo).
+    /// Swatches: a paper square with the theme colour as a band along the bottom.
     /// The name is written in the paper colour, which stays readable when dark mode lightens the band.
     var body: some View {
         StackGrid(items: AppTheme.all, columns: 3, spacing: 10) { t in

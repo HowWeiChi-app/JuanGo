@@ -67,7 +67,7 @@ function fakeDb(opts: { users?: Record<string, string>; storage?: boolean } = {}
   return { s, db };
 }
 
-const ENV = { BETA_BANGO_IPA_PATH: "BanGo-0.1.0.ipa", BETA_BANGO_APK_PATH: "BanGo-0.1.0.apk", BETA_SKIP_TURNSTILE: "1", PROMO_IP_SALT: "salt", BETA_IPA_PATH: "JuanGo-0.2.1.ipa", BETA_APK_PATH: "JuanGo-0.2.1.apk",
+const ENV = { BETA_LINGO_IPA_PATH: "LinGo-0.1.0.ipa", BETA_LINGO_APK_PATH: "LinGo-0.1.0.apk", BETA_SKIP_TURNSTILE: "1", PROMO_IP_SALT: "salt", BETA_IPA_PATH: "JuanGo-0.2.1.ipa", BETA_APK_PATH: "JuanGo-0.2.1.apk",
               BETA_ADMIN_KEY: "beta-admin-key-1234567890", REVENUECAT_SECRET_KEY: "sk_rc" };
 const env = (extra: Record<string, string | undefined> = {}) => (k: string) => ({ ...ENV, ...extra } as Record<string, string | undefined>)[k];
 const post = (fn: string, b: unknown, ip = "1.2.3.4", headers: Record<string, string> = {}) =>
@@ -334,47 +334,47 @@ test("beta-admin：BETA_ADMIN_KEY 太短或沒設，訊息講清楚是哪個", a
   assert.match(d.message, /缺少 BETA_ADMIN_KEY/);
 });
 
-const BANGO_PAGE = "https://howweichi.me/download/bango/";
+const LINGO_PAGE = "https://howweichi.me/download/lingo/";
 
-test("校板：同一個 Email 兩個 App 分開存，下載給校板的檔案、轉回校板的頁面", async () => {
+test("零記：同一個 Email 兩個 App 分開存，下載給零記的檔案、轉回零記的頁面", async () => {
   const { s, db } = fakeDb();
   await signup(post("beta-signup", good), db, env());
   const sent: any[] = [];
-  const t = (await (await signup(post("beta-signup", { ...good, app: "bango", os: "android" }), db, env({ GMAIL_USER: "dev@example.com" }), fetch,
+  const t = (await (await signup(post("beta-signup", { ...good, app: "lingo", os: "android" }), db, env({ GMAIL_USER: "dev@example.com" }), fetch,
     async (m) => { sent.push(m); }, (p) => p)).json()).token;
-  assert.deepEqual(s.apps.map((x) => x.app), ["juango", "bango"]);
-  assert.match(sent[0].subject, /^校板測試版新申請/);
+  assert.deepEqual(s.apps.map((x) => x.app), ["juango", "lingo"]);
+  assert.match(sent[0].subject, /^零記測試版新申請/);
   assert.ok(!sent[0].text.includes("開 Pro"));
   let r = await download(dl(t), db, env());
-  assert.match(r.headers.get("location")!, /BanGo-0\.1\.0\.apk/);
+  assert.match(r.headers.get("location")!, /LinGo-0\.1\.0\.apk/);
   r = await download(dl(t), db, env());
-  assert.equal(r.headers.get("location"), `${BANGO_PAGE}?link=used`);
+  assert.equal(r.headers.get("location"), `${LINGO_PAGE}?link=used`);
 });
 
-test("校板：亂打的 app 擋掉；查不到 token 時照網址的 app 轉回；沒設路徑不會給捲字的檔案", async () => {
+test("零記：亂打的 app 擋掉；查不到 token 時照網址的 app 轉回；沒設路徑不會給捲字的檔案", async () => {
   const { s, db } = fakeDb();
   assert.equal((await signup(post("beta-signup", { ...good, app: "other" }), db, env())).status, 400);
   assert.equal(s.apps.length, 0);
-  let r = await download(new Request("https://x.test/beta-download?t=bad&app=bango"), db, env());
-  assert.equal(r.headers.get("location"), `${BANGO_PAGE}?link=invalid`);
-  const t = (await (await signup(post("beta-signup", { ...good, app: "bango" }), db, env())).json()).token;
-  r = await download(dl(t), db, env({ BETA_BANGO_IPA_PATH: undefined }));
-  assert.equal(r.headers.get("location"), `${BANGO_PAGE}?link=error`);
+  let r = await download(new Request("https://x.test/beta-download?t=bad&app=lingo"), db, env());
+  assert.equal(r.headers.get("location"), `${LINGO_PAGE}?link=invalid`);
+  const t = (await (await signup(post("beta-signup", { ...good, app: "lingo" }), db, env())).json()).token;
+  r = await download(dl(t), db, env({ BETA_LINGO_IPA_PATH: undefined }));
+  assert.equal(r.headers.get("location"), `${LINGO_PAGE}?link=error`);
   assert.equal(s.signed.length, 0);
   assert.equal(s.tokens[0].used, null, "token 還能再用");
 });
 
-test("校板：後台列得出來，但不能開捲字 Pro", async () => {
+test("零記：後台列得出來，但不能開捲字 Pro", async () => {
   const { s, db } = fakeDb({ users: { "student@example.com": "11111111-1111-1111-1111-111111111111" } });
-  await signup(post("beta-signup", { ...good, app: "bango" }), db, env());
+  await signup(post("beta-signup", { ...good, app: "lingo" }), db, env());
   const list = await (await admin(post("beta-admin", { action: "list" }, "1.1.1.1", KEY), db, env(), null)).json();
-  assert.equal(list.rows[0].app, "bango");
+  assert.equal(list.rows[0].app, "lingo");
   let called = 0;
   s.apps[0].id = "22222222-2222-2222-2222-222222222222";
   const r = await admin(post("beta-admin", { action: "grant", id: s.apps[0].id }, "1.1.1.1", KEY), db, env(), null,
     (async () => { called++; return new Response("{}"); }) as typeof fetch);
   assert.equal(r.status, 400);
-  assert.match((await r.json()).message, /校板/);
+  assert.match((await r.json()).message, /零記/);
   assert.equal(called, 0);
   assert.equal(s.ents.length, 0);
 });

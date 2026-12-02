@@ -1,5 +1,5 @@
-// POST beta-signup：官網測試版下載頁（/download/juango/、/download/bango/）填完 4 題後呼叫
-//   { app?, source, email, nickname, os, website, turnstile }（app 是 juango 或 bango，沒帶就是捲字） → { ok: true, token, expires_in: 1800 }
+// POST beta-signup：官網測試版下載頁（/download/juango/、/download/lingo/）填完 4 題後呼叫
+//   { app?, source, email, nickname, os, website, turnstile }（app 是 juango 或 lingo，沒帶就是捲字） → { ok: true, token, expires_in: 1800 }
 //   token 是一次性下載連結 beta-download?t=<token> 用的，30 分鐘內有效、只能用一次。資料庫只存雜湊。
 //   同一個 Email 再填一次（官網「拿新的下載連結」）會更新申請、發一個新的 token。
 //   第一次申請會寄信通知開發者（BETA_NOTIFY_EMAIL，沒設就寄到 GMAIL_USER）；同 Email 再填不會再寄。寄信在背景，不會拖慢回應，寄失敗也不影響申請。

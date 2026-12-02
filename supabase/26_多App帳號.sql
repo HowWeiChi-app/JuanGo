@@ -4,7 +4,7 @@
 --   delete_my_app_data('juango')        只刪這個 App 的資料，登入身分留著（零記等其他 App 不受影響）
 --   delete_my_app_data('juango', true)  連登入身分一起刪（所有 App 的資料都會被刪）
 --   delete_my_account()                 舊版 App 呼叫的名字，改成只刪捲字資料
--- 新 App（校板、零記）有雲端資料時，在下面的 case 加一行它自己的表。
+-- 新 App（零記）有雲端資料時，在下面的 case 加一行它自己的表。
 
 create or replace function public.delete_my_app_data(p_app text, p_all boolean default false) returns void
 language plpgsql security definer set search_path = public as $$

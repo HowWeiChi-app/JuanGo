@@ -20,7 +20,7 @@
 | 課文書架 | `11_課文書架.sql` | 書 › 課 › 頁的同步與私人圖片空間（Pro；免費試用 1 課 3 頁） |
 | 付費與 AI | `12_訂閱.sql` | 訂閱、衝刺包、Pro 到期日，和雲端 AI 每月配額（搭配 `functions/ai`） |
 | 付費與 AI | `17_社群活動.sql` | 社群活動「發一篇文，免費用一年」，搭配 `functions/promo-*` |
-| 付費與 AI | `21_測試版下載.sql` | 官網捲字／校板測試版下載頁：申請、一次性下載 token、私人 bucket `beta-builds`、後台一鍵開 Pro，搭配 `functions/beta-*`。要在 `07_排位賽.sql` 之後，可以重跑 |
+| 付費與 AI | `21_測試版下載.sql` | 官網捲字／零記測試版下載頁：申請、一次性下載 token、私人 bucket `beta-builds`、後台一鍵開 Pro，搭配 `functions/beta-*`。要在 `07_排位賽.sql` 之後，可以重跑 |
 | 付費與 AI | `24_單字上限提醒.sql` | 免費版超過 1000 個單字的 30 天寬限期和提醒信，搭配 `functions/quota-warn`。要在 `12_訂閱.sql` 之後，可以重跑 |
 | 營運與安全 | `14_異動紀錄.sql` | 資料庫異動紀錄與可疑異動 email 通知，搭配 `functions/audit-alert` |
 | 營運與安全 | `26_多App帳號.sql` | `delete_my_app_data(app)`：多個 App 共用登入時，刪除只清該 App 的資料；舊版 `delete_my_account()` 改成只刪捲字資料 |

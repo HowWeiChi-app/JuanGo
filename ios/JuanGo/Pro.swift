@@ -38,7 +38,7 @@ enum ProPeriod: String, CaseIterable, Identifiable {
 enum ProExtra: String, CaseIterable, Identifiable {
     /// 180 天大考衝刺包: a non-renewing subscription on iOS (a prepaid plan on Google Play); bought again, the days add up
     case pass180
-    /// 火星贊助者: a consumable tip that unlocks nothing but the 🚀 badge, and can be bought again
+    /// 火星贊助者: a consumable tip that unlocks nothing but the badge, and can be bought again
     case tipMars
     var id: String { rawValue }
     var productID: String { self == .pass180 ? "juango_pass_180" : "juango_tip_mars" }
@@ -46,7 +46,7 @@ enum ProExtra: String, CaseIterable, Identifiable {
     var price: Int { self == .pass180 ? 300 : 30 }
     var blurb: String {
         self == .pass180 ? "捲字 Pro 180 天，不自動續訂，沒有試用。再買一次天數會往後加。"
-                         : "單次贊助，不解鎖功能，獲得「🚀 火星贊助者」徽章，可以重複贊助。"
+                         : "單次贊助，不解鎖功能，獲得「火星贊助者」徽章，可以重複贊助。"
     }
 }
 

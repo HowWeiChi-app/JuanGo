@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 產生 Android 專案檔（android/ 資料夾），並補上這個 App 需要的設定。做法和 BanGo 相同：
+# 產生 Android 專案檔（android/ 資料夾），並補上這個 App 需要的設定。做法：
 # android/ 是 flutter create 自動產生的，不 commit，每次用這個腳本重新產生。
 #
 # 用法：在 android 資料夾裡跑  bash tool/產生Android專案.sh

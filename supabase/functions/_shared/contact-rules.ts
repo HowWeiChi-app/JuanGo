@@ -4,7 +4,7 @@ import { checkName } from "./beta-rules.ts";
 import { checkEmail } from "./rules.ts";
 
 export const TOPICS = { bug: "回報問題", idea: "功能建議", account: "帳號或刪除資料", billing: "訂閱和付款", news: "校網公告有錯", other: "合作或其他" } as const;
-export const ABOUT = { juango: "捲字", bango: "校板", web: "這個網站", other: "其他或不確定" } as const;
+export const ABOUT = { juango: "捲字", lingo: "零記", web: "這個網站", other: "其他或不確定" } as const;
 export const MESSAGE_MIN = 5;
 export const MESSAGE_MAX = 1000;
 

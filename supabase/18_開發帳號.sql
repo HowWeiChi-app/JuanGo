@@ -43,7 +43,7 @@ create policy "dev testers read builds" on storage.objects for select to authent
 create table if not exists public.dev_reports (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null references auth.users on delete cascade default auth.uid(),
-  app        text not null default 'juango' check (app in ('juango', 'bango')),
+  app        text not null default 'juango' check (app in ('juango', 'lingo')),
   platform   text not null check (platform in ('ios', 'android')),
   version    text not null default '',
   build      text not null default '',

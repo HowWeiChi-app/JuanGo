@@ -27,7 +27,7 @@ node --test supabase/functions/test/
 
 1. Supabase › SQL Editor 執行 `supabase/17_社群活動.sql`（建表、私人 bucket `promo-proofs`、函式）。
 2. 決定期間和名額後新增活動：`insert into promo_campaigns (id, quota, starts_at, ends_at) values ('social_2026', 200, …, …);`
-3. 匯入兌換碼到 `promo_codes`（`code`、`platform` 是 ios 或 android、`app` 是 juango 或 bango）。
+3. 匯入兌換碼到 `promo_codes`（`code`、`platform` 是 ios 或 android、`app` 是 juango 或 lingo）。
 4. 設定 secrets（Dashboard › Edge Functions › Secrets）：
 
    | 名稱 | 內容 |
@@ -68,7 +68,7 @@ node --test supabase/functions/test/
 
 # 捲字測試版下載頁的 Edge Function
 
-校板下載頁（`download/bango/`）共用這三個函式，差別看下面「[加上校板](#加上校板)」。
+零記下載頁（`download/lingo/`）共用這三個函式，差別看下面「[加上零記](#加上零記)」。
 
 官網 [捲字測試版下載頁](https://howweichi.me/download/juango/)（`download/juango/`）和申請者後台（只在本機）的後端。網站那邊是 `js/beta-api.js`、`beta-form.js`、`beta-admin.js`，檢查規則在 `_shared/beta-rules.ts`，兩邊要一起改。
 
@@ -119,23 +119,23 @@ node --test supabase/functions/test/
 
 上傳新的 IPA／APK 到 `beta-builds`，改 `BETA_IPA_PATH`、`BETA_APK_PATH`，再改官網 `pages.py` 裡 `beta` 的版本號。不用重新部署函式。
 
-## 加上校板
+## 加上零記
 
 照這個順序做，捲字下載頁中途不會壞：
 
 1. Supabase › SQL Editor 執行 `supabase/21_測試版下載.sql`。
-2. `beta-builds` 上傳兩個檔（檔名不要改）：校板的 `dist/release/BanGo-<版本>.ipa` 和 APK。APK 只包 arm64（約 25MB），之後的版本 `bash tools/build_release.sh` 直接產生在 `dist/release/`；目前的 0.1.0 用 `dist/release-arm64/BanGo-0.1.0.apk`（`dist/release/` 裡那個是約 67MB 的舊通用版，超過單檔上限 50MB）。
+2. `beta-builds` 上傳兩個檔（檔名不要改）：零記的 `dist/release/LinGo-<版本>.ipa`（零記只有 iOS，不用傳 APK；`BETA_LINGO_APK_PATH` 可以不設）。之後的版本 `bash tools/build_release.sh` 直接產生在 `dist/release/`；目前的 0.1.0 用 `dist/release-arm64/LinGo-0.1.0.apk`（`dist/release/` 裡那個是約 67MB 的舊通用版，超過單檔上限 50MB）。
 3. 設定 secrets：
 
    ```bash
-   supabase secrets set BETA_BANGO_IPA_PATH=BanGo-0.1.0.ipa BETA_BANGO_APK_PATH=BanGo-0.1.0.apk
+   supabase secrets set BETA_LINGO_IPA_PATH=LinGo-0.1.0.ipa BETA_LINGO_APK_PATH=LinGo-0.1.0.apk
    ```
 
 4. 重新部署三個函式（指令跟上面「第一次設定」第 4 步一樣）。
-5. 官網一起推上校板的隱私權政策段落（`privacy/#beta-bango`，已寫在 `site/`）。
-6. 官網 `js/beta-api.js` 的 `BANGO_READY` 改成 `true`，拿掉 `download/bango/index.html` 的 `noindex`，下載按鈕改連 `/download/bango/`。
+5. 官網一起推上零記的隱私權政策段落（`privacy/#beta-lingo`，已寫在 `site/`）。
+6. 官網 `js/beta-api.js` 的 `LINGO_READY` 改成 `true`，拿掉 `download/lingo/index.html` 的 `noindex`，下載按鈕改連 `/download/lingo/`。
 
-校板沒有 Pro，後台只列出申請者，不能一鍵開通。
+零記沒有捲字 Pro，後台只列出申請者，不能一鍵開通。
 
 ## 一鍵開 Pro 怎麼運作
 

@@ -5,7 +5,7 @@ begin;
 create table if not exists public.contact_messages (
   id         uuid primary key default gen_random_uuid(),
   topic      text not null check (topic in ('bug','idea','account','billing','news','other')),
-  app        text not null check (app in ('juango','bango','web','other')),
+  app        text not null check (app in ('juango','lingo','web','other')),
   message    text not null check (char_length(message) between 5 and 1000),
   nickname   text not null check (char_length(nickname) between 1 and 20),
   email      text not null check (char_length(email) <= 254 and email = lower(email)),

@@ -6,7 +6,7 @@
 //     3. 寫進 entitlements（App 現在看這張表）、標記 pro_granted_at
 //     4. 寄信通知（Brevo；寄不出去不影響已開好的 Pro，mailed 是 false）
 //     已經開過的再按一次：直接回傳那一列，不會重複送。
-//     校板的申請不能開（校板沒有 Pro）→ invalid。
+//     零記的申請不能開（零記沒有捲字 Pro）→ invalid。
 // 錯誤：{ error, message }，error 是 unauthorized、not_found、no_account、revenuecat、config、rate、invalid、server。
 // 同一個 IP 每小時最多 30 次（擋猜密碼）。
 import { body, clientIp, cors, type Env, fail, json, sameSecret, sha256 } from "../_shared/http.ts";

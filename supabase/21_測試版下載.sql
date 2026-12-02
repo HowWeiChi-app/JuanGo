@@ -1,12 +1,12 @@
 -- 測試版下載頁（官網 /download/）和申請者後台（/beta-admin/），搭配 functions/beta-*。
--- 在 07_排位賽.sql 之後執行（寫 entitlements），可重跑。支援捲字（juango）和校板（bango）。
+-- 在 07_排位賽.sql 之後執行（寫 entitlements），可重跑。支援捲字（juango）和零記（lingo）。
 -- 只有 Edge Function（service role）讀寫：表開 RLS 不開 policy，函式只授權給 service_role。
 -- 安裝檔放私人 bucket beta-builds，路徑填進 secrets BETA_IPA_PATH、BETA_APK_PATH。
 
 -- 申請者：同一個 App 同一個 Email 一筆，再填一次會更新
 create table if not exists public.beta_applicants (
   id             uuid primary key default gen_random_uuid(),
-  app            text not null default 'juango' check (app in ('juango', 'bango')),
+  app            text not null default 'juango' check (app in ('juango', 'lingo')),
   email          text not null check (char_length(email) <= 254 and email = lower(email)),
   source         text not null check (source in ('instagram','threads','facebook','tiktok','youtube','x','dcard','xiaohongshu','friend','school','search','other')),
   nickname       text not null check (char_length(nickname) between 1 and 20),

@@ -159,8 +159,8 @@ test("promo-send → promo-claim：一個 token 一組代碼，再打開是同�
 
 test("promo-claim：過期、代碼發完；寄信失敗會退回 approved", async () => {
   const { s, db } = fakeDb();
-  s.claims.push({ id: crypto.randomUUID(), email: "a@x.co", post_url: "u1", app: "bango", status: "sent", token_hash: await sha256("t".repeat(43)), expires: Date.now() - 1 });
-  s.claims.push({ id: crypto.randomUUID(), email: "b@x.co", post_url: "u2", app: "bango", status: "sent", token_hash: await sha256("s".repeat(43)), expires: Date.now() + 1e6 });
+  s.claims.push({ id: crypto.randomUUID(), email: "a@x.co", post_url: "u1", app: "lingo", status: "sent", token_hash: await sha256("t".repeat(43)), expires: Date.now() - 1 });
+  s.claims.push({ id: crypto.randomUUID(), email: "b@x.co", post_url: "u2", app: "lingo", status: "sent", token_hash: await sha256("s".repeat(43)), expires: Date.now() + 1e6 });
   assert.equal((await (await claim(post("promo-claim", { token: "t".repeat(43), platform: "ios" }), db, env())).json()).error, "expired");
   assert.equal((await (await claim(post("promo-claim", { token: "s".repeat(43), platform: "ios" }), db, env())).json()).error, "sold_out");
   s.claims.push({ id: crypto.randomUUID(), email: "c@x.co", post_url: "u3", app: "juango", status: "approved" });
@@ -171,8 +171,8 @@ test("promo-claim：過期、代碼發完；寄信失敗會退回 approved", asy
 });
 
 test("Email 範本有 App 名稱和連結", () => {
-  const m = email("bango", "https://howweichi-app.github.io/redeem/?t=abc");
-  assert.equal(m.subject, "你的校板 BanGo Pro 免費一年");
+  const m = email("lingo", "https://howweichi-app.github.io/redeem/?t=abc");
+  assert.equal(m.subject, "你的零記 LinGo Pro 免費一年");
   assert.ok(m.text.includes("https://howweichi-app.github.io/redeem/?t=abc"));
 });
 
