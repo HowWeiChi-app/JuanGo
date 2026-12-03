@@ -327,6 +327,8 @@ enum SRS {
     @ObservationIgnored private let d = UserDefaults.standard
 
     var onboarded: Bool { didSet { d.set(onboarded, forKey: "onboarded") } }
+    /// past the opening animation and the sign-in offer (Welcome.swift)
+    var welcomed: Bool { didSet { d.set(welcomed, forKey: "welcomed") } }
     var language: String { didSet { d.set(language, forKey: "language") } }
     var level: String { didSet { d.set(level, forKey: "level") } }
     /// Set once all 18 questions of the level test are answered; online battles need it.
@@ -374,6 +376,7 @@ enum SRS {
                               "apiBaseURL": "https://apihub.agnes-ai.com/v1", "apiModel": "agnes-3.0-flash",
                               "examName": "學測", "examTop": 6])
         onboarded = d.bool(forKey: "onboarded")
+        welcomed = d.bool(forKey: "welcomed")
         language = d.string(forKey: "language")!
         let storedLevel = d.string(forKey: "level")!
         level = cefrToExam[storedLevel] ?? storedLevel

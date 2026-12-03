@@ -262,7 +262,7 @@ struct SettingsView: View {
                 Button("好") { message = nil }
             }
             .alert("重看新手導覽？", isPresented: $confirmReplay) {
-                Button("開始") { settings.onboarded = false; dismiss() }
+                Button("開始") { settings.welcomed = true; settings.onboarded = false; dismiss() }
                 Button("取消", role: .cancel) {}
             } message: { Text("單字和學習紀錄會保留。") }
             .alert("重設所有學習進度？", isPresented: $confirmReset) {

@@ -140,6 +140,11 @@ void main() {
 
     testWidgets('新手導覽（$label螢幕）', (t) async {
       await _open(t, size, onboarded: false);
+      await t.shot('${tag}_welcome_intro');
+      await t.settle(2400);
+      await t.shot('${tag}_welcome_login');
+      await t.tapText('先不登入');
+      await t.settle(600);
       await t.shot('${tag}_onboard_0_language');
       await t.tapText('18 題程度測驗・約 3 分鐘');
       await t.shot('${tag}_onboard_1_test');

@@ -99,6 +99,8 @@ class AppSettings extends ChangeNotifier {
 
   SharedPreferences? _p;
 
+  /// 看過開場動畫和登入頁（welcome.dart）
+  bool welcomed = false;
   bool onboarded = false,
       reminderOn = false,
       reminderAsked = false,
@@ -137,6 +139,7 @@ class AppSettings extends ChangeNotifier {
   Future<void> load() async {
     final p = _p = await SharedPreferences.getInstance();
     onboarded = p.getBool('onboarded') ?? false;
+    welcomed = p.getBool('welcomed') ?? false;
     levelTested = p.getBool('levelTested') ?? false;
     levelRetest = p.getBool('levelRetest') ?? false;
     reminderOn = p.getBool('reminderOn') ?? false;
@@ -186,6 +189,7 @@ class AppSettings extends ChangeNotifier {
     final p = _p;
     if (p == null) return;
     p.setBool('onboarded', onboarded);
+    p.setBool('welcomed', welcomed);
     p.setBool('levelTested', levelTested);
     p.setBool('levelRetest', levelRetest);
     p.setBool('reminderOn', reminderOn);

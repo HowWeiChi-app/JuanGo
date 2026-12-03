@@ -55,6 +55,36 @@ insert into public.juango_battle_rules (id, rules) values (1, $rules${
 on conflict (id) do update set rules = excluded.rules;
 alter table public.juango_battle_rules enable row level security;
 
+-- 每題分數：正確分 33 ＋ 速度分最多 67（分三段扣）
+create or replace function public.battle_points(ms int, right_answer boolean) returns int
+language plpgsql stable set search_path = public as $$
+declare
+  p jsonb := battle_rules()->'points';
+  lim numeric := (battle_rules()->>'round_ms')::numeric;
+  t0 numeric := (p->>'min_ms')::numeric;
+  t1 numeric := coalesce((p->>'knee_ms')::numeric, t0);
+  t2 numeric := coalesce((p->>'steep_ms')::numeric, t0);
+  s0 numeric := (p->>'speed')::numeric;
+  s1 numeric := coalesce((p->>'knee')::numeric, s0);
+  s2 numeric := coalesce((p->>'steep')::numeric, s0);
+  t numeric := least(greatest(ms, 0), lim);
+  a numeric; c numeric; u numeric; v numeric;
+begin
+  if not right_answer then return 0; end if;
+  if ms < t0 then return (p->>'correct')::int; end if;
+  if t <= t1 then
+    v := s0 - (s0 - s1) * (t - t0) / nullif(t1 - t0, 0);
+  elsif t <= t2 then
+    a := (s0 - s1) / nullif(t1 - t0, 0);
+    u := t - t1;
+    c := (s1 - s2 - a * (t2 - t1)) / ((t2 - t1) ^ 2);
+    v := s1 - a * u - c * u * u;
+  else
+    v := s2 * (lim - t) / nullif(lim - t2, 0);
+  end if;
+  return floor((p->>'correct')::numeric + greatest(coalesce(v, s0), 0) + 0.5)::int;
+end $$;
+
 create or replace function public.battle_rules() returns jsonb
 language sql stable security definer set search_path = public as $$
   select rules from juango_battle_rules where id = 1

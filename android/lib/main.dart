@@ -18,12 +18,12 @@ import 'exam.dart';
 import 'explore_tab.dart';
 import 'friends.dart';
 import 'home_tab.dart';
-import 'onboarding.dart';
 import 'profile_tab.dart';
 import 'services.dart';
 import 'settings.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'welcome.dart';
 import 'widgets.dart';
 import 'words_tab.dart';
 import 'word_quota.dart';
@@ -211,7 +211,7 @@ class _RootViewState extends State<RootView> {
         duration: const Duration(milliseconds: 400),
         child: onboarded
             ? const MainTabs(key: ValueKey('tabs'))
-            : const OnboardingView(key: ValueKey('onboarding')),
+            : const WelcomeGate(key: ValueKey('welcome')),
       ),
     );
   }

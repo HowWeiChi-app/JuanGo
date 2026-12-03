@@ -57,7 +57,7 @@ struct RootView: View {
             if settings.onboarded && !Self.forceOnboarding {
                 MainTabs().transition(.opacity)
             } else {
-                OnboardingView().transition(.opacity)
+                WelcomeGate().transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.4), value: settings.onboarded)

@@ -885,7 +885,11 @@ class _SettingsRoot extends StatelessWidget {
                     destructive: false,
                     onConfirm: () {
                       _closeSettings(context);
-                      s.update((x) => x.onboarded = false);
+                      s.update(
+                        (x) => x
+                          ..welcomed = true
+                          ..onboarded = false,
+                      );
                     },
                   ),
                 ),
