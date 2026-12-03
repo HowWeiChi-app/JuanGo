@@ -3,7 +3,7 @@
 // 不依賴 Deno，node 也能測（functions/test/store.test.ts）。
 //
 // 回應：200 {result}＝收到了不用重送；401 密鑰不對；500 沒寫成功，RevenueCat 會重送。
-// App 端要用 Supabase user id 當 RevenueCat 的 App User ID。
+// 登入的人用 Supabase user id 當 RevenueCat 的 App User ID；沒登入的是匿名 ID，先記 no_user。
 import { type Env, sameSecret } from "../_shared/http.ts";
 import type { Db } from "../_shared/db.ts";
 
@@ -14,7 +14,8 @@ const PLATFORM: Record<string, string> = { APP_STORE: "app_store", MAC_APP_STORE
 type Kind = "renewing" | "prepaid" | "tip";
 type Status = "active" | "grace" | "canceled" | "expired" | "refunded";
 export type Change =
-  & { event_id: string; type: string; event_at: string; users: string[] }
+  // anon：沒登入時買的，只有 RevenueCat 的匿名 ID；登入合併後 App 拿它認領（30_認領匿名購買.sql）
+  & { event_id: string; type: string; event_at: string; users: string[]; anon?: string[] }
   & (
     | { transfer_from: string[] }
     | {
@@ -34,6 +35,10 @@ export function product(id: string): { product_id: string; kind: Kind } | null {
 const str = (v: unknown): string => typeof v === "string" ? v : "";
 const list = (v: unknown): string[] => Array.isArray(v) ? v.map(str) : [];
 const uuids = (ids: string[]): string[] => [...new Set(ids.filter((x) => UUID.test(x)).map((x) => x.toLowerCase()))];
+const anonymous = (users: string[], ids: string[]): { anon?: string[] } => {
+  const anon = [...new Set(ids.filter((x) => x.startsWith("$RCAnonymousID:")))];
+  return !users.length && anon.length ? { anon } : {};
+};
 const iso = (ms: unknown): string | null => typeof ms === "number" && Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 
 // 這個事件讓這筆紀錄變成什麼狀態；null = 不用寫
@@ -71,7 +76,7 @@ export function toChange(e: Record<string, unknown>): Change | string {
 
   if (type === "TRANSFER") {
     const from = uuids(list(e.transferred_from)), users = uuids(list(e.transferred_to));
-    return from.length ? { ...head, users, transfer_from: from } : "ignored";
+    return from.length ? { ...head, users, ...anonymous(users, list(e.transferred_to)), transfer_from: from } : "ignored";
   }
 
   const p = product(str(e.product_id));
@@ -90,9 +95,12 @@ export function toChange(e: Record<string, unknown>): Change | string {
     if (status === "expired" && (!expires || expires > at)) expires = at;
     if (!expires) return "invalid";
   }
+  const ids = [str(e.app_user_id), str(e.original_app_user_id), ...list(e.aliases)];
+  const users = uuids(ids);
   return {
     ...head,
-    users: uuids([str(e.app_user_id), str(e.original_app_user_id), ...list(e.aliases)]),
+    users,
+    ...anonymous(users, ids),
     platform, ...p, transaction_id: txn,
     purchased_at: iso(e.purchased_at_ms), expires_at: expires,
     days: p.kind === "prepaid" ? PASS_DAYS : null,

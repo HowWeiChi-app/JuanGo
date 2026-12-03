@@ -199,7 +199,7 @@ select * from juango_store_events where result = 'no_user' order by received_at 
 1. App Store Connect、Google Play Console 建好商品：`juango.pro_monthly`、`juango.pro_yearly`、`gos.pro_monthly`、`gos.pro_yearly`、`juango.pass_180`、`juango.tip.mars`。
 2. RevenueCat 開專案，加 iOS 和 Android App（都是 `me.howweichi.juango`），照它的說明填商店憑證，並打開 **App Store Server Notifications** 和 **Google 即時開發人員通知**（沒開的話退款、到期會晚到或收不到）。
 3. RevenueCat 匯入商品。entitlement `juango_pro` 只掛四個訂閱（衝刺包掛上去會永久解鎖；後端看商品 ID，不看 entitlement）。
-4. Supabase › SQL Editor 依序執行 `12_訂閱.sql`、`16_對戰權限.sql`、`29_商店訂閱.sql`。
+4. Supabase › SQL Editor 依序執行 `12_訂閱.sql`、`16_對戰權限.sql`、`29_商店訂閱.sql`、`30_認領匿名購買.sql`。
 5. 自己產生 webhook 密鑰（`openssl rand -hex 32`，前面加 `Bearer `），在 Dashboard › Edge Functions › Secrets 新增 `REVENUECAT_WEBHOOK_AUTH` = `Bearer <那串>`。選填 `STORE_SANDBOX=ignore`：不寫沙盒購買（App 審核和 TestFlight 用的是沙盒，審核期間不要設）。
 6. 部署（RevenueCat 沒有 Supabase JWT，所以不檢查 JWT）：
 
@@ -212,7 +212,7 @@ select * from juango_store_events where result = 'no_user' order by received_at 
 
 ### App 端
 
-兩邊用 RevenueCat SDK（iOS：Swift Package `purchases-ios-spm`；Android：`purchases_flutter`），App User ID 是 Supabase user id，登入後才設定 SDK。要自己填 **公開** 金鑰（RevenueCat › Project settings › API keys；`sk_` 密鑰絕對不要放進 App），空的時候 App 顯示「商店還沒開通」：
+兩邊用 RevenueCat SDK（iOS：Swift Package `purchases-ios-spm`；Android：`purchases_flutter`），不登入也能購買：沒登入用 RevenueCat 匿名 ID（紀錄跟著 Apple／Google 帳號），登入後 App User ID 是 Supabase user id。手機上有匿名購買時先問要不要合併；同意後 SDK `logIn`＋`syncPurchases`，再呼叫 `juango_store_claim(匿名 ID)` 把先前記成 `no_user` 的事件認領到帳號。價格一律顯示商店回傳的當地價格。要自己填 **公開** 金鑰（RevenueCat › Project settings › API keys；`sk_` 密鑰絕對不要放進 App），空的時候 App 顯示「商店還沒開通」：
 
 | 檔案 | 常數 | 金鑰 |
 | --- | --- | --- |

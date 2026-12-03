@@ -1,8 +1,10 @@
 // 捲字 Pro 和 GOs PRO：方案、目前狀態、付費牆和「設定 › 捲字 Pro」。排版照 iOS 版 Pro.swift。
-// 購買走 RevenueCat（App User ID 是 Supabase user id）；伺服器的紀錄由 webhook 寫
+// 購買走 RevenueCat。沒登入用匿名 ID（記在這支手機的 Google 帳號）；登入後 App User ID 是 Supabase user id，
+// 匿名時買的先問過才合併。伺服器的紀錄由 webhook 寫
 // （supabase/functions/revenuecat-webhook）。金鑰還沒填時，購買和恢復購買會說明商店還沒開通。
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,13 +17,14 @@ import 'cloud.dart';
 import 'dev_log.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'word_quota.dart' show appNavigator;
 
 /// 開發版（本機 battle 分支）直接當成 GOs PRO，所有付費功能都打開。main 一定是 false，這裡是 true
 const devGosPro = false;
 
 /// RevenueCat › Project settings › API keys 的 **Google Play 公開金鑰**（goog_ 開頭，可以放在 App 裡；
 /// sk_ 開頭的密鑰不能）。空的代表商店還沒開通
-const revenueCatKey = '';
+const revenueCatKey = 'goog_RoUDLCllXtajIulyVmNkayUwWcC';
 
 /// 捲字 Pro 只解鎖捲字；GOs PRO 解鎖 HowWeiChi 所有 App，包括之後推出的
 enum ProPlan {
@@ -31,15 +34,8 @@ enum ProPlan {
   const ProPlan(this.label, this.blurb, this._id);
   final String label, blurb, _id;
 
-  int price(ProPeriod p) => switch ((this, p)) {
-    (ProPlan.juango, ProPeriod.monthly) => 60,
-    (ProPlan.juango, ProPeriod.yearly) => 600,
-    (ProPlan.gos, ProPeriod.monthly) => 80,
-    (ProPlan.gos, ProPeriod.yearly) => 800,
-  };
-
   /// 商店的商品 ID（App Store 和 Google Play 相同）
-  String productId(ProPeriod p) => '${_id}.pro_${p.name}';
+  String productId(ProPeriod p) => '$_id.pro_${p.name}';
 }
 
 enum ProPeriod {
@@ -55,22 +51,15 @@ enum ProExtra {
   /// 180 天大考衝刺包：Google Play 訂閱底下的預付方案（效期 6 個月）；iOS 是非續訂型訂閱。再買天數會疊加
   pass180(
     '180 天大考衝刺包',
-    300,
     'juango.pass_180',
     '捲字 Pro 180 天，不自動續訂，沒有試用。再買一次天數會往後加。',
   ),
 
   /// 火星贊助者：消耗型單次贊助，不解鎖功能，只給「火星贊助者」徽章，可以重複買
-  tipMars(
-    '火星贊助者',
-    30,
-    'juango.tip.mars',
-    '單次贊助，不解鎖功能，獲得「火星贊助者」徽章，可以重複贊助。',
-  );
+  tipMars('火星贊助者', 'juango.tip.mars', '單次贊助，不解鎖功能，獲得「火星贊助者」徽章，可以重複贊助。');
 
-  const ProExtra(this.label, this.price, this.productId, this.blurb);
+  const ProExtra(this.label, this.productId, this.blurb);
   final String label, productId, blurb;
-  final int price;
 }
 
 /// 已經做好的付費功能，開發版可以在「開發者選項」一個個關掉
@@ -144,9 +133,10 @@ class ProStore extends ChangeNotifier {
     'juango' => ProPlan.juango,
     _ => null,
   };
-  DateTime? get expires => DateTime.tryParse(
-    '${Cloud.shared.account?['expires_at'] ?? ''}',
-  )?.toLocal();
+  DateTime? get expires =>
+      DateTime.tryParse('${Cloud.shared.account?['expires_at'] ?? ''}')
+          ?.toLocal() ??
+      _localExpires;
 
   /// 開發帳號：dev_testers 名單裡的帳號登入後打開（開發版 App 只要登入就打開）。
   /// 登出就跟免費版一樣，開發版的說明和開發者選項也不顯示
@@ -158,9 +148,11 @@ class ProStore extends ChangeNotifier {
 
   static const notOpen = '商店還沒開通，App 上架後就能訂閱。';
 
-  /// 購買、恢復購買、兌換要先登入的原因：伺服器把購買記在帳號上
+  /// 登入多了什麼；不登入也能買
   static const signInReason =
-      'Pro 和贊助紀錄會記在你的帳號上，換手機、在 iPhone 和 Android 之間都能使用。用 Email 收驗證碼就能登入。';
+      '不登入也能購買，紀錄記在這支手機的 Google 帳號。登入後可以合併到捲字帳號，換手機或在 iPhone 上使用，AI 和對戰等雲端功能也需要登入。';
+
+  static const localDone = '完成了。購買記在這支手機的 Google 帳號；要在其他裝置使用，登入後可以合併到捲字帳號。';
 
   /// 這個 Google 帳號還能不能用 7 天免費試用（每個訂閱群組一生一次）。
   /// Google Play 只會把有資格的人的試用優惠傳回來；商店還沒開通前一律 false，付費牆就不寫「免費試用」
@@ -168,54 +160,230 @@ class ProStore extends ChangeNotifier {
 
   // MARK: RevenueCat
 
-  /// RevenueCat 現在登入的帳號（Supabase user id）；null 是沒登入或沒開通
+  /// RevenueCat 現在登入的帳號（Supabase user id）；null 是匿名或沒開通
   String? _storeUser;
   bool _configured = false;
   Future<void> _storeQueue = Future.value();
 
+  /// 登入了但還沒合併這支手機匿名時買的東西：設定 › 捲字 Pro 留一個合併按鈕
+  bool canMerge = false;
+
+  /// 匿名時的到期日（衝刺包在商店沒有到期日，照伺服器的算法往後加）
+  DateTime? _localExpires;
+
+  /// 商店的商品，拿來顯示當地價格
+  final Map<String, StoreProduct> products = {};
+
+  /// 商店還沒回答前顯示「—」
+  String price(String id) => products[id]?.priceString ?? '—';
+
   /// 讓 RevenueCat 跟著 App 的登入、登出。排隊做，免得登入登出交錯
-  Future<void> _syncStore() => _storeQueue = _storeQueue.then((_) async {
+  Future<void> _syncStore() {
+    // 沒有 Google Play 的地方（在電腦上跑測試）不碰商店
+    if (revenueCatKey.isEmpty || !Platform.isAndroid) return Future.value();
+    return _storeQueue = _storeQueue.then((_) => _applySession());
+  }
+
+  Future<void> _applySession() async {
     final user = Cloud.shared.session?.userId;
-    if (revenueCatKey.isEmpty || user == _storeUser) return;
     try {
+      if (!_configured) {
+        // 不帶 appUserID：SDK 沿用上次的（匿名或帳號）
+        await Purchases.configure(PurchasesConfiguration(revenueCatKey));
+        _configured = true;
+        Purchases.addCustomerInfoUpdateListener((i) => unawaited(_apply(i)));
+      }
+      final anonymous = await Purchases.isAnonymous;
       if (user == null) {
         _storeUser = null;
-        _bought = null;
-        await Purchases.logOut();
-      } else if (!_configured) {
-        await Purchases.configure(
-          PurchasesConfiguration(revenueCatKey)..appUserID = user,
+        canMerge = false;
+        await _apply(
+          anonymous
+              ? await Purchases.getCustomerInfo()
+              : await Purchases.logOut(),
         );
-        _configured = true;
-        _storeUser = user;
-        Purchases.addCustomerInfoUpdateListener(_apply);
-        _apply(await Purchases.getCustomerInfo());
-      } else {
-        final result = await Purchases.logIn(user);
-        _storeUser = user;
-        _apply(result.customerInfo);
+        return;
       }
-      notifyListeners();
+      if (anonymous && _hasPurchases(await Purchases.getCustomerInfo())) {
+        _storeUser = null;
+        await _apply(await Purchases.getCustomerInfo());
+        if (!canMerge) {
+          canMerge = true;
+          final kept = (await SharedPreferences.getInstance()).getString(
+            'pro.keepLocal',
+          );
+          if (kept != user) unawaited(offerMerge());
+        }
+      } else {
+        if (await Purchases.appUserID != user) {
+          await _apply((await Purchases.logIn(user)).customerInfo);
+        }
+        _signedInStore(user);
+        await _apply(await Purchases.getCustomerInfo());
+      }
+      await _claim(user);
     } catch (e) {
       debugPrint('RevenueCat 登入狀態沒有更新：$e');
+    } finally {
+      notifyListeners();
     }
-  });
+  }
 
-  void _apply(CustomerInfo info) {
-    if (_storeUser == null) return;
+  void _signedInStore(String user) {
+    _storeUser = user;
+    canMerge = false;
+    _localExpires = null;
+  }
+
+  bool _hasPurchases(CustomerInfo info) =>
+      info.activeSubscriptions.isNotEmpty ||
+      info.nonSubscriptionTransactions.any(
+        (t) => t.productIdentifier == ProExtra.tipMars.productId,
+      ) ||
+      (_passEnd(info)?.isAfter(DateTime.now()) ?? false);
+
+  /// 衝刺包用到什麼時候：每包從「購買時間」和「原本到期日」較晚者往後加 180 天
+  DateTime? _passEnd(CustomerInfo info) {
+    final bought = [
+      for (final t in info.nonSubscriptionTransactions)
+        if (_base(t.productIdentifier) == ProExtra.pass180.productId)
+          DateTime.parse(t.purchaseDate),
+    ]..sort();
+    if (bought.isEmpty) return null;
+    var end = DateTime(2000);
+    for (final e in info.allExpirationDates.entries) {
+      final d = DateTime.tryParse(e.value ?? '');
+      if (e.key.contains('.pro_') && d != null && d.isAfter(end)) end = d;
+    }
+    for (final at in bought) {
+      end = (at.isAfter(end) ? at : end).add(const Duration(days: 180));
+    }
+    return end;
+  }
+
+  Future<void> _apply(CustomerInfo info) async {
     final ids = info.activeSubscriptions;
-    _bought = ids.any((x) => x.startsWith('gos.pro_'))
+    final sub = ids.any((x) => x.startsWith('gos.pro_'))
         ? ProPlan.gos
         : ids.any((x) => x.startsWith('juango.pro_'))
         ? ProPlan.juango
         : null;
+    // 登入後衝刺包由伺服器算（它知道退款）
+    var pass = await Purchases.isAnonymous ? _passEnd(info) : null;
+    if (pass != null && !pass.isAfter(DateTime.now())) pass = null;
+    _bought = sub ?? (pass != null ? ProPlan.juango : null);
+    final ends = [
+      ?pass,
+      for (final id in ids)
+        ?DateTime.tryParse(info.allExpirationDates[id] ?? ''),
+    ]..sort();
+    _localExpires = ends.lastOrNull?.toLocal();
     notifyListeners();
+  }
+
+  /// 問要不要把匿名時買的合併到剛登入的帳號
+  Future<void> offerMerge() async {
+    final c = appNavigator.currentContext;
+    if (c == null) return;
+    await showAlert(
+      c,
+      '把購買合併到帳號？',
+      message:
+          '這支手機有登入前的購買紀錄。合併到 ${Cloud.shared.session?.email ?? '這個帳號'} 後，換手機也能使用。',
+      actions: [
+        AlertAction('先不要', onTap: () => unawaited(_keepLocal())),
+        AlertAction(
+          '合併',
+          bold: true,
+          onTap: () => unawaited(_mergeAndReport()),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _keepLocal() async {
+    final user = Cloud.shared.session?.userId;
+    if (user != null) {
+      await (await SharedPreferences.getInstance()).setString(
+        'pro.keepLocal',
+        user,
+      );
+    }
+  }
+
+  Future<void> _mergeAndReport() async {
+    try {
+      await merge();
+    } catch (e) {
+      final c = appNavigator.currentContext;
+      if (c != null && c.mounted) await showAlert(c, '無法完成', message: '$e');
+    }
+  }
+
+  /// 匿名時買的移到帳號；伺服器靠 juango_store_claim 知道
+  Future<void> merge() async {
+    final user = Cloud.shared.session?.userId;
+    if (user == null || !_configured || !await Purchases.isAnonymous) return;
+    final prefs = await SharedPreferences.getInstance();
+    final anonymous = await Purchases.appUserID;
+    await prefs.setStringList(
+      'pro.claim.$user',
+      {...?prefs.getStringList('pro.claim.$user'), anonymous}.toList(),
+    );
+    try {
+      await Purchases.logIn(user);
+      // RevenueCat 早就認識的帳號 logIn 不會併過去：送一次收據讓購買轉移
+      await Purchases.syncPurchasesForResult();
+      _signedInStore(user);
+      await _apply(await Purchases.getCustomerInfo());
+    } on PlatformException catch (e) {
+      throw '合併沒有完成：${e.message ?? e.code}';
+    }
+    await prefs.remove('pro.keepLocal');
+    await _claim(user);
+    await Cloud.shared.loadAccount();
+  }
+
+  /// 之後開 App 也會再問一次：webhook 可能比合併晚到
+  Future<void> _claim(String user) async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final anonymous
+        in prefs.getStringList('pro.claim.$user') ?? const []) {
+      try {
+        await Cloud.shared.rpc('juango_store_claim', {
+          'p_anon': anonymous,
+        }, const Duration(seconds: 10));
+      } catch (e) {
+        debugPrint('匿名購買還沒認領：$e');
+      }
+    }
   }
 
   Future<void> _ready() async {
     await _syncStore();
-    if (_storeUser == null || _storeUser != Cloud.shared.session?.userId) {
-      throw notOpen;
+    if (!_configured) throw notOpen;
+  }
+
+  Future<void> loadProducts() async {
+    try {
+      await _ready();
+      final ids = [
+        for (final p in ProPlan.values)
+          for (final x in ProPeriod.values) p.productId(x),
+        ProExtra.pass180.productId,
+      ];
+      final found = [
+        ...await Purchases.getProducts(ids),
+        ...await Purchases.getProducts([
+          for (final e in ProExtra.values) e.productId,
+        ], productCategory: ProductCategory.nonSubscription),
+      ];
+      for (final p in found) {
+        products[_base(p.identifier)] = p;
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('拿不到商品價格：$e');
     }
   }
 
@@ -240,12 +408,15 @@ class ProStore extends ChangeNotifier {
   ];
 
   /// 回傳 false 是使用者自己取消
-  Future<bool> _buy(StoreProduct product, [StoreProductChangeInfo? change]) async {
+  Future<bool> _buy(
+    StoreProduct product, [
+    StoreProductChangeInfo? change,
+  ]) async {
     try {
       final result = await Purchases.purchase(
         PurchaseParams.storeProduct(product, productChangeInfo: change),
       );
-      _apply(result.customerInfo);
+      await _apply(result.customerInfo);
       return true;
     } on PlatformException catch (e) {
       switch (PurchasesErrorHelper.getErrorCode(e)) {
@@ -288,7 +459,9 @@ class ProStore extends ChangeNotifier {
               replacementMode: StoreReplacementMode.withTimeProration,
             ),
     );
-    if (bought) unawaited(Cloud.shared.loadAccount());
+    if (!bought) return null;
+    if (_storeUser == null) return localDone;
+    unawaited(Cloud.shared.loadAccount());
     return null;
   }
 
@@ -313,6 +486,7 @@ class ProStore extends ChangeNotifier {
     if (product == null) throw notOpen;
     if (!await _buy(product, change)) return null;
     if (extra == ProExtra.tipMars) return '謝謝你的贊助！';
+    if (_storeUser == null) return localDone;
     final added = await _waitServer(() => expires != before);
     return added ? '衝刺包已經開通。' : '已經付款，Pro 幾分鐘內開通。';
   }
@@ -320,9 +494,12 @@ class ProStore extends ChangeNotifier {
   Future<String?> restore() async {
     await _ready();
     try {
-      _apply(await Purchases.restorePurchases());
+      await _apply(await Purchases.restorePurchases());
     } on PlatformException catch (e) {
       throw '恢復購買沒有完成：${e.message ?? e.code}';
+    }
+    if (_storeUser == null) {
+      return plan != null ? '已經恢復購買。' : '找不到可以恢復的購買。用 Email 買的話，請先登入。';
     }
     // 商店說沒有的話，再等伺服器（衝刺包、轉移過來的紀錄只有伺服器知道）
     final found = plan != null || await _waitServer(() => plan != null);
@@ -381,6 +558,7 @@ class _ProPaywallState extends State<ProPaywall> {
     super.initState();
     _pro.addListener(_changed);
     unawaited(_pro.checkIntroEligibility());
+    unawaited(_pro.loadProducts());
   }
 
   @override
@@ -391,23 +569,7 @@ class _ProPaywallState extends State<ProPaywall> {
 
   void _signIn() => unawaited(pushPage(context, const AccountPage()));
 
-  /// 購買、恢復購買、兌換都要先登入；沒登入就說明原因
-  Future<bool> _signedIn() async {
-    if (Cloud.shared.signedIn) return true;
-    await showAlert(
-      context,
-      '請先登入',
-      message: ProStore.signInReason,
-      actions: [
-        const AlertAction('取消'),
-        AlertAction('登入 Email', bold: true, onTap: _signIn),
-      ],
-    );
-    return false;
-  }
-
   Future<void> _run(Future<String?> Function() f) async {
-    if (!await _signedIn()) return;
     setState(() => _busy = true);
     try {
       final done = await f();
@@ -423,7 +585,7 @@ class _ProPaywallState extends State<ProPaywall> {
     final p = Palette.of(context);
     final owned = _held == ProPlan.gos;
     final upgrade = _held == ProPlan.juango;
-    final price = _plan.price(_period);
+    final price = _pro.price(_plan.productId(_period));
     return NavPage(
       close: true,
       slivers: [
@@ -542,7 +704,7 @@ class _ProPaywallState extends State<ProPaywall> {
                     Column(
                       children: [
                         Text(
-                          '購買前要先登入',
+                          '不用登入也能購買',
                           style: ts(F.sub, w: w6, c: p.ink),
                         ),
                         const SizedBox(height: 6),
@@ -571,10 +733,10 @@ class _ProPaywallState extends State<ProPaywall> {
                   const SizedBox(height: 8),
                   Text(
                     upgrade
-                        ? '改成 NT\$$price / ${_period.unit}，剩下的捲字 Pro 費用由 Google Play 按比例折抵。'
+                        ? '改成 $price / ${_period.unit}，剩下的捲字 Pro 費用由 Google Play 按比例折抵。'
                         : _trial
-                        ? '試用 7 天後 NT\$$price / ${_period.unit}，自動續訂。'
-                        : 'NT\$$price / ${_period.unit}，自動續訂。',
+                        ? '試用 7 天後 $price / ${_period.unit}，自動續訂。'
+                        : '$price / ${_period.unit}，自動續訂。',
                     textAlign: TextAlign.center,
                     style: ts(F.foot, c: p.sec),
                   ),
@@ -587,9 +749,7 @@ class _ProPaywallState extends State<ProPaywall> {
                   children: [
                     _link(p, '恢復購買', () => _run(_pro.restore)),
                     const SizedBox(width: 22),
-                    _link(p, '有兌換碼？', () async {
-                      if (await _signedIn()) await _open(ProStore.redeem);
-                    }),
+                    _link(p, '有兌換碼？', () => unawaited(_open(ProStore.redeem))),
                   ],
                 ),
                 const SizedBox(height: 18),
@@ -640,7 +800,10 @@ class _ProPaywallState extends State<ProPaywall> {
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
         iconColor: p.ink,
         collapsedIconColor: p.ink,
-        title: Text('更多方案', style: ts(F.sub, w: w6, c: p.ink)),
+        title: Text(
+          '更多方案',
+          style: ts(F.sub, w: w6, c: p.ink),
+        ),
         children: [
           for (final e in ProExtra.values)
             Padding(
@@ -651,7 +814,10 @@ class _ProPaywallState extends State<ProPaywall> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(e.label, style: ts(F.sub, w: w6, c: p.ink)),
+                        Text(
+                          e.label,
+                          style: ts(F.sub, w: w6, c: p.ink),
+                        ),
                         const SizedBox(height: 3),
                         Text(e.blurb, style: ts(F.cap, c: p.sec)),
                       ],
@@ -667,7 +833,7 @@ class _ProPaywallState extends State<ProPaywall> {
                       side: BorderSide(color: p.accent),
                     ),
                     child: Text(
-                      'NT\$${e.price}',
+                      _pro.price(e.productId),
                       style: ts(F.sub, w: w7, c: p.accent),
                     ),
                   ),
@@ -691,7 +857,7 @@ class _ProPaywallState extends State<ProPaywall> {
 
   Widget _card(Palette p, ProPlan plan) {
     final selected = _plan == plan, current = _held == plan;
-    final price = plan.price(_period);
+    final product = _pro.products[plan.productId(_period)];
     return Semantics(
       selected: selected,
       button: true,
@@ -742,14 +908,19 @@ class _ProPaywallState extends State<ProPaywall> {
                 Text(plan.blurb, style: ts(F.cap, c: p.sec)),
                 const SizedBox(height: 6),
                 const Spacer(),
-                Text(
-                  'NT\$$price',
-                  style: ts(26, w: w7, c: p.ink),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    _pro.price(plan.productId(_period)),
+                    style: ts(26, w: w7, c: p.ink),
+                  ),
                 ),
                 Text(
-                  _period == ProPeriod.yearly
-                      ? '每年・約 NT\$${price ~/ 12} / 月'
-                      : '每月',
+                  _period == ProPeriod.monthly
+                      ? '每月'
+                      : product?.pricePerMonthString == null
+                      ? '每年'
+                      : '每年・約 ${product!.pricePerMonthString} / 月',
                   style: ts(F.cap, c: p.sec),
                 ),
                 if (current) ...[
@@ -864,6 +1035,12 @@ class ProSettingsPage extends StatelessWidget {
                   titleColor: p.accent,
                   onTap: () => presentFull(context, const ProPaywall()),
                 ),
+              if (pro.canMerge)
+                RowTile(
+                  title: '把這支手機的購買合併到帳號',
+                  titleColor: p.accent,
+                  onTap: () => unawaited(pro.offerMerge()),
+                ),
               if (pro.isPro && !pro.devUnlocked)
                 RowTile(
                   title: '管理訂閱',
@@ -875,8 +1052,7 @@ class ProSettingsPage extends StatelessWidget {
           if (pro.devUnlocked)
             Sec(
               header: '開發者選項',
-              footer:
-                  '關掉的功能照免費版運作。登出後恢復免費版。',
+              footer: '關掉的功能照免費版運作。登出後恢復免費版。',
               children: [
                 for (final f in ProFeature.values)
                   SwitchRow(

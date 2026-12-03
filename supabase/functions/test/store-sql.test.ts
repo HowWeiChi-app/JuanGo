@@ -29,7 +29,7 @@ async function setup() {
   const { PGlite } = await import(pathToFileURL(path!).href);
   const pg = new PGlite();
   await pg.exec(STUBS);
-  for (const f of ["12_訂閱.sql", "29_商店訂閱.sql", "02_帳號資訊.sql"]) await pg.exec(sql(f));
+  for (const f of ["12_訂閱.sql", "29_商店訂閱.sql", "30_認領匿名購買.sql", "02_帳號資訊.sql"]) await pg.exec(sql(f));
   await pg.exec(sql("29_商店訂閱.sql")); // 可重跑
   await pg.query("insert into auth.users values ($1), ($2)", [U1, U2]);
   const db = {
@@ -162,4 +162,21 @@ test("App 的角色不能呼叫寫入函式", { skip }, async () => {
   const { pg } = await setup();
   const r = await pg.query("select has_function_privilege('authenticated', 'juango_store_apply(jsonb)', 'execute') a, has_function_privilege('anon', 'juango_store_apply(jsonb)', 'execute') b, has_function_privilege('service_role', 'juango_store_apply(jsonb)', 'execute') c");
   assert.deepEqual(r.rows[0], { a: false, b: false, c: true });
+});
+
+test("沒登入的購買：登入後用匿名 ID 認領一次", { skip }, async () => {
+  const { pg, send, rows, account } = await setup();
+  const anon = "$RCAnonymousID:0123456789abcdef0123456789abcdef";
+  assert.equal(await send(event("INITIAL_PURCHASE", { app_user_id: anon, original_app_user_id: anon, aliases: [anon] })), "no_user");
+  assert.equal((await rows()).length, 0);
+  const claim = async (id: string, u: string) => {
+    await pg.query("select set_config('test.uid', $1, false)", [u]);
+    return (await pg.query("select juango_store_claim($1) as n", [id]) as any).rows[0].n;
+  };
+  assert.equal(await claim(anon, ""), 0);
+  assert.equal(await claim("$RCAnonymousID:ffffffffffffffffffffffffffffffff", U1), 0);
+  assert.equal(await claim(anon, U1), 1);
+  assert.equal(await claim(anon, U2), 0);
+  assert.deepEqual((await rows()).map((r) => r.user_id), [U1]);
+  assert.ok((await account(U1)).plan);
 });

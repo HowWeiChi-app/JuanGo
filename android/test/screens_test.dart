@@ -342,11 +342,12 @@ void main() {
       await t.tapText('更多方案');
       await t.shot('${tag}_pro_more');
       expect(find.text('180 天大考衝刺包'), findsOneWidget);
-      // 沒登入不能買：先跳出說明
+      // 沒登入也能買；測試裡沒有商店，所以說明商店還沒開通，價格顯示「—」
+      expect(find.textContaining('NT'), findsNothing);
       await t.tapText('訂閱 GOs PRO');
-      expect(find.text('請先登入'), findsOneWidget);
-      expect(find.text(ProStore.notOpen), findsNothing);
-      await t.shot('${tag}_pro_sign_in');
+      expect(find.text('請先登入'), findsNothing);
+      expect(find.text(ProStore.notOpen), findsOneWidget);
+      await t.shot('${tag}_pro_buy');
       await _close(t);
     });
 
