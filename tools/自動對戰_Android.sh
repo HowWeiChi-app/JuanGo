@@ -8,7 +8,7 @@
 ADB=$(command -v adb || echo /Applications/BlueStacks.app/Contents/MacOS/hd-adb)
 DEVICE=${1:-emulator-5554}
 DELAY=${2:-0.7}
-PKG=io.github.howweichi.juango
+PKG=me.howweichi.juango
 A="$ADB -s $DEVICE"
 $A get-state >/dev/null 2>&1 || { echo "找不到 $DEVICE（BlueStacks 要先打開，或用 adb devices 看序號）"; exit 1; }
 stop() {

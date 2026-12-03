@@ -72,12 +72,21 @@ class ExamStore {
   static List<Exam> all = const [];
   static Map<String, String> _scores = {};
   static Map<String, List<int>>? _years;
+  static const _progressKey = 'examProgress';
+  static Map<String, List<int>> _progress = {};
 
   static Future<void> load() async {
     loadFromJson(await rootBundle.loadString('assets/exams.json'));
-    final saved = (await SharedPreferences.getInstance()).getString(_key);
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_key);
     if (saved != null)
       _scores = Map<String, String>.from(jsonDecode(saved) as Map);
+    final kept = prefs.getString(_progressKey);
+    if (kept != null) {
+      _progress = (jsonDecode(kept) as Map).map(
+        (k, v) => MapEntry('$k', List<int>.from(v as List)),
+      );
+    }
   }
 
   static void loadFromJson(String json) {
@@ -109,6 +118,40 @@ class ExamStore {
   }
 
   static String? score(int year, String section) => _scores['$year-$section'];
+
+  /// 還沒做完的那次：目前第幾題和已經選的答案
+  static ({int index, Map<int, int> picks})? progress(
+    int year,
+    String section,
+  ) {
+    final a = _progress['$year-$section'];
+    if (a == null || a.length.isEven) return null;
+    return (
+      index: a[0],
+      picks: {for (var i = 1; i < a.length; i += 2) a[i]: a[i + 1]},
+    );
+  }
+
+  /// picks 是空的就清掉
+  static Future<void> keep(
+    int year,
+    String section,
+    int index,
+    Map<int, int> picks,
+  ) async {
+    if (picks.isEmpty) {
+      _progress.remove('$year-$section');
+    } else {
+      _progress['$year-$section'] = [
+        index,
+        for (final e in picks.entries) ...[e.key, e.value],
+      ];
+    }
+    (await SharedPreferences.getInstance()).setString(
+      _progressKey,
+      jsonEncode(_progress),
+    );
+  }
 
   static Future<void> save(
     int year,
@@ -183,17 +226,26 @@ class _ExamViewState extends State<ExamView> {
     super.dispose();
   }
 
-  void _start(String? s) => setState(() {
-    _section = s ?? '整份';
-    _run = [
-      for (final (i, g) in exam.groups.indexed)
-        if (s == null || g.section == s)
-          for (final q in g.questions) _Item(i, q),
-    ];
-    _index = 0;
-    _picks.clear();
-    _finished = _added = false;
-  });
+  void _start(String? s) {
+    setState(() {
+      _section = s ?? '整份';
+      _run = [
+        for (final (i, g) in exam.groups.indexed)
+          if (s == null || g.section == s)
+            for (final q in g.questions) _Item(i, q),
+      ];
+      final saved = ExamStore.progress(exam.year, _section);
+      _index = (saved?.index ?? 0).clamp(0, _run.length - 1);
+      _picks
+        ..clear()
+        ..addAll(saved?.picks ?? const {});
+      _finished = _added = false;
+    });
+    // 離開前剛好答對、還沒跳到下一題的話，直接接下去
+    if (_current != null && _right(_current!)) _advance();
+  }
+
+  void _keep() => ExamStore.keep(exam.year, _section, _index, _picks);
 
   void _toMenu() {
     _auto?.cancel();
@@ -203,6 +255,7 @@ class _ExamViewState extends State<ExamView> {
   void _choose(int i, _Item item) {
     if (_picks.containsKey(item.q.n)) return;
     setState(() => _picks[item.q.n] = i);
+    _keep();
     if (i == item.q.answer) {
       Feedback2.success();
       // 答對自己往下；答錯要停著，讓人看清楚正確答案
@@ -216,12 +269,14 @@ class _ExamViewState extends State<ExamView> {
     _auto?.cancel();
     if (_index + 1 < _run.length) {
       setState(() => _index += 1);
+      _keep();
     } else {
       _finish();
     }
   }
 
   void _finish() {
+    ExamStore.keep(exam.year, _section, 0, const {});
     ExamStore.save(exam.year, _section, _rightIn(_run), _run.length);
     if (_section == '整份') {
       for (final s in ExamStore.sections) {
@@ -294,17 +349,18 @@ class _ExamViewState extends State<ExamView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PrimaryButton(
-                label: '整份作答・${exam.questionCount} 題',
+                label: switch (ExamStore.progress(exam.year, '整份')) {
+                  final saved? =>
+                    '繼續整份作答・已答 ${saved.picks.length} / ${exam.questionCount} 題',
+                  null => '整份作答・${exam.questionCount} 題',
+                },
                 icon: Icons.description_rounded,
                 onTap: () => _start(null),
               ),
               const SizedBox(height: 8),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  '只收錄大考中心公布試題的選擇題。',
-                  style: ts(F.foot, c: p.sec),
-                ),
+                child: Text('只收錄大考中心公布試題的選擇題。', style: ts(F.foot, c: p.sec)),
               ),
             ],
           ),
@@ -320,8 +376,11 @@ class _ExamViewState extends State<ExamView> {
                 case final n when n > 0)
               RowTile(
                 title: s,
-                subtitle:
+                subtitle: switch (ExamStore.progress(exam.year, s)) {
+                  final saved? => '$n 題・做到一半，已答 ${saved.picks.length} 題',
+                  null =>
                     '$n 題${ExamStore.score(exam.year, s) == null ? '' : '・上次答對 ${ExamStore.score(exam.year, s)}'}',
+                },
                 chevron: true,
                 onTap: () => _start(s),
               ),
@@ -359,17 +418,19 @@ class _ExamViewState extends State<ExamView> {
                   style: ts(F.cap, w: w7, c: p.hsnuNavy),
                 ),
                 const SizedBox(height: 12),
-                if (const {'cloze', 'fill', 'structure'}.contains(g.kind))
-                  Text(
-                    '選出最適合填入空格 (${item.q.n}) 的選項',
-                    style: ts(F.headline, w: w6),
-                  )
-                else
-                  PassageText(
-                    text: item.q.stem,
-                    style: ts(F.title3, w: w6),
-                    onWord: (w) => showWordConfirm(context, w),
-                  ),
+                StaggerIn(
+                  index: 0,
+                  child: const {'cloze', 'fill', 'structure'}.contains(g.kind)
+                      ? Text(
+                          '選出最適合填入空格 (${item.q.n}) 的選項',
+                          style: ts(F.headline, w: w6),
+                        )
+                      : PassageText(
+                          text: item.q.stem,
+                          style: ts(F.title3, w: w6),
+                          onWord: (w) => showWordConfirm(context, w),
+                        ),
+                ),
                 const SizedBox(height: 12),
                 ..._options(p, item, g),
                 if (_picks[item.q.n] case final picked?
@@ -398,17 +459,20 @@ class _ExamViewState extends State<ExamView> {
     };
     final rows = [
       for (final (i, o) in opts.indexed)
-        AnswerOption(
-          letter: String.fromCharCode(65 + i),
-          text: o,
-          state: picked == null
-              ? (used.contains(i) ? AnswerState.used : AnswerState.idle)
-              : i == item.q.answer
-              ? AnswerState.right
-              : picked == i
-              ? AnswerState.wrong
-              : AnswerState.idle,
-          onTap: picked == null ? () => _choose(i, item) : null,
+        StaggerIn(
+          index: i + 1,
+          child: AnswerOption(
+            letter: String.fromCharCode(65 + i),
+            text: o,
+            state: picked == null
+                ? (used.contains(i) ? AnswerState.used : AnswerState.idle)
+                : i == item.q.answer
+                ? AnswerState.right
+                : picked == i
+                ? AnswerState.wrong
+                : AnswerState.idle,
+            onTap: picked == null ? () => _choose(i, item) : null,
+          ),
         ),
     ];
     return [

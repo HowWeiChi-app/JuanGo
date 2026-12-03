@@ -171,7 +171,70 @@ node --test supabase/functions/test/
 
 部署：先 `supabase functions deploy quota-warn --no-verify-jwt`，再到 SQL Editor 跑 `supabase/24_單字上限提醒.sql`（會建立排程）。順序反過來的話，第一次排程呼叫會失敗，下一個小時就正常。
 
-商店訂閱之後接上 RevenueCat 時，要讓 webhook 把訂閱寫進資料庫，`has_pro` 才知道哪些人不用寄。
+商店訂閱由 [`revenuecat-webhook`](#商店訂閱revenuecat-webhook) 寫進資料庫，`has_pro` 才知道哪些人不用寄。
+
+## 商店訂閱（revenuecat-webhook）
+
+App Store／Google Play → RevenueCat → `revenuecat-webhook` → `juango_store_apply`（`29_商店訂閱.sql`）→ `user_subscriptions` → `my_account()` 的 `plan`／`expires_at`。
+
+| 事件 | 寫成 |
+| --- | --- |
+| 購買、續訂、恢復續訂、延長、撤銷退款 | `active`，到期日用商店給的 |
+| 取消續訂 | `canceled`，用到到期日 |
+| 扣款失敗 | `grace`，到寬限期結束 |
+| 到期 | `expired` |
+| 退款 | `refunded`，馬上失效 |
+| 轉移帳號（在另一個帳號恢復購買） | 商店紀錄搬到新帳號 |
+| `juango.pass_180` | 每買一次一列、180 天，往後疊加 |
+| `juango.tip.mars` | 每次一列，不解鎖，只有贊助者徽章 |
+
+同一個事件只處理一次，晚到的舊事件不蓋掉新狀態。紀錄在 `juango_store_events`；`result = 'no_user'` 是事件裡沒有任何 Supabase user id（App 要登入才能買，但在商店 App 裡直接兌換或購買還是可能遇到），**不會自動補上**：
+
+```sql
+select * from juango_store_events where result = 'no_user' order by received_at desc;
+```
+
+### 部署
+
+1. App Store Connect、Google Play Console 建好商品：`juango.pro_monthly`、`juango.pro_yearly`、`gos.pro_monthly`、`gos.pro_yearly`、`juango.pass_180`、`juango.tip.mars`。
+2. RevenueCat 開專案，加 iOS 和 Android App（都是 `me.howweichi.juango`），照它的說明填商店憑證，並打開 **App Store Server Notifications** 和 **Google 即時開發人員通知**（沒開的話退款、到期會晚到或收不到）。
+3. RevenueCat 匯入商品。entitlement `juango_pro` 只掛四個訂閱（衝刺包掛上去會永久解鎖；後端看商品 ID，不看 entitlement）。
+4. Supabase › SQL Editor 依序執行 `12_訂閱.sql`、`16_對戰權限.sql`、`29_商店訂閱.sql`。
+5. 自己產生 webhook 密鑰（`openssl rand -hex 32`，前面加 `Bearer `），在 Dashboard › Edge Functions › Secrets 新增 `REVENUECAT_WEBHOOK_AUTH` = `Bearer <那串>`。選填 `STORE_SANDBOX=ignore`：不寫沙盒購買（App 審核和 TestFlight 用的是沙盒，審核期間不要設）。
+6. 部署（RevenueCat 沒有 Supabase JWT，所以不檢查 JWT）：
+
+   ```bash
+   supabase functions deploy revenuecat-webhook --no-verify-jwt
+   ```
+
+7. RevenueCat › Integrations › Webhooks（可能需要付費方案）：URL `https://<project>.supabase.co/functions/v1/revenuecat-webhook`，Authorization header 填跟第 5 步一模一樣的值。
+8. 送測試事件，應該回 200 `{"result":"ignored"}`。再用沙盒帳號實測：訂閱、取消、退款、衝刺包買兩次、贊助。特別確認 Google Play 的衝刺包（預付方案）送來的事件有寫成 `prepaid`，這點 RevenueCat 文件沒寫清楚。
+
+### App 端
+
+兩邊用 RevenueCat SDK（iOS：Swift Package `purchases-ios-spm`；Android：`purchases_flutter`），App User ID 是 Supabase user id，登入後才設定 SDK。要自己填 **公開** 金鑰（RevenueCat › Project settings › API keys；`sk_` 密鑰絕對不要放進 App），空的時候 App 顯示「商店還沒開通」：
+
+| 檔案 | 常數 | 金鑰 |
+| --- | --- | --- |
+| `ios/JuanGo/Pro.swift` | `ProStore.apiKey` | `appl_…` |
+| `android/lib/pro.dart` | `revenueCatKey` | `goog_…` |
+
+- App Store Connect：`juango.pass_180` 是非續訂型訂閱、`juango.tip.mars` 是消耗型；四個訂閱放同一個訂閱群組，GOs 排在捲字上面。RevenueCat 要上傳 In-App Purchase Key。
+- Google Play：衝刺包建議建成**一次性商品**（可重複購買）。App 也接受訂閱底下的預付方案，但再買一次的流程要實測。贊助是一次性商品。
+- 在 RevenueCat 把這兩個一次性商品設成消耗型，才能重複購買。
+- 送審前核對官網隱私權政策和兩家商店的隱私申報有包含 RevenueCat（購買紀錄、使用者 ID）。
+
+### 測試
+
+`node --test supabase/functions/test/` 測事件整理；真的跑 SQL 的 `store-sql.test.ts` 要另外給 PGlite（不設就略過）：
+
+```bash
+npm install --prefix /tmp/pglite @electric-sql/pglite
+```
+
+```bash
+PGLITE=/tmp/pglite/node_modules/@electric-sql/pglite/dist/index.js node --test supabase/functions/test/
+```
 
 ## 刪帳號後清資料
 

@@ -18,6 +18,7 @@
 | 對戰 | `16_對戰權限.sql` | 對戰函式的 App 執行權限，可隨時重跑；最後一個跑 |
 | 課文書架 | `11_課文書架.sql` | 書 › 課 › 頁的同步與私人圖片空間（Pro；免費試用 1 課 3 頁） |
 | 付費與 AI | `12_訂閱.sql` | 訂閱、衝刺包、Pro 到期日，和雲端 AI 每月配額（搭配 `functions/ai`） |
+| 付費與 AI | `29_商店訂閱.sql` | App Store／Google Play 的購買、續訂、取消、退款寫進 `user_subscriptions`，搭配 `functions/revenuecat-webhook`。要在 `12_訂閱.sql` 之後，可以重跑 |
 | 付費與 AI | `17_社群活動.sql` | 社群活動「發一篇文，免費用一年」，搭配 `functions/promo-*` |
 | 付費與 AI | `21_測試版下載.sql` | 官網捲字／零記測試版下載頁：申請、一次性下載 token、私人 bucket `beta-builds`、後台一鍵開 Pro，搭配 `functions/beta-*`。要在 `07_排位賽.sql` 之後，可以重跑 |
 | 付費與 AI | `24_單字上限提醒.sql` | 免費版超過 1000 個單字的 30 天寬限期和提醒信，搭配 `functions/quota-warn`。要在 `12_訂閱.sql` 之後，可以重跑 |
@@ -42,7 +43,8 @@
 8. `17_社群活動.sql`、`18_開發帳號.sql`，最後 `20_資料庫整理.sql`
 9. `21_測試版下載.sql`（測試版下載頁；只要在 `07_排位賽.sql` 之後，什麼時候跑都可以，編號只是排在最後）
 10. `24_單字上限提醒.sql`（要在 `12_訂閱.sql` 之後）
-11. `25_刪帳號清資料.sql`（最後跑；重跑 `17_社群活動.sql` 之後要再跑一次，否則刪帳號後可以重複申請活動）
+11. `29_商店訂閱.sql`（要在 `12_訂閱.sql` 之後）
+12. `25_刪帳號清資料.sql`（最後跑；重跑 `17_社群活動.sql` 之後要再跑一次，否則刪帳號後可以重複申請活動）
 
 重跑規則：
 - 每個函式只在最後生效的那個檔案定義一次（05、07、08 裡被後面蓋掉的舊版已刪），所以重跑 07 不會再把電腦配對、排行退回舊版。
@@ -59,6 +61,7 @@
 | `functions/audit-alert` | 可疑異動通知信 | `14_異動紀錄.sql` |
 | `functions/promo-apply`、`promo-claim`、`promo-send`、`promo-stats` | 社群活動申請、領取、寄信、統計 | `17_社群活動.sql` |
 | `functions/beta-signup`、`beta-download`、`beta-admin` | 測試版申請、一次性下載、後台開 Pro（設定和部署見 `functions/README.md`） | `21_測試版下載.sql` |
+| `functions/revenuecat-webhook` | 接 RevenueCat 的商店事件（部署步驟見 `functions/README.md`） | `29_商店訂閱.sql` |
 | `functions/quota-warn` | 單字超過上限的提醒信（排程每小時呼叫） | `24_單字上限提醒.sql` |
 | `functions/account-cleanup` | 清掉刪帳號後留在 Storage 的課文照片和活動截圖（排程每小時呼叫） | `25_刪帳號清資料.sql` |
 | `functions/_shared` | 共用的連線、寄信、規則 | — |

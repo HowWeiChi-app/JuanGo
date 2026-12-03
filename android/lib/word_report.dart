@@ -13,10 +13,13 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// 和 pubspec.yaml 的 version 一致（test/word_report_test.dart 會檢查）
-const appVersion = '0.6.7';
+const appVersion = '1.0.0';
 
 /// 和 pubspec.yaml 版本號 + 後面的數字一致（同一個測試會檢查），用來比對有沒有新版
-const appBuild = 67;
+const appBuild = 1;
+
+/// Google Play 版（打包 AAB 時帶 --dart-define=PLAY=true）：更新交給 Play，不可以自己抓安裝檔
+const fromPlay = bool.fromEnvironment('PLAY');
 
 class WordReport {
   static const kinds = [

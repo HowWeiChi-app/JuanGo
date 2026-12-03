@@ -1,5 +1,5 @@
 """Write release/latest.json, the file the installed apps read to see whether a newer build is out
-(android/lib/app_update.dart on Android, ios/JuanGo/AppUpdate.swift on iPhone). Called by
+(android/lib/app_update.dart on Android). Called by
 tools/發版.sh.
 
 usage: 寫更新資訊.py VERSION BUILD [NOTES]

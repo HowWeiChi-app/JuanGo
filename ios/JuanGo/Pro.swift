@@ -1,5 +1,6 @@
 import SwiftUI
 import StoreKit
+import RevenueCat
 
 // MARK: - Build flags
 
@@ -25,7 +26,7 @@ enum ProPlan: String, CaseIterable, Identifiable {
         }
     }
     /// the store product ID (the same on the App Store and Google Play)
-    func productID(_ p: ProPeriod) -> String { "\(self == .gos ? "gos" : "juango")_pro_\(p.rawValue)" }
+    func productID(_ p: ProPeriod) -> String { "\(self == .gos ? "gos" : "juango").pro_\(p.rawValue)" }
 }
 
 enum ProPeriod: String, CaseIterable, Identifiable {
@@ -41,7 +42,7 @@ enum ProExtra: String, CaseIterable, Identifiable {
     /// 火星贊助者: a consumable tip that unlocks nothing but the badge, and can be bought again
     case tipMars
     var id: String { rawValue }
-    var productID: String { self == .pass180 ? "juango_pass_180" : "juango_tip_mars" }
+    var productID: String { self == .pass180 ? "juango.pass_180" : "juango.tip.mars" }
     var name: String { self == .pass180 ? "180 天大考衝刺包" : "火星贊助者" }
     var price: Int { self == .pass180 ? 300 : 30 }
     var blurb: String {
@@ -65,23 +66,31 @@ enum ProFeature: String, CaseIterable, Identifiable {
     }
 }
 
-/// What the player owns. Purchases will come through RevenueCat (entitlement `juango_pro`, unlocked by
-/// `juango_pro_*` and `gos_pro_*`); until the store is set up, buying and restoring report that it isn't open yet.
+/// What the player owns. Purchases go through RevenueCat, with the Supabase user id as the App User ID; the
+/// server's records are written by its webhook (supabase/functions/revenuecat-webhook). While `apiKey` is empty,
+/// buying and restoring report that the store isn't open yet.
 @MainActor @Observable
 final class ProStore {
     static let shared = ProStore()
 
-    /// the plan bought in the store (RevenueCat, not connected yet)
+    /// RevenueCat › Project settings › API keys: the **App Store public key** (starts with appl_, safe to ship;
+    /// never an sk_ secret). Empty = the store isn't open yet.
+    static let apiKey = ""
+
+    /// the subscription the store says is active; the server's webhook lands a few seconds later
     private var bought: ProPlan?
-    /// what the account has: a dev account's GOs PRO, then what the server lists (codes, promos), then what was bought
-    var plan: ProPlan? { devUnlocked ? .gos : (serverPlan ?? bought) }
+    /// what the account has: a dev account's GOs PRO, else the server (subscriptions, 衝刺包, codes, promos) and
+    /// the store, GOs PRO winning
+    var plan: ProPlan? {
+        if devUnlocked { return .gos }
+        if serverPlan == .gos || bought == .gos { return .gos }
+        return serverPlan ?? bought
+    }
     private var serverPlan: ProPlan? {
         switch Cloud.shared.account?.plan { case "gos": .gos; case "juango": .juango; default: nil }
     }
-    private(set) var period: ProPeriod?
-    private var boughtExpires: Date?
     var expires: Date? {
-        boughtExpires ?? Cloud.shared.account?.expires_at.flatMap {
+        Cloud.shared.account?.expires_at.flatMap {
             let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             return f.date(from: $0) ?? ISO8601DateFormatter().date(from: $0)
         }
@@ -107,8 +116,91 @@ final class ProStore {
     struct NotOpen: LocalizedError {
         var errorDescription: String? { "商店還沒開通，App 上架後就能訂閱。" }
     }
+    struct Failure: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
 
-    private init() {}
+    private init() { Task { await syncStore() } }
+
+    // MARK: RevenueCat
+
+    /// the account RevenueCat is logged in as (the Supabase user id); nil when signed out or not set up
+    private var storeUser: String?
+    private var syncing: Task<Void, Never>?
+    private var updates: Task<Void, Never>?
+
+    /// Keeps RevenueCat on the app's account. Queued, so a sign-out and a sign-in can't cross.
+    func syncStore() async {
+        let previous = syncing
+        let task = Task { await previous?.value; await applySession() }
+        syncing = task
+        await task.value
+    }
+
+    private func applySession() async {
+        // a demo account's id isn't a UUID: it never reaches the store
+        let user = Cloud.shared.session.flatMap { UUID(uuidString: $0.userID) == nil ? nil : $0.userID.lowercased() }
+        guard !Self.apiKey.isEmpty, user != storeUser else { return }
+        do {
+            guard let user else {
+                storeUser = nil
+                bought = nil
+                _ = try await Purchases.shared.logOut()
+                return
+            }
+            if !Purchases.isConfigured {
+                Purchases.configure(withAPIKey: Self.apiKey, appUserID: user)
+                storeUser = user
+                updates = Task { for await info in Purchases.shared.customerInfoStream { apply(info) } }
+            } else {
+                let result = try await Purchases.shared.logIn(user)
+                storeUser = user
+                apply(result.customerInfo)
+            }
+        } catch {
+            DevLog.add("cloud", "RevenueCat: \(error.localizedDescription)")
+        }
+    }
+
+    private func apply(_ info: CustomerInfo) {
+        guard storeUser != nil else { return }
+        let ids = info.activeSubscriptions
+        bought = ids.contains { $0.hasPrefix("gos.pro_") } ? .gos : ids.contains { $0.hasPrefix("juango.pro_") } ? .juango : nil
+    }
+
+    private func ready() async throws {
+        await syncStore()
+        guard let storeUser, storeUser == Cloud.shared.session?.userID.lowercased() else { throw NotOpen() }
+    }
+
+    /// false when the user cancelled
+    private func buy(_ id: String) async throws -> Bool {
+        try await ready()
+        guard let product = await Purchases.shared.products([id]).first else { throw NotOpen() }
+        do {
+            let result = try await Purchases.shared.purchase(product: product)
+            if result.userCancelled { return false }
+            apply(result.customerInfo)
+            return true
+        } catch ErrorCode.purchaseCancelledError {
+            return false
+        } catch ErrorCode.paymentPendingError {
+            throw Failure(message: "付款還在處理中，完成後 Pro 會自動開通。")
+        } catch {
+            throw Failure(message: "購買沒有完成：\(error.localizedDescription)")
+        }
+    }
+
+    /// The webhook usually takes seconds up to a minute: asks the server a few times until `done`.
+    private func waitServer(_ done: () -> Bool) async -> Bool {
+        for _ in 0..<6 {
+            await Cloud.shared.loadAccount()
+            if done() { return true }
+            try? await Task.sleep(for: .seconds(3))
+        }
+        return false
+    }
 
     /// Whether this Apple Account can still get the 7-day free trial. One trial per subscription group for life,
     /// so the paywall shows 免費試用 only when StoreKit says yes (App Store Guideline 3.1.2); while the products
@@ -125,9 +217,30 @@ final class ProStore {
         introEligible = eligible
     }
 
-    func purchase(_ plan: ProPlan, _ period: ProPeriod) async throws { throw NotOpen() }
-    func purchase(_ extra: ProExtra) async throws { throw NotOpen() }
-    func restore() async throws { throw NotOpen() }
+    /// Changing plans inside the subscription group is handled by the App Store.
+    func purchase(_ plan: ProPlan, _ period: ProPeriod) async throws {
+        if try await buy(plan.productID(period)) { Task { await Cloud.shared.loadAccount() } }
+    }
+
+    /// What to tell the user; nil when they cancelled.
+    func purchase(_ extra: ProExtra) async throws -> String? {
+        let before = expires
+        guard try await buy(extra.productID) else { return nil }
+        if extra == .tipMars { return "謝謝你的贊助！" }
+        return await waitServer { expires != before } ? "衝刺包已經開通。" : "已經付款，Pro 幾分鐘內開通。"
+    }
+
+    func restore() async throws -> String {
+        try await ready()
+        do { apply(try await Purchases.shared.restorePurchases()) }
+        catch { throw Failure(message: "恢復購買沒有完成：\(error.localizedDescription)") }
+        // the store may know nothing about it: a 衝刺包 or a transferred record is only on the server
+        if plan != nil { return "已經恢復購買。" }
+        return await waitServer { plan != nil } ? "已經恢復購買。" : "找不到可以恢復的購買。"
+    }
+
+    /// why buying, restoring and redeeming need an account: the server records the purchase under it
+    static let signInReason = "Pro 和贊助紀錄會記在你的帳號上，換手機、在 iPhone 和 Android 之間都能使用。用 Email 收驗證碼就能登入。"
 
     static let termsURL = URL(string: "https://howweichi-app.github.io/terms/")!
     static let privacyURL = URL(string: "https://howweichi-app.github.io/privacy/")!
@@ -141,10 +254,12 @@ struct ProPaywall: View {
     @State private var period = ProPeriod.yearly
     @State private var busy = false
     @State private var message: String?
+    /// what a finished purchase or restore has to say
+    @State private var done: String?
     @State private var redeeming = false
     @State private var moreOpen = false
-    /// after a purchase while signed out: offer to sign in so Pro also unlocks on the other platform
-    @State private var offerSync = false
+    /// buying needs an account: shown when a signed-out user taps buy, restore or redeem
+    @State private var needSignIn = false
     @State private var signingIn = false
     private var pro: ProStore { .shared }
     /// the plan bought; the dev build's unlock is left out so the paywall shows in full for demos
@@ -172,6 +287,7 @@ struct ProPaywall: View {
                             .font(.app(.footnote)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     }
                     features
+                    if !Cloud.shared.signedIn { signInNote }
                     if held != .gos { buy }
                     more
                     extras
@@ -184,14 +300,17 @@ struct ProPaywall: View {
             .appAlert("無法完成", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("好", role: .cancel) {}
             } message: { Text(message ?? "") }
-            .appAlert("要同步到其他裝置嗎？", isPresented: $offerSync) {
+            .appAlert(done ?? "", isPresented: Binding(get: { done != nil }, set: { if !$0 { done = nil } })) {
+                Button("好", role: .cancel) {}
+            }
+            .appAlert("請先登入", isPresented: $needSignIn) {
                 Button("登入 Email") { signingIn = true }
-                Button("之後再說", role: .cancel) {}
+                Button("取消", role: .cancel) {}
             } message: {
-                Text("登入 Email 帳號，即可跨裝置同步 Pro 和學習進度。")
+                Text(ProStore.signInReason)
             }
             .sheet(isPresented: $signingIn) { NavigationStack { AccountView() } }
-            .offerCodeRedemption(isPresented: $redeeming) { _ in }
+            .offerCodeRedemption(isPresented: $redeeming) { _ in Task { await Cloud.shared.loadAccount() } }
             .onAppear { if held == .juango { plan = .gos } }
             .task { await pro.checkIntroEligibility() }
         }
@@ -276,20 +395,30 @@ struct ProPaywall: View {
         }
     }
 
-    private func run(_ f: @escaping () async throws -> Void) {
+    private var signInNote: some View {
+        VStack(spacing: 8) {
+            Text("購買前要先登入").font(.app(.subheadline, .semibold))
+            Text(ProStore.signInReason)
+                .font(.app(.caption)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button("登入 Email") { signingIn = true }
+                .font(.app(.subheadline, .bold)).buttonStyle(.bordered).tint(Color.themeAccent)
+        }
+        .frame(maxWidth: .infinity).padding(16)
+        .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.cardFill))
+    }
+
+    private func run(_ f: @escaping () async throws -> String?) {
+        guard Cloud.shared.signedIn else { needSignIn = true; return }
         busy = true
         Task {
-            do {
-                try await f()
-                if !Cloud.shared.signedIn { offerSync = true }
-            } catch { message = error.localizedDescription }
+            do { done = try await f() } catch { message = error.localizedDescription }
             busy = false
         }
     }
 
     private var buy: some View {
         VStack(spacing: 8) {
-            Button { run { try await pro.purchase(plan, period) } } label: {
+            Button { run { try await pro.purchase(plan, period); return nil } } label: {
                 Text(held == .juango ? "升級到 GOs PRO" : trial ? "免費試用 7 天" : "訂閱 \(plan.name)")
             }
             .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
@@ -330,7 +459,7 @@ struct ProPaywall: View {
     private var extras: some View {
         HStack(spacing: 22) {
             Button("恢復購買") { run { try await pro.restore() } }
-            Button("有兌換碼？") { redeeming = true }
+            Button("有兌換碼？") { if Cloud.shared.signedIn { redeeming = true } else { needSignIn = true } }
         }
         .font(.app(.subheadline, .semibold))
     }

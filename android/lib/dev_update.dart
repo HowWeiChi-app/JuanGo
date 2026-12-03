@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'cloud.dart';
 import 'pro.dart';
 import 'widgets.dart';
+import 'word_report.dart';
 
 /// 這支 App 的開發版編號，和 pubspec.yaml 版本號 + 後面的數字相同
 const devBuild = 10;
@@ -20,7 +21,11 @@ class DevUpdate {
   static bool _asked = false;
 
   static Future<void> check(BuildContext Function() context) async {
-    if (!devGosPro || _asked || !Platform.isAndroid || !Cloud.shared.signedIn)
+    if (fromPlay ||
+        !devGosPro ||
+        _asked ||
+        !Platform.isAndroid ||
+        !Cloud.shared.signedIn)
       return;
     try {
       final j = await Cloud.shared.rpc(

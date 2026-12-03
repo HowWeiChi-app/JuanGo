@@ -592,7 +592,7 @@ final class BattleModel {
     func demo(_ step: String) {
         isDemo = true
         let opp = BattleState.Side(name: "柚子", rating: 1236, tier: 3, score: step == "result" ? 612 : 170, pid: "demo-opp", tierName: "至尊星耀")
-        let you = BattleState.Side(name: "勇敢的水獺08", rating: 1218, tier: 3, score: step == "result" ? 705 : 188, pid: "demo-me", tierName: "至尊星耀")
+        let you = BattleState.Side(name: Cloud.demoAccount ? "HowWeiChi" : "勇敢的水獺08", rating: 1218, tier: 3, score: step == "result" ? 705 : 188, pid: "demo-me", tierName: "至尊星耀")
         let q = BattleState.Question(n: 3, toZh: true, prompt: "persuade", options: ["說服", "猶豫", "承認", "避免"], pos: "v.")
         let now = Date.now.timeIntervalSince1970 * 1000
         me = BattlePlayer(name: you.name, rating: you.rating, tier: you.tier, games: 12, wins: 7, losses: 4, draws: 1,
@@ -751,6 +751,7 @@ struct BattleView: View {
             if step == "board" { m.demo("home"); m.openBoard = true; return }
             m.demo(step); return
         }
+        if Cloud.demoAccount { m.demo("home"); return }
         if BattleModel.autoDelay != nil {
             BattleModel.log("自動對戰開始，每題 \(BattleModel.autoDelay!) 秒後作答；按 Ctrl-C 停止")
             Task { await m.load(); m.autoFind() }

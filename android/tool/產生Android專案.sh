@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 mkdir -p assets
 cp ../ios/JuanGo/words.json ../ios/JuanGo/exams.json assets/
 
-flutter create --platforms=android --org io.github.howweichi --project-name juango .
+flutter create --platforms=android --org me.howweichi --project-name juango .
 # flutter create 會補一個預設測試，這個專案用不到，留著反而編譯失敗
 rm -f test/widget_test.dart
 grep -qs "A new Flutter project" README.md && rm README.md
@@ -108,8 +108,8 @@ done
 
 # 分享到 Instagram 限動（Meta 的「分享到限時動態」）：Flutter 端在 lib/friends.dart 的 shareToStory。
 # 圖片在 App 的暫存資料夾，StoryProvider 只把那個資料夾裡的檔案唯讀給 Instagram。
-cat > android/app/src/main/kotlin/io/github/howweichi/juango/MainActivity.kt <<'KT'
-package io.github.howweichi.juango
+cat > android/app/src/main/kotlin/me/howweichi/juango/MainActivity.kt <<'KT'
+package me.howweichi.juango
 
 import android.content.ContentProvider
 import android.content.ContentValues

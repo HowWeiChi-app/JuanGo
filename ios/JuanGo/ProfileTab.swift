@@ -233,7 +233,6 @@ struct SettingsView: View {
                     LabeledContent("版本", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")(\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
                     NavigationLink("關於與授權") { AboutView() }
                 } header: { Text("說明") }
-                UpdateSection()
                 Section {
                     Button("重設所有學習進度", role: .destructive) { confirmReset = true }
                     Button("清除所有單字與紀錄", role: .destructive) { confirmWipe = true }

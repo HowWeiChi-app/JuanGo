@@ -13,7 +13,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 WHAT=${1:-all}
-PKG=io.github.howweichi.juango
+PKG=me.howweichi.juango
 project=(ios/*.xcodeproj)
 APP="$(basename "${project[0]}" .xcodeproj)"
 OUT="$PWD/dist/install"

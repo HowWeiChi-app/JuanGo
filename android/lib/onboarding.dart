@@ -302,37 +302,33 @@ class _OnboardingViewState extends State<OnboardingView> {
           if (item != null)
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 260),
-              transitionBuilder: (child, a) => FadeTransition(
-                opacity: a,
-                child: SlideTransition(
-                  position: Tween(
-                    begin: const Offset(.08, 0),
-                    end: Offset.zero,
-                  ).animate(a),
-                  child: child,
-                ),
-              ),
+              // 題目和選項自己一個接一個滑進來（StaggerIn）
+              transitionBuilder: (child, a) =>
+                  FadeTransition(opacity: a, child: child),
               layoutBuilder: (current, previous) =>
                   current ?? const SizedBox.shrink(),
               child: Column(
                 key: ValueKey(_test.index),
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _prompt(p, item),
+                  StaggerIn(index: 0, child: _prompt(p, item)),
                   const SizedBox(height: 14),
                   for (final (i, o) in item.options.indexed)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: AnswerOption(
-                        letter: String.fromCharCode(65 + i),
-                        text: o,
-                        minHeight: 56,
-                        state: _shown != null && i == item.correct
-                            ? AnswerState.right
-                            : _shown == i
-                            ? AnswerState.wrong
-                            : AnswerState.idle,
-                        onTap: _shown == null ? () => _choose(i, item) : null,
+                    StaggerIn(
+                      index: i + 1,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: AnswerOption(
+                          letter: String.fromCharCode(65 + i),
+                          text: o,
+                          minHeight: 56,
+                          state: _shown != null && i == item.correct
+                              ? AnswerState.right
+                              : _shown == i
+                              ? AnswerState.wrong
+                              : AnswerState.idle,
+                          onTap: _shown == null ? () => _choose(i, item) : null,
+                        ),
                       ),
                     ),
                   Tap(

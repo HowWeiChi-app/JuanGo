@@ -82,7 +82,20 @@ final class Cloud {
 
     var signedIn: Bool { session != nil }
 
+    #if DEBUG
+    /// `-demoAccount YES` (Debug builds only): looks signed in as a made-up account and never talks to the server.
+    static let demoAccount = UserDefaults.standard.bool(forKey: "demoAccount")
+    #endif
+
     private init() {
+        #if DEBUG
+        if Self.demoAccount {
+            session = Session(accessToken: "demo", refreshToken: "demo", expiresAt: .distantFuture,
+                              userID: "demo", email: "demo@howweichi.me")
+            account = Account(id: "HOWWEICHI1", tester: false, placed_level: nil, plan: "juango", expires_at: nil)
+            return
+        }
+        #endif
         session = Keychain.read("session").flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
         lastSync = UserDefaults.standard.object(forKey: "cloud.lastSync") as? Date
         cloudStamp = UserDefaults.standard.string(forKey: "cloud.stamp")
@@ -90,19 +103,30 @@ final class Cloud {
 
     // MARK: Sign in
 
+    /// The App Store / Google Play reviewers' account: no mail is sent, and the six digits they type are the password
+    /// set for it in Supabase (never stored in the app). An ordinary account.
+    static let reviewEmail = "appreview@howweichi.me"
+
     /// Emails a 6-digit sign-in code (the Supabase email template shows {{ .Token }}). A code works on any device and
     /// any Wi-Fi, unlike a link that has to open back into the app.
     func sendCode(to email: String) async throws {
+        let email = email.trimmingCharacters(in: .whitespaces).lowercased()
+        if email == Self.reviewEmail { return }
         _ = try await send(CloudConfig.url.appendingPathComponent("auth/v1/otp"), method: "POST",
-                           json: ["email": email.trimmingCharacters(in: .whitespaces).lowercased(), "create_user": true], auth: false)
+                           json: ["email": email, "create_user": true], auth: false)
     }
 
     /// Signs in with the emailed code.
     func verify(email: String, code: String) async throws {
-        let body: [String: Any] = ["type": "email", "email": email.trimmingCharacters(in: .whitespaces).lowercased(),
-                                   "token": code.filter(\.isNumber)]
+        let address = email.trimmingCharacters(in: .whitespaces).lowercased()
+        let review = address == Self.reviewEmail
+        let body: [String: Any] = review
+            ? ["email": address, "password": code.filter(\.isNumber)]
+            : ["type": "email", "email": address, "token": code.filter(\.isNumber)]
+        var url = CloudConfig.url.appendingPathComponent(review ? "auth/v1/token" : "auth/v1/verify")
+        if review { url.append(queryItems: [URLQueryItem(name: "grant_type", value: "password")]) }
         let d: Data
-        do { d = try await send(CloudConfig.url.appendingPathComponent("auth/v1/verify"), method: "POST", json: body, auth: false) }
+        do { d = try await send(url, method: "POST", json: body, auth: false) }
         catch let f as Failure where f.status == 400 || f.status == 401 || f.status == 403 {
             throw Failure(message: "驗證碼錯誤或已過期，請重新寄一次", status: f.status)
         }
@@ -222,6 +246,7 @@ final class Cloud {
             UserDefaults.standard.removeObject(forKey: "cloud.stamp")
         }
         session = s
+        Task { await ProStore.shared.syncStore() }
         if signingIn { Task { await loadAccount() } }
         if let s, let d = try? JSONEncoder().encode(s) { Keychain.write("session", d) } else { Keychain.delete("session") }
     }
@@ -465,6 +490,9 @@ final class Cloud {
                  prefer: String? = nil, headers: [String: String] = [:], auth: Bool = true,
                  timeout: TimeInterval = 30) async throws -> Data {
         guard CloudConfig.configured else { throw Failure(message: "雲端還沒設定好") }
+        #if DEBUG
+        if Self.demoAccount { throw Failure(message: "示範帳號不會連到伺服器") }
+        #endif
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = method
         req.setValue(CloudConfig.key, forHTTPHeaderField: "apikey")

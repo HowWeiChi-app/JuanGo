@@ -23,7 +23,7 @@ class AppUpdate {
   static bool _asked = false;
 
   static Future<void> check(BuildContext Function() context) async {
-    if (_asked || !Platform.isAndroid) return;
+    if (fromPlay || _asked || !Platform.isAndroid) return;
     try {
       final r = await http.get(manifest).timeout(const Duration(seconds: 10));
       if (r.statusCode != 200) return;

@@ -44,15 +44,14 @@ class Readable extends StatelessWidget {
         color: Palette.of(context).bg,
         child: Padding(
           padding: EdgeInsets.only(left: left, right: right),
-          child: ClipRect(
-            child: MediaQuery(
-              data: media.copyWith(
-                size: Size(c.maxWidth - left - right, media.size.height),
-                padding: media.padding.copyWith(left: 0, right: 0),
-                viewPadding: media.viewPadding.copyWith(left: 0, right: 0),
-              ),
-              child: child,
+          // 不裁切：滑進滑出的卡片和頁面不會在欄寬的硬邊上被切掉
+          child: MediaQuery(
+            data: media.copyWith(
+              size: Size(c.maxWidth - left - right, media.size.height),
+              padding: media.padding.copyWith(left: 0, right: 0),
+              viewPadding: media.viewPadding.copyWith(left: 0, right: 0),
             ),
+            child: child,
           ),
         ),
       );
@@ -2301,4 +2300,51 @@ class FitText extends StatelessWidget {
     alignment: alignment,
     child: Text(text, maxLines: 1, style: style),
   );
+}
+
+/// 新題目出現時，題目和選項一個接一個往上滑進來
+class StaggerIn extends StatefulWidget {
+  const StaggerIn({super.key, required this.index, required this.child});
+  final int index;
+  final Widget child;
+  @override
+  State<StaggerIn> createState() => _StaggerInState();
+}
+
+class _StaggerInState extends State<StaggerIn>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: Duration(milliseconds: 400 + 50 * widget.index),
+  )..forward();
+  late final Animation<double> _a = CurvedAnimation(
+    parent: _c,
+    curve: Interval(
+      50 * widget.index / (400 + 50 * widget.index),
+      1,
+      curve: Curves.easeOutCubic,
+    ),
+  );
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    return AnimatedBuilder(
+      animation: _a,
+      builder: (_, child) => Opacity(
+        opacity: _a.value,
+        child: Transform.translate(
+          offset: Offset(0, still ? 0 : 18 * (1 - _a.value)),
+          child: child,
+        ),
+      ),
+      child: widget.child,
+    );
+  }
 }

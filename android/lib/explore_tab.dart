@@ -463,16 +463,116 @@ class _ExploreCardState extends State<ExploreCard> {
     );
   }
 
+  Widget _tags(Palette p) {
+    final e = widget.entry;
+    final saved = widget.isSaved;
+    return Row(
+      children: [
+        Expanded(
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (e.lv.isNotEmpty && e.lv != '—')
+                DetailTag(levelLabel(e.lv), filled: true),
+              if (e.pos.isNotEmpty) DetailTag(e.pos),
+              ExamYearsTag(term: e.w),
+            ],
+          ),
+        ),
+        if (saved)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.bookmark_rounded, size: 15, color: p.accent),
+              const SizedBox(width: 3),
+              Text(
+                '已收藏',
+                style: ts(F.cap, w: w7, c: p.accent),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _body(Palette p) {
+    final e = widget.entry;
+    // 內容放不下時（字放大、手機橫向）只有中間捲動，標籤和按鈕不動
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 56,
+            width: double.infinity,
+            child: FitText(e.w, style: ts(44, w: w7)),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              SpeakButton(e.w),
+              const SizedBox(width: 8),
+              if (AppSettings.shared.exploreShowIPA && e.ipa.isNotEmpty)
+                Expanded(
+                  child: Text('/${e.ipa}/', style: ts(F.sub, c: p.sec)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            e.zh.take(3).join('；'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: ts(F.title2, w: w7),
+          ),
+          const SizedBox(height: 14),
+          _example(p),
+          const SizedBox(height: 14),
+          _similar(p),
+        ],
+      ),
+    );
+  }
+
+  Widget _actions(Palette p) {
+    final saved = widget.isSaved;
+    return Row(
+      children: [
+        PillButton(
+          icon: Icons.create_new_folder_rounded,
+          semantic: '加入清單',
+          fg: p.accent,
+          height: 52,
+          width: 64,
+          onTap: widget.onList,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: PillButton(
+            label: saved ? '從我的單字移除' : '收進我的單字',
+            icon: saved
+                ? Icons.bookmark_remove_rounded
+                : Icons.bookmark_rounded,
+            fill: saved ? null : p.accent,
+            fg: saved ? null : p.onAccent,
+            height: 52,
+            onTap: widget.onToggle,
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final e = widget.entry;
-    final saved = widget.isSaved;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onDoubleTap: _doubleTap,
       child: Container(
-        padding: const EdgeInsets.all(22),
+        padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           color: p.card,
           borderRadius: BorderRadius.circular(Radii.lg),
@@ -480,111 +580,29 @@ class _ExploreCardState extends State<ExploreCard> {
         child: Stack(
           alignment: Alignment.center,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+            LayoutBuilder(
+              builder: (context, c) {
+                // 手機橫向卡片很矮：按鈕移到右邊，單字才有地方顯示
+                final short = c.maxHeight < 260 && c.maxWidth > 420;
+                final main = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          if (e.lv.isNotEmpty && e.lv != '—')
-                            DetailTag(levelLabel(e.lv), filled: true),
-                          if (e.pos.isNotEmpty) DetailTag(e.pos),
-                          ExamYearsTag(term: e.w),
-                        ],
-                      ),
-                    ),
-                    if (saved)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.bookmark_rounded,
-                            size: 15,
-                            color: p.accent,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            '已收藏',
-                            style: ts(F.cap, w: w7, c: p.accent),
-                          ),
-                        ],
-                      ),
+                    _tags(p),
+                    SizedBox(height: short ? 4 : 14),
+                    Expanded(child: _body(p)),
+                    if (!short) ...[const SizedBox(height: 14), _actions(p)],
                   ],
-                ),
-                const SizedBox(height: 14),
-                // 內容放不下時（字放大）只有中間捲動，上面的標籤和下面的按鈕不動
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          height: 56,
-                          width: double.infinity,
-                          child: FitText(e.w, style: ts(44, w: w7)),
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            SpeakButton(e.w),
-                            const SizedBox(width: 8),
-                            if (AppSettings.shared.exploreShowIPA &&
-                                e.ipa.isNotEmpty)
-                              Expanded(
-                                child: Text(
-                                  '/${e.ipa}/',
-                                  style: ts(F.sub, c: p.sec),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          e.zh.take(3).join('；'),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: ts(F.title2, w: w7),
-                        ),
-                        const SizedBox(height: 14),
-                        _example(p),
-                        const SizedBox(height: 14),
-                        _similar(p),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
+                );
+                if (!short) return main;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    PillButton(
-                      icon: Icons.create_new_folder_rounded,
-                      semantic: '加入清單',
-                      fg: p.accent,
-                      height: 52,
-                      width: 64,
-                      onTap: widget.onList,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: PillButton(
-                        label: saved ? '從我的單字移除' : '收進我的單字',
-                        icon: saved
-                            ? Icons.bookmark_remove_rounded
-                            : Icons.bookmark_rounded,
-                        fill: saved ? null : p.accent,
-                        fg: saved ? null : p.onAccent,
-                        height: 52,
-                        onTap: widget.onToggle,
-                      ),
-                    ),
+                    Expanded(child: main),
+                    const SizedBox(width: 14),
+                    SizedBox(width: 230, child: _actions(p)),
                   ],
-                ),
-              ],
+                );
+              },
             ),
             IgnorePointer(
               child: AnimatedOpacity(

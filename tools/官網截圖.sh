@@ -14,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 TARGET="${1:-all}"
-BUNDLE=io.github.howweichi.juango.demo
+BUNDLE=me.howweichi.juango.demo
 OUT="$PWD/dist/screenshots"
 IPHONE_WORDS=(vehicle striking prevent wildlife journey)
 ANDROID_WORD=vehicle

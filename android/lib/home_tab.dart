@@ -184,6 +184,9 @@ class HomeTab extends StatelessWidget {
                       '${e.questionCount} 題・詞彙 綜合 文意 篇章 閱讀',
                       Text(
                         '${e.year}',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.visible,
                         style: ts(F.sub, w: w7, c: p.hsnuNavy),
                       ),
                       () => presentFull(context, ExamView(exam: e)),

@@ -1,10 +1,12 @@
 // 捲字 Pro 和 GOs PRO：方案、目前狀態、付費牆和「設定 › 捲字 Pro」。排版照 iOS 版 Pro.swift。
-// 之後用 RevenueCat 購買（entitlement `juango_pro`，由 juango_pro_* 和 gos_pro_* 解鎖）；
-// 商店還沒開通前，購買和恢復購買都會說明還不能用。
+// 購買走 RevenueCat（App User ID 是 Supabase user id）；伺服器的紀錄由 webhook 寫
+// （supabase/functions/revenuecat-webhook）。金鑰還沒填時，購買和恢復購買會說明商店還沒開通。
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -16,6 +18,10 @@ import 'widgets.dart';
 
 /// 開發版（本機 battle 分支）直接當成 GOs PRO，所有付費功能都打開。main 一定是 false，這裡是 true
 const devGosPro = false;
+
+/// RevenueCat › Project settings › API keys 的 **Google Play 公開金鑰**（goog_ 開頭，可以放在 App 裡；
+/// sk_ 開頭的密鑰不能）。空的代表商店還沒開通
+const revenueCatKey = '';
 
 /// 捲字 Pro 只解鎖捲字；GOs PRO 解鎖 HowWeiChi 所有 App，包括之後推出的
 enum ProPlan {
@@ -33,7 +39,7 @@ enum ProPlan {
   };
 
   /// 商店的商品 ID（App Store 和 Google Play 相同）
-  String productId(ProPeriod p) => '${_id}_pro_${p.name}';
+  String productId(ProPeriod p) => '${_id}.pro_${p.name}';
 }
 
 enum ProPeriod {
@@ -50,7 +56,7 @@ enum ProExtra {
   pass180(
     '180 天大考衝刺包',
     300,
-    'juango_pass_180',
+    'juango.pass_180',
     '捲字 Pro 180 天，不自動續訂，沒有試用。再買一次天數會往後加。',
   ),
 
@@ -58,7 +64,7 @@ enum ProExtra {
   tipMars(
     '火星贊助者',
     30,
-    'juango_tip_mars',
+    'juango.tip.mars',
     '單次贊助，不解鎖功能，獲得「火星贊助者」徽章，可以重複贊助。',
   );
 
@@ -81,7 +87,11 @@ class ProStore extends ChangeNotifier {
   ProStore._() {
     unawaited(_loadDev());
     // 登入、登出、拿到帳號資訊時 Pro 狀態跟著變
-    Cloud.shared.addListener(notifyListeners);
+    Cloud.shared.addListener(() {
+      unawaited(_syncStore());
+      notifyListeners();
+    });
+    unawaited(_syncStore());
   }
 
   /// 開發者選項關掉的功能，照免費版運作
@@ -117,12 +127,16 @@ class ProStore extends ChangeNotifier {
 
   static final shared = ProStore._();
 
-  /// 在商店買的方案（RevenueCat 還沒接上）
+  /// 商店說目前有效的訂閱；伺服器的 webhook 晚幾秒到，先靠這個解鎖
   ProPlan? _bought;
 
-  /// 這個帳號有的方案：開發帳號是 GOs PRO，再來是伺服器上的方案（兌換碼、活動），最後是商店買的
-  ProPlan? get plan =>
-      devUnlocked ? ProPlan.gos : (_serverPlan ?? _bought);
+  /// 這個帳號有的方案：開發帳號是 GOs PRO，再來看伺服器（訂閱、衝刺包、兌換碼、活動）和商店，有 GOs 就算 GOs
+  ProPlan? get plan {
+    if (devUnlocked) return ProPlan.gos;
+    final server = _serverPlan;
+    if (server == ProPlan.gos || _bought == ProPlan.gos) return ProPlan.gos;
+    return server ?? _bought;
+  }
 
   /// 伺服器算的方案（my_account 的 plan）
   ProPlan? get _serverPlan => switch (Cloud.shared.account?['plan']) {
@@ -130,11 +144,9 @@ class ProStore extends ChangeNotifier {
     'juango' => ProPlan.juango,
     _ => null,
   };
-  ProPeriod? period;
-  DateTime? _expires;
-  DateTime? get expires =>
-      _expires ??
-      DateTime.tryParse('${Cloud.shared.account?['expires_at'] ?? ''}')?.toLocal();
+  DateTime? get expires => DateTime.tryParse(
+    '${Cloud.shared.account?['expires_at'] ?? ''}',
+  )?.toLocal();
 
   /// 開發帳號：dev_testers 名單裡的帳號登入後打開（開發版 App 只要登入就打開）。
   /// 登出就跟免費版一樣，開發版的說明和開發者選項也不顯示
@@ -146,18 +158,195 @@ class ProStore extends ChangeNotifier {
 
   static const notOpen = '商店還沒開通，App 上架後就能訂閱。';
 
+  /// 購買、恢復購買、兌換要先登入的原因：伺服器把購買記在帳號上
+  static const signInReason =
+      'Pro 和贊助紀錄會記在你的帳號上，換手機、在 iPhone 和 Android 之間都能使用。用 Email 收驗證碼就能登入。';
+
   /// 這個 Google 帳號還能不能用 7 天免費試用（每個訂閱群組一生一次）。
   /// Google Play 只會把有資格的人的試用優惠傳回來；商店還沒開通前一律 false，付費牆就不寫「免費試用」
   bool introEligible = false;
 
-  Future<void> purchase(ProPlan plan, ProPeriod period) async => throw notOpen;
-  Future<void> purchaseExtra(ProExtra extra) async => throw notOpen;
-  Future<void> restore() async => throw notOpen;
+  // MARK: RevenueCat
+
+  /// RevenueCat 現在登入的帳號（Supabase user id）；null 是沒登入或沒開通
+  String? _storeUser;
+  bool _configured = false;
+  Future<void> _storeQueue = Future.value();
+
+  /// 讓 RevenueCat 跟著 App 的登入、登出。排隊做，免得登入登出交錯
+  Future<void> _syncStore() => _storeQueue = _storeQueue.then((_) async {
+    final user = Cloud.shared.session?.userId;
+    if (revenueCatKey.isEmpty || user == _storeUser) return;
+    try {
+      if (user == null) {
+        _storeUser = null;
+        _bought = null;
+        await Purchases.logOut();
+      } else if (!_configured) {
+        await Purchases.configure(
+          PurchasesConfiguration(revenueCatKey)..appUserID = user,
+        );
+        _configured = true;
+        _storeUser = user;
+        Purchases.addCustomerInfoUpdateListener(_apply);
+        _apply(await Purchases.getCustomerInfo());
+      } else {
+        final result = await Purchases.logIn(user);
+        _storeUser = user;
+        _apply(result.customerInfo);
+      }
+      notifyListeners();
+    } catch (e) {
+      debugPrint('RevenueCat 登入狀態沒有更新：$e');
+    }
+  });
+
+  void _apply(CustomerInfo info) {
+    if (_storeUser == null) return;
+    final ids = info.activeSubscriptions;
+    _bought = ids.any((x) => x.startsWith('gos.pro_'))
+        ? ProPlan.gos
+        : ids.any((x) => x.startsWith('juango.pro_'))
+        ? ProPlan.juango
+        : null;
+    notifyListeners();
+  }
+
+  Future<void> _ready() async {
+    await _syncStore();
+    if (_storeUser == null || _storeUser != Cloud.shared.session?.userId) {
+      throw notOpen;
+    }
+  }
+
+  /// Google Play 的商品 ID 帶 base plan（juango.pro_monthly:monthly），比對時去掉
+  static String _base(String id) => id.split(':').first;
+
+  Future<StoreProduct?> _product(String id, ProductCategory category) async {
+    final found = await Purchases.getProducts([id], productCategory: category);
+    for (final p in found) {
+      if (_base(p.identifier) == id) return p;
+    }
+    return null;
+  }
+
+  /// 目前在 Google Play 有效的訂閱（App Store 買的換不了方案，不算）
+  Future<List<String>> _playSubscriptions() async => [
+    for (final e
+        in (await Purchases.getCustomerInfo())
+            .subscriptionsByProductIdentifier
+            .entries)
+      if (e.value.isActive && e.value.store == Store.playStore) _base(e.key),
+  ];
+
+  /// 回傳 false 是使用者自己取消
+  Future<bool> _buy(StoreProduct product, [StoreProductChangeInfo? change]) async {
+    try {
+      final result = await Purchases.purchase(
+        PurchaseParams.storeProduct(product, productChangeInfo: change),
+      );
+      _apply(result.customerInfo);
+      return true;
+    } on PlatformException catch (e) {
+      switch (PurchasesErrorHelper.getErrorCode(e)) {
+        case PurchasesErrorCode.purchaseCancelledError:
+          return false;
+        case PurchasesErrorCode.paymentPendingError:
+          throw '付款還在處理中，完成後 Pro 會自動開通。';
+        default:
+          throw '購買沒有完成：${e.message ?? e.code}';
+      }
+    }
+  }
+
+  /// webhook 通常幾秒到一分鐘：重問伺服器幾次，直到 [done]
+  Future<bool> _waitServer(bool Function() done) async {
+    for (var i = 0; i < 6; i++) {
+      await Cloud.shared.loadAccount();
+      if (done()) return true;
+      await Future<void>.delayed(const Duration(seconds: 3));
+    }
+    return false;
+  }
+
+  /// 要跟使用者說的話；null 是不用說（訂閱成功畫面自己會變，或取消了）
+  Future<String?> purchase(ProPlan plan, ProPeriod period) async {
+    await _ready();
+    final id = plan.productId(period);
+    final product = await _product(id, ProductCategory.subscription);
+    if (product == null) throw notOpen;
+    // 換方案要帶舊的訂閱，不然會變成兩個訂閱一起扣款
+    final old = (await _playSubscriptions())
+        .where((x) => x != id && x.contains('.pro_'))
+        .firstOrNull;
+    final bought = await _buy(
+      product,
+      old == null
+          ? null
+          : StoreProductChangeInfo(
+              old,
+              replacementMode: StoreReplacementMode.withTimeProration,
+            ),
+    );
+    if (bought) unawaited(Cloud.shared.loadAccount());
+    return null;
+  }
+
+  Future<String?> purchaseExtra(ProExtra extra) async {
+    await _ready();
+    final before = expires;
+    var product = await _product(
+      extra.productId,
+      ProductCategory.nonSubscription,
+    );
+    StoreProductChangeInfo? change;
+    // 衝刺包在 Play 也可能設成訂閱底下的預付方案
+    if (product == null && extra == ProExtra.pass180) {
+      product = await _product(extra.productId, ProductCategory.subscription);
+      if ((await _playSubscriptions()).contains(extra.productId)) {
+        change = StoreProductChangeInfo(
+          extra.productId,
+          replacementMode: StoreReplacementMode.chargeFullPrice,
+        );
+      }
+    }
+    if (product == null) throw notOpen;
+    if (!await _buy(product, change)) return null;
+    if (extra == ProExtra.tipMars) return '謝謝你的贊助！';
+    final added = await _waitServer(() => expires != before);
+    return added ? '衝刺包已經開通。' : '已經付款，Pro 幾分鐘內開通。';
+  }
+
+  Future<String?> restore() async {
+    await _ready();
+    try {
+      _apply(await Purchases.restorePurchases());
+    } on PlatformException catch (e) {
+      throw '恢復購買沒有完成：${e.message ?? e.code}';
+    }
+    // 商店說沒有的話，再等伺服器（衝刺包、轉移過來的紀錄只有伺服器知道）
+    final found = plan != null || await _waitServer(() => plan != null);
+    return found ? '已經恢復購買。' : '找不到可以恢復的購買。';
+  }
+
+  Future<void> checkIntroEligibility() async {
+    try {
+      await _ready();
+      final products = await Purchases.getProducts([
+        for (final p in ProPlan.values)
+          for (final x in ProPeriod.values) p.productId(x),
+      ]);
+      introEligible = products.any((p) => p.defaultOption?.freePhase != null);
+    } catch (_) {
+      introEligible = false;
+    }
+    notifyListeners();
+  }
 
   static final terms = Uri.parse('https://howweichi-app.github.io/terms/');
   static final privacy = Uri.parse('https://howweichi-app.github.io/privacy/');
   static final manage = Uri.parse(
-    'https://play.google.com/store/account/subscriptions?package=io.github.howweichi.juango',
+    'https://play.google.com/store/account/subscriptions?package=me.howweichi.juango',
   );
   static final redeem = Uri.parse('https://play.google.com/redeem');
 }
@@ -184,26 +373,45 @@ class _ProPaywallState extends State<ProPaywall> {
   /// 只有商店確認有試用資格才寫「7 天免費試用」
   bool get _trial => _pro.introEligible && _held == null;
 
-  Future<void> _run(Future<void> Function() f) async {
+  // 登入頁回來後，付費牆的登入說明要跟著消失
+  void _changed() => setState(() {});
+
+  @override
+  void initState() {
+    super.initState();
+    _pro.addListener(_changed);
+    unawaited(_pro.checkIntroEligibility());
+  }
+
+  @override
+  void dispose() {
+    _pro.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _signIn() => unawaited(pushPage(context, const AccountPage()));
+
+  /// 購買、恢復購買、兌換都要先登入；沒登入就說明原因
+  Future<bool> _signedIn() async {
+    if (Cloud.shared.signedIn) return true;
+    await showAlert(
+      context,
+      '請先登入',
+      message: ProStore.signInReason,
+      actions: [
+        const AlertAction('取消'),
+        AlertAction('登入 Email', bold: true, onTap: _signIn),
+      ],
+    );
+    return false;
+  }
+
+  Future<void> _run(Future<String?> Function() f) async {
+    if (!await _signedIn()) return;
     setState(() => _busy = true);
     try {
-      await f();
-      // 沒登入也能買；買完提醒可以登入，讓 iPhone 和 Android 共用 Pro
-      if (mounted && !Cloud.shared.signedIn) {
-        await showAlert(
-          context,
-          '要同步到其他裝置嗎？',
-          message: '登入 Email 帳號，即可跨裝置同步 Pro 和學習進度。',
-          actions: [
-            const AlertAction('之後再說'),
-            AlertAction(
-              '登入 Email',
-              bold: true,
-              onTap: () => pushPage(context, const AccountPage()),
-            ),
-          ],
-        );
-      }
+      final done = await f();
+      if (done != null && mounted) await showAlert(context, done);
     } catch (e) {
       if (mounted) await showAlert(context, '無法完成', message: '$e');
     }
@@ -327,6 +535,28 @@ class _ProPaywallState extends State<ProPaywall> {
                     ],
                   ),
                 ),
+                if (!Cloud.shared.signedIn) ...[
+                  const SizedBox(height: 18),
+                  _box(
+                    p,
+                    Column(
+                      children: [
+                        Text(
+                          '購買前要先登入',
+                          style: ts(F.sub, w: w6, c: p.ink),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          ProStore.signInReason,
+                          textAlign: TextAlign.center,
+                          style: ts(F.cap, c: p.sec),
+                        ),
+                        const SizedBox(height: 10),
+                        _link(p, '登入 Email', _signIn),
+                      ],
+                    ),
+                  ),
+                ],
                 if (!owned) ...[
                   const SizedBox(height: 22),
                   PrimaryButton(
@@ -357,7 +587,9 @@ class _ProPaywallState extends State<ProPaywall> {
                   children: [
                     _link(p, '恢復購買', () => _run(_pro.restore)),
                     const SizedBox(width: 22),
-                    _link(p, '有兌換碼？', () => _open(ProStore.redeem)),
+                    _link(p, '有兌換碼？', () async {
+                      if (await _signedIn()) await _open(ProStore.redeem);
+                    }),
                   ],
                 ),
                 const SizedBox(height: 18),

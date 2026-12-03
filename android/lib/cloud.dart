@@ -174,9 +174,14 @@ class Cloud extends ChangeNotifier {
 
   // MARK: 登入
 
+  /// App Store／Google Play 審核人員用的帳號：不寄信，輸入的 6 位數是 Supabase 裡設的密碼
+  /// （App 裡不存）。一般權限
+  static const reviewEmail = 'appreview@howweichi.me';
+
   /// 寄 6 位數驗證碼到 Email（Supabase 信件範本顯示 {{ .Token }}）。
   /// 驗證碼在哪台裝置看信都能用，不用像連結一樣跳回 App
   Future<void> sendCode(String email) async {
+    if (email.trim().toLowerCase() == reviewEmail) return;
     await _send(
       Uri.parse('${CloudConfig.url}/auth/v1/otp'),
       'POST',
@@ -187,16 +192,19 @@ class Cloud extends ChangeNotifier {
 
   /// 用信裡的驗證碼登入，登入後同步一次，回傳要顯示的話
   Future<String> verify(String email, String code) async {
+    final address = email.trim().toLowerCase();
+    final digits = code.replaceAll(RegExp(r'\D'), '');
+    final review = address == reviewEmail;
     final String body;
     try {
       body = await _send(
-        Uri.parse('${CloudConfig.url}/auth/v1/verify'),
+        Uri.parse(
+          '${CloudConfig.url}/auth/v1/${review ? 'token?grant_type=password' : 'verify'}',
+        ),
         'POST',
-        json: {
-          'type': 'email',
-          'email': email.trim().toLowerCase(),
-          'token': code.replaceAll(RegExp(r'\D'), ''),
-        },
+        json: review
+            ? {'email': address, 'password': digits}
+            : {'type': 'email', 'email': address, 'token': digits},
         auth: false,
       );
     } on _HttpFailure catch (e) {

@@ -86,7 +86,7 @@ struct ImportTab: View {
             #if DEBUG
             .task {   // device testing: JUANGO_TEXTBOOK=1 opens the shelf, JUANGO_TEXTBOOK_DEMO=1 adds a sample lesson
                 let env = ProcessInfo.processInfo.environment
-                if env["JUANGO_TEXTBOOK_DEMO"] == "1" { await Shelf.shared.addDemo() }
+                if env["JUANGO_TEXTBOOK_DEMO"] == "1" || (Cloud.demoAccount && !Shelf.shared.ephemeral) { await Shelf.shared.addDemo() }
                 if env["JUANGO_TEXTBOOK"] != nil { showShelf = true }
             }
             #endif

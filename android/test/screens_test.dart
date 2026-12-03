@@ -342,9 +342,11 @@ void main() {
       await t.tapText('更多方案');
       await t.shot('${tag}_pro_more');
       expect(find.text('180 天大考衝刺包'), findsOneWidget);
+      // 沒登入不能買：先跳出說明
       await t.tapText('訂閱 GOs PRO');
-      expect(find.text(ProStore.notOpen), findsOneWidget);
-      await t.shot('${tag}_pro_not_open');
+      expect(find.text('請先登入'), findsOneWidget);
+      expect(find.text(ProStore.notOpen), findsNothing);
+      await t.shot('${tag}_pro_sign_in');
       await _close(t);
     });
 
@@ -373,6 +375,10 @@ void main() {
 
     testWidgets('考古題（$label螢幕）', (t) async {
       await _open(t, size);
+      // 上一個尺寸做到一半的進度會保存下來，這裡從頭做
+      for (final section in ExamStore.sections) {
+        await ExamStore.keep(ExamStore.all.first.year, section, 0, const {});
+      }
       presentFull(
         t.element(find.byType(MainTabs)),
         ExamView(exam: ExamStore.all.first),
@@ -384,6 +390,7 @@ void main() {
       await t.tapText('不知道');
       await t.shot('${tag}_exam_wrong');
       await t.tapIcon(Icons.chevron_left_rounded);
+      expect(find.textContaining('做到一半，已答 1 題'), findsOneWidget);
       await t.tapText('文意選填');
       await t.shot('${tag}_exam_fill');
       await t.tapIcon(Icons.chevron_left_rounded);

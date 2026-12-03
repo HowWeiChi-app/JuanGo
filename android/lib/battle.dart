@@ -575,11 +575,9 @@ class BattleModel extends ChangeNotifier {
         final sent = _local;
         // 等候室用 battle_room_state（多帶房客準備的狀態），開打後用 battle_state
         final lobby = phase == BattlePhase.room && !_noLobby;
-        final j =
-            await _rpc(lobby ? 'battle_room_state' : 'battle_state', {
-                  'p_match': id,
-                })
-                as Map<String, dynamic>;
+        final j = await _rpc(lobby ? 'battle_room_state' : 'battle_state', {
+          'p_match': id,
+        }) as Map<String, dynamic>;
         failures = 0;
         if (j['lobby'] case final Map<String, dynamic> l when run == _run) {
           roomHost = l['host'] as bool? ?? roomHost;
@@ -593,8 +591,7 @@ class BattleModel extends ChangeNotifier {
       } catch (e) {
         // 被房主請離開、或已經不在房間裡：不用再試
         final m = _clean(e);
-        if (m.contains('請你離開') || m.contains('已經離開這個房間'))
-          return _fail(run, m);
+        if (m.contains('請你離開') || m.contains('已經離開這個房間')) return _fail(run, m);
         // 伺服器還沒執行 09_房間等候室.sql：退回舊的輪詢，不算失敗
         if (m.contains('還沒開通') && phase == BattlePhase.room && !_noLobby) {
           _noLobby = true;
@@ -996,23 +993,113 @@ class BattleModel extends ChangeNotifier {
     'season_end': '2026-12-31',
     'players': 214,
     'tiers': [
-      {'index': 1, 'name': '尊貴鉑金', 'from': 0, 'next': 1100, 'win': 28, 'loss': 14, 'reset': 900, 'players': 52, 'win_rate': 0.333, 'estimated': true},
-      {'index': 2, 'name': '永恆鑽石', 'from': 1100, 'next': 1200, 'win': 25, 'loss': 17, 'reset': 1000, 'players': 61, 'win_rate': 0.405, 'estimated': true},
-      {'index': 3, 'name': '至尊星耀', 'from': 1200, 'next': 1400, 'win': 20, 'loss': 20, 'reset': 1100, 'players': 58, 'win_rate': 0.5, 'estimated': true},
-      {'index': 4, 'name': '無雙卷哥', 'from': 1400, 'next': 1600, 'win': 18, 'loss': 22, 'reset': 1200, 'players': 27, 'win_rate': 0.55, 'estimated': true},
-      {'index': 5, 'name': '璀璨卷王', 'from': 1600, 'next': 1800, 'win': 16, 'loss': 24, 'reset': 1300, 'players': 12, 'win_rate': 0.6, 'estimated': true},
-      {'index': 6, 'name': '傳奇卷神', 'from': 1800, 'next': null, 'win': 15, 'loss': 25, 'reset': 1400, 'players': 4, 'win_rate': 0.625, 'estimated': true},
+      {
+        'index': 1,
+        'name': '尊貴鉑金',
+        'from': 0,
+        'next': 1100,
+        'win': 28,
+        'loss': 14,
+        'reset': 900,
+        'players': 52,
+        'win_rate': 0.333,
+        'estimated': true,
+      },
+      {
+        'index': 2,
+        'name': '永恆鑽石',
+        'from': 1100,
+        'next': 1200,
+        'win': 25,
+        'loss': 17,
+        'reset': 1000,
+        'players': 61,
+        'win_rate': 0.405,
+        'estimated': true,
+      },
+      {
+        'index': 3,
+        'name': '至尊星耀',
+        'from': 1200,
+        'next': 1400,
+        'win': 20,
+        'loss': 20,
+        'reset': 1100,
+        'players': 58,
+        'win_rate': 0.5,
+        'estimated': true,
+      },
+      {
+        'index': 4,
+        'name': '無雙卷哥',
+        'from': 1400,
+        'next': 1600,
+        'win': 18,
+        'loss': 22,
+        'reset': 1200,
+        'players': 27,
+        'win_rate': 0.55,
+        'estimated': true,
+      },
+      {
+        'index': 5,
+        'name': '璀璨卷王',
+        'from': 1600,
+        'next': 1800,
+        'win': 16,
+        'loss': 24,
+        'reset': 1300,
+        'players': 12,
+        'win_rate': 0.6,
+        'estimated': true,
+      },
+      {
+        'index': 6,
+        'name': '傳奇卷神',
+        'from': 1800,
+        'next': null,
+        'win': 15,
+        'loss': 25,
+        'reset': 1400,
+        'players': 4,
+        'win_rate': 0.625,
+        'estimated': true,
+      },
     ],
     'histogram': [
       for (final (b, n) in const [
-        (900, 6), (950, 9), (1000, 15), (1050, 22), (1100, 30), (1150, 31),
-        (1200, 27), (1250, 18), (1300, 9), (1350, 4), (1400, 10), (1450, 8),
-        (1500, 5), (1550, 4), (1600, 5), (1650, 4), (1700, 2), (1750, 1),
-        (1800, 2), (1850, 2),
+        (900, 6),
+        (950, 9),
+        (1000, 15),
+        (1050, 22),
+        (1100, 30),
+        (1150, 31),
+        (1200, 27),
+        (1250, 18),
+        (1300, 9),
+        (1350, 4),
+        (1400, 10),
+        (1450, 8),
+        (1500, 5),
+        (1550, 4),
+        (1600, 5),
+        (1650, 4),
+        (1700, 2),
+        (1750, 1),
+        (1800, 2),
+        (1850, 2),
       ])
         {'from': b, 'n': n},
     ],
-    'me': {'rating': 1218, 'games': 12, 'wins': 7, 'losses': 4, 'draws': 1, 'win_rate': 0.583, 'percentile': 0.551},
+    'me': {
+      'rating': 1218,
+      'games': 12,
+      'wins': 7,
+      'losses': 4,
+      'draws': 1,
+      'win_rate': 0.583,
+      'percentile': 0.551,
+    },
   };
 
   static final demoBoard = <String, dynamic>{
@@ -1110,11 +1197,17 @@ class BattlePage extends StatefulWidget {
   /// 好友邀請按「加入」：已經開著對戰首頁就直接在這頁加入房間，不再疊一個對戰頁
   static bool joinFromOpenPage(String code) {
     for (final s in _pages) {
-      if (s.mounted && !s._placing && s._model != null && s._m.phase == BattlePhase.home) {
+      if (s.mounted &&
+          !s._placing &&
+          s._model != null &&
+          s._m.phase == BattlePhase.home) {
         // 對戰首頁上面開著好友、公開房間之類的頁面：先關掉，才看得到房間
         final route = ModalRoute.of(s.context);
         if (route != null) {
-          Navigator.of(s.context, rootNavigator: true).popUntil((r) => r == route);
+          Navigator.of(
+            s.context,
+            rootNavigator: true,
+          ).popUntil((r) => r == route);
         }
         unawaited(s._m.join(code));
         return true;
@@ -1370,9 +1463,7 @@ class _HomeState extends State<_Home> {
                 footer: [
                   '一局 10 題，每題 10 秒，答錯不扣分。',
                   if (me?.freeLeft case final left?)
-                    left > 0
-                        ? '今天還能打 $left 場。'
-                        : '今天的免費場次已用完。',
+                    left > 0 ? '今天還能打 $left 場。' : '今天的免費場次已用完。',
                 ].join('\n'),
                 children: [
                   if (me == null && m.meFailed)
@@ -1928,8 +2019,20 @@ class _RoomState extends State<_Room> {
     if (widget.model._demo) {
       setState(
         () => _friends = [
-          Friend({'name': '柚子', 'pid': 'd2', 'rating': 1342, 'tier': 3, 'tier_name': '至尊星耀'}),
-          Friend({'name': '單字狂人', 'pid': 'd1', 'rating': 1684, 'tier': 5, 'tier_name': '璀璨卷王'}),
+          Friend({
+            'name': '柚子',
+            'pid': 'd2',
+            'rating': 1342,
+            'tier': 3,
+            'tier_name': '至尊星耀',
+          }),
+          Friend({
+            'name': '單字狂人',
+            'pid': 'd1',
+            'rating': 1684,
+            'tier': 5,
+            'tier_name': '璀璨卷王',
+          }),
         ],
       );
       return;
@@ -2049,7 +2152,12 @@ class _RoomState extends State<_Room> {
                 padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
                 child: Row(
                   children: [
-                    _Seat(side: me, mine: true, tag: host ? '房主' : (m.guestReady ? '已準備' : '未準備'), on: host || m.guestReady),
+                    _Seat(
+                      side: me,
+                      mine: true,
+                      tag: host ? '房主' : (m.guestReady ? '已準備' : '未準備'),
+                      on: host || m.guestReady,
+                    ),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       child: Text(
@@ -2060,7 +2168,8 @@ class _RoomState extends State<_Room> {
                     _Seat(
                       side: other,
                       mine: false,
-                      tag: host ? (m.guestReady ? '已準備' : '未準備') : '房主', on: !host || m.guestReady,
+                      tag: host ? (m.guestReady ? '已準備' : '未準備') : '房主',
+                      on: !host || m.guestReady,
                     ),
                   ],
                 ),
@@ -2110,13 +2219,21 @@ class _RoomState extends State<_Room> {
                   )
                 else if (friends.isEmpty)
                   RowTile(
-                    leading: Icon(Icons.person_off_rounded, size: 21, color: p.sec),
+                    leading: Icon(
+                      Icons.person_off_rounded,
+                      size: 21,
+                      color: p.sec,
+                    ),
                     title: '目前沒有好友',
                     titleColor: p.sec,
                   ),
                 for (final f in friends ?? const <Friend>[])
                   RowTile(
-                    leading: Icon(Icons.person_rounded, size: 21, color: p.accent),
+                    leading: Icon(
+                      Icons.person_rounded,
+                      size: 21,
+                      color: p.accent,
+                    ),
                     title: f.name,
                     subtitle: '${f.tierText}・${f.rating}',
                     trailing: Text(
@@ -2127,14 +2244,21 @@ class _RoomState extends State<_Room> {
                         c: m.invited.contains(f.pid) ? p.sec : p.accent,
                       ),
                     ),
-                    onTap: f.pid == null || m.invited.contains(f.pid) || other != null
+                    onTap:
+                        f.pid == null ||
+                            m.invited.contains(f.pid) ||
+                            other != null
                         ? null
                         : () => unawaited(m.invite(f.pid!)),
                   ),
                 Opacity(
                   opacity: other != null ? .4 : 1,
                   child: RowTile(
-                    leading: Icon(Icons.smart_toy_rounded, size: 21, color: p.accent),
+                    leading: Icon(
+                      Icons.smart_toy_rounded,
+                      size: 21,
+                      color: p.accent,
+                    ),
                     title: m.addingBot ? '電腦加入中…' : '加入電腦',
                     titleColor: p.accent,
                     onTap: m.addingBot || m.roomMatch == null || other != null
@@ -2162,7 +2286,12 @@ class _RoomState extends State<_Room> {
 
 /// 等候室的一個位子：頭像、名字、段位；沒人時是「等待加入」
 class _Seat extends StatelessWidget {
-  const _Seat({required this.side, required this.mine, required this.tag, required this.on});
+  const _Seat({
+    required this.side,
+    required this.mine,
+    required this.tag,
+    required this.on,
+  });
   final BattleSide? side;
   final bool mine, on;
 
@@ -2599,7 +2728,7 @@ class _GameState extends State<_Game> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _StaggerIn(
+              StaggerIn(
                 key: ValueKey('prompt${q.n}'),
                 index: 0,
                 child: Padding(
@@ -2627,7 +2756,7 @@ class _GameState extends State<_Game> {
                 ),
               ),
               for (final (i, o) in q.options.indexed)
-                _StaggerIn(
+                StaggerIn(
                   key: ValueKey('option${q.n}-$i'),
                   index: i + 1,
                   child: Padding(
@@ -3456,54 +3585,6 @@ class _FlowClipper extends CustomClipper<Path> {
   bool shouldReclip(_FlowClipper old) => true;
 }
 
-/// 新題目出現時，題目和選項一個接一個往上滑進來
-class _StaggerIn extends StatefulWidget {
-  const _StaggerIn({super.key, required this.index, required this.child});
-  final int index;
-  final Widget child;
-  @override
-  State<_StaggerIn> createState() => _StaggerInState();
-}
-
-class _StaggerInState extends State<_StaggerIn>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 400),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    Future<void>.delayed(Duration(milliseconds: 50 * widget.index), () {
-      if (mounted) unawaited(_c.forward());
-    });
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final still = MediaQuery.disableAnimationsOf(context);
-    final a = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
-    return AnimatedBuilder(
-      animation: a,
-      builder: (_, child) => Opacity(
-        opacity: a.value,
-        child: Transform.translate(
-          offset: Offset(0, still ? 0 : 18 * (1 - a.value)),
-          child: child,
-        ),
-      ),
-      child: widget.child,
-    );
-  }
-}
-
 /// 彈一下出現
 class _PopIn extends StatefulWidget {
   const _PopIn({super.key, required this.child});
@@ -3771,9 +3852,7 @@ class _TierDetailPageState extends State<TierDetailPage> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: _stat(p, '我的勝率', _pct(me['win_rate'])),
-                        ),
+                        Expanded(child: _stat(p, '我的勝率', _pct(me['win_rate']))),
                         Expanded(
                           child: _stat(p, '贏過玩家', _pct(me['percentile'])),
                         ),
@@ -3782,10 +3861,7 @@ class _TierDetailPageState extends State<TierDetailPage> {
                   ],
                   if (mine?['reset'] case final int reset) ...[
                     const SizedBox(height: 14),
-                    Text(
-                      '下賽季從 $reset 分開始',
-                      style: ts(F.sub, c: p.sec),
-                    ),
+                    Text('下賽季從 $reset 分開始', style: ts(F.sub, c: p.sec)),
                   ],
                 ],
               ),
@@ -3831,7 +3907,10 @@ class _TierDetailPageState extends State<TierDetailPage> {
     children: [
       Text(label, style: ts(F.foot, c: p.sec)),
       const SizedBox(height: 2),
-      Text(value, style: ts(28, w: w7, c: p.ink, h: 1.15)),
+      Text(
+        value,
+        style: ts(28, w: w7, c: p.ink, h: 1.15),
+      ),
     ],
   );
 }
@@ -4113,8 +4192,7 @@ class _BattleSettingsPageState extends State<BattleSettingsPage> {
         ),
         Sec(
           header: '已封鎖的玩家',
-          footer:
-              _error,
+          footer: _error,
           children: [
             if (blocked == null)
               const SizedBox(

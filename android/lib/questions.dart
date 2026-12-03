@@ -375,74 +375,97 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
     );
   }
 
+  Widget _card(Palette p) => StaggerIn(
+    index: 0,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _toggle,
+      onHorizontalDragUpdate: _flying
+          ? null
+          : (d) => _drag.value += d.primaryDelta!,
+      onHorizontalDragEnd: _flying ? null : (_) => _dragEnd(),
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_flip, _drag]),
+        builder: (context, _) {
+          final t = Curves.easeInOut.transform(_flip.value);
+          final back = t > .5;
+          final x = _drag.value;
+          return Transform.translate(
+            offset: Offset(x, 0),
+            child: Transform.rotate(
+              angle: x / 22 * pi / 180,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.identity()
+                      ..setEntry(3, 2, .0012)
+                      ..rotateY(t * pi + (back ? pi : 0)),
+                    child: _face(p, back),
+                  ),
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: IgnorePointer(child: _hint(p, x)),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final undo = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: _UndoHeart(
+          word: w,
+          canUndo: widget.canUndo,
+          onUndo: widget.onUndo,
+        ),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.only(top: 20, bottom: 12),
-      child: Column(
-        children: [
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _toggle,
-              onHorizontalDragUpdate: _flying
-                  ? null
-                  : (d) => _drag.value += d.primaryDelta!,
-              onHorizontalDragEnd: _flying ? null : (_) => _dragEnd(),
-              child: AnimatedBuilder(
-                animation: Listenable.merge([_flip, _drag]),
-                builder: (context, _) {
-                  final t = Curves.easeInOut.transform(_flip.value);
-                  final back = t > .5;
-                  final x = _drag.value;
-                  return Transform.translate(
-                    offset: Offset(x, 0),
-                    child: Transform.rotate(
-                      angle: x / 22 * pi / 180,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Transform(
-                            alignment: Alignment.center,
-                            transform: Matrix4.identity()
-                              ..setEntry(3, 2, .0012)
-                              ..rotateY(t * pi + (back ? pi : 0)),
-                            child: _face(p, back),
-                          ),
-                          Align(
-                            alignment: Alignment.topCenter,
-                            child: IgnorePointer(child: _hint(p, x)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Row(
+      child: LayoutBuilder(
+        builder: (context, c) {
+          // 手機橫向：按鈕放卡片右邊，卡片才不會被壓扁
+          if (c.maxHeight < 360 && c.maxWidth > 480) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: _UndoHeart(
-                      word: w,
-                      canUndo: widget.canUndo,
-                      onUndo: widget.onUndo,
-                    ),
+                Expanded(child: _card(p)),
+                const SizedBox(width: 16),
+                SizedBox(
+                  width: 260,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      undo,
+                      const SizedBox(height: 16),
+                      GradeButtons(onGrade: widget.onGrade),
+                    ],
                   ),
                 ),
               ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          GradeButtons(onGrade: widget.onGrade),
-        ],
+            );
+          }
+          return Column(
+            children: [
+              Expanded(child: _card(p)),
+              const SizedBox(height: 16),
+              undo,
+              const SizedBox(height: 16),
+              GradeButtons(onGrade: widget.onGrade),
+            ],
+          );
+        },
       ),
     );
   }
@@ -810,11 +833,15 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 170),
-              child: _prompt(p),
+            StaggerIn(
+              index: 0,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 170),
+                child: _prompt(p),
+              ),
             ),
-            for (final (k, o) in _options.indexed) _option(p, k, o),
+            for (final (k, o) in _options.indexed)
+              StaggerIn(index: k + 1, child: _option(p, k, o)),
             const SizedBox(height: 10),
             const Spacer(),
             SizedBox(
@@ -1210,74 +1237,81 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 150),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (widget.listen) ...[
-                      _ListenButton(w.term, size: 100),
-                      _SlowReplay(w.term),
-                    ] else ...[
-                      Text(
-                        w.meaningLine,
-                        textAlign: TextAlign.center,
-                        style: ts(F.title, w: w7),
-                      ),
-                      if (w.pos.isNotEmpty) ...[
-                        const SizedBox(height: 10),
+              StaggerIn(
+                index: 0,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 150),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (widget.listen) ...[
+                        _ListenButton(w.term, size: 100),
+                        _SlowReplay(w.term),
+                      ] else ...[
                         Text(
-                          w.pos,
-                          style: ts(F.sub, w: w6, c: p.sec),
+                          w.meaningLine,
+                          textAlign: TextAlign.center,
+                          style: ts(F.title, w: w7),
                         ),
+                        if (w.pos.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            w.pos,
+                            style: ts(F.sub, w: w6, c: p.sec),
+                          ),
+                        ],
                       ],
                     ],
-                  ],
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
               // 字母直接打進格子：真正接收鍵盤的輸入框藏在格子後面
-              Semantics(
-                button: true,
-                label: '拼出單字，已輸入 ${_text.text.length} 個字母，共 ${w.term.length} 個',
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _startTyping,
-                  child: Stack(
-                    children: [
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        width: 2,
-                        height: 2,
-                        child: ExcludeSemantics(
-                          child: Opacity(
-                            opacity: 0,
-                            child: IgnorePointer(
-                              child: TextField(
-                                controller: _text,
-                                focusNode: _focus,
-                                enabled: checked == null,
-                                autocorrect: false,
-                                enableSuggestions: false,
-                                enableIMEPersonalizedLearning: false,
-                                // 密碼型鍵盤不顯示建議字，否則答案會直接出現在鍵盤上
-                                keyboardType: TextInputType.visiblePassword,
-                                textInputAction: TextInputAction.done,
-                                inputFormatters: [
-                                  LengthLimitingTextInputFormatter(
-                                    w.term.length,
-                                  ),
-                                ],
-                                onChanged: (_) => setState(() {}),
-                                onSubmitted: (_) => _check(),
+              StaggerIn(
+                index: 1,
+                child: Semantics(
+                  button: true,
+                  label:
+                      '拼出單字，已輸入 ${_text.text.length} 個字母，共 ${w.term.length} 個',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _startTyping,
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          width: 2,
+                          height: 2,
+                          child: ExcludeSemantics(
+                            child: Opacity(
+                              opacity: 0,
+                              child: IgnorePointer(
+                                child: TextField(
+                                  controller: _text,
+                                  focusNode: _focus,
+                                  enabled: checked == null,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  enableIMEPersonalizedLearning: false,
+                                  // 密碼型鍵盤不顯示建議字，否則答案會直接出現在鍵盤上
+                                  keyboardType: TextInputType.visiblePassword,
+                                  textInputAction: TextInputAction.done,
+                                  inputFormatters: [
+                                    LengthLimitingTextInputFormatter(
+                                      w.term.length,
+                                    ),
+                                  ],
+                                  onChanged: (_) => setState(() {}),
+                                  onSubmitted: (_) => _check(),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      ExcludeSemantics(child: _letterBoxes(p, c.maxWidth)),
-                    ],
+                        ExcludeSemantics(child: _letterBoxes(p, c.maxWidth)),
+                      ],
+                    ),
                   ),
                 ),
               ),

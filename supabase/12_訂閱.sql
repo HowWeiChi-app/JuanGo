@@ -1,7 +1,7 @@
 -- 訂閱（跨平台 Pro）和雲端 AI 配額。在 07_排位賽.sql、11_課文書架.sql 之後執行，可重跑。
 -- 使用者不能寫 user_subscriptions；由伺服器（service role）寫入。
 -- 商品：juango_pro_monthly/yearly、gos_pro_monthly/yearly（續訂，gos 也解鎖捲字）、
---       juango_pass_180（180 天衝刺包，天數疊加）、juango_tip_mars（只給徽章）。
+--       juango.pass_180（180 天衝刺包，天數疊加）、juango.tip.mars（只給徽章）。
 
 create table if not exists public.user_subscriptions (
   id                      bigint generated always as identity primary key,
@@ -29,7 +29,8 @@ language plpgsql stable security definer set search_path = public as $$
 declare v_end timestamptz; r record;
 begin
   select max(s.expires_at) into v_end from user_subscriptions s
-   where s.user_id = p_user and s.kind = 'renewing' and s.status in ('active', 'grace', 'canceled')
+   -- expired 也算：已經過期的日期本身不給 Pro，但訂閱期間買的衝刺包要接在它後面，標成過期後不能縮短
+   where s.user_id = p_user and s.kind = 'renewing' and s.status in ('active', 'grace', 'canceled', 'expired')
      and (s.product_id like 'juango_pro_%' or s.product_id like 'gos_pro_%');
   for r in select s.purchased_at, s.days from user_subscriptions s
             where s.user_id = p_user and s.kind = 'prepaid' and s.status <> 'refunded' and s.days > 0
