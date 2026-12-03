@@ -7,11 +7,11 @@
 
 -- ------------------------------------------------------------------ rules
 
-create table if not exists public.battle_rules (
+create table if not exists public.juango_battle_rules (
   id    int primary key default 1 check (id = 1),
   rules jsonb not null
 );
-insert into public.battle_rules (id, rules) values (1, $rules${
+insert into public.juango_battle_rules (id, rules) values (1, $rules${
   "rounds": 10,
   "round_ms": 10000,
   "reveal_ms": 3000,
@@ -53,11 +53,11 @@ insert into public.battle_rules (id, rules) values (1, $rules${
   "leaderboard": { "top": 20, "min_games": 60, "live_min_games": 10 }
 }$rules$::jsonb)
 on conflict (id) do update set rules = excluded.rules;
-alter table public.battle_rules enable row level security;
+alter table public.juango_battle_rules enable row level security;
 
 create or replace function public.battle_rules() returns jsonb
 language sql stable security definer set search_path = public as $$
-  select rules from battle_rules where id = 1
+  select rules from juango_battle_rules where id = 1
 $$;
 
 -- ------------------------------------------------------------------ subscriptions (filled by the RevenueCat webhook)
@@ -84,26 +84,26 @@ $$;
 
 -- ------------------------------------------------------------------ tables
 
-alter table public.battle_rounds drop constraint if exists battle_rounds_n_check;
-alter table public.battle_rounds add constraint battle_rounds_n_check check (n between 1 and 10);
+alter table public.juango_battle_rounds drop constraint if exists battle_rounds_n_check;
+alter table public.juango_battle_rounds add constraint battle_rounds_n_check check (n between 1 and 10);
 
-alter table public.battle_players add column if not exists pid text;
-update public.battle_players set pid = substr(md5(random()::text || user_id::text), 1, 10) where pid is null;
-alter table public.battle_players alter column pid set default substr(md5(random()::text), 1, 10);
-create unique index if not exists battle_players_pid on public.battle_players (pid);
-alter table public.battle_players add column if not exists hide_board boolean not null default false;
-alter table public.battle_players add column if not exists name_locked boolean not null default false;
-alter table public.battle_players add column if not exists flagged int not null default 0;
+alter table public.juango_battle_players add column if not exists pid text;
+update public.juango_battle_players set pid = substr(md5(random()::text || user_id::text), 1, 10) where pid is null;
+alter table public.juango_battle_players alter column pid set default substr(md5(random()::text), 1, 10);
+create unique index if not exists battle_players_pid on public.juango_battle_players (pid);
+alter table public.juango_battle_players add column if not exists hide_board boolean not null default false;
+alter table public.juango_battle_players add column if not exists name_locked boolean not null default false;
+alter table public.juango_battle_players add column if not exists flagged int not null default 0;
 
-alter table public.battle_matches add column if not exists season text;
-alter table public.battle_matches add column if not exists note text;          -- pair_limit
-alter table public.battle_matches add column if not exists bot_accuracy numeric;
-alter table public.battle_matches add column if not exists rematch uuid;
-alter table public.battle_matches add column if not exists boss text;          -- the hidden computer's opening line, null otherwise         -- the room match 再來一場 opened
-alter table public.battle_matches add column if not exists p1_breakdown jsonb;
-alter table public.battle_matches add column if not exists p2_breakdown jsonb;
+alter table public.juango_battle_matches add column if not exists season text;
+alter table public.juango_battle_matches add column if not exists note text;          -- pair_limit
+alter table public.juango_battle_matches add column if not exists bot_accuracy numeric;
+alter table public.juango_battle_matches add column if not exists rematch uuid;
+alter table public.juango_battle_matches add column if not exists boss text;          -- the hidden computer's opening line, null otherwise         -- the room match 再來一場 opened
+alter table public.juango_battle_matches add column if not exists p1_breakdown jsonb;
+alter table public.juango_battle_matches add column if not exists p2_breakdown jsonb;
 
-create table if not exists public.battle_ratings (
+create table if not exists public.juango_battle_ratings (
   user_id      uuid not null references auth.users on delete cascade,
   season       text not null,
   rating       int not null,
@@ -121,9 +121,9 @@ create table if not exists public.battle_ratings (
   bot_recent   numeric[] not null default '{}',
   primary key (user_id, season)
 );
-create index if not exists battle_ratings_board on public.battle_ratings (season, rating desc);
+create index if not exists battle_ratings_board on public.juango_battle_ratings (season, rating desc);
 
-create table if not exists public.battle_badges (
+create table if not exists public.juango_battle_badges (
   user_id uuid not null references auth.users on delete cascade,
   season  text not null,
   tier    int not null,
@@ -132,7 +132,7 @@ create table if not exists public.battle_badges (
 );
 
 -- per tier and word: how often players get it right and how long they take (no one's own answers are kept)
-create table if not exists public.battle_word_stats (
+create table if not exists public.juango_battle_word_stats (
   tier     int not null,
   word     text not null,
   attempts int not null default 0,
@@ -142,21 +142,21 @@ create table if not exists public.battle_word_stats (
 );
 
 -- per tier: how a game usually goes, for the performance points
-create table if not exists public.battle_tier_stats (
+create table if not exists public.juango_battle_tier_stats (
   tier        int primary key,
   games       int not null default 0,
   avg_correct numeric not null default 7,
   avg_ms      numeric not null default 4500
 );
 
-create table if not exists public.battle_snapshots (
+create table if not exists public.juango_battle_snapshots (
   season    text not null,
   day       int not null,
   histogram jsonb not null,               -- {"1200": 31, ...}: players per 10 points
   primary key (season, day)
 );
 
-create table if not exists public.battle_blocks (
+create table if not exists public.juango_battle_blocks (
   id         bigserial primary key,
   blocker    uuid not null references auth.users on delete cascade,
   blocked    uuid references auth.users on delete cascade,  -- null: a computer
@@ -165,9 +165,9 @@ create table if not exists public.battle_blocks (
   created_at timestamptz not null default now(),
   check ((blocked is null) <> (bot_name is null))
 );
-create unique index if not exists battle_blocks_unique on public.battle_blocks (blocker, coalesce(blocked::text, bot_name));
+create unique index if not exists battle_blocks_unique on public.juango_battle_blocks (blocker, coalesce(blocked::text, bot_name));
 
-create table if not exists public.nickname_reports (
+create table if not exists public.juango_nickname_reports (
   id         bigserial primary key,
   reporter   uuid not null references auth.users on delete cascade,
   target     uuid references auth.users on delete cascade,  -- null: a computer
@@ -178,26 +178,26 @@ create table if not exists public.nickname_reports (
   unique (reporter, nickname)
 );
 
-create table if not exists public.battle_locked_names (name text primary key);
-create table if not exists public.battle_bot_removed (name text primary key);
-create table if not exists public.battle_banned_words (word text primary key);
-insert into public.battle_banned_words (word) values
+create table if not exists public.juango_battle_locked_names (name text primary key);
+create table if not exists public.juango_battle_bot_removed (name text primary key);
+create table if not exists public.juango_battle_banned_words (word text primary key);
+insert into public.juango_battle_banned_words (word) values
   ('幹你'), ('幹拎'), ('靠北'), ('靠杯'), ('操你'), ('屌'), ('雞掰'), ('機掰'), ('雞巴'), ('智障'), ('白痴'), ('白癡'),
   ('婊'), ('賤人'), ('去死'), ('屁眼'), ('做愛'), ('色情'), ('性交'), ('陰莖'), ('陰道'), ('他媽'), ('你媽'), ('三小'),
   ('低能'), ('腦殘'), ('垃圾人'), ('fuck'), ('shit'), ('bitch'), ('dick'), ('pussy'), ('cunt'), ('nigg'), ('porn'),
   ('asshole'), ('penis'), ('vagina'), ('sex')
 on conflict do nothing;
 
-alter table public.battle_ratings      enable row level security;
-alter table public.battle_badges       enable row level security;
-alter table public.battle_word_stats   enable row level security;
-alter table public.battle_tier_stats   enable row level security;
-alter table public.battle_snapshots    enable row level security;
-alter table public.battle_blocks       enable row level security;
-alter table public.nickname_reports    enable row level security;
-alter table public.battle_locked_names enable row level security;
-alter table public.battle_bot_removed  enable row level security;
-alter table public.battle_banned_words enable row level security;
+alter table public.juango_battle_ratings      enable row level security;
+alter table public.juango_battle_badges       enable row level security;
+alter table public.juango_battle_word_stats   enable row level security;
+alter table public.juango_battle_tier_stats   enable row level security;
+alter table public.juango_battle_snapshots    enable row level security;
+alter table public.juango_battle_blocks       enable row level security;
+alter table public.juango_nickname_reports    enable row level security;
+alter table public.juango_battle_locked_names enable row level security;
+alter table public.juango_battle_bot_removed  enable row level security;
+alter table public.juango_battle_banned_words enable row level security;
 
 -- ------------------------------------------------------------------ seasons (Taiwan time; six a year)
 
@@ -280,28 +280,28 @@ $$;
 
 -- The caller's rating this season. The first time in a season it comes from last season's tier
 -- (900 for 尊貴鉑金 … 1400 for 傳奇卷神), or from the level test for a new player.
-create or replace function public.battle_rating(p_user uuid) returns public.battle_ratings
+create or replace function public.battle_rating(p_user uuid) returns public.juango_battle_ratings
 language plpgsql security definer set search_path = public as $$
 declare
   s    text := battle_season();
-  r    public.battle_ratings;
-  prev public.battle_ratings;
+  r    public.juango_battle_ratings;
+  prev public.juango_battle_ratings;
   lv   int;
   start int;
 begin
-  select * into r from battle_ratings where user_id = p_user and season = s;
+  select * into r from juango_battle_ratings where user_id = p_user and season = s;
   if found then return r; end if;
-  select * into prev from battle_ratings where user_id = p_user and season < s order by season desc limit 1;
+  select * into prev from juango_battle_ratings where user_id = p_user and season < s order by season desc limit 1;
   if found then
     start := (battle_rules()->'start_rating'->>(least(6, battle_tier(prev.rating)) - 1))::int;
   else
-    select placed_level into lv from battle_players where user_id = p_user;
+    select placed_level into lv from juango_battle_players where user_id = p_user;
     start := battle_start_rating(lv);
   end if;
-  insert into battle_ratings (user_id, season, rating, start_rating, peak_rating, rookie_done)
+  insert into juango_battle_ratings (user_id, season, rating, start_rating, peak_rating, rookie_done)
   values (p_user, s, start, start, start, prev.user_id is not null or start >= (battle_rules()->'rookie'->>'until')::int)
   on conflict (user_id, season) do nothing;
-  select * into r from battle_ratings where user_id = p_user and season = s;
+  select * into r from juango_battle_ratings where user_id = p_user and season = s;
   return r;
 end $$;
 
@@ -319,37 +319,37 @@ $$;
 
 -- Test accounts that play without the daily limit (the dev build turns on every Pro feature in the app;
 -- this is the server's side of that). Not a subscription, so it stays out of entitlements.
-create table if not exists public.battle_unlimited (
+create table if not exists public.juango_battle_unlimited (
   user_id uuid primary key references auth.users on delete cascade,
   note    text,
   created_at timestamptz not null default now()
 );
-alter table public.battle_unlimited enable row level security;
+alter table public.juango_battle_unlimited enable row level security;
 -- the dev build's 開發者選項 can switch it off for a while, to try the free version's limit
-alter table public.battle_unlimited add column if not exists paused boolean not null default false;
+alter table public.juango_battle_unlimited add column if not exists paused boolean not null default false;
 -- set by hand in the SQL editor (for recording the hidden computer's entrance): the next computer match is it
-alter table public.battle_unlimited add column if not exists boss_next boolean not null default false;
+alter table public.juango_battle_unlimited add column if not exists boss_next boolean not null default false;
 
 -- 開發者選項 › 單字對戰不限場次. Only changes an existing test account row, so it can't grant anything.
 create or replace function public.battle_dev_limit(p_paused boolean) returns boolean
 language plpgsql security definer set search_path = public as $$
 begin
-  update battle_unlimited set paused = p_paused where user_id = auth.uid();
+  update juango_battle_unlimited set paused = p_paused where user_id = auth.uid();
   return found;
 end $$;
 
 -- the number of ranked matches the caller may still start today, null with Pro (games that don't count are free)
 create or replace function public.battle_free_left(p_user uuid) returns int
 language sql stable security definer set search_path = public as $$
-  select case when not exists (select 1 from battle_unlimited u where u.user_id = p_user and u.paused)
-              and (has_pro(p_user) or exists (select 1 from battle_unlimited u where u.user_id = p_user)) then null else greatest(0, (battle_rules()->>'free_daily')::int - (
-    select count(*) from battle_matches m
+  select case when not exists (select 1 from juango_battle_unlimited u where u.user_id = p_user and u.paused)
+              and (has_pro(p_user) or exists (select 1 from juango_battle_unlimited u where u.user_id = p_user)) then null else greatest(0, (battle_rules()->>'free_daily')::int - (
+    select count(*) from juango_battle_matches m
     where m.code is null and m.rated and p_user in (m.p1, m.p2) and battle_local(m.created_at)::date = battle_local()::date))::int end
 $$;
 
 create or replace function public.battle_blocked_between(a uuid, b uuid) returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from battle_blocks where (blocker = a and blocked = b) or (blocker = b and blocked = a))
+  select exists (select 1 from juango_battle_blocks where (blocker = a and blocked = b) or (blocker = b and blocked = a))
 $$;
 
 -- a stable id for a computer name, shaped like a player's, so the apps can't tell them apart
@@ -380,8 +380,8 @@ create or replace function public.battle_boss_name() returns text language sql i
 create or replace function public.battle_name_problem(p_name text) returns text
 language sql stable security definer set search_path = public as $$
   select case
-    when exists (select 1 from battle_banned_words w where position(w.word in lower(p_name)) > 0) then '這個名稱不能使用'
-    when exists (select 1 from battle_locked_names l where lower(l.name) = lower(p_name)) then '這個名稱不能使用'
+    when exists (select 1 from juango_battle_banned_words w where position(w.word in lower(p_name)) > 0) then '這個名稱不能使用'
+    when exists (select 1 from juango_battle_locked_names l where lower(l.name) = lower(p_name)) then '這個名稱不能使用'
   end
 $$;
 
@@ -416,20 +416,20 @@ $$;
 create or replace function public.battle_make_round(p_match uuid, p_n int, p_lv int) returns void
 language plpgsql security definer set search_path = public as $$
 declare
-  w     public.battle_words;
-  wrong public.battle_words[];
+  w     public.juango_battle_words;
+  wrong public.juango_battle_words[];
   to_zh boolean := random() < 0.5;
   opts  text[];
   right_text text;
 begin
-  select * into w from battle_words b
-  where b.lv = p_lv and not exists (select 1 from battle_rounds r where r.match_id = p_match and r.term = b.term)
+  select * into w from juango_battle_words b
+  where b.lv = p_lv and not exists (select 1 from juango_battle_rounds r where r.match_id = p_match and r.term = b.term)
   order by random() limit 1;
   if not found then raise exception '題庫還沒匯入'; end if;
   select array_agg(x) into wrong from (
     select d from (
       select distinct on (c.zh) c as d, c.pos = w.pos as same, random() as k
-      from battle_words c
+      from juango_battle_words c
       where c.lv = p_lv and c.term <> w.term and lower(c.term) <> lower(w.term)
         and not battle_clash(w.meanings, c.meanings, w.zh, c.zh)
       order by c.zh, random()
@@ -440,7 +440,7 @@ begin
   select array_agg(o order by random()) into opts from unnest(
     array[right_text] || array(select case when to_zh then (e).zh else (e).term end from unnest(wrong) e)
   ) o;
-  insert into battle_rounds (match_id, n, term, zh, to_zh, prompt, options, answer)
+  insert into juango_battle_rounds (match_id, n, term, zh, to_zh, prompt, options, answer)
   values (p_match, p_n, w.term, w.zh, to_zh, case when to_zh then w.term else w.zh end, opts,
           array_position(opts, right_text) - 1);
 end $$;
@@ -456,7 +456,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   rules jsonb := battle_rules();
   b     jsonb := rules->'bot';
-  m     public.battle_matches;
+  m     public.juango_battle_matches;
   t     timestamptz := clock_timestamp();
   n_rounds int := (rules->>'rounds')::int;
   lv    int;
@@ -465,7 +465,7 @@ declare
   target numeric;
   k     int;
 begin
-  select * into m from battle_matches where id = p_match for update;
+  select * into m from juango_battle_matches where id = p_match for update;
   select battle_word_level(avg(x)) into lv from (
     select (battle_rating(u)).rating as x from unnest(array[m.p1, m.p2]) u where u is not null
     union all select m.bot_rating where m.bot_rating is not null
@@ -485,24 +485,24 @@ begin
                case when s.attempts >= (b->>'min_samples')::int then s.correct::numeric / s.attempts end,
                target + (b->>'level_step')::numeric * (plv - lv)))) as p,
              s.avg_ms, s.attempts
-      from battle_rounds r left join battle_word_stats s on s.tier = ptier and s.word = r.term
+      from juango_battle_rounds r left join juango_battle_word_stats s on s.tier = ptier and s.word = r.term
       where r.match_id = p_match
     ), picked as (
       select o.*, row_number() over (order by -ln(greatest(random(), 1e-9)) / o.p) <= k as right_one from odds o
     )
-    update battle_rounds x set
+    update juango_battle_rounds x set
       bot_pick = case when p.right_one then x.answer else (x.answer + 1 + floor(random() * 3)::int) % 4 end,
       bot_ms = round(battle_bot_ms(m.p1, ptier) * case when m.boss is not null then 0.9 else 1 end)::int
     from picked p where x.match_id = p_match and x.n = p.n;
-    update battle_matches set bot_accuracy = target where id = p_match;
+    update juango_battle_matches set bot_accuracy = target where id = p_match;
   end if;
 
   -- the hidden computer's entrance (about 4 seconds) plays before the usual 4-second countdown
-  update battle_rounds set starts_at = t + case when m.boss is not null then interval '8 seconds' else interval '4 seconds' end,
+  update juango_battle_rounds set starts_at = t + case when m.boss is not null then interval '8 seconds' else interval '4 seconds' end,
     ends_at = t + case when m.boss is not null then interval '8 seconds' else interval '4 seconds' end
               + (rules->>'round_ms')::int * interval '1 millisecond'
   where match_id = p_match and n = 1;
-  update battle_matches set status = 'playing', round = 1, p1_seen = t, p2_seen = t, season = battle_season(t)
+  update juango_battle_matches set status = 'playing', round = 1, p1_seen = t, p2_seen = t, season = battle_season(t)
   where id = p_match;
 end $$;
 
@@ -513,11 +513,11 @@ language plpgsql security definer set search_path = public as $$
 declare
   rules  jsonb := battle_rules();
   mr     jsonb := rules->'match';
-  me     public.battle_players := battle_ready(p_level);
-  mine   public.battle_ratings;
+  me     public.juango_battle_players := battle_ready(p_level);
+  mine   public.juango_battle_ratings;
   t      timestamptz := clock_timestamp();
-  q      public.battle_queue;
-  other  public.battle_queue;
+  q      public.juango_battle_queue;
+  other  public.juango_battle_queue;
   active uuid;
   width  int;
   waited int;
@@ -526,48 +526,48 @@ declare
   my_tier int;
   full_s int;
 begin
-  for active in select id from battle_matches where status = 'playing' and me.user_id in (p1, p2) loop
+  for active in select id from juango_battle_matches where status = 'playing' and me.user_id in (p1, p2) loop
     perform battle_advance(active);
-    if exists (select 1 from battle_matches where id = active and status = 'playing') then
-      delete from battle_queue where user_id = me.user_id;
+    if exists (select 1 from juango_battle_matches where id = active and status = 'playing') then
+      delete from juango_battle_queue where user_id = me.user_id;
       return jsonb_build_object('match', active);
     end if;
   end loop;
 
   perform battle_check_open();
-  if exists (select 1 from battle_players where user_id = me.user_id and ranked_locked) then
+  if exists (select 1 from juango_battle_players where user_id = me.user_id and ranked_locked) then
     raise exception '排位賽暫停中：系統偵測到疑似外掛。如果是誤判，請聯絡開發者';
   end if;
   mine := battle_rating(me.user_id);
   my_tier := battle_tier(mine.rating);
 
-  insert into battle_queue (user_id, rating, joined_at, last_seen) values (me.user_id, mine.rating, t, t)
+  insert into juango_battle_queue (user_id, rating, joined_at, last_seen) values (me.user_id, mine.rating, t, t)
   on conflict (user_id) do update
     set rating = excluded.rating, last_seen = t,
-        joined_at = case when battle_queue.last_seen < t - interval '5 seconds' then t else battle_queue.joined_at end
+        joined_at = case when juango_battle_queue.last_seen < t - interval '5 seconds' then t else juango_battle_queue.joined_at end
   returning * into q;
 
   if q.match_id is not null then
-    if exists (select 1 from battle_matches where id = q.match_id and status = 'playing') then
-      delete from battle_queue where user_id = me.user_id;
+    if exists (select 1 from juango_battle_matches where id = q.match_id and status = 'playing') then
+      delete from juango_battle_queue where user_id = me.user_id;
       return jsonb_build_object('match', q.match_id);
     end if;
-    update battle_queue set match_id = null, joined_at = t where user_id = me.user_id returning * into q;
+    update juango_battle_queue set match_id = null, joined_at = t where user_id = me.user_id returning * into q;
   end if;
 
   -- a new search needs a free match left today (Pro has no limit)
   if q.joined_at = t and coalesce(battle_free_left(me.user_id), 1) <= 0 then
-    delete from battle_queue where user_id = me.user_id;
+    delete from juango_battle_queue where user_id = me.user_id;
     raise exception '免費版每天 % 場排名賽，升級 Pro 就不限場次', (rules->>'free_daily')::int;
   end if;
 
-  delete from battle_queue where last_seen < t - interval '30 seconds';
+  delete from juango_battle_queue where last_seen < t - interval '30 seconds';
 
   waited := floor(extract(epoch from t - q.joined_at))::int;
   -- ±start widening by grow a second for grow_s seconds, then ±wide for wide_s seconds
   width := case when waited < (mr->>'grow_s')::int then (mr->>'start')::int + (mr->>'grow')::int * waited
                 else (mr->>'wide')::int end;
-  select * into other from battle_queue o
+  select * into other from juango_battle_queue o
   where o.user_id <> me.user_id and o.match_id is null and o.last_seen > t - interval '4 seconds'
     and abs(o.rating - mine.rating) <= width
     and not battle_blocked_between(o.user_id, me.user_id)
@@ -581,33 +581,33 @@ begin
                          % ((mr->'bot_s'->>1)::int - (mr->'bot_s'->>0)::int + 1) then
       return jsonb_build_object('match', null, 'waited', waited);
     end if;
-    insert into battle_matches (rated, p1, bot_name, bot_rating)
+    insert into juango_battle_matches (rated, p1, bot_name, bot_rating)
     values (true, me.user_id, coalesce(battle_bot_name(me.user_id), battle_new_name()),
             greatest((rules->>'min_rating')::int, mine.rating + floor(random() * (2 * (rules->'bot'->>'rating_spread')::int + 1))::int
                      - (rules->'bot'->>'rating_spread')::int))
     returning id into mid;
-    if (random() < 0.01 and not exists (select 1 from battle_blocks b where b.blocker = me.user_id and b.bot_name = battle_boss_name()))
-       or exists (select 1 from battle_unlimited u where u.user_id = me.user_id and u.boss_next) then
-      update battle_unlimited set boss_next = false where user_id = me.user_id;
-      update battle_matches set bot_name = battle_boss_name(), bot_rating = round(bot_rating * 1.1)::int,
+    if (random() < 0.01 and not exists (select 1 from juango_battle_blocks b where b.blocker = me.user_id and b.bot_name = battle_boss_name()))
+       or exists (select 1 from juango_battle_unlimited u where u.user_id = me.user_id and u.boss_next) then
+      update juango_battle_unlimited set boss_next = false where user_id = me.user_id;
+      update juango_battle_matches set bot_name = battle_boss_name(), bot_rating = round(bot_rating * 1.1)::int,
         boss = (array['要扛住喔', '我要把你當掉'])[1 + floor(random() * 2)::int]
       where id = mid;
     end if;
     perform battle_start(mid);
-    delete from battle_queue where user_id = me.user_id;
+    delete from juango_battle_queue where user_id = me.user_id;
     return jsonb_build_object('match', mid);
   end if;
 
   -- the same pair counts toward ratings three times a day (Taiwan time)
-  select count(*) < (rules->>'pair_daily_ranked')::int into counts from battle_matches
+  select count(*) < (rules->>'pair_daily_ranked')::int into counts from juango_battle_matches
   where rated and code is null and status <> 'waiting' and battle_local(created_at)::date = battle_local(t)::date
     and ((p1 = me.user_id and p2 = other.user_id) or (p1 = other.user_id and p2 = me.user_id));
 
-  insert into battle_matches (rated, p1, p2, note) values (counts, other.user_id, me.user_id, case when not counts then 'pair_limit' end)
+  insert into juango_battle_matches (rated, p1, p2, note) values (counts, other.user_id, me.user_id, case when not counts then 'pair_limit' end)
   returning id into mid;
   perform battle_start(mid);
-  update battle_queue set match_id = mid where user_id = other.user_id;
-  delete from battle_queue where user_id = me.user_id;
+  update juango_battle_queue set match_id = mid where user_id = other.user_id;
+  delete from juango_battle_queue where user_id = me.user_id;
   return jsonb_build_object('match', mid);
 end $$;
 
@@ -615,21 +615,21 @@ end $$;
 create or replace function public.battle_create_room(p_level int) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
-  me public.battle_players := battle_ready(p_level);
+  me public.juango_battle_players := battle_ready(p_level);
   c  text;
   mid uuid;
 begin
   perform battle_check_open();
-  update battle_matches set status = 'finished', reason = 'abandoned', finished_at = clock_timestamp()
+  update juango_battle_matches set status = 'finished', reason = 'abandoned', finished_at = clock_timestamp()
   where p1 = me.user_id and status = 'waiting';
   loop
     c := left(new_share_code(), 4);
     begin
-      insert into battle_matches (code, rated, p1) values (c, false, me.user_id) returning id into mid;
+      insert into juango_battle_matches (code, rated, p1) values (c, false, me.user_id) returning id into mid;
       exit;
     exception when unique_violation then
       -- an old finished room may hold the code; free it
-      update battle_matches set code = null where code = c and status = 'finished';
+      update juango_battle_matches set code = null where code = c and status = 'finished';
     end;
   end loop;
   return jsonb_build_object('match', mid, 'code', c);
@@ -643,22 +643,22 @@ create or replace function public.battle_rematch(p_match uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
   me uuid := auth.uid();
-  m  public.battle_matches;
-  n  public.battle_matches;
+  m  public.juango_battle_matches;
+  n  public.juango_battle_matches;
   other uuid;
   mid uuid;
 begin
   perform battle_check_open();
-  select * into m from battle_matches where id = p_match for update;
+  select * into m from juango_battle_matches where id = p_match for update;
   if not found or m.rated or m.p2 is null or me not in (m.p1, m.p2) or m.status <> 'finished' then
     raise exception '這場不能再來一場';
   end if;
   other := case when me = m.p1 then m.p2 else m.p1 end;
   if battle_blocked_between(me, other) then raise exception '無法加入'; end if;
   if m.rematch is not null then
-    select * into n from battle_matches where id = m.rematch for update;
+    select * into n from juango_battle_matches where id = m.rematch for update;
     if n.status = 'waiting' and n.p1 <> me and n.p1_seen >= clock_timestamp() - interval '15 seconds' then
-      update battle_matches set p2 = me where id = n.id;
+      update juango_battle_matches set p2 = me where id = n.id;
       perform battle_start(n.id);
       return jsonb_build_object('match', n.id, 'waiting', false);
     end if;
@@ -666,10 +666,10 @@ begin
       return jsonb_build_object('match', n.id, 'waiting', n.status = 'waiting');
     end if;
   end if;
-  update battle_matches set status = 'finished', reason = 'abandoned', finished_at = clock_timestamp()
+  update juango_battle_matches set status = 'finished', reason = 'abandoned', finished_at = clock_timestamp()
   where p1 = me and status = 'waiting';
-  insert into battle_matches (rated, p1) values (false, me) returning id into mid;
-  update battle_matches set rematch = mid where id = m.id;
+  insert into juango_battle_matches (rated, p1) values (false, me) returning id into mid;
+  update juango_battle_matches set rematch = mid where id = m.id;
   return jsonb_build_object('match', mid, 'waiting', true);
 end $$;
 
@@ -684,9 +684,9 @@ declare
   pf    jsonb := rules->'performance';
   ro    jsonb := rules->'rookie';
   st    jsonb := rules->'streak';
-  r     public.battle_ratings;
+  r     public.juango_battle_ratings;
   t     jsonb;
-  ts    public.battle_tier_stats;
+  ts    public.juango_battle_tier_stats;
   win   boolean := p_outcome = 'win';
   base  int;
   opp   int := 0;
@@ -701,12 +701,12 @@ declare
   parts jsonb := '[]';
 begin
   r := battle_rating(p_user);
-  select * into r from battle_ratings where user_id = p_user and season = r.season for update;
+  select * into r from juango_battle_ratings where user_id = p_user and season = r.season for update;
   t := battle_tier_info(r.rating);
   before := r.rating;
 
   if p_outcome = 'draw' then
-    update battle_ratings set games = games + 1, draws = draws + 1 where user_id = p_user and season = r.season;
+    update juango_battle_ratings set games = games + 1, draws = draws + 1 where user_id = p_user and season = r.season;
     return jsonb_build_object('delta', 0, 'rating', r.rating, 'breakdown', jsonb_build_array(jsonb_build_object('label', '平手', 'value', 0)));
   end if;
 
@@ -725,7 +725,7 @@ begin
     end if;
     d := base + opp;
     if not p_left then
-      select * into ts from battle_tier_stats where tier = (t->>'index')::int;
+      select * into ts from juango_battle_tier_stats where tier = (t->>'index')::int;
       perf := least((pf->>'max')::int, greatest(-(pf->>'max')::int, round(
                 (p_correct - coalesce(ts.avg_correct, 7)) * (pf->>'per_correct')::numeric
                 + (coalesce(ts.avg_ms, 4500) - p_ms) / 1000.0 * (pf->>'per_second')::numeric)::int));
@@ -765,7 +765,7 @@ begin
   end if;
 
   newr := greatest((rules->>'min_rating')::int, r.rating + d);
-  update battle_ratings set
+  update juango_battle_ratings set
     rating = newr,
     peak_rating = greatest(peak_rating, newr),
     games = games + 1,
@@ -789,49 +789,49 @@ end $$;
 create or replace function public.battle_learn(p_match uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare
-  m  public.battle_matches;
+  m  public.juango_battle_matches;
   side int;
   who uuid;
   v_tier int;
   c  int;
   ms numeric;
 begin
-  select * into m from battle_matches where id = p_match;
+  select * into m from juango_battle_matches where id = p_match;
   if m.p2 is null then return; end if;
   for side in 1..2 loop
     who := case when side = 1 then m.p1 else m.p2 end;
     v_tier := battle_tier((battle_rating(who)).rating);
-    insert into battle_word_stats (tier, word, attempts, correct, avg_ms)
+    insert into juango_battle_word_stats (tier, word, attempts, correct, avg_ms)
     select v_tier, r.term, 1, (pick = r.answer)::int, ms_ from (
       select r.*, case when side = 1 then r.p1_pick else r.p2_pick end as pick,
                   case when side = 1 then r.p1_ms else r.p2_ms end as ms_
-      from battle_rounds r where r.match_id = p_match and r.closed_at is not null
+      from juango_battle_rounds r where r.match_id = p_match and r.closed_at is not null
     ) r
     on conflict (tier, word) do update set
-      attempts = battle_word_stats.attempts + 1,
-      correct = battle_word_stats.correct + excluded.correct,
-      avg_ms = case when excluded.avg_ms is null then battle_word_stats.avg_ms
-                    else round((coalesce(battle_word_stats.avg_ms, excluded.avg_ms) * battle_word_stats.attempts + excluded.avg_ms)
-                               / (battle_word_stats.attempts + 1)) end;
+      attempts = juango_battle_word_stats.attempts + 1,
+      correct = juango_battle_word_stats.correct + excluded.correct,
+      avg_ms = case when excluded.avg_ms is null then juango_battle_word_stats.avg_ms
+                    else round((coalesce(juango_battle_word_stats.avg_ms, excluded.avg_ms) * juango_battle_word_stats.attempts + excluded.avg_ms)
+                               / (juango_battle_word_stats.attempts + 1)) end;
     select count(*) filter (where pick = answer), avg(coalesce(ms_, 10000)) into c, ms from (
       select r.answer, case when side = 1 then r.p1_pick else r.p2_pick end as pick,
              case when side = 1 then r.p1_ms else r.p2_ms end as ms_
-      from battle_rounds r where r.match_id = p_match and r.closed_at is not null) x;
+      from juango_battle_rounds r where r.match_id = p_match and r.closed_at is not null) x;
     -- a tier's first game is blended into the defaults (7 correct, 4.5 s) like every later one,
     -- so one odd game (an auto-play test answering in 0.7 s) can't become the whole tier's normal
-    insert into battle_tier_stats (tier, games, avg_correct, avg_ms) values (v_tier, 1, 7 * 0.95 + c * 0.05, 4500 * 0.95 + ms * 0.05)
-    on conflict (tier) do update set games = battle_tier_stats.games + 1,
-      avg_correct = battle_tier_stats.avg_correct * 0.95 + excluded.avg_correct * 0.05,
-      avg_ms = battle_tier_stats.avg_ms * 0.95 + excluded.avg_ms * 0.05;
+    insert into juango_battle_tier_stats (tier, games, avg_correct, avg_ms) values (v_tier, 1, 7 * 0.95 + c * 0.05, 4500 * 0.95 + ms * 0.05)
+    on conflict (tier) do update set games = juango_battle_tier_stats.games + 1,
+      avg_correct = juango_battle_tier_stats.avg_correct * 0.95 + excluded.avg_correct * 0.05,
+      avg_ms = juango_battle_tier_stats.avg_ms * 0.95 + excluded.avg_ms * 0.05;
   end loop;
 end $$;
 
 create or replace function public.battle_finish(p_match uuid, p_winner uuid, p_reason text) returns void
 language plpgsql security definer set search_path = public as $$
 declare
-  m   public.battle_matches;
-  r1  public.battle_ratings;
-  r2  public.battle_ratings;
+  m   public.juango_battle_matches;
+  r1  public.juango_battle_ratings;
+  r2  public.juango_battle_ratings;
   c1  int; c2 int; ms1 int; ms2 int;
   out1 text; out2 text;
   a   jsonb; b jsonb;
@@ -840,7 +840,7 @@ declare
   void jsonb := jsonb_build_object('delta', 0, 'breakdown', jsonb_build_array(
                   jsonb_build_object('label', '疑似外掛，這場不計分', 'value', 0)));
 begin
-  select * into m from battle_matches where id = p_match for update;
+  select * into m from juango_battle_matches where id = p_match for update;
   if m.status = 'finished' then return; end if;
   -- a match still running when the season is being settled ends without points
   if m.status = 'playing' and battle_phase() = 'settling' and m.season = battle_season() then p_reason := 'abandoned'; p_winner := null; end if;
@@ -850,9 +850,9 @@ begin
            count(*) filter (where p1_pick = answer and p1_ms < 1200),
            count(*) filter (where p2_pick = answer and p2_ms < 1200)
       into c1, ms1, c2, ms2, quick1, quick2
-    from battle_rounds where match_id = p_match and closed_at is not null;
+    from juango_battle_rounds where match_id = p_match and closed_at is not null;
     -- 外掛偵測（15_外掛偵測.sql）：10 題裡有 8 題以上在 1.2 秒內答對，人很難做到。
-    -- 這場雙方都不計分，記到 battle_bot_flags（會進可疑異動並寄信），7 天內 3 次就暫停排位賽。
+    -- 這場雙方都不計分，記到 juango_battle_bot_flags（會進可疑異動並寄信），7 天內 3 次就暫停排位賽。
     bot1 := quick1 >= 8;
     bot2 := m.p2 is not null and quick2 >= 8;
     if bot1 then perform battle_flag_bot(m.p1, p_match, quick1, ms1); end if;
@@ -872,12 +872,12 @@ begin
       b := battle_apply(m.p2, out2, r1.rating, false, c2, ms2,
                         p_reason = 'left' and out2 = 'loss', p_reason = 'left' and out2 = 'win');
     end if;
-    update battle_players set games = games + 1, wins = wins + (out1 = 'win')::int, losses = losses + (out1 = 'loss')::int,
+    update juango_battle_players set games = games + 1, wins = wins + (out1 = 'win')::int, losses = losses + (out1 = 'loss')::int,
       draws = draws + (out1 = 'draw')::int where user_id = m.p1;
-    update battle_players set games = games + 1, wins = wins + (out2 = 'win')::int, losses = losses + (out2 = 'loss')::int,
+    update juango_battle_players set games = games + 1, wins = wins + (out2 = 'win')::int, losses = losses + (out2 = 'loss')::int,
       draws = draws + (out2 = 'draw')::int where user_id = m.p2;
   end if;
-  update battle_matches set status = 'finished', winner = p_winner, reason = p_reason,
+  update juango_battle_matches set status = 'finished', winner = p_winner, reason = p_reason,
     p1_delta = coalesce((a->>'delta')::int, 0), p2_delta = coalesce((b->>'delta')::int, 0),
     p1_breakdown = a->'breakdown', p2_breakdown = b->'breakdown', finished_at = clock_timestamp()
   where id = p_match;
@@ -889,8 +889,8 @@ create or replace function public.battle_advance(p_match uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare
   rules jsonb := battle_rules();
-  m public.battle_matches;
-  r public.battle_rounds;
+  m public.juango_battle_matches;
+  r public.juango_battle_rounds;
   t timestamptz := clock_timestamp();
   gone1 boolean;
   gone2 boolean;
@@ -901,7 +901,7 @@ declare
   c1 int;
   c2 int;
 begin
-  select * into m from battle_matches where id = p_match for update;
+  select * into m from juango_battle_matches where id = p_match for update;
   if not found or m.status <> 'playing' then return; end if;
   if battle_phase(t) = 'settling' and m.season = battle_season(t) then
     perform battle_finish(p_match, null, 'abandoned'); return;
@@ -913,9 +913,9 @@ begin
   if gone1 then perform battle_finish(p_match, coalesce(m.p2, battle_bot_id()), 'left'); return; end if;
   if gone2 then perform battle_finish(p_match, m.p1, 'left'); return; end if;
 
-  select * into r from battle_rounds where match_id = p_match and n = m.round for update;
+  select * into r from juango_battle_rounds where match_id = p_match and n = m.round for update;
   if m.p2 is null and r.closed_at is null and r.p2_pick is null and t >= r.starts_at + r.bot_ms * interval '1 millisecond' then
-    update battle_rounds set p2_pick = r.bot_pick, p2_ms = r.bot_ms,
+    update juango_battle_rounds set p2_pick = r.bot_pick, p2_ms = r.bot_ms,
       p2_points = battle_points(r.bot_ms, r.bot_pick = r.answer)
     where match_id = p_match and n = r.n
     returning * into r;
@@ -923,29 +923,29 @@ begin
   if r.closed_at is not null or not (t >= r.ends_at or (r.p1_pick is not null and r.p2_pick is not null)) then return; end if;
 
   closed := least(t, r.ends_at);
-  update battle_rounds set closed_at = closed where match_id = p_match and n = m.round;
+  update juango_battle_rounds set closed_at = closed where match_id = p_match and n = m.round;
   s1 := m.p1_score + r.p1_points;
   s2 := m.p2_score + r.p2_points;
-  update battle_matches set p1_score = s1, p2_score = s2 where id = p_match;
+  update juango_battle_matches set p1_score = s1, p2_score = s2 where id = p_match;
 
   if m.round >= (rules->>'rounds')::int then
     -- higher total wins; on equal totals, more right answers; otherwise a draw
     select count(*) filter (where p1_pick = answer), count(*) filter (where p2_pick = answer) into c1, c2
-    from battle_rounds where match_id = p_match;
+    from juango_battle_rounds where match_id = p_match;
     perform battle_finish(p_match, case
       when s1 > s2 or (s1 = s2 and c1 > c2) then m.p1
       when s2 > s1 or (s1 = s2 and c2 > c1) then coalesce(m.p2, battle_bot_id()) end, 'score');
   else
     next_start := greatest(closed + (rules->>'reveal_ms')::int * interval '1 millisecond', t + interval '1500 milliseconds');
-    update battle_rounds set starts_at = next_start, ends_at = next_start + (rules->>'round_ms')::int * interval '1 millisecond'
+    update juango_battle_rounds set starts_at = next_start, ends_at = next_start + (rules->>'round_ms')::int * interval '1 millisecond'
     where match_id = p_match and n = m.round + 1;
     -- the computer's speed follows the player's last five answers, this match's included
     if m.p2 is null and m.bot_rating is not null then
-      update battle_rounds set bot_ms = round(battle_bot_ms(m.p1, battle_tier((battle_rating(m.p1)).rating))
+      update juango_battle_rounds set bot_ms = round(battle_bot_ms(m.p1, battle_tier((battle_rating(m.p1)).rating))
                                               * case when m.boss is not null then 0.9 else 1 end)::int
       where match_id = p_match and n = m.round + 1;
     end if;
-    update battle_matches set round = round + 1 where id = p_match;
+    update juango_battle_matches set round = round + 1 where id = p_match;
   end if;
 end $$;
 
@@ -955,17 +955,17 @@ language plpgsql security definer set search_path = public as $$
 declare
   me uuid := auth.uid();
   t  timestamptz := clock_timestamp();
-  m  public.battle_matches;
-  r  public.battle_rounds;
+  m  public.juango_battle_matches;
+  r  public.juango_battle_rounds;
   first boolean;
   seen int;
   ms int;
   pts int;
 begin
-  select * into m from battle_matches where id = p_match for update;
+  select * into m from juango_battle_matches where id = p_match for update;
   if not found or me not in (m.p1, coalesce(m.p2, m.p1)) then raise exception '找不到這場對戰'; end if;
   first := me = m.p1;
-  select * into r from battle_rounds where match_id = p_match and n = m.round for update;
+  select * into r from juango_battle_rounds where match_id = p_match and n = m.round for update;
   if m.status = 'playing' and p_round = m.round and p_pick between 0 and 3 and r.closed_at is null
      and t >= r.starts_at and t < r.ends_at
      and (case when first then r.p1_pick else r.p2_pick end) is null then
@@ -973,9 +973,9 @@ begin
     ms := greatest(seen - 1000, least(seen, coalesce(p_ms, seen)), 0);
     pts := battle_points(ms, p_pick = r.answer);
     if first then
-      update battle_rounds set p1_pick = p_pick, p1_ms = ms, p1_points = pts where match_id = p_match and n = r.n;
+      update juango_battle_rounds set p1_pick = p_pick, p1_ms = ms, p1_points = pts where match_id = p_match and n = r.n;
     else
-      update battle_rounds set p2_pick = p_pick, p2_ms = ms, p2_points = pts where match_id = p_match and n = r.n;
+      update juango_battle_rounds set p2_pick = p_pick, p2_ms = ms, p2_points = pts where match_id = p_match and n = r.n;
     end if;
   end if;
   return battle_state(p_match);
@@ -986,12 +986,12 @@ end $$;
 create or replace function public.battle_side(p_user uuid, p_bot_name text, p_bot_rating int, p_score int, p_viewer uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
-  p public.battle_players;
+  p public.juango_battle_players;
   rating int;
   t jsonb;
 begin
   if p_user is not null then
-    select * into p from battle_players where user_id = p_user;
+    select * into p from juango_battle_players where user_id = p_user;
     rating := (battle_rating(p_user)).rating;
   else
     rating := p_bot_rating;
@@ -1014,16 +1014,16 @@ declare
   rules jsonb := battle_rules();
   me   uuid := auth.uid();
   t    timestamptz := clock_timestamp();
-  m    public.battle_matches;
-  r    public.battle_rounds;
-  l    public.battle_rounds;
+  m    public.juango_battle_matches;
+  r    public.juango_battle_rounds;
+  l    public.juango_battle_rounds;
   first boolean;
   other uuid;
   mine jsonb;
   res  jsonb := jsonb_build_object('now', battle_ms(t));
   ti   jsonb;
 begin
-  select * into m from battle_matches where id = p_match;
+  select * into m from juango_battle_matches where id = p_match;
   if not found or me not in (m.p1, coalesce(m.p2, m.p1)) then raise exception '找不到這場對戰'; end if;
   first := me = m.p1;
   other := case when first then m.p2 else m.p1 end;
@@ -1036,7 +1036,7 @@ begin
     'opponent', case when other is null and m.bot_rating is null then null
                      else battle_side(other, m.bot_name, m.bot_rating, case when first then m.p2_score else m.p1_score end, me) end);
 
-  select * into r from battle_rounds where match_id = m.id and n = m.round;
+  select * into r from juango_battle_rounds where match_id = m.id and n = m.round;
   if m.status = 'playing' then
     res := res || jsonb_build_object('starts', battle_ms(r.starts_at), 'ends', battle_ms(r.ends_at),
       'answered', (case when first then r.p1_pick else r.p2_pick end) is not null,
@@ -1044,11 +1044,11 @@ begin
     if t >= r.starts_at - interval '1 second' then
       res := res || jsonb_build_object('question', jsonb_build_object(
         'n', r.n, 'to_zh', r.to_zh, 'prompt', r.prompt, 'options', to_jsonb(r.options),
-        'pos', (select b.pos from battle_words b where b.term = r.term)));
+        'pos', (select b.pos from juango_battle_words b where b.term = r.term)));
     end if;
   end if;
 
-  select * into l from battle_rounds where match_id = m.id and closed_at is not null order by n desc limit 1;
+  select * into l from juango_battle_rounds where match_id = m.id and closed_at is not null order by n desc limit 1;
   if found then
     res := res || jsonb_build_object('last', jsonb_build_object(
       'n', l.n, 'answer', l.answer, 'term', l.term, 'zh', l.zh,
@@ -1067,21 +1067,21 @@ begin
       'delta', case when first then m.p1_delta else m.p2_delta end,
       'breakdown', coalesce(case when first then m.p1_breakdown else m.p2_breakdown end, '[]'::jsonb),
       'can_rematch', not m.rated and m.p2 is not null and m.note is null,
-      'rematch', (select case when x.p1 = me then 'mine' else 'theirs' end from battle_matches x
+      'rematch', (select case when x.p1 = me then 'mine' else 'theirs' end from juango_battle_matches x
                   where x.id = m.rematch and x.status = 'waiting' and x.p1_seen >= t - interval '15 seconds'),
       'tier_from', (ti->>'from')::int, 'tier_next', (ti->>'next')::int, 'next_name', ti->>'next_name',
       'words', coalesce((select jsonb_agg(jsonb_build_object(
           'term', x.term, 'zh', x.zh,
           'right', (case when first then x.p1_pick else x.p2_pick end) is not distinct from x.answer) order by x.n)
-        from battle_rounds x where x.match_id = m.id and x.closed_at is not null), '[]'::jsonb)));
+        from juango_battle_rounds x where x.match_id = m.id and x.closed_at is not null), '[]'::jsonb)));
   end if;
   return res;
 end $$;
 
 -- Asking a player to take the 18-question level test again (run in the SQL Editor):
---   update public.battle_players set retest = true where user_id = '<uuid>';
+--   update public.juango_battle_players set retest = true where user_id = '<uuid>';
 -- battle_me tells the app, which shows the test before the next battle and then calls battle_retest_done.
-alter table public.battle_players add column if not exists retest boolean not null default false;
+alter table public.juango_battle_players add column if not exists retest boolean not null default false;
 
 -- The new level replaces the old one, and this season's rating starts again from it (games and wins stay).
 create or replace function public.battle_retest_done(p_level int) returns jsonb
@@ -1092,9 +1092,9 @@ declare
   st int := battle_start_rating(lv);
 begin
   if me is null then raise exception '請先登入'; end if;
-  update battle_players set placed_level = lv, rating = st, retest = false where user_id = me and retest;
+  update juango_battle_players set placed_level = lv, rating = st, retest = false where user_id = me and retest;
   if found then
-    update battle_ratings set rating = st, start_rating = st, peak_rating = st
+    update juango_battle_ratings set rating = st, start_rating = st, peak_rating = st
     where user_id = me and season = battle_season();
   end if;
   return battle_me(lv);
@@ -1105,8 +1105,8 @@ grant execute on function public.battle_retest_done(int) to authenticated;
 create or replace function public.battle_me(p_level int) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
-  p  public.battle_players := battle_player(p_level);
-  r  public.battle_ratings;
+  p  public.juango_battle_players := battle_player(p_level);
+  r  public.juango_battle_ratings;
   t  jsonb;
   s  text := battle_season();
   l  timestamp := battle_local();
@@ -1129,13 +1129,13 @@ begin
     'season', battle_season_label(s), 'season_notice', notice, 'open', battle_phase() = 'open',
     'free_left', battle_free_left(p.user_id), 'hidden', p.hide_board, 'name_locked', p.name_locked, 'retest', p.retest,
     'badges', coalesce((select jsonb_agg(jsonb_build_object('season', battle_season_label(b.season), 'name', b.name) order by b.season desc)
-                        from battle_badges b where b.user_id = p.user_id), '[]'::jsonb));
+                        from juango_battle_badges b where b.user_id = p.user_id), '[]'::jsonb));
 end $$;
 
 create or replace function public.battle_set_name(p_name text, p_level int) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
-  me    public.battle_players := battle_player(p_level);
+  me    public.juango_battle_players := battle_player(p_level);
   clean text := btrim(regexp_replace(coalesce(p_name, ''), '[[:space:]　]+', ' ', 'g'));
 begin
   if me.name_locked then raise exception '你的名稱被檢舉，審核完成前不能修改'; end if;
@@ -1146,16 +1146,16 @@ begin
   if battle_name_problem(clean) is not null then raise exception '%', battle_name_problem(clean); end if;
   if exists (select 1 from unnest(battle_bot_names() || battle_boss_name()) n where lower(n) = lower(clean)) then raise exception '這個名稱已經有人使用'; end if;
   perform pg_advisory_xact_lock(hashtext('battle_set_name'));
-  if exists (select 1 from battle_players where lower(name) = lower(clean) and user_id <> me.user_id) then
+  if exists (select 1 from juango_battle_players where lower(name) = lower(clean) and user_id <> me.user_id) then
     raise exception '這個名稱已經有人使用';
   end if;
-  update battle_players set name = clean where user_id = me.user_id;
+  update juango_battle_players set name = clean where user_id = me.user_id;
   return battle_me(p_level);
 end $$;
 
 create or replace function public.battle_set_hidden(p_hidden boolean) returns void
 language sql security definer set search_path = public as $$
-  update battle_players set hide_board = p_hidden where user_id = auth.uid()
+  update juango_battle_players set hide_board = p_hidden where user_id = auth.uid()
 $$;
 
 -- ------------------------------------------------------------------ leaderboard
@@ -1164,9 +1164,9 @@ $$;
 create or replace function public.battle_board_name(p_user uuid, p_viewer uuid) returns text
 language sql stable security definer set search_path = public as $$
   select case when p_user = p_viewer then p.name
-              when p.hide_board or exists (select 1 from battle_blocks b where b.blocker = p_viewer and b.blocked = p_user) then '匿名玩家'
+              when p.hide_board or exists (select 1 from juango_battle_blocks b where b.blocker = p_viewer and b.blocked = p_user) then '匿名玩家'
               else p.name end
-  from battle_players p where p.user_id = p_user
+  from juango_battle_players p where p.user_id = p_user
 $$;
 
 -- One season's top 20 among players with at least p_min ranked games, and the viewer's own row
@@ -1179,10 +1179,10 @@ $$;
 -- 00:05 every day: how this season's ratings are spread, for next season's estimates
 create or replace function public.battle_snapshot() returns void
 language sql security definer set search_path = public as $$
-  insert into battle_snapshots (season, day, histogram)
+  insert into juango_battle_snapshots (season, day, histogram)
   select battle_season(), battle_local()::date - battle_season_first(battle_season()) + 1,
          coalesce(jsonb_object_agg(b, n), '{}'::jsonb)
-  from (select (rating / 10) * 10 as b, count(*) as n from battle_ratings
+  from (select (rating / 10) * 10 as b, count(*) as n from juango_battle_ratings
         where season = battle_season() and games > 0 group by 1) x
   on conflict (season, day) do update set histogram = excluded.histogram
 $$;
@@ -1195,14 +1195,14 @@ declare
   s    text := coalesce(p_season, battle_season());
   nxt  text := battle_season((battle_season_last(s) + 1)::timestamp at time zone 'Asia/Taipei' + interval '12 hours');
 begin
-  insert into battle_badges (user_id, season, tier, name)
+  insert into juango_battle_badges (user_id, season, tier, name)
   select user_id, s, (battle_tier_info(peak_rating)->>'index')::int, battle_tier_info(peak_rating)->>'name'
-  from battle_ratings where season = s and games > 0
+  from juango_battle_ratings where season = s and games > 0
   on conflict do nothing;
-  insert into battle_ratings (user_id, season, rating, start_rating, peak_rating, rookie_done)
+  insert into juango_battle_ratings (user_id, season, rating, start_rating, peak_rating, rookie_done)
   select user_id, nxt, x, x, x, true from (
     select user_id, (battle_rules()->'start_rating'->>(least(6, battle_tier(rating)) - 1))::int as x
-    from battle_ratings where season = s and games > 0) r
+    from juango_battle_ratings where season = s and games > 0) r
   on conflict do nothing;
 end $$;
 
@@ -1218,7 +1218,7 @@ end $$;
 create or replace function public.battle_find_pid(p_pid text, out who uuid, out bot text, out name text) returns record
 language plpgsql stable security definer set search_path = public as $$
 begin
-  select p.user_id, null, p.name into who, bot, name from battle_players p where p.pid = p_pid;
+  select p.user_id, null, p.name into who, bot, name from juango_battle_players p where p.pid = p_pid;
   if who is null then
     select n, n into bot, name from unnest(battle_bot_names() || battle_boss_name()) n where battle_bot_pid(n) = p_pid;
   end if;
@@ -1238,18 +1238,18 @@ begin
   if p_reason not in ('vulgar', 'offensive', 'impersonation', 'other') then raise exception '請選擇原因'; end if;
   select * into f from battle_find_pid(p_pid);
   if f.who = me then raise exception '不能檢舉自己'; end if;
-  insert into nickname_reports (reporter, target, nickname, reason) values (me, f.who, f.name, p_reason)
+  insert into juango_nickname_reports (reporter, target, nickname, reason) values (me, f.who, f.name, p_reason)
   on conflict (reporter, nickname) do nothing;
   if f.bot is not null then
-    insert into battle_bot_removed (name) values (f.bot) on conflict do nothing;
+    insert into juango_battle_bot_removed (name) values (f.bot) on conflict do nothing;
     return;
   end if;
-  select count(distinct reporter) into n from nickname_reports where target = f.who and nickname = f.name and status = 'pending';
+  select count(distinct reporter) into n from juango_nickname_reports where target = f.who and nickname = f.name and status = 'pending';
   if n >= 3 then
-    insert into battle_locked_names (name) values (f.name) on conflict do nothing;
-    update battle_players set name = '玩家' || lpad(floor(random() * 10000)::int::text, 4, '0'), name_locked = true
+    insert into juango_battle_locked_names (name) values (f.name) on conflict do nothing;
+    update juango_battle_players set name = '玩家' || lpad(floor(random() * 10000)::int::text, 4, '0'), name_locked = true
     where user_id = f.who;
-    update nickname_reports set status = 'locked' where target = f.who and nickname = f.name;
+    update juango_nickname_reports set status = 'locked' where target = f.who and nickname = f.name;
   end if;
 end $$;
 
@@ -1262,19 +1262,19 @@ begin
   if me is null then raise exception '請先登入'; end if;
   select * into f from battle_find_pid(p_pid);
   if f.who = me then raise exception '不能封鎖自己'; end if;
-  if (select count(*) from battle_blocks where blocker = me) >= 200 then raise exception '最多封鎖 200 人'; end if;
-  insert into battle_blocks (blocker, blocked, bot_name, name) values (me, f.who, f.bot, f.name) on conflict do nothing;
+  if (select count(*) from juango_battle_blocks where blocker = me) >= 200 then raise exception '最多封鎖 200 人'; end if;
+  insert into juango_battle_blocks (blocker, blocked, bot_name, name) values (me, f.who, f.bot, f.name) on conflict do nothing;
 end $$;
 
 create or replace function public.battle_blocked() returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name) order by created_at desc), '[]'::jsonb)
-  from battle_blocks where blocker = auth.uid()
+  from juango_battle_blocks where blocker = auth.uid()
 $$;
 
 create or replace function public.battle_unblock(p_id bigint) returns void
 language sql security definer set search_path = public as $$
-  delete from battle_blocks where id = p_id and blocker = auth.uid()
+  delete from juango_battle_blocks where id = p_id and blocker = auth.uid()
 $$;
 
 -- ------------------------------------------------------------------ jobs
@@ -1289,10 +1289,10 @@ select cron.schedule('battle-season-reset', '59 15 * * *', 'select public.battle
 
 -- ------------------------------------------------------------------ access
 
-revoke all on public.battle_players, public.battle_words, public.battle_matches, public.battle_rounds,
-  public.battle_queue, public.battle_rules, public.battle_ratings, public.battle_badges, public.battle_word_stats,
-  public.battle_tier_stats, public.battle_snapshots, public.battle_blocks, public.nickname_reports,
-  public.battle_locked_names, public.battle_bot_removed, public.battle_banned_words, public.battle_unlimited
+revoke all on public.juango_battle_players, public.juango_battle_words, public.juango_battle_matches, public.juango_battle_rounds,
+  public.juango_battle_queue, public.juango_battle_rules, public.juango_battle_ratings, public.juango_battle_badges, public.juango_battle_word_stats,
+  public.juango_battle_tier_stats, public.juango_battle_snapshots, public.juango_battle_blocks, public.juango_nickname_reports,
+  public.juango_battle_locked_names, public.juango_battle_bot_removed, public.juango_battle_banned_words, public.juango_battle_unlimited
   from public, anon, authenticated;
 grant select on public.entitlements to authenticated;
 

@@ -3,7 +3,7 @@
 -- 不用重跑 07_排位賽.sql（重跑要再依序跑好幾個檔）：這裡只更新規則的 points 和 battle_points()。
 -- 在 Supabase SQL Editor 執行一次即可；重複執行結果一樣。已經打完的場次分數不會變。
 -- battle_points() 的內容要和 07_排位賽.sql 裡的一樣。
-update public.battle_rules
+update public.juango_battle_rules
 set rules = jsonb_set(rules, '{points}',
   '{"correct": 33, "speed": 67, "min_ms": 400, "knee_ms": 1000, "knee": 65.2, "steep_ms": 3500, "steep": 51.5}'::jsonb)
 where id = 1;

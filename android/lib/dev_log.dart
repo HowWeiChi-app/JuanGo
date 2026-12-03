@@ -160,7 +160,7 @@ class _DevReportPageState extends State<DevReportPage> {
     var sent = false;
     try {
       await Cloud.shared.sendBytes(
-        Uri.parse('${CloudConfig.url}/rest/v1/dev_reports'),
+        Uri.parse('${CloudConfig.url}/rest/v1/juango_dev_reports'),
         'POST',
         body: utf8.encode(
           jsonEncode({

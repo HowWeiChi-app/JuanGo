@@ -10,17 +10,17 @@
 --
 -- 實際的表和欄位名稱還是英文：App 是照這些名稱讀寫的，改名 App 就會壞。
 
--- 4. 每天 04:41 清舊資料。對戰的作答明細（battle_rounds）佔最多空間，但伺服器只用最近的作答
+-- 4. 每天 04:41 清舊資料。對戰的作答明細（juango_battle_rounds）佔最多空間，但伺服器只用最近的作答
 --    （電腦玩家的強度看每級最近 300 題、每人最近 5 題），所以結束超過 60 天的對戰只留比分，
 --    作答明細刪掉，最新的 3000 題一定保留。過期的邀請和沒人在等的配對也清掉。
 create or replace function public.cloud_cleanup() returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  delete from battle_rounds r using battle_matches m
+  delete from juango_battle_rounds r using juango_battle_matches m
    where m.id = r.match_id and m.finished_at < now() - interval '60 days'
-     and (r.match_id, r.n) not in (select match_id, n from battle_rounds order by closed_at desc nulls last limit 3000);
-  delete from battle_invites where created_at < now() - interval '1 day';
-  delete from battle_queue where last_seen < now() - interval '1 hour';
+     and (r.match_id, r.n) not in (select match_id, n from juango_battle_rounds order by closed_at desc nulls last limit 3000);
+  delete from juango_battle_invites where created_at < now() - interval '1 day';
+  delete from juango_battle_queue where last_seen < now() - interval '1 hour';
   -- 異動紀錄（14_異動紀錄.sql）留 30 天
   if to_regclass('管理.audit_log') is not null then
     execute 'delete from 管理.audit_log where at < now() - interval ''30 days''';
@@ -52,11 +52,11 @@ select upper(p.pid)                                  as "ID",
        u.created_at                                  as "註冊時間",
        u.id                                          as "user_id"
 from auth.users u
-left join public.battle_players p   on p.user_id = u.id
-left join public.dev_testers t      on t.user_id = u.id
-left join public.battle_unlimited bu on bu.user_id = u.id
-left join public.user_backups b     on b.user_id = u.id
-left join public.battle_ratings r   on r.user_id = u.id and r.season = public.battle_season()
+left join public.juango_battle_players p   on p.user_id = u.id
+left join public.juango_dev_testers t      on t.user_id = u.id
+left join public.juango_battle_unlimited bu on bu.user_id = u.id
+left join public.juango_user_backups b     on b.user_id = u.id
+left join public.juango_battle_ratings r   on r.user_id = u.id and r.season = public.battle_season()
 order by u.created_at;
 
 create or replace view 管理.對戰紀錄 as
@@ -75,34 +75,34 @@ select m.created_at                                  as "開始時間",
        m.reason                                      as "結束原因",
        m.code                                        as "房間代碼",
        m.id                                          as "match_id"
-from public.battle_matches m
-left join public.battle_players a on a.user_id = m.p1
-left join public.battle_players b on b.user_id = m.p2
+from public.juango_battle_matches m
+left join public.juango_battle_players a on a.user_id = m.p1
+left join public.juango_battle_players b on b.user_id = m.p2
 order by m.created_at desc;
 
 create or replace view 管理.單字回報 as
 select w.created_at as "時間", upper(p.pid) as "ID", p.name as "暱稱", w.word as "單字", w.kind as "類型",
        w.note as "說明", w.status as "狀態", w.platform as "平台", w.app_version as "App 版本", w.id as "id"
-from public.word_reports w left join public.battle_players p on p.user_id = w.user_id
+from public.juango_word_reports w left join public.juango_battle_players p on p.user_id = w.user_id
 order by w.created_at desc;
 
 create or replace view 管理.問題回報 as
 select d.created_at as "時間", upper(p.pid) as "ID", p.name as "暱稱", d.platform as "平台",
        d.version as "版本", d.build as "Build", d.device as "裝置", d.message as "說明", d.id as "id"
-from public.dev_reports d left join public.battle_players p on p.user_id = d.user_id
+from public.juango_dev_reports d left join public.juango_battle_players p on p.user_id = d.user_id
 order by d.created_at desc;
 
 create or replace view 管理.方案 as
 select upper(p.pid) as "ID", u.email as "Email", p.name as "暱稱", e.entitlement as "方案", e.source as "來源",
        e.status as "狀態", e.expires_at as "到期", e.updated_at as "更新時間"
-from public.entitlements e join auth.users u on u.id = e.user_id left join public.battle_players p on p.user_id = e.user_id
+from public.entitlements e join auth.users u on u.id = e.user_id left join public.juango_battle_players p on p.user_id = e.user_id
 order by e.updated_at desc;
 
 create or replace view 管理.課文書架 as
 select upper(p.pid) as "ID", p.name as "暱稱", bk.title as "書名", bk.subject as "科目",
-       (select count(*) from public.lessons l where l.book_id = bk.id and l.deleted_at is null) as "課數",
+       (select count(*) from public.juango_lessons l where l.book_id = bk.id and l.deleted_at is null) as "課數",
        bk.updated_at as "更新時間", bk.deleted_at as "刪除時間"
-from public.books bk left join public.battle_players p on p.user_id = bk.user_id
+from public.juango_books bk left join public.juango_battle_players p on p.user_id = bk.user_id
 order by bk.updated_at desc;
 
 grant usage on schema 管理 to postgres;

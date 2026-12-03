@@ -516,7 +516,7 @@ class Cloud extends ChangeNotifier {
       final stamp = _newStamp();
       final rows = jsonDecode(
         await _send(
-          _rest('user_backups', {
+          _rest('juango_user_backups', {
             'user_id': 'eq.${s.userId}',
             'updated_at': 'eq.$seen',
             'select': 'user_id',
@@ -572,7 +572,7 @@ class Cloud extends ChangeNotifier {
 
   Future<void> _upload(String owner, String stamp) async {
     await _send(
-      _rest('user_backups'),
+      _rest('juango_user_backups'),
       'POST',
       json: {
         'user_id': owner,
@@ -585,7 +585,7 @@ class Cloud extends ChangeNotifier {
 
   Future<BackupFile?> _download() async {
     final rows = jsonDecode(
-      await _send(_rest('user_backups', {'select': 'data'}), 'GET'),
+      await _send(_rest('juango_user_backups', {'select': 'data'}), 'GET'),
     ) as List;
     if (rows.isEmpty) return null;
     final data = (rows.first as Map<String, dynamic>)['data'];
@@ -677,7 +677,7 @@ class Cloud extends ChangeNotifier {
     if (old != null) {
       final rows = jsonDecode(
         await _send(
-          _rest('shared_lists', {'code': 'eq.$old'}),
+          _rest('juango_shared_lists', {'code': 'eq.$old'}),
           'PATCH',
           json: body,
           prefer: 'return=representation',
@@ -687,7 +687,7 @@ class Cloud extends ChangeNotifier {
     }
     final rows = jsonDecode(
       await _send(
-        _rest('shared_lists'),
+        _rest('juango_shared_lists'),
         'POST',
         json: body,
         prefer: 'return=representation',
@@ -726,7 +726,7 @@ class Cloud extends ChangeNotifier {
   Future<List<SharedList>> myLists() async {
     final rows = jsonDecode(
       await _send(
-        _rest('shared_lists', {
+        _rest('juango_shared_lists', {
           'select': 'code,name,word_count,expires_at',
           'order': 'updated_at.desc',
         }),
@@ -739,7 +739,7 @@ class Cloud extends ChangeNotifier {
   }
 
   Future<void> deleteList(String code) async {
-    await _send(_rest('shared_lists', {'code': 'eq.$code'}), 'DELETE');
+    await _send(_rest('juango_shared_lists', {'code': 'eq.$code'}), 'DELETE');
     final prefs = await SharedPreferences.getInstance();
     final codes = Map<String, String>.from(
       jsonDecode(prefs.getString(_shareCodesKey) ?? '{}') as Map,

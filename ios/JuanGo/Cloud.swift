@@ -331,7 +331,7 @@ final class Cloud {
         guard let s = session, s.expiresAt > .now, !syncing, !signingOut, let seen = cloudStamp else { return }
         let file = Backup.full(ctx)
         Task {
-            var c = URLComponents(url: rest("user_backups"), resolvingAgainstBaseURL: false)!
+            var c = URLComponents(url: rest("juango_user_backups"), resolvingAgainstBaseURL: false)!
             c.queryItems = [URLQueryItem(name: "user_id", value: "eq.\(s.userID)"),
                             URLQueryItem(name: "updated_at", value: "eq.\(seen)"),
                             URLQueryItem(name: "select", value: "user_id")]
@@ -352,13 +352,13 @@ final class Cloud {
     }
 
     private func upload(_ f: BackupFile, owner: String, stamp: String) async throws {
-        _ = try await send(rest("user_backups"), method: "POST",
+        _ = try await send(rest("juango_user_backups"), method: "POST",
                            json: ["user_id": owner, "data": try Self.json(f), "updated_at": stamp],
                            prefer: "resolution=merge-duplicates,return=minimal")
     }
 
     private func download() async throws -> BackupFile? {
-        var c = URLComponents(url: rest("user_backups"), resolvingAgainstBaseURL: false)!
+        var c = URLComponents(url: rest("juango_user_backups"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "select", value: "data")]
         let d = try await send(c.url!, method: "GET")
         guard let rows = try JSONSerialization.jsonObject(with: d) as? [[String: Any]], let data = rows.first?["data"] else { return nil }
@@ -375,12 +375,12 @@ final class Cloud {
                                    "updated_at": ISO8601DateFormatter().string(from: .now)]
         let codes = UserDefaults.standard.dictionary(forKey: "cloud.shareCodes") as? [String: String] ?? [:]
         if let code = codes[key] {
-            var c = URLComponents(url: rest("shared_lists"), resolvingAgainstBaseURL: false)!
+            var c = URLComponents(url: rest("juango_shared_lists"), resolvingAgainstBaseURL: false)!
             c.queryItems = [URLQueryItem(name: "code", value: "eq.\(code)")]
             let d = try await send(c.url!, method: "PATCH", json: body, prefer: "return=representation")
             if let rows = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]], !rows.isEmpty { return code }
         }
-        let d = try await send(rest("shared_lists"), method: "POST", json: body, prefer: "return=representation")
+        let d = try await send(rest("juango_shared_lists"), method: "POST", json: body, prefer: "return=representation")
         guard let rows = try JSONSerialization.jsonObject(with: d) as? [[String: Any]], let code = rows.first?["code"] as? String
         else { throw Failure(message: "建立分享代碼失敗") }
         var updated = codes; updated[key] = code
@@ -404,14 +404,14 @@ final class Cloud {
     }
 
     func myLists() async throws -> [SharedList] {
-        var c = URLComponents(url: rest("shared_lists"), resolvingAgainstBaseURL: false)!
+        var c = URLComponents(url: rest("juango_shared_lists"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "select", value: "code,name,word_count,updated_at,expires_at"),
                         URLQueryItem(name: "order", value: "updated_at.desc")]
         return try JSONDecoder().decode([SharedList].self, from: try await send(c.url!, method: "GET"))
     }
 
     func deleteList(_ code: String) async throws {
-        var c = URLComponents(url: rest("shared_lists"), resolvingAgainstBaseURL: false)!
+        var c = URLComponents(url: rest("juango_shared_lists"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "code", value: "eq.\(code)")]
         _ = try await send(c.url!, method: "DELETE")
         var codes = UserDefaults.standard.dictionary(forKey: "cloud.shareCodes") as? [String: String] ?? [:]

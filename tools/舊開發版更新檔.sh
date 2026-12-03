@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 把 Android 安裝檔（arm64）放到 Supabase 私人空間 dev-builds，登記在 dev_builds。
+# 把 Android 安裝檔（arm64）放到 Supabase 私人空間 dev-builds，登記在 juango_dev_builds。
 # 只給舊的 1.0.0 開發版抓更新用（它們向 dev_latest() 查新版）；0.2.0 build 11 以後的 App 改讀 release/latest.json。
 #
 # 用法（在 repo 根目錄，先跑過 tools/發版.sh）：
@@ -62,7 +62,7 @@ upload)
 
 == 第二段 SQL：
 drop policy if exists "dev build upload" on storage.objects;
-insert into public.dev_builds (build, version, notes, path)
+insert into public.juango_dev_builds (build, version, notes, path)
 values ($BUILD, '$VERSION', '$(sq "$NOTES")', '$NAME');
 SQL
   ;;

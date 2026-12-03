@@ -606,7 +606,7 @@ class Shelf extends ChangeNotifier {
     _pushTimer = Timer(const Duration(seconds: 4), () => unawaited(sync(quiet: true)));
   }
 
-  Uri _rest(String table, Map<String, String> q) => Uri.parse('${CloudConfig.url}/rest/v1/$table').replace(queryParameters: q);
+  Uri _rest(String table, Map<String, String> q) => Uri.parse('${CloudConfig.url}/rest/v1/juango_$table').replace(queryParameters: q);
   Uri _storage(String path) => Uri.parse('${CloudConfig.url}/storage/v1/object/textbook-pages/$path');
 
   /// 先拿其他裝置改過的，再上傳這裡改過的

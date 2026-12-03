@@ -23,7 +23,7 @@ begin
    where bucket_id = 'textbook-pages' and (storage.foldername(name))[1] = u::text
   on conflict do nothing;
 
-  update word_reports set user_id = null where user_id = u;  -- 回報留著，但不再連到這個帳號
+  update juango_word_reports set user_id = null where user_id = u;  -- 回報留著，但不再連到這個帳號
   delete from entitlements where user_id = u and entitlement = 'juango_pro';  -- gos_pro 是跨 App 的，不動
   for r in
     select c.conrelid::regclass::text t, a.attname col

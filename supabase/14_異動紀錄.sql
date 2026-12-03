@@ -4,7 +4,7 @@
 -- 紀錄保留 30 天（cloud_cleanup 每天清）。在 SQL Editor 執行整個檔案；重跑沒關係。
 --
 -- 不記的表：電腦玩家積分、配對佇列、每題作答、單字和段位統計（遊戲本身每秒都在改，量太大）；
--- battle_matches 只記新增和刪除（對戰進行中會一直更新狀態）。
+-- juango_battle_matches 只記新增和刪除（對戰進行中會一直更新狀態）。
 
 create table if not exists 管理.audit_log (
   id       bigserial primary key,
@@ -69,11 +69,11 @@ do $$
 declare t text;
 begin
   foreach t in array array[
-    'ai_usage', 'battle_badges', 'battle_banned_words', 'battle_blocks', 'battle_bot_removed', 'battle_friends',
-    'battle_invites', 'battle_locked_names', 'battle_players', 'battle_ratings', 'battle_rules', 'battle_snapshots',
-    'battle_unlimited', 'battle_words', 'books', 'dev_builds', 'dev_reports', 'dev_testers', 'entitlements', 'lessons',
-    'nickname_reports', 'pages', 'promo_campaigns', 'promo_claims', 'promo_codes', 'promo_hits', 'shared_lists',
-    'user_backups', 'user_subscriptions', 'word_reports']
+    'juango_ai_usage', 'juango_battle_badges', 'juango_battle_banned_words', 'juango_battle_blocks', 'juango_battle_bot_removed', 'juango_battle_friends',
+    'juango_battle_invites', 'juango_battle_locked_names', 'juango_battle_players', 'juango_battle_ratings', 'juango_battle_rules', 'juango_battle_snapshots',
+    'juango_battle_unlimited', 'juango_battle_words', 'juango_books', 'juango_dev_builds', 'juango_dev_reports', 'juango_dev_testers', 'entitlements', 'juango_lessons',
+    'juango_nickname_reports', 'juango_pages', 'promo_campaigns', 'promo_claims', 'promo_codes', 'promo_hits', 'juango_shared_lists',
+    'juango_user_backups', 'user_subscriptions', 'juango_word_reports']
   loop
     if to_regclass('public.' || t) is null then continue; end if;
     execute format('drop trigger if exists audit on public.%I', t);
@@ -81,8 +81,8 @@ begin
   end loop;
 end $$;
 
-drop trigger if exists audit on public.battle_matches;
-create trigger audit after insert or delete on public.battle_matches for each row execute function 管理.audit();
+drop trigger if exists audit on public.juango_battle_matches;
+create trigger audit after insert or delete on public.juango_battle_matches for each row execute function 管理.audit();
 
 -- 新註冊和刪除的帳號
 drop trigger if exists juango_audit on auth.users;
@@ -101,7 +101,7 @@ select a.at                       as "時間",
        a.row_key                  as "哪一列",
        array_to_string(a.changed, '、') as "改了哪些欄位"
 from 管理.audit_log a
-left join public.battle_players p on p.user_id = a.user_id
+left join public.juango_battle_players p on p.user_id = a.user_id
 order by a.at desc;
 
 -- 可疑異動：照 App 的設計不該發生的事
@@ -113,9 +113,9 @@ order by a.at desc;
 create or replace function 管理.audit_reason(a 管理.audit_log) returns text
 language sql immutable as $$
   select case
-    when a.tbl = 'public.battle_bot_flags' and a.op = 'INSERT' then '疑似對戰外掛（15_外掛偵測.sql）'
-    when a.role = 'anon' and a.tbl <> 'public.word_reports' then '沒登入卻改了資料'
-    when a.db_user in ('anon', 'authenticated') and a.tbl in ('public.entitlements', 'public.dev_testers',
+    when replace(a.tbl, 'public.juango_', 'public.') = 'public.battle_bot_flags' and a.op = 'INSERT' then '疑似對戰外掛（15_外掛偵測.sql）'
+    when a.role = 'anon' and replace(a.tbl, 'public.juango_', 'public.') <> 'public.word_reports' then '沒登入卻改了資料'
+    when a.db_user in ('anon', 'authenticated') and replace(a.tbl, 'public.juango_', 'public.') in ('public.entitlements', 'public.dev_testers',
          'public.user_subscriptions', 'public.promo_codes', 'public.promo_campaigns', 'public.promo_claims',
          'public.battle_unlimited', 'public.battle_rules', 'public.battle_words', 'public.battle_banned_words',
          'public.dev_builds', 'public.battle_ratings', 'public.battle_players')
@@ -132,12 +132,12 @@ with burst as (
 select a.at as "時間", 管理.audit_reason(a) as "原因", a.tbl as "資料表",
        case a.op when 'INSERT' then '新增' when 'UPDATE' then '修改' else '刪除' end as "動作",
        upper(p.pid) as "使用者 ID", p.name as "暱稱", a.role as "身分", a.ip as "IP", a.row_key as "哪一列"
-from 管理.audit_log a left join public.battle_players p on p.user_id = a.user_id
+from 管理.audit_log a left join public.juango_battle_players p on p.user_id = a.user_id
 where 管理.audit_reason(a) is not null
 union all
 select s.slot, '10 分鐘內改了 ' || s.n || ' 次', null, null, upper(p.pid), p.name, null,
        case when p.user_id is null then s.who end, null
-from burst s left join public.battle_players p on p.user_id::text = s.who
+from burst s left join public.juango_battle_players p on p.user_id::text = s.who
 order by 1 desc;
 
 revoke all on all tables in schema 管理 from public, anon, authenticated;
@@ -175,14 +175,14 @@ begin
              'at', to_char(a.at at time zone 'Asia/Taipei', 'MM-DD HH24:MI:SS'),
              'tbl', a.tbl, 'op', a.op, 'id', upper(p.pid), 'name', p.name, 'role', a.role, 'ip', a.ip,
              'row', a.row_key, 'changed', array_to_string(a.changed, '、'), 'reason', 管理.audit_reason(a)) x
-    from 管理.audit_log a left join battle_players p on p.user_id = a.user_id
+    from 管理.audit_log a left join juango_battle_players p on p.user_id = a.user_id
     where a.id > s.last_id and a.id <= top and 管理.audit_reason(a) is not null
     order by a.id limit 100) y;
   select coalesce(jsonb_agg(jsonb_build_object('id', upper(p.pid), 'name', p.name, 'ip', case when p.user_id is null then b.who end, 'n', b.n)), '[]')
     into bursts
   from (select coalesce(user_id::text, ip) who, count(*) n from 管理.audit_log
         where id > s.last_id and id <= top and coalesce(user_id::text, ip) <> '' group by 1 having count(*) > 200) b
-  left join battle_players p on p.user_id::text = b.who;
+  left join juango_battle_players p on p.user_id::text = b.who;
   return jsonb_build_object('rows', rows, 'bursts', bursts);
 end $$;
 revoke all on function public.audit_alert_take() from public, anon, authenticated;

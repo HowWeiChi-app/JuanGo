@@ -4,7 +4,7 @@ do $$
 declare r record;
 begin
   update public.beta_applicants set app = 'lingo' where app = 'bango';
-  update public.dev_reports     set app = 'lingo' where app = 'bango';
+  update public.juango_dev_reports     set app = 'lingo' where app = 'bango';
   update public.contact_messages set app = 'lingo' where app = 'bango';
   if to_regclass('public.promo_claims') is not null then update public.promo_claims set app = 'lingo' where app = 'bango'; end if;
   if to_regclass('public.promo_codes') is not null then update public.promo_codes set app = 'lingo' where app = 'bango'; end if;

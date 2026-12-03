@@ -6,7 +6,7 @@
 --
 -- 提醒信由 Edge Function quota-warn 寄：開始超過當下、剩 7 天、剩 1 天。
 
-create table if not exists public.quota_over (
+create table if not exists public.juango_quota_over (
   user_id    uuid primary key references auth.users on delete cascade,
   over_since timestamptz not null,
   words      int not null,
@@ -15,8 +15,8 @@ create table if not exists public.quota_over (
   updated_at timestamptz not null default now()
 );
 -- 沒有任何 policy：只能透過下面的函式讀寫
-alter table public.quota_over enable row level security;
-revoke all on public.quota_over from anon, authenticated;
+alter table public.juango_quota_over enable row level security;
+revoke all on public.juango_quota_over from anon, authenticated;
 
 -- 這個帳號最後一次 Pro 到期的時間；沒訂過（或只有退款的）是 null
 create or replace function public.quota_pro_ended(p_user uuid) returns timestamptz
@@ -49,12 +49,12 @@ begin
   if me is null then raise exception '請先登入'; end if;
   if p_used is null then raise exception '缺少單字數'; end if;
   if has_pro(me) or has_pro(me, 'gos_pro') then
-    delete from quota_over where user_id = me;
+    delete from juango_quota_over where user_id = me;
     return jsonb_build_object('over_since', null);
   end if;
   if p_used <= 1000 then
     -- 回到上限內：不再寄信，但開始時間留著，刪掉再匯入不會重新算 30 天
-    update quota_over set words = greatest(p_used, 0), updated_at = now()
+    update juango_quota_over set words = greatest(p_used, 0), updated_at = now()
      where user_id = me returning over_since into v_since;
   else
     v_ended := quota_pro_ended(me);
@@ -62,7 +62,7 @@ begin
     if v_ended is null then return jsonb_build_object('over_since', null); end if;
     -- 不早於這次到期的時間：別台手機留著上一次的舊日期也不會讓寬限期消失
     v_since := greatest(least(coalesce(p_since, now()), now()), now() - interval '30 days', v_ended);
-    insert into quota_over as q (user_id, over_since, words)
+    insert into juango_quota_over as q (user_id, over_since, words)
     values (me, v_since, least(p_used, 1000000))
     on conflict (user_id) do update
       set over_since = greatest(least(q.over_since, excluded.over_since), v_ended),
@@ -80,12 +80,12 @@ returns table (user_id uuid, email text, words int, over_since timestamptz, stag
 language plpgsql security definer set search_path = public as $$
 #variable_conflict use_column
 begin
-  delete from quota_over q where has_pro(q.user_id) or has_pro(q.user_id, 'gos_pro');
+  delete from juango_quota_over q where has_pro(q.user_id) or has_pro(q.user_id, 'gos_pro');
   return query
     with picked as (
       -- 條件都寫在鎖住的這一層，兩個同時執行也不會取到同一封
       select q.user_id, u.email::text as email, s.stage
-        from quota_over q
+        from juango_quota_over q
         join auth.users u on u.id = q.user_id
        cross join lateral (
          select case when now() >= q.over_since + interval '29 days' then 3
@@ -100,7 +100,7 @@ begin
        limit p_limit
          for update of q skip locked
     )
-    update quota_over q set claimed_at = now()
+    update juango_quota_over q set claimed_at = now()
       from picked p
      where q.user_id = p.user_id
     returning q.user_id, p.email, q.words, q.over_since, p.stage;
@@ -111,7 +111,7 @@ grant execute on function public.quota_mail_take(int) to service_role;
 -- 寄出成功後記下來
 create or replace function public.quota_mail_done(p_user uuid, p_stage int) returns void
 language sql security definer set search_path = public as $$
-  update quota_over set mailed = greatest(mailed, p_stage), claimed_at = null where user_id = p_user
+  update juango_quota_over set mailed = greatest(mailed, p_stage), claimed_at = null where user_id = p_user
 $$;
 revoke all on function public.quota_mail_done(uuid, int) from public, anon, authenticated;
 grant execute on function public.quota_mail_done(uuid, int) to service_role;

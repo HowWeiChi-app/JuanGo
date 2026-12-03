@@ -30,7 +30,7 @@ Uri _link({int expiresIn = 3600, String user = 'user-1'}) => Uri.parse(
 http.Response _json(Object body) =>
     http.Response.bytes(utf8.encode(jsonEncode(body)), 200);
 
-/// 假的 user_backups：只有一個帳號的一列，PATCH 照 updated_at 比對
+/// 假的 juango_user_backups：只有一個帳號的一列，PATCH 照 updated_at 比對
 class _Server {
   Map<String, dynamic>? row;
   var offline = false;
@@ -47,7 +47,7 @@ class _Server {
   ];
 
   Future<http.Response> handle(http.Request r) async {
-    if (r.url.path != '/rest/v1/user_backups') return _json({});
+    if (r.url.path != '/rest/v1/juango_user_backups') return _json({});
     if (offline) throw http.ClientException('offline');
     if (r.method == 'GET') {
       final now = row == null
@@ -252,7 +252,7 @@ void main() {
     Map<String, dynamic>? uploaded;
     final c = cloud((r) async {
       if (r.method == 'GET') return _rows(_iosBackup());
-      expect(r.url.path, '/rest/v1/user_backups');
+      expect(r.url.path, '/rest/v1/juango_user_backups');
       expect(r.headers['Prefer'], contains('merge-duplicates'));
       uploaded = jsonDecode(r.body) as Map<String, dynamic>;
       return http.Response('', 201);
@@ -425,10 +425,10 @@ void main() {
     expect(await c.share(file, 'custom:1'), 'K7Q3P9XM');
     expect(await c.share(file, 'custom:1'), 'K7Q3P9XM');
     sent.removeWhere((l) => l.contains('rpc/my_account'));
-    expect(sent.first, startsWith('POST /rest/v1/shared_lists'));
+    expect(sent.first, startsWith('POST /rest/v1/juango_shared_lists'));
     expect(
       sent.last,
-      startsWith('PATCH /rest/v1/shared_lists?code=eq.K7Q3P9XM'),
+      startsWith('PATCH /rest/v1/juango_shared_lists?code=eq.K7Q3P9XM'),
     );
     expect(Cloud.pretty('k7q3p9xm'), 'K7Q3-P9XM');
   });

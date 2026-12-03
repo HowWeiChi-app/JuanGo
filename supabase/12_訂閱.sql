@@ -76,24 +76,24 @@ revoke all on function public.juango_pro_expires_at(uuid), public.gos_pro_expire
 grant execute on function public.my_subscription() to authenticated;
 
 -- 雲端 AI（functions/ai）：Pro 每月（台灣時間）最多 p_limit 次。回 'ok'、'not_pro'、'quota'
-create table if not exists public.ai_usage (
+create table if not exists public.juango_ai_usage (
   user_id uuid not null references auth.users on delete cascade,
   month   text not null,
   calls   int not null default 0,
   primary key (user_id, month)
 );
-alter table public.ai_usage enable row level security;
-drop policy if exists "read own ai usage" on public.ai_usage;
-create policy "read own ai usage" on public.ai_usage for select using (auth.uid() = user_id);
-grant select on public.ai_usage to authenticated;
+alter table public.juango_ai_usage enable row level security;
+drop policy if exists "read own ai usage" on public.juango_ai_usage;
+create policy "read own ai usage" on public.juango_ai_usage for select using (auth.uid() = user_id);
+grant select on public.juango_ai_usage to authenticated;
 
 create or replace function public.ai_take(p_user uuid, p_limit int) returns text
 language plpgsql security definer set search_path = public as $$
 declare v_calls int;
 begin
   if not has_pro(p_user) then return 'not_pro'; end if;
-  insert into ai_usage (user_id, month, calls) values (p_user, to_char(now() at time zone 'Asia/Taipei', 'YYYY-MM'), 1)
-  on conflict (user_id, month) do update set calls = ai_usage.calls + 1 where ai_usage.calls < p_limit
+  insert into juango_ai_usage (user_id, month, calls) values (p_user, to_char(now() at time zone 'Asia/Taipei', 'YYYY-MM'), 1)
+  on conflict (user_id, month) do update set calls = juango_ai_usage.calls + 1 where juango_ai_usage.calls < p_limit
   returning calls into v_calls;
   return case when v_calls is null then 'quota' else 'ok' end;
 end $$;

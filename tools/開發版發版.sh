@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 發一版開發版（含對戰）給內測的人。安裝檔放在 Supabase 的私人空間 dev-builds，外人拿不到：
-# 內測名單（dev_testers）裡的帳號打開 App 會跳提醒下載；新同學用一次性連結
+# 內測名單（juango_dev_testers）裡的帳號打開 App 會跳提醒下載；新同學用一次性連結
 #   select public.dev_link_new('同學名字');
 # 拿到 https://howweichi-app.github.io/JuanGo-dev/?t=… ，按一次下載就失效。
 #
@@ -52,7 +52,7 @@ upload)
 
 == 第二段 SQL：
 drop policy if exists "dev build upload" on storage.objects;
-insert into public.dev_builds (build, version, notes, path)
+insert into public.juango_dev_builds (build, version, notes, path)
 values ($BUILD, '$VERSION', '$(sq "$NOTES")', '$NAME');
 SQL
   ;;

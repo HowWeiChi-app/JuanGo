@@ -151,7 +151,7 @@ struct DevReportView: View {
         ]
         do {
             let body = try JSONSerialization.data(withJSONObject: row)
-            _ = try await Cloud.shared.sendRaw(CloudConfig.url.appendingPathComponent("rest/v1/dev_reports"), method: "POST",
+            _ = try await Cloud.shared.sendRaw(CloudConfig.url.appendingPathComponent("rest/v1/juango_dev_reports"), method: "POST",
                                                body: body, prefer: "return=minimal")
             sent = true
             message = ""

@@ -6,7 +6,7 @@
 -- The apps only call the battle_* functions granted at the end of this file. Every table has row-level security
 -- and no policy, so answers, ratings and scores can't be read or changed directly.
 
-create table if not exists public.battle_players (
+create table if not exists public.juango_battle_players (
   user_id    uuid primary key references auth.users on delete cascade,
   name       text not null,
   rating     int  not null,
@@ -17,16 +17,16 @@ create table if not exists public.battle_players (
   created_at timestamptz not null default now()
 );
 
-create table if not exists public.battle_words (
+create table if not exists public.juango_battle_words (
   term     text primary key,
   lv       smallint not null check (lv between 1 and 6),
   pos      text not null default '',
   zh       text not null,
   meanings text[] not null
 );
-create index if not exists battle_words_lv on public.battle_words (lv);
+create index if not exists battle_words_lv on public.juango_battle_words (lv);
 
-create table if not exists public.battle_matches (
+create table if not exists public.juango_battle_matches (
   id          uuid primary key default gen_random_uuid(),
   code        text unique,                 -- friend matches only
   rated       boolean not null,
@@ -45,11 +45,11 @@ create table if not exists public.battle_matches (
   created_at  timestamptz not null default now(),
   finished_at timestamptz
 );
-create index if not exists battle_matches_p1 on public.battle_matches (p1, status);
-create index if not exists battle_matches_p2 on public.battle_matches (p2, status);
+create index if not exists battle_matches_p1 on public.juango_battle_matches (p1, status);
+create index if not exists battle_matches_p2 on public.juango_battle_matches (p2, status);
 
-create table if not exists public.battle_rounds (
-  match_id  uuid not null references public.battle_matches on delete cascade,
+create table if not exists public.juango_battle_rounds (
+  match_id  uuid not null references public.juango_battle_matches on delete cascade,
   n         smallint not null check (n between 1 and 5),
   term      text not null,
   zh        text not null,
@@ -67,24 +67,24 @@ create table if not exists public.battle_rounds (
 
 -- Computer opponents: a match with no p2 is played against the rating and name stored here,
 -- and each round holds the answer the computer will give and when.
-alter table public.battle_matches add column if not exists bot_name text;
-alter table public.battle_matches add column if not exists bot_rating int;
-alter table public.battle_rounds add column if not exists bot_pick smallint;
-alter table public.battle_rounds add column if not exists bot_ms int;
+alter table public.juango_battle_matches add column if not exists bot_name text;
+alter table public.juango_battle_matches add column if not exists bot_rating int;
+alter table public.juango_battle_rounds add column if not exists bot_pick smallint;
+alter table public.juango_battle_rounds add column if not exists bot_ms int;
 
-create table if not exists public.battle_queue (
+create table if not exists public.juango_battle_queue (
   user_id   uuid primary key references auth.users on delete cascade,
   rating    int not null,
   joined_at timestamptz not null default now(),
   last_seen timestamptz not null default now(),
-  match_id  uuid references public.battle_matches on delete cascade
+  match_id  uuid references public.juango_battle_matches on delete cascade
 );
 
-alter table public.battle_players enable row level security;
-alter table public.battle_words   enable row level security;
-alter table public.battle_matches enable row level security;
-alter table public.battle_rounds  enable row level security;
-alter table public.battle_queue   enable row level security;
+alter table public.juango_battle_players enable row level security;
+alter table public.juango_battle_words   enable row level security;
+alter table public.juango_battle_matches enable row level security;
+alter table public.juango_battle_rounds  enable row level security;
+alter table public.juango_battle_queue   enable row level security;
 
 -- ------------------------------------------------------------------ rules
 
@@ -132,41 +132,41 @@ language sql volatile set search_path = public as $$
     '小米','阿誠','奶茶','湯圓','小葵','阿宏','小晴','麻糬','阿瑋','小宇','睡不飽','想放假','背單字中','學測加油',
     '英文好難','今天也要讀書','高三生存中','單字狂','早八戰士','考前衝刺','三分鐘熱度','珍奶續命','不想早起','讀書好累'
   ]) as n
-  where not exists (select 1 from battle_players p where lower(p.name) = lower(n))
+  where not exists (select 1 from juango_battle_players p where lower(p.name) = lower(n))
   order by random() limit 1
 $$;
 
 -- Creates the caller's player on first use. p_level is the 18-question level test's result, or null when the
 -- app hasn't had the test done yet. The first time a level comes in it is recorded, and the rating is raised to
 -- that level's start if it was lower (players from before the test was required started from 第 3 級).
-alter table public.battle_players add column if not exists placed_level smallint;
+alter table public.juango_battle_players add column if not exists placed_level smallint;
 
 
 
-create or replace function public.battle_player(p_level int) returns public.battle_players
+create or replace function public.battle_player(p_level int) returns public.juango_battle_players
 language plpgsql security definer set search_path = public as $$
 declare
   me uuid := auth.uid();
   -- greatest() skips nulls, so an untested player (null) has to be kept null by hand
   lv int := case when p_level is null then null else least(6, greatest(1, p_level)) end;
-  p  public.battle_players;
+  p  public.juango_battle_players;
 begin
   if me is null then raise exception '請先登入'; end if;
-  insert into battle_players (user_id, name, rating, placed_level)
+  insert into juango_battle_players (user_id, name, rating, placed_level)
   values (me, battle_new_name(), battle_start_rating(lv), lv)
   on conflict (user_id) do nothing;
   if lv is not null then
-    update battle_players set placed_level = lv, rating = greatest(rating, battle_start_rating(lv))
+    update juango_battle_players set placed_level = lv, rating = greatest(rating, battle_start_rating(lv))
     where user_id = me and placed_level is null;
   end if;
-  select * into p from battle_players where user_id = me;
+  select * into p from juango_battle_players where user_id = me;
   return p;
 end $$;
 
 -- Matching, rooms and joining need the level test done.
-create or replace function public.battle_ready(p_level int) returns public.battle_players
+create or replace function public.battle_ready(p_level int) returns public.juango_battle_players
 language plpgsql security definer set search_path = public as $$
-declare p public.battle_players := battle_player(p_level);
+declare p public.juango_battle_players := battle_player(p_level);
 begin
   if p.placed_level is null then raise exception '請先完成 18 題程度測驗'; end if;
   return p;
@@ -192,7 +192,7 @@ end $$;
 
 create or replace function public.battle_cancel_find() returns void
 language sql security definer set search_path = public as $$
-  delete from public.battle_queue where user_id = auth.uid() and match_id is null
+  delete from public.juango_battle_queue where user_id = auth.uid() and match_id is null
 $$;
 
 -- Friend match: makes a room with a 6-character code. Friend matches never change ratings.
@@ -217,7 +217,7 @@ declare
   me uuid := auth.uid();
   t  timestamptz := clock_timestamp();
 begin
-  update battle_matches set
+  update juango_battle_matches set
     p1_seen = case when p1 = me then t else p1_seen end,
     p2_seen = case when p2 = me then t else p2_seen end
   where id = p_match and status <> 'finished' and me in (p1, p2);
@@ -239,8 +239,8 @@ end $$;
 
 -- ------------------------------------------------------------------ access
 
-revoke all on public.battle_players, public.battle_words, public.battle_matches, public.battle_rounds,
-  public.battle_queue from public, anon, authenticated;
+revoke all on public.juango_battle_players, public.juango_battle_words, public.juango_battle_matches, public.juango_battle_rounds,
+  public.juango_battle_queue from public, anon, authenticated;
 
 do $$
 declare f text;

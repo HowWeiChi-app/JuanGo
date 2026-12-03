@@ -29,14 +29,14 @@ declare r record;
 begin
   for r in select c.relname t, regexp_replace(coalesce(obj_description(c.oid), ''), '^\[[^]]*\] ?', '') d,
                   case c.relname
-                    when 'battle_bot_flags' then '疑似外掛的對戰紀錄（見 管理.外掛偵測）'
+                    when 'juango_battle_bot_flags' then '疑似外掛的對戰紀錄（見 管理.外掛偵測）'
                     when 'beta_applicants' then '測試版下載申請者'
                     when 'beta_tokens' then '測試版一次性下載連結（只存雜湊）'
                     when 'beta_hits' then '測試版下載頁的 IP 次數上限'
                     when 'beta_downloads' then '舊的測試版下載紀錄'
                     when 'beta_signups' then '舊的測試版申請'
                     when 'contact_messages' then '官網聯絡表單的訊息（保留一年）'
-                    when 'quota_over' then '免費版超過 1000 字的寬限期和提醒信進度'
+                    when 'juango_quota_over' then '免費版超過 1000 字的寬限期和提醒信進度'
                     when 'storage_trash' then '等著從 Storage 刪掉的檔案'
                   end fallback
              from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') loop
