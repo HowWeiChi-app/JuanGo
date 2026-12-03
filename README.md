@@ -4,7 +4,7 @@
 
 ## 功能
 
-iPhone 最新版本是 [1.0.0 測試版](https://testflight.apple.com/join/Wwah5fEA） （TestFlight），Android 版還在審核。這一版加入單字對戰、好友、課文書架和雲端 AI
+iPhone 最新版本是 [1.0.0 測試版](https://testflight.apple.com/join/Wwah5fEA)（TestFlight），Android 版還在審核。這一版加入單字對戰、好友、課文書架和雲端 AI
 
 - **主頁**：每日目標進度環、待複習數、連續天數，一鍵開始今日學習；「我的清單」每列顯示幾個字待複習，還有自動產生的「最近答錯」列表
 - **例句**：內建字庫多數都附有離線的例句和中文翻譯，不喜歡的例句可以「換一句」
