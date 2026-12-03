@@ -679,6 +679,15 @@ private struct TBWordSheet: View {
     private var shelf: Shelf { .shared }
 
     var body: some View {
+        NavigationStack {
+            page
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+                .containerBackground(.clear, for: .navigation)
+        }
+    }
+
+    @ViewBuilder private var page: some View {
         let page = shelf.page(pageID)
         let shown = page?.shown(pos) ?? ""
         let entry = Dictionary_.lookup(shown)
@@ -690,8 +699,6 @@ private struct TBWordSheet: View {
                     Text(entry?.w ?? shown).font(.app(size: 34, .semibold)).lineLimit(1).minimumScaleFactor(0.5)
                     SpeakButton(text: entry?.w ?? shown)
                     Spacer()
-                    Button { dismiss() } label: { GlassCircleIcon(systemName: "xmark") }
-                        .buttonStyle(.glass).buttonBorderShape(.circle)
                 }
                 HStack(spacing: 8) {
                     if let ipa = entry?.ipa, !ipa.isEmpty { Text("/\(ipa)/").foregroundStyle(.secondary) }

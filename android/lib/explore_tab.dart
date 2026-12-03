@@ -42,7 +42,14 @@ class _ExploreTabState extends State<ExploreTab> {
     super.didChangeDependencies();
     // 左右各露出一點旁邊的卡片：邊距 28、卡片間隔 12
     final w = MediaQuery.sizeOf(context).width;
-    _pages ??= PageController(viewportFraction: (w - 44) / w);
+    final fraction = (w - 44) / w;
+    final old = _pages;
+    if (old?.viewportFraction == fraction) return;
+    // 寬度變了（轉向、折疊）：換一個控制器，停在同一張卡片
+    _pages = PageController(viewportFraction: fraction, initialPage: _index);
+    if (old != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
   }
 
   @override
@@ -288,6 +295,7 @@ class _ExploreTabState extends State<ExploreTab> {
                       ),
                     )
                   : PageView.builder(
+                      key: ValueKey(_pages!.viewportFraction),
                       controller: _pages,
                       itemCount: _feed.length,
                       onPageChanged: (i) {
@@ -622,7 +630,8 @@ class _CloudExampleState extends State<_CloudExample> {
     });
     try {
       final r = await CloudAI.example(widget.entry);
-      if (mounted) setState(() => r == null ? _error = 'AI 這次沒寫出合適的句子，再試一次' : _ex = r);
+      if (mounted)
+        setState(() => r == null ? _error = 'AI 這次沒寫出合適的句子，再試一次' : _ex = r);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     }

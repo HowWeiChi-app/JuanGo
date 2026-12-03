@@ -27,6 +27,39 @@ class BottomInset extends InheritedWidget {
   bool updateShouldNotify(BottomInset old) => old.value != value;
 }
 
+/// 平板、折疊機展開和橫向時，內容最寬 640，置中並用底色補滿兩側（也避開橫向的鏡頭缺口）
+class Readable extends StatelessWidget {
+  const Readable({super.key, required this.child});
+  static const maxWidth = 640.0;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) {
+      final media = MediaQuery.of(context);
+      final center = max(0.0, (c.maxWidth - maxWidth) / 2);
+      final left = max(center, media.padding.left);
+      final right = max(center, media.padding.right);
+      return ColoredBox(
+        color: Palette.of(context).bg,
+        child: Padding(
+          padding: EdgeInsets.only(left: left, right: right),
+          child: ClipRect(
+            child: MediaQuery(
+              data: media.copyWith(
+                size: Size(c.maxWidth - left - right, media.size.height),
+                padding: media.padding.copyWith(left: 0, right: 0),
+                viewPadding: media.viewPadding.copyWith(left: 0, right: 0),
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
 // MARK: 按鈕
 
 /// 按下會變淡的可點元件；onTap 為 null 時顯示成停用
@@ -554,7 +587,7 @@ class BarText extends StatelessWidget {
 Route<T> slideRoute<T>(Widget page) => PageRouteBuilder<T>(
   transitionDuration: const Duration(milliseconds: 320),
   reverseTransitionDuration: const Duration(milliseconds: 260),
-  pageBuilder: (_, _, _) => page,
+  pageBuilder: (_, _, _) => Readable(child: page),
   transitionsBuilder: (_, a, b, child) => SlideTransition(
     position: Tween(
       begin: const Offset(1, 0),
@@ -579,8 +612,10 @@ Future<T?> presentFull<T>(BuildContext c, Widget page) =>
       PageRouteBuilder<T>(
         transitionDuration: const Duration(milliseconds: 380),
         reverseTransitionDuration: const Duration(milliseconds: 280),
-        pageBuilder: (ctx, _, _) =>
-            Material(color: Palette.of(ctx).bg, child: page),
+        pageBuilder: (ctx, _, _) => Material(
+          color: Palette.of(ctx).bg,
+          child: Readable(child: page),
+        ),
         transitionsBuilder: (_, a, _, child) => SlideTransition(
           position: Tween(
             begin: const Offset(0, 1),
@@ -1353,6 +1388,9 @@ Future<void> chooseAction(
   return showModalBottomSheet(
     context: c,
     useRootNavigator: true,
+    // 矮螢幕上選項多時要能超過預設高度、可以捲
+    isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.transparent,
     builder: (ctx) => SafeArea(
       child: Container(
@@ -1362,39 +1400,41 @@ Future<void> chooseAction(
           color: menuSurface(p),
           borderRadius: BorderRadius.circular(Radii.section),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: ts(F.headline, w: w6, c: p.ink),
-            ),
-            if (message != null) ...[
-              const SizedBox(height: 6),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               Text(
-                message,
+                title,
                 textAlign: TextAlign.center,
-                style: ts(F.foot + 1, c: p.sec),
+                style: ts(F.headline, w: w6, c: p.ink),
               ),
+              if (message != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: ts(F.foot + 1, c: p.sec),
+                ),
+              ],
+              const SizedBox(height: 16),
+              for (final a in actions) ...[
+                PillButton(
+                  label: a.label,
+                  fg: a.destructive
+                      ? p.destructive
+                      : (a.bold ? p.onAccent : p.accent),
+                  fill: a.bold ? p.accent : null,
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    a.onTap?.call();
+                  },
+                ),
+                const SizedBox(height: 8),
+              ],
+              PillButton(label: '取消', onTap: () => Navigator.of(ctx).pop()),
             ],
-            const SizedBox(height: 16),
-            for (final a in actions) ...[
-              PillButton(
-                label: a.label,
-                fg: a.destructive
-                    ? p.destructive
-                    : (a.bold ? p.onAccent : p.accent),
-                fill: a.bold ? p.accent : null,
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  a.onTap?.call();
-                },
-              ),
-              const SizedBox(height: 8),
-            ],
-            PillButton(label: '取消', onTap: () => Navigator.of(ctx).pop()),
-          ],
+          ),
         ),
       ),
     ),

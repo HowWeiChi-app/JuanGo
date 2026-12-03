@@ -71,6 +71,7 @@ struct StudyTab: View {
                     ForEach(ExamStore.all) { e in
                         actionRow(e.title, "\(e.questionCount) 題・詞彙 綜合 文意 篇章 閱讀", icon: {
                             Text(String(e.year)).font(.app(.subheadline, .bold)).monospacedDigit().foregroundStyle(Color.hsnuNavy)
+                                .lineLimit(1).fixedSize()
                         }) { exam = e }
                     }
                 } header: {
@@ -94,7 +95,7 @@ struct StudyTab: View {
             }.listRowBackground(Color.cardFill) }
             .listStyle(.insetGrouped)
             .navigationTitle("主頁")
-            .themedBackground()
+            .themedBackground(title: "主頁")
             .fullScreenCover(item: $flow) { StudyFlow(request: $0) }
             .fullScreenCover(item: $exam) { ExamView(exam: $0) }
             .fullScreenCover(isPresented: $showBattle) { BattleView() }
@@ -247,8 +248,8 @@ struct StudyTab: View {
     private func statLine(_ icon: String, _ label: String, _ value: String) -> some View {
         HStack(spacing: 8) {
             LIcon(icon).font(.app(.subheadline, .semibold)).foregroundStyle(.tint).frame(width: 20)
-            Text(label).font(.app(.subheadline)).foregroundStyle(.secondary)
-            Text(value).font(.app(.subheadline, .semibold)).foregroundStyle(.primary)
+            Text(label).font(.app(.subheadline)).foregroundStyle(Color.secondary)
+            Text(value).font(.app(.subheadline, .semibold)).foregroundStyle(Color.primary)
         }
     }
 
@@ -289,10 +290,10 @@ struct StudyTab: View {
     private func actionRow<I: View>(_ title: String, _ sub: String, @ViewBuilder icon: () -> I, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                icon().frame(width: 28)
+                icon().frame(minWidth: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(.primary)
-                    Text(sub).font(.app(.caption)).foregroundStyle(.secondary)
+                    Text(title).foregroundStyle(Color.primary)
+                    Text(sub).font(.app(.caption)).foregroundStyle(Color.secondary)
                 }
                 Spacer()
                 LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
@@ -305,13 +306,13 @@ struct StudyTab: View {
             HStack(spacing: 14) {
                 LIcon(icon).foregroundStyle(.tint).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).foregroundStyle(.primary).lineLimit(1)
+                    Text(name).foregroundStyle(Color.primary).lineLimit(1)
                     // which list needs practising today, without opening it
                     let due = words.count(where: \.isDue)
-                    if due > 0 { Text("\(due) 個待複習").font(.app(.caption)).foregroundStyle(.secondary) }
+                    if due > 0 { Text("\(due) 個待複習").font(.app(.caption)).foregroundStyle(Color.secondary) }
                 }
                 Spacer()
-                Text("\(words.count) 個").foregroundStyle(.secondary)
+                Text("\(words.count) 個").foregroundStyle(Color.secondary)
                 LIcon("play.circle.fill").font(.app(.title3)).foregroundStyle(words.isEmpty ? Color.secondary.opacity(0.4) : Color.themeAccent)
             }
         }
@@ -335,8 +336,8 @@ struct StudyTab: View {
                     Text(String(d.rawValue.prefix(1))).font(.app(.headline))
                         .foregroundStyle(.tint).frame(width: 28)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(d.rawValue).foregroundStyle(.primary)
-                        Text("\(entries.count) 個單字・\(d.subtitle)").font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(d.rawValue).foregroundStyle(Color.primary)
+                        Text("\(entries.count) 個單字・\(d.subtitle)").font(.app(.caption)).foregroundStyle(Color.secondary).lineLimit(1)
                     }
                     Spacer()
                     LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)

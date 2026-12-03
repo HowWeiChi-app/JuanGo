@@ -88,7 +88,7 @@ struct ImportTab: View {
             }
             .overlay { if busy { ProgressView("正在辨識文字…").padding(24).background(.regularMaterial, in: .rect(cornerRadius: Radius.lg)) } }
             .navigationTitle("新增")
-            .themedBackground()
+            .themedBackground(title: "新增")
             .navigationDestination(isPresented: $showShelf) { BookshelfView() }
             #if DEBUG
             .task {   // device testing: JUANGO_TEXTBOOK=1 opens the shelf, JUANGO_TEXTBOOK_DEMO=1 adds a sample lesson

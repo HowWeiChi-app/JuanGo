@@ -227,41 +227,51 @@ class StreakView extends StatelessWidget {
     return ColoredBox(
       color: p.bg,
       child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            children: [
-              Align(
-                alignment: Alignment.centerRight,
-                child: Tap(
-                  label: '分享',
-                  onTap: () => SharePlus.instance.share(
-                    ShareParams(text: '我在 JuanGo 已經連續學習 $streak 天了！'),
-                  ),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: p.fill,
-                    ),
-                    child: Icon(
-                      Icons.ios_share_rounded,
-                      size: 21,
-                      color: p.ink,
-                    ),
+        // 橫向手機放不下整頁時可以捲
+        child: LayoutBuilder(
+          builder: (context, c) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: c.maxHeight),
+              child: IntrinsicHeight(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Tap(
+                          label: '分享',
+                          onTap: () => SharePlus.instance.share(
+                            ShareParams(text: '我在 JuanGo 已經連續學習 $streak 天了！'),
+                          ),
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: p.fill,
+                            ),
+                            child: Icon(
+                              Icons.ios_share_rounded,
+                              size: 21,
+                              color: p.ink,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      _calendarPage(p, streak),
+                      const SizedBox(height: 24),
+                      _weekStrip(p),
+                      const SizedBox(height: 24),
+                      _nextMedal(p, streak),
+                      const Spacer(),
+                      PrimaryButton(label: '繼續', onTap: onContinue),
+                    ],
                   ),
                 ),
               ),
-              const Spacer(),
-              _calendarPage(p, streak),
-              const SizedBox(height: 24),
-              _weekStrip(p),
-              const SizedBox(height: 24),
-              _nextMedal(p, streak),
-              const Spacer(),
-              PrimaryButton(label: '繼續', onTap: onContinue),
-            ],
+            ),
           ),
         ),
       ),

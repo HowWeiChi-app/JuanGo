@@ -57,7 +57,7 @@ struct RootView: View {
             if settings.onboarded && !Self.forceOnboarding {
                 MainTabs().transition(.opacity)
             } else {
-                WelcomeGate().transition(.opacity)
+                WelcomeGate().readableColumn().hingeCentered().transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.4), value: settings.onboarded)
@@ -216,15 +216,72 @@ struct MainTabs: View {
     }
 }
 
+/// The widest a column of content gets: iPhone Duo's inner screen is wider than this.
+private let readableWidth: CGFloat = 640
+
 /// Screen background with the theme tint; used by each tab's NavigationStack.
+/// On a wide window lists and scroll views keep their content in a centred column; the background still fills it.
 struct ThemedBackground: ViewModifier {
+    var insetsScrollContent = true
+    /// the page's large title, to line it up with the column
+    var title: String?
     @Environment(AppSettings.self) private var settings
+    @State private var width: CGFloat = 0
+    /// nil leaves the system's own margins (every ordinary iPhone width)
+    private var margin: CGFloat? {
+        insetsScrollContent && width > readableWidth + 40 ? (width - readableWidth) / 2 : nil
+    }
     func body(content: Content) -> some View {
         content.scrollContentBackground(.hidden)
+            .contentMargins(.horizontal, margin, for: .scrollContent)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .background(settings.theme.background.ignoresSafeArea())
+            // the system's large title stays at the window's edge; in a centred column it moves in with the content
+            .toolbar {
+                if let title, let margin {
+                    ToolbarItem(placement: .largeTitle) {
+                        Text(title).font(.app(.largeTitle, .bold))
+                            .accessibilityAddTraits(.isHeader)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.leading, max(0, margin - 20))
+                    }
+                }
+            }
     }
 }
-extension View { func themedBackground() -> some View { modifier(ThemedBackground()) } }
+/// On the iPhone Duo the status column and tab bar take the right side only. Open, the same room is left
+/// on the left so a page is centred on the screen's middle (the hinge); and with no top inset there, the
+/// page is held off the top edge. For screens that aren't one scroll view: a List or ScrollView that runs
+/// under the side bar already centres its own margins. Nothing changes where the side insets are even (every other iPhone).
+struct HingeCentered: ViewModifier {
+    private nonisolated struct Edges: Equatable { var lean: CGFloat = 0, top: CGFloat = 0 }
+    @State private var edges = Edges()
+    func body(content: Content) -> some View {
+        content
+            .safeAreaPadding(.leading, edges.lean)
+            .safeAreaPadding(.top, edges.top)
+            .onGeometryChange(for: Edges.self) { g in
+                let i = g.safeAreaInsets, side = i.trailing - i.leading
+                guard side > 40 else { return Edges() }
+                // the outer screen is too narrow to give the room up twice
+                return Edges(lean: g.size.width > 600 ? side : 0, top: max(0, 20 - i.top))
+            } action: { edges = $0 }
+    }
+}
+
+extension View {
+    func hingeCentered() -> some View { modifier(HingeCentered()) }
+
+    func themedBackground(insetsScrollContent: Bool = true, title: String? = nil) -> some View {
+        modifier(ThemedBackground(insetsScrollContent: insetsScrollContent, title: title))
+    }
+    /// For screens that aren't one list: the whole screen becomes a centred column on a wide window.
+    func readableColumn() -> some View { frame(maxWidth: readableWidth).frame(maxWidth: .infinity) }
+
+    /// For a scroll view in a narrow column: cut at its top and bottom only, so a page or card sliding in
+    /// sideways isn't sliced off at the column's hard edge.
+    func clippedVertically() -> some View { scrollClipDisabled().mask { Rectangle().padding(.horizontal, -1000) } }
+}
 
 
 /// A short dissolve between tabs: a picture of the tab being left, laid under the tab bar, fades out over the new one.

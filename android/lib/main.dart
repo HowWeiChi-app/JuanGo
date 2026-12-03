@@ -1,7 +1,6 @@
 // JuanGo Android 版的入口：載入資料、切換新手導覽和五個分頁。
 
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,7 +30,6 @@ import 'word_report.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   await AppSettings.shared.load();
   runApp(const JuanGoApp());
@@ -211,7 +209,7 @@ class _RootViewState extends State<RootView> {
         duration: const Duration(milliseconds: 400),
         child: onboarded
             ? const MainTabs(key: ValueKey('tabs'))
-            : const WelcomeGate(key: ValueKey('welcome')),
+            : const Readable(key: ValueKey('welcome'), child: WelcomeGate()),
       ),
     );
   }
@@ -224,12 +222,16 @@ class MainTabs extends StatefulWidget {
 }
 
 class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
-  static const _icons = [
-    (Icons.home_rounded, '主頁'),
-    (Icons.auto_awesome_motion_rounded, '探索'),
-    (Icons.add_circle_rounded, '新增'),
-    (Icons.menu_book_rounded, '字庫'),
-    (Icons.account_circle_rounded, '我的'),
+  static const _tabs = [
+    (Icons.home_outlined, Icons.home_rounded, '主頁'),
+    (
+      Icons.auto_awesome_motion_outlined,
+      Icons.auto_awesome_motion_rounded,
+      '探索',
+    ),
+    (Icons.add_circle_outline_rounded, Icons.add_circle_rounded, '新增'),
+    (Icons.menu_book_outlined, Icons.menu_book_rounded, '字庫'),
+    (Icons.account_circle_outlined, Icons.account_circle_rounded, '我的'),
   ];
 
   int _tab = demoOn ? 1 : 0;
@@ -374,7 +376,44 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     final p = Palette.of(context);
     final media = MediaQuery.of(context);
     final keyboard = media.viewInsets.bottom;
-    final barBottom = media.padding.bottom + 10;
+    // Material 3：窄螢幕用底部 navigation bar，寬度 600 以上改用側邊 navigation rail
+    final wide = media.size.width >= 600;
+    final bar = !wide && keyboard == 0;
+    final content = Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: MediaQuery(
+        data: media
+            .removeViewInsets(removeBottom: true)
+            .removePadding(removeLeft: wide, removeBottom: bar),
+        child: BottomInset(
+          value: keyboard > 0 || bar ? 16 : media.padding.bottom + 18,
+          child: Readable(
+            child: Stack(
+              children: [
+                for (final i in _visited.toList()..sort())
+                  AnimatedOpacity(
+                    key: ValueKey(i),
+                    duration: const Duration(milliseconds: 250),
+                    opacity: i == _tab ? 1 : 0,
+                    child: IgnorePointer(
+                      ignoring: i != _tab,
+                      child: TickerMode(
+                        enabled: i == _tab,
+                        child: Navigator(
+                          key: _navs[i],
+                          onGenerateRoute: (_) => PageRouteBuilder(
+                            pageBuilder: (_, _, _) => _page(i),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -382,133 +421,46 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
       },
       child: Material(
         color: p.bg,
-        child: Stack(
+        child: Row(
           children: [
-            Padding(
-              padding: EdgeInsets.only(bottom: keyboard),
-              child: MediaQuery.removeViewInsets(
-                context: context,
-                removeBottom: true,
-                child: BottomInset(
-                  value: keyboard > 0 ? 16 : barBottom + 56 + 18,
-                  child: Stack(
-                    children: [
-                      for (final i in _visited.toList()..sort())
-                        AnimatedOpacity(
-                          key: ValueKey(i),
-                          duration: const Duration(milliseconds: 250),
-                          opacity: i == _tab ? 1 : 0,
-                          child: IgnorePointer(
-                            ignoring: i != _tab,
-                            child: TickerMode(
-                              enabled: i == _tab,
-                              child: Navigator(
-                                key: _navs[i],
-                                onGenerateRoute: (_) => PageRouteBuilder(
-                                  pageBuilder: (_, _, _) => _page(i),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            if (keyboard == 0)
-              Positioned(
-                left: 28,
-                right: 28,
-                bottom: barBottom,
-                child: _TabBar(icons: _icons, index: _tab, onSelect: _select),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 浮在內容上的膠囊分頁列，只有圖示
-class _TabBar extends StatelessWidget {
-  const _TabBar({
-    required this.icons,
-    required this.index,
-    required this.onSelect,
-  });
-  final List<(IconData, String)> icons;
-  final int index;
-  final ValueChanged<int> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    return Container(
-      height: 56,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x26000000),
-            blurRadius: 18,
-            offset: Offset(0, 5),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(28),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: Container(
-            padding: const EdgeInsets.all(4),
-            color: p.card.withValues(alpha: .86),
-            child: LayoutBuilder(
-              builder: (context, c) {
-                final w = c.maxWidth / icons.length;
-                return Stack(
-                  children: [
-                    AnimatedPositioned(
-                      duration: const Duration(milliseconds: 260),
-                      curve: Curves.easeOutCubic,
-                      left: w * index,
-                      top: 0,
-                      bottom: 0,
-                      width: w,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: p.accent.withValues(alpha: .13),
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                      ),
+            if (wide)
+              NavigationRail(
+                selectedIndex: _tab,
+                onDestinationSelected: _select,
+                labelType: NavigationRailLabelType.all,
+                scrollable: true,
+                destinations: [
+                  for (final (icon, selected, label) in _tabs)
+                    NavigationRailDestination(
+                      icon: Icon(icon),
+                      selectedIcon: Icon(selected),
+                      label: Text(label),
                     ),
-                    Row(
-                      children: [
-                        for (final (i, (icon, label)) in icons.indexed)
-                          Expanded(
-                            child: Semantics(
-                              selected: i == index,
-                              child: Tap(
-                                dim: false,
-                                label: label,
-                                onTap: () => onSelect(i),
-                                child: Center(
-                                  child: Icon(
-                                    icon,
-                                    size: 26,
-                                    color: i == index ? p.accent : p.sec,
-                                  ),
-                                ),
-                              ),
-                            ),
+                ],
+              ),
+            // key 讓轉向、折疊切換版面時，分頁裡的畫面和捲動位置留著
+            Expanded(
+              key: const ValueKey('body'),
+              child: Column(
+                children: [
+                  Expanded(child: content),
+                  if (bar)
+                    NavigationBar(
+                      selectedIndex: _tab,
+                      onDestinationSelected: _select,
+                      destinations: [
+                        for (final (icon, selected, label) in _tabs)
+                          NavigationDestination(
+                            icon: Icon(icon),
+                            selectedIcon: Icon(selected),
+                            label: label,
                           ),
                       ],
                     ),
-                  ],
-                );
-              },
+                ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

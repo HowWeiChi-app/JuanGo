@@ -107,7 +107,7 @@ struct WordReportSheet: View {
             .navigationTitle("回報問題")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("送出") { send() }.disabled(kind == nil || sending)
                 }

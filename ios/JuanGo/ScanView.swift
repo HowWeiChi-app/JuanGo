@@ -757,7 +757,7 @@ struct ScanView: View {
             .navigationTitle("已選 \(selected.count) 個")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("返回") { showList = false } }
+                ToolbarItem(placement: .cancellationAction) { Button("返回", pulso: "chevron.left") { showList = false } }
                 ToolbarItem(placement: .confirmationAction) { Button("加入") {
                     showList = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { tryAdd() }   // after the list sheet is gone

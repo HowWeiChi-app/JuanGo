@@ -145,6 +145,41 @@ ThemeData buildTheme(Brightness brightness) {
       selectionColor: p.accent.withValues(alpha: .25),
       selectionHandleColor: p.accent,
     ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: p.card,
+      indicatorColor: p.accent.withValues(alpha: .18),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (s) => IconThemeData(
+          color: s.contains(WidgetState.selected) ? p.accent : p.sec,
+        ),
+      ),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (s) => TextStyle(
+          fontFamily: AppSettings.shared.fontFamily ?? 'Roboto',
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: s.contains(WidgetState.selected) ? p.ink : p.sec,
+        ),
+      ),
+    ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: p.card,
+      indicatorColor: p.accent.withValues(alpha: .18),
+      selectedIconTheme: IconThemeData(color: p.accent),
+      unselectedIconTheme: IconThemeData(color: p.sec),
+      selectedLabelTextStyle: TextStyle(
+        fontFamily: AppSettings.shared.fontFamily ?? 'Roboto',
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: p.ink,
+      ),
+      unselectedLabelTextStyle: TextStyle(
+        fontFamily: AppSettings.shared.fontFamily ?? 'Roboto',
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: p.sec,
+      ),
+    ),
     switchTheme: SwitchThemeData(
       trackColor: WidgetStateProperty.resolveWith(
         (s) => s.contains(WidgetState.selected) ? p.accent : p.fill,

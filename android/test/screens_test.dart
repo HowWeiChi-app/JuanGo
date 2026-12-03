@@ -49,7 +49,23 @@ extension on WidgetTester {
     await pump(const Duration(milliseconds: 100));
   }
 
+  // 矮螢幕上清單只建出看得到的幾列，找不到就往下、再往上捲
+  Future<void> scrollTo(String text) async {
+    for (final step in const [200.0, -200.0]) {
+      for (var i = 0; i < 40 && find.text(text).evaluate().isEmpty; i++) {
+        if (find.byType(Scrollable).evaluate().isEmpty) return;
+        await drag(
+          find.byType(Scrollable).last,
+          Offset(0, -step),
+          warnIfMissed: false,
+        );
+        await pump(const Duration(milliseconds: 50));
+      }
+    }
+  }
+
   Future<void> tapText(String text) async {
+    await scrollTo(text);
     await ensureVisible(find.text(text).first);
     await pump();
     await tap(find.text(text).first, warnIfMissed: false);
@@ -61,9 +77,12 @@ extension on WidgetTester {
     await settle();
   }
 
-  // 分頁列疊在最上層，同樣的圖示取最後一個才是分頁按鈕
-  Future<void> tapTab(IconData icon) async {
-    await tap(find.byIcon(icon).last, warnIfMissed: false);
+  // 窄螢幕是底部分頁列，寬螢幕是側邊欄
+  Future<void> tapTab(String label) async {
+    final bar = find.byWidgetPredicate(
+      (w) => w is NavigationBar || w is NavigationRail,
+    );
+    await tap(find.descendant(of: bar, matching: find.text(label)));
     await settle();
   }
 
@@ -135,8 +154,12 @@ void main() {
   for (final (label, size) in const [
     ('小', Size(360, 680)),
     ('大', Size(412, 892)),
+    ('折疊展開', Size(673, 841)),
+    ('平板直向', Size(800, 1280)),
+    ('平板橫向', Size(1280, 800)),
+    ('手機橫向', Size(892, 412)),
   ]) {
-    final tag = size.width.toInt();
+    final tag = '${size.width.toInt()}x${size.height.toInt()}';
 
     testWidgets('新手導覽（$label螢幕）', (t) async {
       await _open(t, size, onboarded: false);
@@ -167,11 +190,11 @@ void main() {
     testWidgets('五個分頁（$label螢幕）', (t) async {
       await _open(t, size);
       await t.shot('${tag}_tab_home');
-      await t.tapTab(Icons.auto_awesome_motion_rounded);
+      await t.tapTab('探索');
       await t.shot('${tag}_tab_explore');
-      await t.tapTab(Icons.add_circle_rounded);
+      await t.tapTab('新增');
       await t.shot('${tag}_tab_add');
-      await t.tapTab(Icons.menu_book_rounded);
+      await t.tapTab('字庫');
       await t.shot('${tag}_tab_words');
       await t.tapText('清單');
       await t.shot('${tag}_words_lists');
@@ -181,7 +204,7 @@ void main() {
       await t.tapText('efficient');
       await t.shot('${tag}_word_detail');
       await t.back();
-      await t.tapTab(Icons.account_circle_rounded);
+      await t.tapTab('我的');
       await t.shot('${tag}_tab_profile');
       await t.tapIcon(Icons.tune_rounded);
       await t.shot('${tag}_settings');
@@ -202,7 +225,7 @@ void main() {
 
     testWidgets('設定：通知被關掉（$label螢幕）', (t) async {
       await _open(t, size);
-      await t.tapTab(Icons.account_circle_rounded);
+      await t.tapTab('我的');
       await t.tapIcon(Icons.tune_rounded);
       AppSettings.shared.update((x) => x.reminderOn = true);
       Reminders.denied.value = true;
@@ -225,14 +248,9 @@ void main() {
 
     testWidgets('設定：教學、重設與清除（$label螢幕）', (t) async {
       await _open(t, size);
-      await t.tapTab(Icons.account_circle_rounded);
+      await t.tapTab('我的');
       await t.tapIcon(Icons.tune_rounded);
       Future<void> reveal(String text) async {
-        await t.scrollUntilVisible(
-          find.text(text),
-          300,
-          scrollable: find.byType(Scrollable).last,
-        );
         await t.tapText(text);
       }
 
@@ -280,7 +298,7 @@ void main() {
       await t.settle();
       expect(find.text('距學測還有 60 天'), findsOneWidget);
       await t.shot('${tag}_countdown_home');
-      await t.tapTab(Icons.account_circle_rounded);
+      await t.tapTab('我的');
       await t.tapIcon(Icons.tune_rounded);
       expect(find.textContaining('學測倒數・今天'), findsOneWidget);
       await t.tapText('每日計畫');
@@ -309,7 +327,7 @@ void main() {
 
     testWidgets('捲字 Pro（$label螢幕）', (t) async {
       await _open(t, size);
-      await t.tapTab(Icons.account_circle_rounded);
+      await t.tapTab('我的');
       await t.tapIcon(Icons.tune_rounded);
       await t.tapText('捲字 Pro');
       await t.shot('${tag}_pro_settings');
@@ -332,7 +350,7 @@ void main() {
 
     testWidgets('關於與授權（$label螢幕）', (t) async {
       await _open(t, size);
-      await t.tapTab(Icons.account_circle_rounded);
+      await t.tapTab('我的');
       await t.tapIcon(Icons.tune_rounded);
       await t.scrollUntilVisible(
         find.text('關於與授權'),
@@ -340,6 +358,7 @@ void main() {
         scrollable: find.byType(Scrollable).last,
       );
       await t.tapText('關於與授權');
+      await t.scrollTo('多益');
       expect(find.text('多益'), findsOneWidget);
       await t.shot('${tag}_about');
       await t.scrollUntilVisible(
@@ -474,7 +493,7 @@ void main() {
   testWidgets('深色模式', (t) async {
     await _open(t, const Size(412, 892), dark: true);
     await t.shot('dark_home');
-    await t.tapTab(Icons.account_circle_rounded);
+    await t.tapTab('我的');
     await t.shot('dark_profile');
     await _close(t);
   });

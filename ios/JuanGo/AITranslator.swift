@@ -15,6 +15,27 @@ struct AIWordInfo: Codable, Hashable {
     func entry(for term: String) -> DictEntry {
         DictEntry(w: term.lowercased(), ipa: ipa, pos: pos, zh: meanings, def: def, ex: "", exZh: "", lv: "—")
     }
+
+    /// Models answer loosely ("1. 放棄；戒除。" as one string, "v." for "give up"): bring the answer to the
+    /// dictionary's shape, one meaning per item and "phr." for anything of more than one word.
+    func normalized(for term: String) -> AIWordInfo {
+        var list: [String] = []
+        for raw in meanings {
+            var depth = 0, part = ""
+            for c in raw + "；" {
+                if "（(".contains(c) { depth += 1 } else if "）)".contains(c) { depth -= 1 }
+                guard depth <= 0, "；;，,、/／\n".contains(c) else { part.append(c); continue }
+                let m = part.replacingOccurrences(of: #"^\s*(\d+[.)、．]|[①-⑩•\-]|(n|v|vt|vi|adj|adv|prep|conj|pron|phr)\.)\s*"#, with: "", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "。.")))
+                if !m.isEmpty, !list.contains(m) { list.append(m) }
+                part = ""
+            }
+        }
+        var out = self
+        out.meanings = Array(list.prefix(4))
+        if term.trimmingCharacters(in: .whitespaces).contains(" ") { out.pos = "phr." }
+        return out
+    }
 }
 
 /// Translates words that are not in the built-in dictionary (scanned off-list words, typed words, imported files).
@@ -40,7 +61,8 @@ final class WordTranslator {
     }
 
     private init() {
-        cache = (try? JSONDecoder().decode([String: AIWordInfo].self, from: Data(contentsOf: Self.fileURL))) ?? [:]
+        let saved = (try? JSONDecoder().decode([String: AIWordInfo].self, from: Data(contentsOf: Self.fileURL))) ?? [:]
+        cache = Dictionary(uniqueKeysWithValues: saved.map { ($0.key, $0.value.normalized(for: $0.key)) })
     }
 
     var provider: Provider {
@@ -103,7 +125,10 @@ final class WordTranslator {
             }
         }
         #endif
-        for (k, v) in got where !v.meanings.isEmpty { cache[k] = v; out[k] = v }
+        for (k, raw) in got {
+            let v = raw.normalized(for: k)
+            if !v.meanings.isEmpty { cache[k] = v; out[k] = v }
+        }
         save()
         return out
     }
@@ -194,10 +219,8 @@ nonisolated enum ChatAPI {
         var out: [String: AIWordInfo] = [:]
         for (k, v) in obj {
             guard let d = v as? [String: Any] else { continue }
-            let meanings = (d["meanings"] as? [String] ?? (d["meanings"] as? String).map { [$0] } ?? [])
-                .flatMap { $0.components(separatedBy: CharacterSet(charactersIn: "；;，,、")) }
-                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            out[k.lowercased()] = AIWordInfo(pos: d["pos"] as? String ?? "", meanings: Array(meanings.prefix(4)),
+            let meanings = d["meanings"] as? [String] ?? (d["meanings"] as? String).map { [$0] } ?? []
+            out[k.lowercased()] = AIWordInfo(pos: d["pos"] as? String ?? "", meanings: meanings,
                                              def: d["def"] as? String ?? "",
                                              ipa: (d["ipa"] as? String ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/[] ")))
         }
@@ -212,7 +235,7 @@ nonisolated enum ChatAPI {
 struct GeneratedWordInfo {
     @Guide(description: "Part of speech such as n., v., adj., adv.; several joined with /")
     var pos: String
-    @Guide(description: "Two or three common meanings in Traditional Chinese (Taiwan)", .count(1...3))
+    @Guide(description: "Two or three common meanings in Traditional Chinese (Taiwan). One short meaning per item, no numbering, no punctuation, no English", .count(1...3))
     var meanings: [String]
     @Guide(description: "A short English definition")
     var definition: String

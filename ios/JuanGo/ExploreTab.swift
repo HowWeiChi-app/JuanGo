@@ -10,6 +10,8 @@ struct ExploreTab: View {
     @State private var levels: Set<String> = []
     @State private var posFilter: String?
     @State private var feed: [DictEntry] = []
+    @State private var deckSize = DeckSize()
+    @State private var held: String?
     @State private var current: String?
     @State private var lookup: LookupTerm?
     @State private var listTarget: DictEntry?
@@ -31,6 +33,11 @@ struct ExploreTab: View {
                                     onList: { listTarget = e },
                                     onLookup: { lookup = LookupTerm(term: $0) })
                             .containerRelativeFrame(.horizontal)
+                            // beside iPhone Duo's vertical bars a resting neighbour would sit under the buttons:
+                            // fade it out there; it fades in as it is swiped into place
+                            .scrollTransition(.interactive) { [hide = deckSize.sideBar > 0] card, phase in
+                                card.opacity(hide ? max(0, 1 - 1.5 * abs(phase.value)) : 1)
+                            }
                             .id(e.w)
                     }
                     if feed.isEmpty {
@@ -40,7 +47,20 @@ struct ExploreTab: View {
                 }
                 .scrollTargetLayout()
             }
-            .contentMargins(.horizontal, 28, for: .scrollContent)
+            .contentMargins(.horizontal, deckMargin, for: .scrollContent)
+            .onGeometryChange(for: DeckSize.self) { DeckSize(width: $0.size.width, sideBar: $0.safeAreaInsets.trailing) } action: { size in
+                // folding or unfolding changes the card width: remember the card now, settle on it once laid out
+                if deckSize.width > 0, held == nil, let id = current ?? feed.first?.w {
+                    held = id
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        current = id
+                        snap(proxy)
+                        held = nil
+                    }
+                }
+                deckSize = size
+            }
             // one card per swipe, however hard the flick
             .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
             .scrollPosition(id: $current)
@@ -55,9 +75,10 @@ struct ExploreTab: View {
             }
             .padding(.top, 6).padding(.bottom, 14)
             .navigationTitle(deck.rawValue).navigationBarTitleDisplayMode(.inline)
-            .themedBackground()
+            .hingeCentered()
+            .themedBackground(insetsScrollContent: false)
             // above the cards rather than over them: at large text sizes the banner covered the word
-            .safeAreaInset(edge: .top, spacing: 0) { if !settings.exploreTipsDone && !feed.isEmpty { tipBanner } }
+            .safeAreaInset(edge: .top, spacing: 0) { if !settings.exploreTipsDone && !feed.isEmpty { tipBanner.padding(.horizontal, deckMargin).hingeCentered() } }
             .toolbar {
                 ToolbarItem(placement: .principal) { deckMenu }
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -90,10 +111,15 @@ struct ExploreTab: View {
         }
     }
 
+    private nonisolated struct DeckSize: Equatable { var width: CGFloat = 0, sideBar: CGFloat = 0 }
+    /// 28 on an ordinary iPhone; wider windows centre a card no wider than the other tabs' column
+    private var deckMargin: CGFloat { max(28, (deckSize.width - 640) / 2) }
+
     private func snap(_ proxy: ScrollViewProxy) {
         guard let id = current ?? feed.first?.w else { return }
         var t = Transaction(); t.disablesAnimations = true
-        withTransaction(t) { proxy.scrollTo(id, anchor: .center) }
+        // leading, not center: a card fills the width between the margins, and center counts the Duo's side bar
+        withTransaction(t) { proxy.scrollTo(id, anchor: .leading) }
     }
 
     private var deckMenu: some View {
@@ -151,7 +177,7 @@ struct ExploreTab: View {
         .tint(Color.onAccent.opacity(0.25))
         .padding(14)
         .background(RoundedRectangle(cornerRadius: Radius.lg).fill(Color.themeAccent))
-        .padding(.horizontal, 18).padding(.top, 6)
+        .padding(.top, 6)
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 
@@ -284,6 +310,12 @@ struct ExploreCard: View {
                 VStack(alignment: .leading, spacing: 14) { middle; Spacer(minLength: 0) }.padding(.top, 8)
                 ScrollView { VStack(alignment: .leading, spacing: 14) { middle }.frame(maxWidth: .infinity, alignment: .leading) }
                     .scrollIndicators(.hidden)
+                    // fade out at the bottom so the cut-off line reads as "scroll for more"
+                    .contentMargins(.bottom, 28, for: .scrollContent)
+                    .mask(VStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 28)
+                    })
             }
             HStack(spacing: 10) {
                 Button(action: onList) { LIcon("folder.badge.plus").font(.app(.title3)) }

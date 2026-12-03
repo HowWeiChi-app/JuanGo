@@ -661,7 +661,9 @@ struct BattleView: View {
                 placement
             } else if let model { content(model) } else { Color.clear }
         }
-        .themedBackground()
+        // no column around the whole screen: pushes from the battle home slide across the full width,
+        // and each page limits its own content (lists by their margins, the others with battlePage())
+        .themedBackground(insetsScrollContent: false)
         .onAppear {
             Social.battleOpen += 1
             placing = !settings.levelTested
@@ -702,19 +704,19 @@ struct BattleView: View {
 
     /// Everyone takes the 18-question level test once before their first battle, so ratings start where they belong.
     private var placement: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("對戰前先測程度").font(.app(.title2, .bold))
-                    Text(settings.levelRetest ? "重新做 18 題，這一季的積分會從新的程度重新開始。" : "做完 18 題，積分會從你的程度開始。")
-                        .font(.app(.subheadline)).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button { dismiss() } label: { GlassCircleIcon(systemName: "xmark") }
-                    .buttonStyle(.glass).buttonBorderShape(.circle)
+        NavigationStack {
+            VStack(spacing: 0) {
+                Text(settings.levelRetest ? "重新做 18 題，這一季的積分會從新的程度重新開始。" : "做完 18 題，積分會從你的程度開始。")
+                    .font(.app(.subheadline)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                OnboardingView(testOnly: true) { _ in placing = false; start() }
             }
-            .padding(.horizontal, 20).padding(.top, 16)
-            OnboardingView(testOnly: true) { _ in placing = false; start() }
+            .readableColumn().hingeCentered()
+            .navigationTitle("對戰前先測程度")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+            .containerBackground(.clear, for: .navigation)
         }
     }
 
@@ -770,16 +772,16 @@ struct BattleView: View {
     @ViewBuilder private func content(_ m: BattleModel) -> some View {
         switch m.phase {
         case .home: BattleHome(model: m) { dismiss() }
-        case .searching: BattleSearching(model: m)
-        case .room(let code): BattleRoom(code: code, model: m)
-        case .rematch: BattleRematchWait(model: m)
+        case .searching: BattleSearching(model: m).readableColumn().hingeCentered()
+        case .room(let code): BattleRoom(code: code, model: m).readableColumn().hingeCentered()
+        case .rematch: BattleRematchWait(model: m).readableColumn().hingeCentered()
         case .playing:
             // the hidden computer's entrance flows in over the search screen; the countdown page comes in behind it
             ZStack {
-                if m.bossOverSearch { BattleSearching(model: m) }
+                if m.bossOverSearch { BattleSearching(model: m).readableColumn().hingeCentered() }
                 BattleGame(model: m)
             }
-        case .finished: BattleResult(model: m)
+        case .finished: BattleResult(model: m).readableColumn().hingeCentered()
         }
     }
 }
@@ -846,7 +848,7 @@ private struct BattleHome: View {
             }.listRowBackground(Color.cardFill) }
             .font(.app(.body))
             .scrollDismissesKeyboard(.immediately)
-            .themedBackground()
+            .themedBackground(title: "單字對戰")
             .navigationTitle("單字對戰")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close, action: close) } }
             .task(id: cloud.signedIn) { await model.load() }
@@ -930,7 +932,7 @@ private struct BattleRename: View {
                 }
             }.listRowBackground(Color.cardFill) }
             .font(.app(.body))
-            .themedBackground()
+            .themedBackground(title: "對戰名稱")
             .navigationTitle("對戰名稱")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1248,6 +1250,21 @@ private struct BattleGame: View {
     }
 
     var body: some View {
+        NavigationStack {
+            match
+                .readableColumn().hingeCentered()
+                .navigationTitle(model.state.map { "第 \(questionNumber($0)) / \($0.rounds ?? 10) 題" } ?? "")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("離開對戰", pulso: "xmark") { confirmLeave = true } } }
+                // the hidden computer's entrance covers the whole screen, the bar included
+                .toolbarVisibility(model.state.map(bossPlaying) == true ? .hidden : .automatic, for: .navigationBar)
+                .containerBackground(.clear, for: .navigation)
+        }
+    }
+
+    private func questionNumber(_ s: BattleState) -> Int { revealing(s, now: model.serverNow)?.q.n ?? s.round }
+
+    private var match: some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { _ in
             if let s = model.state, !model.bossOverSearch { page(s, now: model.serverNow) }
         }
@@ -1275,7 +1292,6 @@ private struct BattleGame: View {
     @ViewBuilder private func page(_ s: BattleState, now: Double) -> some View {
         let reveal = revealing(s, now: now)
         VStack(spacing: 14) {
-            header(s, reveal: reveal)
             scoreboard(s)
             if let r = reveal {
                 timeBar(nil, length: Double(s.roundMs ?? 10_000))
@@ -1310,18 +1326,6 @@ private struct BattleGame: View {
         guard let l = s.last, s.status == "finished" || now < (s.starts ?? 0),
               let q = [model.current, model.previous].compactMap({ $0 }).first(where: { $0.n == l.n }) else { return nil }
         return (q, l)
-    }
-
-    private func header(_ s: BattleState, reveal: (q: BattleState.Question, last: BattleState.Last)?) -> some View {
-        let n = reveal?.q.n ?? s.round
-        return HStack {
-            Button { confirmLeave = true } label: { LIcon("xmark").frame(width: 44, height: 44).contentShape(.circle) }
-                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("離開對戰")
-            Spacer()
-            Text("第 \(n) / \(s.rounds ?? 10) 題").font(.app(.headline)).monospacedDigit()
-            Spacer()
-            Color.clear.frame(width: 44, height: 44)
-        }
     }
 
     private func scoreboard(_ s: BattleState) -> some View {
@@ -1790,11 +1794,14 @@ private struct FlowSheet: Shape {
 }
 
 /// Slides a question's parts up into place one after another when a new question (key) comes in.
-private struct StaggerIn: ViewModifier {
+/// Every question screen uses it: battles, practice, past papers and the level test.
+struct StaggerIn: ViewModifier {
     let index: Int
     let key: Int
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(index: Int, key: Int = 0) { self.index = index; self.key = key }
 
     func body(content: Content) -> some View {
         content
@@ -1955,7 +1962,7 @@ struct BattleBoardView: View {
             }
         }.listRowBackground(Color.cardFill) }
         .font(.app(.body))
-        .themedBackground()
+        .themedBackground(title: "賽季排行")
         .navigationTitle("賽季排行")
         .task { await load() }
         .refreshable { await load() }
@@ -2041,7 +2048,7 @@ struct BattleSettingsView: View {
             if let error { Text(error).font(.app(.footnote)).foregroundStyle(.secondary) }
         }.listRowBackground(Color.cardFill) }
         .font(.app(.body))
-        .themedBackground()
+        .themedBackground(title: "單字對戰")
         .navigationTitle("單字對戰")
         .task { await load() }
         .onChange(of: hidden) { _, v in

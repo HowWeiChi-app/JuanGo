@@ -26,6 +26,7 @@ struct StudyFlow: View {
     var body: some View {
         ZStack {
             settings.theme.background.ignoresSafeArea()
+            Group {
             switch phase {
             case .setup:
                 SessionSetupView(request: order, onClose: { dismiss() }) { words, types, listening, endless in
@@ -40,10 +41,13 @@ struct StudyFlow: View {
                 }
             case .streak:
                 StreakView(stats: endStats ?? currentStats()) { phase = .summary }
+                    .readableColumn().hingeCentered()
             case .summary:
                 SummaryView(stats: endStats ?? currentStats(), roundCount: lastRound, results: lastResults,
                             onAgain: { order = StudyRequest(title: request.title, words: request.words.shuffled()); phase = .setup }, onDone: { dismiss() },
                             onRetry: { order = StudyRequest(title: "答錯的字", words: $0.shuffled()); phase = .setup })
+                    .readableColumn().hingeCentered()
+            }
             }
         }
         .animation(.easeInOut, value: phase)
@@ -106,21 +110,19 @@ struct SessionSetupView: View {
     private var drawOptions: [Int] { [5, 10, 20, 30, 50].filter { $0 < request.words.count } }
 
     var body: some View {
+        NavigationStack {
+            page
+                .readableColumn().hingeCentered()
+                .navigationTitle("本輪設定")
+                .navigationSubtitle(request.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close, action: onClose) } }
+                .containerBackground(.clear, for: .navigation)
+        }
+    }
+
+    private var page: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(request.title).font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
-                    Text("本輪設定").font(.app(.largeTitle, .bold))
-                }
-                Spacer()
-                Button(action: onClose) {
-                    LIcon("xmark").font(.app(.headline)).frame(width: 36, height: 36)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                }
-                .foregroundStyle(.primary)
-                .accessibilityLabel("關閉")
-            }
-            .padding(.top, 8)
             Picker("", selection: $smart) { Text("自動安排").tag(true); Text("手動挑選").tag(false) }.pickerStyle(.segmented)
             ScrollView {
                 if smart { smartPanel } else { customPanel }

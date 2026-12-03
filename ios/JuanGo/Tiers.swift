@@ -70,7 +70,7 @@ struct TierDetailView: View {
             }
         }.listRowBackground(Color.cardFill) }
         .font(.app(.body))
-        .themedBackground()
+        .themedBackground(title: "段位")
         .navigationTitle("段位")
         .task { await load() }
         .refreshable { await load() }

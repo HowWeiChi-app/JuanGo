@@ -100,7 +100,8 @@ struct OnboardingView: View {
     /// One tap per question: four options on an answer card, in 附中's 天藍 (right) and 紫紅 (wrong).
     /// The next word is harder after a right answer and easier after a wrong one.
     private var testPage: some View {
-        VStack(spacing: 18) {
+        // scrolls on a short window (iPhone Duo): a fixed stack overflowed and lost its top
+        ScrollView { VStack(spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("第 \(min(test.index + 1, LevelTest.length)) 題").font(.app(.headline)).foregroundStyle(Color.hsnuNavy)
@@ -112,9 +113,9 @@ struct OnboardingView: View {
             }
             if let item = test.current {
                 VStack(spacing: 14) {
-                    prompt(item)
+                    prompt(item).modifier(StaggerIn(index: -1))
                     VStack(spacing: 10) {
-                        ForEach(Array(item.options.enumerated()), id: \.offset) { i, o in optionRow(item, i, o) }
+                        ForEach(Array(item.options.enumerated()), id: \.offset) { i, o in optionRow(item, i, o).modifier(StaggerIn(index: i)) }
                     }
                     Button("不知道") { choose(-1, item) }
                         .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
@@ -122,12 +123,13 @@ struct OnboardingView: View {
                         .allowsHitTesting(shown == nil)
                 }
                 .id(test.index)
-                .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
+                .transition(.opacity)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 20).padding(.top, 12)
-        .animation(.snappy, value: test.index)
+        .padding(.horizontal, 20).padding(.vertical, 12)
+        .animation(.snappy, value: test.index) }
+        .scrollBounceBehavior(.basedOnSize)
+        .clippedVertically()
         .sensoryFeedback(trigger: shown) { _, new in
             guard settings.haptics, let new, let item = test.current else { return nil }
             return new == item.correct ? .success : .error
@@ -307,7 +309,7 @@ struct OnboardingView: View {
             }
         }
         .scrollIndicators(.hidden)
-        .clipped()
+        .clippedVertically()
     }
 
     // MARK: bottom bar

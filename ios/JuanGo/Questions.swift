@@ -39,6 +39,7 @@ struct FlashcardQuestion: View {
             .onTapGesture { withAnimation(.spring(duration: 0.5)) { flipped.toggle() } }
             .accessibilityAction(named: "翻面") { flipped.toggle() }
             .padding(.top, 20)
+            .modifier(StaggerIn(index: -1))
             HStack(spacing: 20) {
                 Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }.disabled(!canUndo)
                 Spacer()
@@ -190,6 +191,7 @@ struct ChoiceQuestion: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: type == .cloze ? .leading : .center, spacing: 10) { prompt }
                 .frame(maxWidth: .infinity, minHeight: 170)
+                .modifier(StaggerIn(index: -1))
             ForEach(Array(options.enumerated()), id: \.element) { k, o in
                 Button { choose(o) } label: {
                     HStack(spacing: 14) {
@@ -217,6 +219,7 @@ struct ChoiceQuestion: View {
                 .buttonStyle(.plain)
                 // not .disabled: that dimmed every row, the right answer included, just when it should stand out
                 .allowsHitTesting(picked == nil)
+                .modifier(StaggerIn(index: k))
             }
             Spacer(minLength: 10)
             HStack(spacing: 18) {
@@ -417,6 +420,7 @@ struct SpellingQuestion: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 150)
+            .modifier(StaggerIn(index: -1))
             // The letters are typed straight into the boxes; the text field that takes the keystrokes sits hidden
             // behind them (a separate field below repeated the same letters). It's a UIKit field because SwiftUI's
             // autocorrectionDisabled() still leaves the suggestion bar up, which spells the answer out.
@@ -432,6 +436,7 @@ struct SpellingQuestion: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("拼出單字，已輸入 \(text.count) 個字母，共 \(word.term.count) 個")
                 .accessibilityAddTraits(.isButton)
+                .modifier(StaggerIn(index: 0))
             if let checked {
                 Label(checked ? (hints > 0 ? "拼對了，用了 \(hints) 次提示" : Self.sameWord(text.lowercased(), word.term.lowercased()) ? "拼對了！另一種拼法是 \(word.term)" : "拼對了！") : nearMiss ? "差一點！答案是 \(word.term)" : "答案是 \(word.term)",
                       pulso: checked ? "checkmark.circle.fill" : nearMiss ? "exclamationmark.circle.fill" : "xmark.circle.fill")

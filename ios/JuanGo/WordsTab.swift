@@ -46,7 +46,7 @@ struct WordsTab: View {
             .task(id: "\(words.count)|\(dismissedDuplicates)") { duplicates = scanDuplicates }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("字庫")
-            .themedBackground()
+            .themedBackground(title: "字庫")
             .toolbar {
                 ToolbarItemGroup {
                     if segment == 0 {

@@ -64,6 +64,20 @@ struct ExamQuestion: Decodable, Hashable {
         d["\(year)-\(section)"] = "\(right)/\(total)"
         UserDefaults.standard.set(d, forKey: key)
     }
+
+    // an unfinished run per year and section: [current index, then question number, pick, …]
+    private static let progressKey = "examProgress"
+    static func progress(_ year: Int, _ section: String) -> (index: Int, picks: [Int: Int])? {
+        guard let a = (UserDefaults.standard.dictionary(forKey: progressKey) as? [String: [Int]])?["\(year)-\(section)"],
+              a.count % 2 == 1 else { return nil }
+        let picks = stride(from: 1, to: a.count, by: 2).map { (a[$0], a[$0 + 1]) }
+        return (a[0], Dictionary(picks) { _, last in last })
+    }
+    static func keep(_ year: Int, _ section: String, _ progress: (index: Int, picks: [Int: Int])?) {
+        var d = (UserDefaults.standard.dictionary(forKey: progressKey) as? [String: [Int]]) ?? [:]
+        d["\(year)-\(section)"] = progress.map { p in [p.index] + p.picks.flatMap { [$0.key, $0.value] } }
+        UserDefaults.standard.set(d, forKey: progressKey)
+    }
 }
 
 /// "115 學測" tags for a word that the papers tested.
@@ -98,11 +112,23 @@ struct ExamView: View {
     @State private var added = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            if run.isEmpty { menu } else if finished { results } else { question }
+        NavigationStack {
+            VStack(spacing: 0) {
+                if run.isEmpty { menu } else if finished { results } else { question }
+            }
+            .readableColumn().hingeCentered()
+            .navigationTitle(exam.title)
+            .navigationSubtitle(run.isEmpty || finished ? "" : "\(section)・第 \(min(index + 1, run.count)) / \(run.count) 題")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if run.isEmpty || finished { Button(role: .close) { dismiss() } }
+                    else { Button("回到題型", pulso: "chevron.left") { run = [] } }
+                }
+            }
+            .containerBackground(.clear, for: .navigation)
         }
-        .themedBackground()
+        .themedBackground(insetsScrollContent: false)
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) }
         .sensoryFeedback(trigger: picks.count) { _, _ in
             guard settings.haptics, let item = current, let p = picks[item.q.n] else { return nil }
@@ -112,31 +138,14 @@ struct ExamView: View {
 
     private var current: Item? { index < run.count ? run[index] : nil }
 
-    private var header: some View {
-        HStack(spacing: 12) {
-            Button { if run.isEmpty || finished { dismiss() } else { run = [] } } label: {
-                LIcon(run.isEmpty || finished ? "xmark" : "chevron.left").font(.app(.headline)).frame(width: 36, height: 36)
-            }
-            .buttonStyle(.glass).buttonBorderShape(.circle)
-            .accessibilityLabel(run.isEmpty || finished ? "關閉" : "回到題型")
-            VStack(alignment: .leading, spacing: 1) {
-                Text(exam.title).font(.app(.headline))
-                if !run.isEmpty && !finished {
-                    Text("\(section)・第 \(min(index + 1, run.count)) / \(run.count) 題").font(.app(.caption).monospacedDigit()).foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 20).padding(.vertical, 10)
-    }
-
     // MARK: choosing a part
 
     private var menu: some View {
         List {
             Section {
                 Button { start(nil) } label: {
-                    Label("整份作答・\(exam.questionCount) 題", pulso: "doc.text.fill")
+                    Label(ExamStore.progress(exam.year, "整份").map { "繼續整份作答・已答 \($0.picks.count) / \(exam.questionCount) 題" }
+                          ?? "整份作答・\(exam.questionCount) 題", pulso: "doc.text.fill")
                 }
                 .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
                 .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
@@ -151,7 +160,8 @@ struct ExamView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(s).foregroundStyle(.primary)
-                                    Text("\(n) 題" + (ExamStore.score(exam.year, s).map { "・上次答對 \($0)" } ?? ""))
+                                    Text("\(n) 題" + (ExamStore.progress(exam.year, s).map { "・做到一半，已答 \($0.picks.count) 題" }
+                                                       ?? ExamStore.score(exam.year, s).map { "・上次答對 \($0)" } ?? ""))
                                         .font(.app(.caption)).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -171,7 +181,10 @@ struct ExamView: View {
         section = s ?? "整份"
         run = exam.groups.enumerated().filter { s == nil || $0.element.section == s }
             .flatMap { i, g in g.questions.map { Item(group: i, q: $0) } }
-        index = 0; picks = [:]; finished = false; added = false
+        let saved = ExamStore.progress(exam.year, section)
+        index = min(saved?.index ?? 0, max(run.count - 1, 0)); picks = saved?.picks ?? [:]; finished = false; added = false
+        // left right after a correct answer, before it moved on by itself
+        if let item = current, picks[item.q.n] == item.q.answer { advance() }
     }
 
     // MARK: a question
@@ -187,7 +200,8 @@ struct ExamView: View {
                     }
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
-                            prompt(item, g)
+                            VStack(alignment: .leading, spacing: 12) { prompt(item, g) }
+                                .modifier(StaggerIn(index: -1))
                             options(item, g)
                             next(item)
                         }
@@ -243,14 +257,16 @@ struct ExamView: View {
     @ViewBuilder private func options(_ item: Item, _ g: ExamGroup) -> some View {
         let opts = g.shared ?? item.q.options
         let picked = picks[item.q.n]
-        // a 文意選填 option that already filled an earlier blank is dimmed, as on paper it is used once
-        let used = Set(g.questions.filter { $0.n != item.q.n && picks[$0.n] != nil }.map(\.answer))
+        // an option shared by the whole group (文意選填, 篇章結構) that already filled another blank is dimmed,
+        // as on paper it is used once; elsewhere each question has its own options, so nothing is
+        let used = g.shared == nil ? [] : Set(g.questions.filter { $0.n != item.q.n && picks[$0.n] != nil }.map(\.answer))
         let rows = ForEach(Array(opts.enumerated()), id: \.offset) { i, o in
             AnswerOption(letter: String(UnicodeScalar(65 + i)!), text: o,
                          state: picked == nil ? (used.contains(i) ? .used : .idle) : i == item.q.answer ? .right : picked == i ? .wrong : .idle) {
                 choose(i, item)
             }
             .allowsHitTesting(picked == nil)
+            .modifier(StaggerIn(index: i, key: item.q.n))
         }
         if g.kind == "fill" {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) { rows }
@@ -275,15 +291,19 @@ struct ExamView: View {
     private func choose(_ i: Int, _ item: Item) {
         guard picks[item.q.n] == nil else { return }
         withAnimation(.snappy(duration: 0.2)) { picks[item.q.n] = i }
+        ExamStore.keep(exam.year, section, (index, picks))
         if i == item.q.answer {
             // a right answer moves on by itself; a wrong one waits so the right option can be read
             let at = index
-            Task { try? await Task.sleep(for: .seconds(0.8)); if index == at { advance() } }
+            Task { try? await Task.sleep(for: .seconds(0.8)); if index == at, !run.isEmpty, !finished, current == item { advance() } }
         }
     }
 
     private func advance() {
-        if index + 1 < run.count { withAnimation(.snappy) { index += 1 } } else { finish() }
+        if index + 1 < run.count {
+            withAnimation(.snappy) { index += 1 }
+            ExamStore.keep(exam.year, section, (index, picks))
+        } else { finish() }
     }
 
     private func finish() {
@@ -295,6 +315,7 @@ struct ExamView: View {
                 ExamStore.save(exam.year, s, right: part.count { picks[$0.q.n] == $0.q.answer }, of: part.count)
             }
         }
+        ExamStore.keep(exam.year, section, nil)
         finished = true
     }
 

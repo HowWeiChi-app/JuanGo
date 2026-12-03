@@ -141,13 +141,17 @@ struct WordConfirmSheet: View {
     @State private var saved: Word?
 
     var body: some View {
+        NavigationStack {
+            page
+                .navigationTitle("確認單字")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+                .containerBackground(.clear, for: .navigation)
+        }
+    }
+
+    @ViewBuilder private var page: some View {
         VStack(spacing: 18) {
-            HStack {
-                Text("確認單字").font(.app(.headline))
-                Spacer()
-                Button { dismiss() } label: { GlassCircleIcon(systemName: "xmark") }
-                    .buttonStyle(.glass).buttonBorderShape(.circle)
-            }
             Text(entry?.w ?? term).font(.app(size: 40, .semibold)).minimumScaleFactor(0.5).lineLimit(1)
             HStack(spacing: 10) {
                 if let ipa = entry?.ipa, !ipa.isEmpty { Text("/\(ipa)/").foregroundStyle(.secondary) }
@@ -291,7 +295,7 @@ struct AddToListSheet: View {
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("加入其他清單")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消", pulso: "xmark") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .primaryAction) { EditButton() }
             }
             .alert("建立新清單", isPresented: $creating) {

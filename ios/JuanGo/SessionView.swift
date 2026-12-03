@@ -16,27 +16,29 @@ struct SessionView: View {
     @State private var showSettings = false
 
     var body: some View {
+        NavigationStack {
+            page
+                .readableColumn().hingeCentered()
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { confirmExit = true } }
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu("更多", systemImage: "ellipsis") {
+                            Button("學習規則", pulso: "questionmark.circle") { showRules = true }
+                            Button("設定", pulso: "slider.horizontal.3") { showSettings = true }
+                        }
+                    }
+                }
+                .containerBackground(.clear, for: .navigation)
+        }
+    }
+
+    private var page: some View {
         VStack(spacing: 14) {
             // JuanGo: ✕, a segmented progress track and a ··· menu; the question type and level pips underneath.
             VStack(spacing: 14) {
-                HStack(spacing: 14) {
-                    Button { confirmExit = true } label: {
-                        LIcon("xmark").font(.app(.headline)).frame(width: 36, height: 36)
-                            .glassEffect(.regular.interactive(), in: .circle)
-                    }
-                    .foregroundStyle(.primary)
-                    .accessibilityLabel("結束練習")
-                    progressTrack
-                    Menu {
-                        Button("學習規則", pulso: "questionmark.circle") { showRules = true }
-                        Button("設定", pulso: "slider.horizontal.3") { showSettings = true }
-                    } label: {
-                        LIcon("ellipsis").font(.app(.headline)).frame(width: 36, height: 36)
-                            .glassEffect(.regular.interactive(), in: .circle)
-                    }
-                    .foregroundStyle(.primary)
-                    .accessibilityLabel("更多")
-                }
+                // in the column, so it is centred like the question (the bar's middle isn't the screen's on the Duo)
+                progressTrack.padding(.bottom, 8)
                 HStack(alignment: .firstTextBaseline) {
                     Text(engine.current?.type.rawValue ?? title).font(.app(.title3, .bold))
                     Spacer()
@@ -66,7 +68,7 @@ struct SessionView: View {
                     }
                 }
                 .id(item.id)
-                .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
+                .transition(.opacity)   // each question slides its own parts in (StaggerIn)
             }
         }
         .padding(.horizontal, 18)

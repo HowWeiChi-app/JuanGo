@@ -226,7 +226,7 @@ struct FriendsView: View {
                 list
             }
         }.listRowBackground(Color.cardFill) }
-        .themedBackground()
+        .themedBackground(title: "好友")
         .navigationTitle("好友")
         .task { await start() }
         .task {
@@ -423,7 +423,7 @@ struct PublicRoomsView: View {
                     : "房間對戰不影響積分。"))
             }
         }.listRowBackground(Color.cardFill) }
-        .themedBackground()
+        .themedBackground(title: "公開房間")
         .navigationTitle("公開房間")
         .task {
             while !Task.isCancelled {

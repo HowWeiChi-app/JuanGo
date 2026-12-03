@@ -143,79 +143,92 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final s = saved;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        22,
-        22,
-        22,
-        22 + MediaQuery.paddingOf(context).bottom,
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text('確認單字', style: ts(F.headline, w: w6)),
+    // 橫向手機放不下整頁時可以捲
+    return LayoutBuilder(
+      builder: (context, c) => SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: c.maxHeight),
+          child: IntrinsicHeight(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                22,
+                22,
+                22,
+                22 + MediaQuery.paddingOf(context).bottom,
               ),
-              CircleBtn(
-                icon: Icons.close_rounded,
-                label: '關閉',
-                onTap: () => Navigator.of(context).pop(),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('確認單字', style: ts(F.headline, w: w6)),
+                      ),
+                      CircleBtn(
+                        icon: Icons.close_rounded,
+                        label: '關閉',
+                        onTap: () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  FitText(
+                    entry.w,
+                    alignment: Alignment.center,
+                    style: ts(40, w: w6),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (entry.ipa.isNotEmpty)
+                        Flexible(
+                          child: Text(
+                            '/${entry.ipa}/',
+                            style: ts(F.body, c: p.sec),
+                          ),
+                        ),
+                      const SizedBox(width: 10),
+                      SpeakButton(entry.w, size: 20),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  _meaning(p),
+                  const Spacer(),
+                  if (s != null && s.inMyWords)
+                    PillButton(label: '取消加入', onTap: () => _unsave(s))
+                  else
+                    PrimaryButton(
+                      label: widget.destination != null
+                          ? '加入「${widget.destination!.name}」'
+                          : '加入我的單字',
+                      onTap: _add,
+                    ),
+                  const SizedBox(height: 12),
+                  PillButton(
+                    label: '加入其他清單',
+                    icon: Icons.create_new_folder_outlined,
+                    onTap: () => showAddToList(context, (list) {
+                      final w = _store.add(
+                        entry,
+                        meanings: chosen,
+                        list: list,
+                        myWords: list == null || (s?.inMyWords ?? false),
+                      );
+                      if (w != null) setState(() => saved = w);
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  PillButton(
+                    label: '編輯詳細資料',
+                    icon: Icons.edit_note_rounded,
+                    fg: p.sec,
+                    onTap: _edit,
+                  ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          FitText(
-            entry.w,
-            alignment: Alignment.center,
-            style: ts(40, w: w6),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (entry.ipa.isNotEmpty)
-                Flexible(
-                  child: Text('/${entry.ipa}/', style: ts(F.body, c: p.sec)),
-                ),
-              const SizedBox(width: 10),
-              SpeakButton(entry.w, size: 20),
-            ],
-          ),
-          const SizedBox(height: 14),
-          _meaning(p),
-          const Spacer(),
-          if (s != null && s.inMyWords)
-            PillButton(label: '取消加入', onTap: () => _unsave(s))
-          else
-            PrimaryButton(
-              label: widget.destination != null
-                  ? '加入「${widget.destination!.name}」'
-                  : '加入我的單字',
-              onTap: _add,
             ),
-          const SizedBox(height: 12),
-          PillButton(
-            label: '加入其他清單',
-            icon: Icons.create_new_folder_outlined,
-            onTap: () => showAddToList(context, (list) {
-              final w = _store.add(
-                entry,
-                meanings: chosen,
-                list: list,
-                myWords: list == null || (s?.inMyWords ?? false),
-              );
-              if (w != null) setState(() => saved = w);
-            }),
           ),
-          const SizedBox(height: 12),
-          PillButton(
-            label: '編輯詳細資料',
-            icon: Icons.edit_note_rounded,
-            fg: p.sec,
-            onTap: _edit,
-          ),
-        ],
+        ),
       ),
     );
   }

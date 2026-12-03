@@ -27,7 +27,7 @@ struct ProfileTab: View {
             }.listRowBackground(Color.cardFill) }
             .listStyle(.insetGrouped)
             .navigationTitle("我的")
-            .themedBackground()
+            .themedBackground(title: "我的")
             .toolbar { ToolbarItem { Button("設定", pulso: "slider.horizontal.3") { showSettings = true } } }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(item: $dayLogs) { HistoryView(logs: $0.logs) }
