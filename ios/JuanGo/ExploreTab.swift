@@ -123,12 +123,10 @@ struct ExploreTab: View {
     }
 
     private var deckMenu: some View {
-        Menu {
+        AppPopMenu {
             ForEach(Deck.allCases) { d in
-                Button { deck = d } label: {
-                    if deck == d { Label(d.rawValue, pulso: "checkmark") } else { Text(d.rawValue) }
-                    Text("\(Dictionary_.entries(deck: d).count) 個單字・\(d.subtitle)")
-                }
+                AppMenuRow(title: d.rawValue, subtitle: "\(Dictionary_.entries(deck: d).count) 個單字・\(d.subtitle)",
+                           on: deck == d) { deck = d }
             }
         } label: {
             HStack(spacing: 4) {
@@ -141,22 +139,21 @@ struct ExploreTab: View {
     }
 
     private var filterMenu: some View {
-        Menu {
-            Menu("等級") {
-                ForEach(examLevels, id: \.self) { lv in
-                    Button { if levels.contains(lv) { levels.remove(lv) } else { levels.insert(lv) } } label: {
-                        if levels.contains(lv) { Label(levelLabel(lv), pulso: "checkmark") } else { Text(levelLabel(lv)) }
-                    }
+        AppPopMenu {
+            AppMenuHeader("等級")
+            ForEach(examLevels, id: \.self) { lv in
+                AppMenuRow(title: levelLabel(lv), on: levels.contains(lv), closes: false) {
+                    if levels.contains(lv) { levels.remove(lv) } else { levels.insert(lv) }
                 }
             }
-            Menu("詞性") {
-                ForEach([("n.", "名詞"), ("v.", "動詞"), ("adj.", "形容詞"), ("adv.", "副詞")], id: \.0) { p, name in
-                    Button { posFilter = posFilter == p ? nil : p } label: {
-                        if posFilter == p { Label(name, pulso: "checkmark") } else { Text(name) }
-                    }
-                }
+            AppMenuHeader("詞性")
+            ForEach([("n.", "名詞"), ("v.", "動詞"), ("adj.", "形容詞"), ("adv.", "副詞")], id: \.0) { p, name in
+                AppMenuRow(title: name, on: posFilter == p, closes: false) { posFilter = posFilter == p ? nil : p }
             }
-            if !levels.isEmpty || posFilter != nil { Button("清除篩選") { levels = []; posFilter = nil } }
+            if !levels.isEmpty || posFilter != nil {
+                Divider()
+                AppMenuRow(title: "清除篩選", on: false) { levels = []; posFilter = nil }
+            }
         } label: {
             LIcon(levels.isEmpty && posFilter == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
         }
@@ -329,7 +326,7 @@ struct ExploreCard: View {
             }
         }
         .padding(22)
-        .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.cardFill))
+        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
         .overlay {
             LIcon("bookmark.fill").font(.app(size: 80)).foregroundStyle(Color.themeAccent)
                 .scaleEffect(pop ? 1.1 : 0.4).opacity(pop ? 0.9 : 0)

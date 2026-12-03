@@ -87,12 +87,12 @@ struct UpdateReminders: ViewModifier {
                 checked = true
                 moved = true
             }
-            .alert("不再提供更新", isPresented: $moved) {
+            .appAlert("不再提供更新", isPresented: $moved) {
                 Button("好") { if let d = AppUpdate.daysLeft, d <= 2 { expiring = true } }
             } message: {
                 Text(AppUpdate.movedNotice)
             }
-            .alert("簽名快到期了", isPresented: $expiring) {
+            .appAlert("簽名快到期了", isPresented: $expiring) {
                 Button("刷新簽名") { Task { await AppUpdate.installLatest() } }
                 Button("稍後", role: .cancel) {}
             } message: {

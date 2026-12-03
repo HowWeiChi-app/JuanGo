@@ -627,6 +627,8 @@ enum Radius {
     static let sm: CGFloat = 8
     static let md: CGFloat = 11
     static let lg: CGFloat = 18
+    /// the corners of iOS 26's list sections, for a card as big as one
+    static let section: CGFloat = 26
 }
 
 struct CardBackground: ViewModifier {

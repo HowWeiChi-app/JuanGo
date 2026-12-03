@@ -123,7 +123,7 @@ private struct WelcomeLogin: View {
             }
             .padding(.horizontal, 20).padding(.bottom, 14)
         }
-        .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+        .appAlert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("好") { message = nil }
         }
     }

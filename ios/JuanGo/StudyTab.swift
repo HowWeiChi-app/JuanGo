@@ -203,10 +203,9 @@ struct StudyTab: View {
                     // the countdown sets the goal; it's changed by moving the exam date
                     statLine("target", "每日目標", "\(goal) 個")
                 } else {
-                    Menu {
-                        Picker("每日新字", selection: $settings.dailyGoal) {
-                            ForEach([5, 10, 15, 20, 30, 50], id: \.self) { Text("\($0) 個").tag($0) }
-                        }
+                    AppPopMenu {
+                        AppMenuHeader("每日新字")
+                        AppChoices(selection: $settings.dailyGoal, options: [5, 10, 15, 20, 30, 50].map { ("\($0) 個", $0) })
                     } label: {
                         statLine("target", "每日目標", "\(settings.dailyGoal) 個 ▾")
                     }

@@ -23,9 +23,11 @@ struct SessionView: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(role: .close) { confirmExit = true } }
                     ToolbarItem(placement: .primaryAction) {
-                        Menu("更多", systemImage: "ellipsis") {
-                            Button("學習規則", pulso: "questionmark.circle") { showRules = true }
-                            Button("設定", pulso: "slider.horizontal.3") { showSettings = true }
+                        AppPopMenu {
+                            AppMenuRow(title: "學習規則", icon: "questionmark.circle") { showRules = true }
+                            AppMenuRow(title: "設定", icon: "slider.horizontal.3") { showSettings = true }
+                        } label: {
+                            Label("更多", systemImage: "ellipsis")
                         }
                     }
                 }
@@ -82,7 +84,7 @@ struct SessionView: View {
         .sheet(isPresented: $showRules) { RulesSheet() }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(item: $detail) { WordDetailSheet(word: $0) }
-        .alert("先休息一下？", isPresented: $confirmExit) {
+        .appAlert("先休息一下？", isPresented: $confirmExit) {
             Button("繼續練", role: .cancel) {}
             Button("離開") { onClose() }
         } message: {

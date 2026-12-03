@@ -181,10 +181,10 @@ struct ProPaywall: View {
             }
             .themedBackground()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
-            .alert("無法完成", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            .appAlert("無法完成", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("好", role: .cancel) {}
             } message: { Text(message ?? "") }
-            .alert("要同步到其他裝置嗎？", isPresented: $offerSync) {
+            .appAlert("要同步到其他裝置嗎？", isPresented: $offerSync) {
                 Button("登入 Email") { signingIn = true }
                 Button("之後再說", role: .cancel) {}
             } message: {

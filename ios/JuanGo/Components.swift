@@ -208,13 +208,11 @@ struct WordConfirmSheet: View {
         } else if let entry, !entry.pos.isEmpty, entry.zh.count <= 1, let m = chosen.first {
             Text("\(entry.pos) \(m)").font(.app(.title3, .semibold)).foregroundStyle(.secondary)
         } else if let entry, entry.zh.count > 1 {
-            Menu {
+            AppPopMenu {
                 ForEach(entry.zh, id: \.self) { m in
-                    Button { chosen = [m] + entry.zh.filter { $0 != m } } label: {
-                        if chosen.first == m { Label(m, pulso: "checkmark") } else { Text(m) }
-                    }
+                    AppMenuRow(title: m, on: chosen.first == m) { chosen = [m] + entry.zh.filter { $0 != m } }
                 }
-                Button("選擇多個意思…") { showEdit = true }
+                AppMenuRow(title: "選擇多個意思…", icon: "checklist") { showEdit = true }
             } label: {
                 HStack(spacing: 4) { Text((aiSource != nil && !entry.pos.isEmpty ? entry.pos + " " : "") + (chosen.first ?? entry.zh[0])); LIcon("chevron.up.chevron.down").font(.app(.caption)) }
                     .font(.app(.title3, .semibold)).foregroundStyle(.secondary)
@@ -298,7 +296,7 @@ struct AddToListSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .primaryAction) { EditButton() }
             }
-            .alert("建立新清單", isPresented: $creating) {
+            .appAlert("建立新清單", isPresented: $creating) {
                 TextField("清單名稱", text: $newName)
                 Button("建立") {
                     let n = newName.trimmingCharacters(in: .whitespaces)
@@ -396,7 +394,7 @@ struct MasteryCard: View {
         Group {
             if boxed { ladder.card() } else { ladder }
         }
-        .alert("熟練階梯", isPresented: $showInfo) {
+        .appAlert("熟練階梯", isPresented: $showInfo) {
             Button("好") {}
         } message: {
             Text("答「會」往上爬一階，答「不會」退一階。\n初見 翻卡片 → 認得 英翻中 → 熟悉 中翻英 → 穩固 克漏字 → 精通 拼單字。\n爬到精通並再答對一次，就算真正學會。")
@@ -545,5 +543,393 @@ struct ScoreRing: View {
         .onAppear { withAnimation(.easeOut(duration: 0.9)) { shown = true } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("一次就會 \(Int((Double(good) / Double(max(1, good + unsure + again)) * 100).rounded()))%：會 \(good) 個、不確定 \(unsure) 個、不會 \(again) 個")
+    }
+}
+
+// MARK: - Menus and pickers in the app font
+// The system's menus and compact date picker can't use the app font, so a menu is a list of the app's own
+// rows in a system pop-over, which iOS draws as glass.
+
+/// A button whose pop-up is a list of `AppMenuRow`s: the app's replacement for `Menu`.
+struct AppPopMenu<Items: View, Label: View>: View {
+    @ViewBuilder let items: () -> Items
+    @ViewBuilder let label: () -> Label
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: { label() }
+            .modifier(AppMenu(open: $open, items: items))
+    }
+}
+
+extension View {
+    /// Long press for a pop-up of `AppMenuRow`s: the app's replacement for `.contextMenu`.
+    func appContextMenu<Items: View>(onOpen: @escaping () -> Void = {}, @ViewBuilder items: @escaping () -> Items) -> some View {
+        modifier(AppContextMenu(onOpen: onOpen, items: items))
+    }
+}
+
+private struct AppContextMenu<Items: View>: ViewModifier {
+    let onOpen: () -> Void
+    let items: () -> Items
+    @State private var open = false
+
+    private func show() { onOpen(); open = true }
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .gesture(AppLongPress(action: show))
+            .accessibilityAction(named: "更多選項", show)
+            .modifier(AppMenu(open: $open, items: items))
+    }
+}
+
+/// UIKit's long press: it cancels the tap underneath and leaves scrolling alone.
+private struct AppLongPress: UIGestureRecognizerRepresentable {
+    let action: () -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer { UILongPressGestureRecognizer() }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        guard recognizer.state == .began else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        action()
+    }
+}
+
+/// What to do once a menu or an alert is gone.
+@MainActor private final class AppAfterClose {
+    var then: (() -> Void)?
+}
+
+/// The menu's pop-over. It points at the edge of the view it's on, so its arrow never lies over that view.
+/// From a toolbar iOS grows it out of the button and draws no arrow.
+private struct AppMenu<Items: View>: ViewModifier {
+    @Binding var open: Bool
+    let items: () -> Items
+    @State private var after = AppAfterClose()
+
+    func body(content: Content) -> some View {
+        content.popover(isPresented: $open) {
+            let list = VStack(alignment: .leading, spacing: 0, content: items).padding(.vertical, 8).frame(width: 260)
+            ViewThatFits(in: .vertical) {
+                list
+                ScrollView { list }.frame(width: 260)
+            }
+            .font(.app(.body))
+            .foregroundStyle(.primary)
+            .environment(\.appMenuClose) { then in
+                after.then = then
+                open = false
+            }
+            .presentationCompactAdaptation(.popover)
+            .onDisappear {
+                // a sheet or an alert can't come up before the menu is gone
+                let then = after.then
+                after.then = nil
+                if let then { Task { then() } }
+            }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Closes the menu a row is in, then runs the closure once it's gone.
+    @Entry fileprivate var appMenuClose: ((_ then: (() -> Void)?) -> Void)? = nil
+}
+
+// MARK: - Alerts in the app font
+// The system's alert can't use the app font. `appAlert` takes what `.alert` takes: a title, buttons and
+// text fields, and a message.
+
+extension View {
+    func appAlert<A: View>(_ title: String, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> A) -> some View {
+        modifier(AppAlert(title: title, isPresented: isPresented, actions: actions, message: { EmptyView() }))
+    }
+
+    func appAlert<A: View, M: View>(_ title: String, isPresented: Binding<Bool>, @ViewBuilder actions: @escaping () -> A,
+                                    @ViewBuilder message: @escaping () -> M) -> some View {
+        modifier(AppAlert(title: title, isPresented: isPresented, actions: actions, message: message))
+    }
+
+    func appAlert<T, A: View, M: View>(_ title: String, isPresented: Binding<Bool>, presenting data: T?,
+                                       @ViewBuilder actions: @escaping (T) -> A,
+                                       @ViewBuilder message: @escaping (T) -> M) -> some View {
+        appAlert(title, isPresented: isPresented) {
+            if let data { actions(data) }
+        } message: {
+            if let data { message(data) }
+        }
+    }
+}
+
+private struct AppAlert<A: View, M: View>: ViewModifier {
+    let title: String
+    @Binding var isPresented: Bool
+    let actions: () -> A
+    let message: () -> M
+    @State private var cover = false
+    @State private var after = AppAfterClose()
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isPresented, initial: true) { _, now in show(now) }
+            .fullScreenCover(isPresented: $cover, onDismiss: finish) {
+                AppAlertScreen(title: title, actions: actions, message: message) { then in
+                    after.then = then
+                    show(false)
+                }
+                .presentationBackground(.clear)
+            }
+    }
+
+    /// The card animates itself; the full-screen cover it sits in must not slide.
+    private func show(_ value: Bool) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { cover = value }
+    }
+
+    /// The button's action runs once the card is gone, and before the caller hears that it closed, so the
+    /// action still sees what was being asked about.
+    private func finish() {
+        guard let then = after.then else { return }
+        after.then = nil
+        Task { then(); isPresented = false }
+    }
+}
+
+private struct AppAlertScreen<A: View, M: View>: View {
+    let title: String
+    let actions: () -> A
+    let message: () -> M
+    let close: (@escaping () -> Void) -> Void
+    @State private var shown = false
+
+    var body: some View {
+        let card = VStack(spacing: 16) {
+            VStack(spacing: 6) {
+                Text(title).font(.app(.headline))
+                VStack(spacing: 4, content: message).font(.app(.subheadline)).foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+            Group(subviews: actions()) { items in
+                AppAlertStack {
+                    items
+                    if items.isEmpty { Button("好", role: .cancel) {} }
+                }
+            }
+            .textFieldStyle(.roundedBorder)
+            .buttonStyle(AppAlertButton(close: close))
+        }
+        .padding(18)
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        ZStack {
+            Color.black.opacity(shown ? 0.3 : 0).ignoresSafeArea()
+            ViewThatFits(in: .vertical) {
+                card
+                ScrollView { card }
+            }
+            .frame(width: 300)
+            .font(.app(.body))
+            .clipShape(shape)
+            .glassEffect(.regular, in: shape)
+            .scaleEffect(shown ? 1 : 1.08)
+            .opacity(shown ? 1 : 0)
+            .padding(.vertical, 24)
+        }
+        .accessibilityAddTraits(.isModal)
+        .onAppear { withAnimation(.easeOut(duration: 0.18)) { shown = true } }
+    }
+}
+
+private struct AppAlertButton: PrimitiveButtonStyle {
+    let close: (@escaping () -> Void) -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        let role = configuration.role
+        Button { close { configuration.trigger() } } label: {
+            configuration.label
+                .font(.app(.body, .semibold))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .foregroundStyle(role == .destructive ? Color.red : role == .cancel ? Color.primary : Color.themeAccent)
+                .background(Capsule().fill(Color.primary.opacity(0.08)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .layoutValue(key: AppAlertCancel.self, value: role == .cancel)
+    }
+}
+
+private struct AppAlertCancel: LayoutValueKey {
+    static let defaultValue = false
+}
+
+/// Buttons and fields in the order written, except cancel, which goes last as in the system's alert.
+private struct AppAlertStack: Layout {
+    private let gap: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        return CGSize(width: width, height: heights.reduce(0, +) + gap * CGFloat(max(0, heights.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for v in subviews.filter({ !$0[AppAlertCancel.self] }) + subviews.filter({ $0[AppAlertCancel.self] }) {
+            let p = ProposedViewSize(width: bounds.width, height: nil)
+            v.place(at: CGPoint(x: bounds.minX, y: y), proposal: p)
+            y += v.sizeThatFits(p).height + gap
+        }
+    }
+}
+
+struct AppMenuHeader: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title).font(.app(.footnote, .semibold)).foregroundStyle(.secondary)
+            .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct AppMenuRow: View {
+    let title: String
+    var subtitle: String? = nil
+    /// set for a row that does something rather than picks a value; shown where the checkmark goes
+    var icon: String? = nil
+    var on = false
+    var destructive = false
+    /// false for rows where more than one can be picked
+    var closes = true
+    let action: () -> Void
+    @Environment(\.appMenuClose) private var close
+
+    var body: some View {
+        Button {
+            // an action waits for the menu to go; a choice shows at once
+            if closes, icon != nil {
+                close?(action)
+            } else {
+                action()
+                if closes { close?(nil) }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                LIcon(icon ?? "checkmark").font(.app(.subheadline, .semibold)).opacity(icon != nil || on ? 1 : 0).frame(width: 20)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.app(.body))
+                    if let subtitle { Text(subtitle).font(.app(.caption)).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .foregroundStyle(destructive ? Color.red : Color.primary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// One choice out of a few; picking closes the pop-up.
+struct AppChoices<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(label: String, value: Value)]
+
+    var body: some View {
+        ForEach(options, id: \.value) { o in
+            AppMenuRow(title: o.label, on: o.value == selection) { selection = o.value }
+        }
+    }
+}
+
+/// A list row that picks one value, with the whole row tappable.
+struct AppMenuPicker<Value: Hashable>: View {
+    let title: String
+    var icon: String? = nil
+    @Binding var selection: Value
+    let options: [(label: String, value: Value)]
+    @State private var open = false
+
+    private var current: String { options.first { $0.value == selection }?.label ?? "" }
+
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 12) {
+                if let icon {
+                    Label { Text(title) } icon: { LIcon(icon).foregroundStyle(.tint) }
+                } else {
+                    Text(title)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 4) {
+                    Text(current).lineLimit(1)
+                    LIcon("chevron.up.chevron.down").font(.app(.footnote, .medium))
+                }
+                .foregroundStyle(Color.secondary)
+                // on the value, so the pop-over's arrow points there and covers none of the row
+                .modifier(AppMenu(open: $open) { AppChoices(selection: $selection, options: options) })
+            }
+            .font(.app(.body))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A list row for a date or a time. The value is in the app font; the calendar and wheels are iOS's own.
+struct AppDateRow: View {
+    let title: String
+    @Binding var date: Date
+    var earliest: Date = .distantPast
+    var time = false
+    @State private var open = false
+
+    private var current: String {
+        date.formatted(Date.FormatStyle(date: time ? .omitted : .long, time: time ? .shortened : .omitted, locale: .zh))
+    }
+
+    var body: some View {
+        Button { open = true } label: {
+            HStack(spacing: 12) {
+                Text(title)
+                Spacer(minLength: 0)
+                Text(current).lineLimit(1)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(.quaternary, in: .capsule)
+            }
+            .font(.app(.body))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // a short sheet: the calendar is too wide for a pop-up beside the row
+        .sheet(isPresented: $open) {
+            NavigationStack {
+                Group {
+                    if time {
+                        DatePicker(title, selection: $date, displayedComponents: .hourAndMinute)
+                            .datePickerStyle(.wheel)
+                    } else {
+                        DatePicker(title, selection: $date, in: earliest..., displayedComponents: .date)
+                            .datePickerStyle(.graphical)
+                    }
+                }
+                .labelsHidden()
+                .tint(Color.themeAccent)
+                .padding(.horizontal, 16)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { open = false } } }
+            }
+            .presentationDetents([.height(time ? 320 : 480)])
+        }
     }
 }

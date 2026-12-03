@@ -1,7 +1,7 @@
 {
   "version": "0.2.2",
-  "build": 17,
-  "notes": "・修正 iPhone 課文書架同步錯誤\n・iPhone 新增翩翩體\n・精簡說明文字",
+  "build": 18,
+  "notes": "・iPhone 的選單、提示框、選擇器和「貼上」按鈕改用你選的字型\n・iPhone 選單和提示框改成玻璃樣式\n・探索頁卡片圓角和清單一致",
   "ipa": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v0.2.2/JuanGo-0.2.2.ipa",
   "apk": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v0.2.2/JuanGo-0.2.2.apk"
 }

@@ -60,7 +60,7 @@ struct EmptyState: View {
                 Text(title).font(.app(.title3, .bold))
             }
         } description: {
-            if let message { Text(message) }
+            if let message { Text(message).font(.app(.subheadline)) }
         }
     }
 }
