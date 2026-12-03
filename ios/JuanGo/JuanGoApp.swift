@@ -269,7 +269,35 @@ struct HingeCentered: ViewModifier {
     }
 }
 
+/// An inline title sits at the window's edge. On a wide window it's drawn in the content instead, level with
+/// the column's edge. Goes on the page before `readableColumn()`.
+struct ColumnTitle: ViewModifier {
+    let title: String
+    var subtitle = ""
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .navigationSubtitle(subtitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(removing: sizeClass == .regular ? .title : nil)
+            .safeAreaInset(edge: .top, spacing: 8) {
+                if sizeClass == .regular {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.app(.title2, .bold)).accessibilityAddTraits(.isHeader)
+                        if !subtitle.isEmpty { Text(subtitle).font(.app(.subheadline)).foregroundStyle(.secondary) }
+                    }
+                    .padding(.horizontal, 20)
+                    .frame(maxWidth: readableWidth, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+    }
+}
+
 extension View {
+    func columnTitle(_ title: String, subtitle: String = "") -> some View { modifier(ColumnTitle(title: title, subtitle: subtitle)) }
+
     func hingeCentered() -> some View { modifier(HingeCentered()) }
 
     func themedBackground(insetsScrollContent: Bool = true, title: String? = nil) -> some View {

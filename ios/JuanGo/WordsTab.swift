@@ -406,7 +406,7 @@ struct ListWordsView: View {
             }
         }.listRowBackground(Color.cardFill) }
         .navigationTitle(title)
-        .themedBackground()
+        .themedBackground(title: title)
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) }
         .overlay { if sharing { ProgressView("上傳中…").padding(24).background(.regularMaterial, in: .rect(cornerRadius: Radius.lg)) } }
         .appAlert(shareCodeValue == nil ? "分享清單" : "已建立分享代碼",

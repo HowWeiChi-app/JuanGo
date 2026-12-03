@@ -116,10 +116,8 @@ struct ExamView: View {
             VStack(spacing: 0) {
                 if run.isEmpty { menu } else if finished { results } else { question }
             }
+            .columnTitle(exam.title, subtitle: run.isEmpty || finished ? "" : "\(section)・第 \(min(index + 1, run.count)) / \(run.count) 題")
             .readableColumn().hingeCentered()
-            .navigationTitle(exam.title)
-            .navigationSubtitle(run.isEmpty || finished ? "" : "\(section)・第 \(min(index + 1, run.count)) / \(run.count) 題")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if run.isEmpty || finished { Button(role: .close) { dismiss() } }

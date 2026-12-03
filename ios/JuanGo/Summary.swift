@@ -269,7 +269,7 @@ struct HistoryView: View {
                         }
                     }
                 }
-            }.listRowBackground(Color.cardFill) }.themedBackground()
+            }.listRowBackground(Color.cardFill) }.themedBackground(title: "學習紀錄")
             .navigationTitle("學習紀錄")
             .navigationDestination(for: Word.self) { WordDetailView(word: $0) }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } }

@@ -112,10 +112,8 @@ struct SessionSetupView: View {
     var body: some View {
         NavigationStack {
             page
+                .columnTitle("本輪設定", subtitle: request.title)
                 .readableColumn().hingeCentered()
-                .navigationTitle("本輪設定")
-                .navigationSubtitle(request.title)
-                .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close, action: onClose) } }
                 .containerBackground(.clear, for: .navigation)
         }

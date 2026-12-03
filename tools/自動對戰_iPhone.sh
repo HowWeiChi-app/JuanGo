@@ -11,4 +11,4 @@ DELAY=${2:-0.7}
 [ -n "$DEVICE" ] || { echo "找不到連著的 iPhone（要解鎖，並和 Mac 在同一個網路或接線）"; exit 1; }
 echo "在 $DEVICE 開始自動對戰（每題 $DELAY 秒），按 Ctrl-C 停止"
 exec xcrun devicectl device process launch --device "$DEVICE" --terminate-existing --console \
-  --environment-variables "{\"JUANGO_BATTLE_AUTOPLAY\": \"$DELAY\"}" io.github.howweichi.juango
+  --environment-variables "{\"JUANGO_BATTLE_AUTOPLAY\": \"$DELAY\"}" me.howweichi.juango

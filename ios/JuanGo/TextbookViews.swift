@@ -41,7 +41,7 @@ struct BookshelfView: View {
             }
             .padding(20)
         }
-        .themedBackground()
+        .themedBackground(title: "課文書架")
         .navigationTitle("課文書架")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -193,7 +193,7 @@ struct BookView: View {
             }
             .listRowBackground(Color.cardFill)
         }
-        .themedBackground()
+        .themedBackground(title: shelf.book(bookID)?.title ?? "")
         .navigationTitle(shelf.book(bookID)?.title ?? "")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -279,8 +279,7 @@ struct LessonReader: View {
             }
         }
         .themedBackground()
-        .navigationTitle(shelf.lesson(lessonID)?.title ?? "")
-        .navigationBarTitleDisplayMode(.inline)
+        .columnTitle(shelf.lesson(lessonID)?.title ?? "")
         .toolbar { ToolbarItem(placement: .primaryAction) { menu(pages) } }
         .overlay {
             if let progress {

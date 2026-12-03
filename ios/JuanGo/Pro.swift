@@ -398,7 +398,7 @@ struct ProSettingsView: View {
                 }
             }
         }.listRowBackground(Color.cardFill) }
-        .themedBackground()
+        .themedBackground(title: "捲字 Pro")
         .navigationTitle("捲字 Pro")
         .sheet(isPresented: $paywall) { ProPaywall() }
         .manageSubscriptionsSheet(isPresented: $managing)

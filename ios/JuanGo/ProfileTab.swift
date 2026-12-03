@@ -238,7 +238,7 @@ struct SettingsView: View {
                     Button("重設所有學習進度", role: .destructive) { confirmReset = true }
                     Button("清除所有單字與紀錄", role: .destructive) { confirmWipe = true }
                 } header: { Text("重設與清除") }
-            }.listRowBackground(Color.cardFill) }.themedBackground()
+            }.listRowBackground(Color.cardFill) }.themedBackground(title: "設定")
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } }
             .fileImporter(isPresented: $pickBackup, allowedContentTypes: [.json]) { result in
@@ -359,7 +359,7 @@ struct DailyPlanSettings: View {
                     ForEach(examLevels, id: \.self) { Text("\(levelLabel($0))・\(LevelTest.blurb($0))").tag($0) }
                 }.pickerStyle(.inline).labelsHidden()
             }
-        }.listRowBackground(Color.cardFill) }.themedBackground()
+        }.listRowBackground(Color.cardFill) }.themedBackground(title: "每日計畫")
         .navigationTitle("每日計畫")
     }
 
@@ -393,7 +393,7 @@ struct ReminderSettings: View {
             } footer: {
                 if blocked { Text("通知未開啟，收不到提醒。") }
             }
-        }.listRowBackground(Color.cardFill) }.themedBackground()
+        }.listRowBackground(Color.cardFill) }.themedBackground(title: "每日提醒")
         .navigationTitle("每日提醒")
     }
 }
@@ -416,7 +416,7 @@ struct SoundSettings: View {
             Section {
                 Toggle("震動回饋", isOn: $settings.haptics)
             }
-        }.listRowBackground(Color.cardFill) }.themedBackground()
+        }.listRowBackground(Color.cardFill) }.themedBackground(title: "發音與震動")
         .navigationTitle("發音與震動")
     }
 }
@@ -431,7 +431,7 @@ struct DisplaySettings: View {
             Toggle("顯示例句翻譯", isOn: $settings.showTranslation)
             Toggle("清單顯示中文意思", isOn: $settings.listShowMeaning)
             Toggle("單字卡顯示音標", isOn: $settings.exploreShowIPA)
-        }.listRowBackground(Color.cardFill) }.themedBackground()
+        }.listRowBackground(Color.cardFill) }.themedBackground(title: "顯示內容")
         .navigationTitle("顯示內容")
     }
 }
@@ -481,7 +481,7 @@ struct AITranslationSettings: View {
                     Section { LabeledContent("已翻譯", value: "\(translator.cache.count) 個字") }
                 }
             }
-        }.listRowBackground(Color.cardFill) }.themedBackground()
+        }.listRowBackground(Color.cardFill) }.themedBackground(title: "AI 翻譯")
         .navigationTitle("AI 翻譯")
     }
 
@@ -586,7 +586,7 @@ struct AccountView: View {
                     }
                 }
             }
-        }.listRowBackground(Color.cardFill) }.themedBackground()
+        }.listRowBackground(Color.cardFill) }.themedBackground(title: "帳號")
         .navigationTitle("帳號")
         .appAlert(openList?.name ?? "", isPresented: Binding(get: { openList != nil }, set: { if !$0 { openList = nil } }),
                presenting: openList) { l in

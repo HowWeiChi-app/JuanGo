@@ -712,9 +712,8 @@ struct BattleView: View {
                     .padding(.horizontal, 20)
                 OnboardingView(testOnly: true) { _ in placing = false; start() }
             }
+            .columnTitle("對戰前先測程度")
             .readableColumn().hingeCentered()
-            .navigationTitle("對戰前先測程度")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
             .containerBackground(.clear, for: .navigation)
         }
@@ -1252,9 +1251,8 @@ private struct BattleGame: View {
     var body: some View {
         NavigationStack {
             match
+                .columnTitle(model.state.map { "第 \(questionNumber($0)) / \($0.rounds ?? 10) 題" } ?? "")
                 .readableColumn().hingeCentered()
-                .navigationTitle(model.state.map { "第 \(questionNumber($0)) / \($0.rounds ?? 10) 題" } ?? "")
-                .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("離開對戰", pulso: "xmark") { confirmLeave = true } } }
                 // the hidden computer's entrance covers the whole screen, the bar included
                 .toolbarVisibility(model.state.map(bossPlaying) == true ? .hidden : .automatic, for: .navigationBar)

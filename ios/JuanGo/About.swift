@@ -11,7 +11,7 @@ struct AboutView: View {
     private static let ceec = ("大考中心網站", "https://www.ceec.edu.tw")
     private static let sources: [Source] = [
         Source(title: "大考詞彙與分級",
-               body: "大學入學考試中心《高中英文參考詞彙表》（111 學年度起適用），僅供非營利學習使用。",
+               body: "大學入學考試中心《高中英文參考詞彙表》，僅供非營利學習使用。",
                links: [ceec]),
         Source(title: "學測英文考古題",
                body: "大學入學考試中心公布的 113 到 115 學年度學科能力測驗英文考科試題與參考答案，僅供學習使用。",
@@ -61,7 +61,7 @@ struct AboutView: View {
                 Text("資料存在這台裝置，登入後同步到雲端。使用自訂 API 時，字典沒有的字會傳給該 API。")
             }
         }.listRowBackground(Color.cardFill) }
-        .themedBackground()
+        .themedBackground(title: "關於與授權")
         .navigationTitle("關於與授權")
     }
 }
