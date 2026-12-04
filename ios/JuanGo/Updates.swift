@@ -6,6 +6,10 @@ import StoreKit
 enum WhatsNew {
     struct Item { let icon: String; let title: String; let body: String }
     static let items: [Item] = [
+        Item(icon: "doc.text.viewfinder", title: "課文辨識更準確",
+             body: "側欄、插圖版面與鉛筆筆記不再混入課文，放大首字的段落也能完整辨識。"),
+        Item(icon: "textformat", title: "課次自動命名",
+             body: "新增課次時標題可留白，將以拍攝頁面上的標題命名。"),
         Item(icon: "sparkles", title: "解釋更一致",
              body: "雲端 AI 和 Apple Intelligence 用同一套規則，不再附音標和括號補充。非英文單字不提供解釋。"),
         Item(icon: "rectangle.bottomhalf.filled", title: "確認單字回到半屏",
