@@ -15,6 +15,12 @@ struct SessionView: View {
     @State private var confirmExit = false
     @State private var showSettings = false
 
+    @AppStorage("ownBar") private var ownBar = true
+    @ViewBuilder private var moreItems: some View {
+        AppMenuRow(title: "學習規則", icon: "questionmark.circle") { showRules = true }
+        AppMenuRow(title: "設定", icon: "slider.horizontal.3") { showSettings = true }
+    }
+
     var body: some View {
         NavigationStack {
             page
@@ -22,16 +28,14 @@ struct SessionView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(role: .close) { confirmExit = true } }
-                    ToolbarItem(placement: .primaryAction) {
-                        AppPopMenu {
-                            AppMenuRow(title: "學習規則", icon: "questionmark.circle") { showRules = true }
-                            AppMenuRow(title: "設定", icon: "slider.horizontal.3") { showSettings = true }
-                        } label: {
+                    if !ownBar { ToolbarItem(placement: .primaryAction) {
+                        AppPopMenu { moreItems } label: {
                             Label("更多", systemImage: "ellipsis")
                         }
-                    }
+                    } }
                 }
                 .containerBackground(.clear, for: .navigation)
+                .ownBarItems([], menu: ("更多", "ellipsis")) { moreItems }
         }
     }
 

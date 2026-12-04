@@ -1,0 +1,507 @@
+// JuanGo 自己的 Liquid Glass 元件：玻璃材質用系統的 glassEffect（折射、高光、深淺色、減少透明度都跟著系統），
+// 形變、手指跟隨、震動和字體是自己寫的。用在全 App 的選單和課文辨識提示。
+
+import SwiftUI
+
+@MainActor enum LiquidHaptic {
+    static func press() { if AppSettings.shared.haptics { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
+    static func tick() { if AppSettings.shared.haptics { UISelectionFeedbackGenerator().selectionChanged() } }
+}
+
+// MARK: - 選單
+// 工具列以外的選單（Components.swift 的 AppMenu）畫成這個面板：從按鈕長出來、沒有箭頭，用透明的全螢幕層呈現，
+// 導覽列和 sheet 裡的按鈕也蓋得過去。座標一律是視窗座標。
+
+@MainActor @Observable final class LiquidMenuModel {
+    var source: CGRect = .zero          // 按鈕在視窗上的位置
+    var open = false
+    var highlight: UUID?
+    var panel: CGRect = .zero
+    var closing = false
+    var page = EdgeInsets()             // 自製工具列：頁面的安全區域
+    var preview: UIImage?               // 長按的那一項：浮起來，選單固定在它旁邊（source 是它的位置）
+    @ObservationIgnored var rows: [UUID: (frame: CGRect, perform: () -> Void)] = [:]
+
+    private func row(at p: CGPoint) -> UUID? {
+        guard open, panel.contains(p) else { return nil }
+        return rows.first { $0.value.frame.contains(p) }?.key
+    }
+
+    func track(_ p: CGPoint) {
+        let id = row(at: p)
+        guard id != highlight else { return }
+        highlight = id
+        if id != nil { LiquidHaptic.tick() }
+    }
+
+    /// 手指放開：commit 是有滑動過（原地放開只是開選單，不能選到底下那一項）
+    func release(at p: CGPoint, commit: Bool) {
+        let id = row(at: p)
+        highlight = nil
+        if commit, let id, let row = rows[id] {
+            LiquidHaptic.press()
+            row.perform()
+        }
+    }
+}
+
+struct LiquidMenuPanel<Content: View>: View {
+    let model: LiquidMenuModel
+    let close: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var height: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        GeometryReader { geo in
+            let insets = geo.safeAreaInsets
+            let screen = CGRect(x: 0, y: 0, width: geo.size.width + insets.leading + insets.trailing,
+                                height: geo.size.height + insets.top + insets.bottom)
+            let safe = CGRect(x: insets.leading, y: insets.top, width: geo.size.width, height: geo.size.height)
+                .insetBy(dx: 12, dy: 8)
+            let panel = frame(in: safe)
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(model.preview != nil && model.open ? 0.4 : 0.001)
+                    .onTapGesture(perform: close)
+                    .accessibilityLabel("關閉選單")
+                if let preview = model.preview {
+                    Image(uiImage: preview)
+                        .clipShape(.rect(cornerRadius: 20))
+                        .shadow(color: .black.opacity(model.open ? 0.35 : 0), radius: 18, y: 8)
+                        .scaleEffect(model.open && !reduceMotion ? 1.03 : 1)
+                        .offset(x: model.source.minX, y: model.source.minY)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                glass(panel, scrolls: height > panel.height + 1)
+            }
+            .frame(width: screen.width, height: screen.height, alignment: .topLeading)
+            .ignoresSafeArea()
+            .onChange(of: panel, initial: true) { model.panel = panel }
+        }
+        .ignoresSafeArea(.keyboard)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { old, new in
+            if old != new { close() }       // 旋轉、折疊時位置會錯，直接收起
+        }
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape, close)
+    }
+
+    /// 蓋住按鈕往下長；下面放不下就往上
+    private func frame(in safe: CGRect) -> CGRect {
+        let source = model.source
+        let width = min(260, safe.width), h = min(height, safe.height)
+        if model.preview != nil {
+            // 固定位置：項目下方、左緣對齊；下面放不下就在上方
+            let below = source.maxY + 10 + h <= safe.maxY
+            let y = below ? source.maxY + 10 : max(safe.minY, source.minY - 10 - h)
+            return CGRect(x: min(max(source.minX, safe.minX), safe.maxX - width), y: y, width: width, height: h)
+        }
+        var x = source.midX > safe.midX ? source.maxX - width : source.minX
+        var y = source.minY + h <= safe.maxY ? source.minY : source.maxY - h
+        x = min(max(x, safe.minX), safe.maxX - width)
+        y = min(max(y, safe.minY), safe.maxY - h)
+        return CGRect(x: x, y: y, width: width, height: h)
+    }
+
+    private func glass(_ panel: CGRect, scrolls: Bool) -> some View {
+        let open = model.open
+        let down = panel.midY > model.source.midY
+        // 有浮起的項目時，從貼著它的那個角長出來
+        let seed = model.preview == nil ? model.source
+            : CGRect(x: panel.minX, y: down ? panel.minY : panel.maxY - 44, width: 44, height: 44)
+        let frame = open || reduceMotion ? panel : seed
+        let shape = RoundedRectangle(cornerRadius: open ? 30 : min(30, min(seed.width, seed.height) / 2),
+                                     style: .continuous)
+        return ScrollView {
+            content()
+                .padding(.vertical, 8)
+                .frame(width: panel.width, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
+                    let first = height == 0
+                    withAnimation(first ? nil : .snappy) { height = new }
+                    if first {
+                        LiquidHaptic.press()
+                        Task { withAnimation(.spring(duration: 0.42, bounce: 0.24)) { model.open = !model.closing } }
+                    }
+                }
+        }
+        .scrollDisabled(!scrolls)
+        .frame(width: panel.width, height: max(panel.height, 1))
+        .opacity(open ? 1 : 0)
+        .blur(radius: open || reduceMotion ? 0 : 10)
+        .scaleEffect(open || reduceMotion ? 1 : 0.7, anchor: down ? .top : .bottom)
+        .frame(width: frame.width, height: frame.height, alignment: down ? .top : .bottom)
+        .clipShape(shape)
+        .contentShape(shape)
+        .glassEffect(.regular.interactive(), in: shape)
+        .opacity(height == 0 || ((reduceMotion || model.preview != nil) && !open) ? 0 : 1)
+        // 打開後在選單裡滑動，放開時選手指下的那一項；內容要捲動時讓給捲動
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                .onChanged { model.track($0.location) }
+                .onEnded { model.release(at: $0.location, commit: true) },
+            including: scrolls ? .subviews : .all
+        )
+        .offset(x: frame.minX, y: frame.minY)
+    }
+}
+
+// MARK: - 自製工具列
+
+/// 一塊玻璃：收起時是按鈕，打開時同一塊長大成選單（系統工具列做不到的就是這個，所以工具列也自己畫）。
+struct LiquidMorph<Closed: View, Items: View>: View {
+    @Binding var open: Bool
+    let model: LiquidMenuModel
+    let size: CGSize                    // 收起時的大小
+    let anchor: Alignment               // 從哪個角往外長
+    var width: CGFloat = 260
+    let maxHeight: CGFloat
+    @ViewBuilder let closed: () -> Closed
+    @ViewBuilder let items: () -> Items
+    @State private var content: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var animation: Animation? { reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.24) }
+
+    var body: some View {
+        let height = open ? min(content, maxHeight) : size.height
+        let shape = RoundedRectangle(cornerRadius: open ? 30 : min(size.width, size.height) / 2, style: .continuous)
+        ZStack(alignment: anchor) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0, content: items)
+                    .padding(.vertical, 8)
+                    .frame(width: width, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { content = $0 }
+            }
+            .scrollDisabled(content <= maxHeight)
+            .frame(width: width, height: min(max(content, 1), maxHeight))
+            .opacity(open ? 1 : 0)
+            .blur(radius: open || reduceMotion ? 0 : 10)
+            .scaleEffect(open || reduceMotion ? 1 : 0.7, anchor: anchor == .top ? .top : anchor == .topLeading ? .topLeading : .topTrailing)
+            .allowsHitTesting(open)
+            .accessibilityHidden(!open)
+            closed()
+                .frame(width: size.width, height: size.height)
+                .opacity(open ? 0 : 1)
+                .blur(radius: open && !reduceMotion ? 8 : 0)
+                .allowsHitTesting(!open)
+                .accessibilityHidden(open)
+        }
+        .frame(width: open ? width : size.width, height: height, alignment: anchor)
+        .clipShape(shape)
+        .contentShape(shape)
+        .glassEffect(.regular.interactive(), in: shape)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.panel = $0 }
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                .onChanged { model.track($0.location) }
+                .onEnded { model.release(at: $0.location, commit: true) },
+            including: open && content <= maxHeight ? .all : .subviews
+        )
+        .animation(animation, value: open)
+        .onChange(of: open) { _, now in
+            model.open = now
+            model.highlight = nil
+            if now { LiquidHaptic.press() }
+        }
+        .environment(\.appMenuModel, model)
+        .environment(\.appMenuClose) { then in
+            open = false
+            if let then { Task { try? await Task.sleep(for: .milliseconds(300)); then() } }
+        }
+        .font(.app(.body))
+        .foregroundStyle(.primary)
+    }
+}
+
+/// 按住按鈕就打開，不放手滑到選項上再放開就選它
+struct LiquidPressSlide: ViewModifier {
+    @Binding var open: Bool
+    let model: LiquidMenuModel
+    @State private var moved = false
+
+    func body(content: Content) -> some View {
+        content.gesture(
+            LongPressGesture(minimumDuration: 0.25)
+                .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+                .onChanged { value in
+                    guard case .second(true, let drag) = value else { return }
+                    if !open { open = true; moved = false }
+                    if let drag, hypot(drag.translation.width, drag.translation.height) > 12 { moved = true }
+                    if let drag, moved { model.track(drag.location) }
+                }
+                .onEnded { value in
+                    if case .second(true, let drag?) = value { model.release(at: drag.location, commit: moved) }
+                }
+        )
+    }
+}
+
+/// 自製工具列上的一顆按鈕
+struct OwnBarButton {
+    let title: String
+    let icon: String
+    let action: () -> Void
+}
+
+extension View {
+    /// 導覽列右側的按鈕換成自己畫的玻璃膠囊，最後一顆打開選單時整塊膠囊長成它。
+    /// 返回鈕、標題、側滑返回仍是系統的。呼叫的頁面要在 `ownBar` 時不放系統的右側按鈕。
+    func ownBarItems<Items: View>(_ buttons: [OwnBarButton], menu: (title: String, icon: String)? = nil,
+                                  menuFirst: Bool = false, back: Bool = true, @ViewBuilder items: @escaping () -> Items = { EmptyView() }) -> some View {
+        modifier(OwnBarItems(buttons: buttons, menu: menu, menuFirst: menuFirst, back: back, items: items))
+    }
+}
+
+private struct OwnBarItems<Items: View>: ViewModifier {
+    let buttons: [OwnBarButton]
+    let menu: (title: String, icon: String)?
+    let menuFirst: Bool
+    let back: Bool
+    let items: () -> Items
+    @AppStorage("ownBar") private var ownBar = true
+    @State private var open = false
+    @State private var model = LiquidMenuModel()
+
+    func body(content: Content) -> some View {
+        // 系統導覽列蓋在頁面上面、會吃掉觸控，所以膠囊掛到導覽控制器的最上層
+        // 頁面的安全區域放進 model：掛到導覽控制器上層的那份拿不到側欄那一邊，而且它得自己看得到變化，
+        // 第一次出現時量到的值才不會漏掉
+        content.onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { model.page = $0 }
+        .background {
+            if ownBar, !buttons.isEmpty || menu != nil {
+                AboveNavigationBar(hit: { open ? nil : model.panel }) { bar }
+            }
+        }
+    }
+
+    private var bar: some View {
+        GeometryReader { geo in
+            let insets = geo.safeAreaInsets
+            let side = model.page.trailing > 60
+            let width = geo.size.width + insets.leading + insets.trailing
+            let height = geo.size.height + insets.top + insets.bottom
+            let status = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
+            // 跟為你精選同一套位置：Duo 直式靠左跟時間同高（有返回鈕就排在它右邊），側欄時在右欄
+            let level = !side && width >= 600 && status > 60
+            // 側欄時系統返回鈕佔掉右欄第一格，膠囊排在它下面
+            let top: CGFloat = side ? (width < 600 ? 174 : 124) + (back ? 60 : 0) : level ? 24 : status + 2
+            let count = buttons.count + (menu == nil ? 0 : 1)
+            let long = CGFloat(count) * 48 + CGFloat(count - 1) * 4
+            let size = side ? CGSize(width: 48, height: long) : CGSize(width: long, height: 48)
+            let layout = side ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+            ZStack(alignment: .topLeading) {
+                if open {
+                    Color.black.opacity(0.001).onTapGesture { open = false }.accessibilityLabel("關閉選單")
+                }
+                LiquidMorph(open: $open, model: model, size: size, anchor: level ? .topLeading : .topTrailing,
+                            maxHeight: height - top - 24) {
+                    layout {
+                        if menuFirst { menuButton }
+                        ForEach(buttons.indices, id: \.self) { i in
+                            Button { LiquidHaptic.press(); buttons[i].action() } label: { icon(buttons[i].icon) }
+                                .accessibilityLabel(buttons[i].title)
+                        }
+                        if !menuFirst { menuButton }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.app(.title3))
+                    .foregroundStyle(Color.themeAccent)
+                } items: { items() }
+                .frame(width: level ? width : width - (side ? (open ? model.page.trailing : 24) : 16),
+                       alignment: level ? .topLeading : .topTrailing)
+                .offset(x: level ? (back ? 84 : 28) : 0, y: top)
+                .animation(.spring(duration: 0.42, bounce: 0.24), value: open)
+            }
+            .frame(width: width, height: height, alignment: .topLeading)
+            .ignoresSafeArea()
+        }
+    }
+
+    @ViewBuilder private var menuButton: some View {
+        if let menu {
+            Button { open = true } label: { icon(menu.icon) }
+                .modifier(LiquidPressSlide(open: $open, model: model))
+                .accessibilityLabel(menu.title)
+        }
+    }
+
+    private func icon(_ name: String) -> some View {
+        LIcon(name).frame(width: 48, height: 48).contentShape(Rectangle())
+    }
+}
+
+/// 把 SwiftUI 內容放到導覽控制器最上層（導覽列之上）。`hit` 回傳可以點的範圍（window 座標），nil 表示整面都收。
+private struct AboveNavigationBar<Content: View>: UIViewRepresentable {
+    let hit: () -> CGRect?
+    @ViewBuilder let content: () -> Content
+
+    func makeUIView(context: Context) -> Anchor { Anchor() }
+
+    func updateUIView(_ anchor: Anchor, context: Context) {
+        anchor.host.rootView = AnyView(content().environment(\.self, context.environment))
+        anchor.overlay.hit = hit
+    }
+
+    static func dismantleUIView(_ anchor: Anchor, coordinator: ()) { anchor.hide() }
+
+    /// 留在頁面裡的空 view：頁面在畫面上時掛膠囊，離開時拿掉
+    final class Anchor: UIView {
+        let host = UIHostingController(rootView: AnyView(EmptyView()))
+        let overlay = Overlay()
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            let navigation = window == nil ? nil
+                : sequence(first: self as UIResponder, next: \.next).first { $0 is UINavigationController } as? UINavigationController
+            guard let parent = navigation?.view else { return hide() }
+            host.view.backgroundColor = .clear
+            host.view.frame = overlay.bounds
+            host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            overlay.addSubview(host.view)
+            overlay.frame = parent.bounds
+            overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            overlay.isUserInteractionEnabled = true
+            if overlay.superview !== parent { overlay.alpha = 0 }
+            parent.addSubview(overlay)
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .allowUserInteraction, .beginFromCurrentState]) {
+                self.overlay.alpha = 1
+            }
+        }
+
+        func hide() {
+            overlay.isUserInteractionEnabled = false
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
+                self.overlay.alpha = 0
+            } completion: { done in
+                if done { self.overlay.removeFromSuperview() }
+            }
+        }
+    }
+
+    final class Overlay: UIView {
+        var hit: () -> CGRect? = { .zero }
+
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            guard let rect = hit() else { return super.point(inside: point, with: event) }
+            return rect.contains(convert(point, to: nil))
+        }
+    }
+}
+
+// MARK: - 進度提示
+
+extension View {
+    /// 置中的玻璃進度提示。progress 是（目前第幾個, 全部幾個），nil 時收起
+    func liquidProgress(_ progress: (Int, Int)?, text: @escaping (Int, Int) -> String) -> some View {
+        overlay {
+            ZStack {
+                if let progress {
+                    Color.black.opacity(0.18).ignoresSafeArea().allowsHitTesting(false).transition(.opacity)
+                    LiquidProgressCard(done: progress.0, total: progress.1, text: text(progress.0, progress.1))
+                        .transition(.scale(scale: 1.12).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(duration: 0.35, bounce: 0.2), value: progress != nil)
+        }
+    }
+}
+
+private struct LiquidProgressCard: View {
+    let done, total: Int
+    let text: String
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ProgressView().controlSize(.large)
+            Text(text).font(.app(.headline)).multilineTextAlignment(.center)
+                .contentTransition(.numericText(value: Double(done)))
+            if total > 1 {
+                // done 是正在處理的那一個，做完的是前面的
+                ProgressView(value: Double(max(done - 1, 0)), total: Double(total)).tint(.themeAccent)
+            }
+        }
+        .padding(24)
+        .frame(width: 240)
+        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .animation(.snappy, value: done)
+        .accessibilityElement(children: .combine)
+        .onChange(of: done) { LiquidHaptic.tick() }
+    }
+}
+
+// MARK: - 展示頁（只有 DEBUG：JUANGO_GLASSDEMO=1，=menu / =hud 直接打開）
+
+#if DEBUG
+struct LiquidGlassDemo: View {
+    @State private var sort = 0
+    @State private var progress: (Int, Int)?
+    @State private var last = "還沒選"
+
+    var body: some View {
+        ZStack {
+            // 彩色內容在後面，看得出玻璃的模糊和折射
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(0..<30, id: \.self) { i in
+                        Text(["resilience 韌性", "perspective 觀點", "pivotal 關鍵的", "abandon 放棄"][i % 4])
+                            .font(.app(.title3, .semibold)).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 64)
+                            .background([Color.themeAccent, .orange, .teal, .indigo][i % 4], in: .rect(cornerRadius: Radius.lg))
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 90)
+            }
+            VStack {
+                HStack {
+                    demoMenu("arrow.up.arrow.down") { sortItems }
+                    Spacer()
+                    Text(last).font(.app(.subheadline)).padding(.horizontal, 16).frame(height: 40)
+                        .glassEffect(.regular, in: .capsule)
+                    Spacer()
+                    demoMenu("plus") { addItems }
+                }
+                Spacer()
+                Button("看辨識提示") { run() }.font(.app(.headline)).buttonStyle(.glassProminent).tint(.themeAccent).controlSize(.large)
+            }
+            .padding(20)
+        }
+        .liquidProgress(progress) { "正在整理第 \($0) / \($1) 頁…" }
+        .task {
+            if ProcessInfo.processInfo.environment["JUANGO_GLASSDEMO"] == "hud" { progress = (2, 3) }
+        }
+    }
+
+    private func demoMenu<Items: View>(_ icon: String, @ViewBuilder items: @escaping () -> Items) -> some View {
+        AppPopMenu(items: items) {
+            LIcon(icon).font(.app(.body, .semibold)).foregroundStyle(.primary)
+                .frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: .circle)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var sortItems: some View {
+        ForEach(Array(["最近加入", "字母順序", "熟練度", "到期時間"].enumerated()), id: \.offset) { i, t in
+            AppMenuRow(title: t, on: sort == i) { sort = i; last = t }
+        }
+    }
+
+    @ViewBuilder private var addItems: some View {
+        AppMenuRow(title: "拍課本", icon: "doc.viewfinder") { last = "拍課本" }
+        AppMenuRow(title: "從照片挑", icon: "photo") { last = "從照片挑" }
+        AppMenuRow(title: "刪除", icon: "trash", destructive: true) { last = "刪除" }
+    }
+
+    private func run() {
+        Task {
+            for i in 1...3 {
+                progress = (i, 3)
+                try? await Task.sleep(for: .seconds(1.2))
+            }
+            progress = nil
+        }
+    }
+}
+#endif

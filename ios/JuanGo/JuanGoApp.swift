@@ -16,7 +16,11 @@ struct JuanGoApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
+                #if DEBUG
+                if ProcessInfo.processInfo.environment["JUANGO_GLASSDEMO"] != nil { LiquidGlassDemo() } else { RootView() }
+                #else
                 RootView()
+                #endif
                 FontLoadingMask()
             }
                 .environment(settings)

@@ -658,7 +658,8 @@ nonisolated enum PageReader {
     static func style(_ l: Line, lineH: CGFloat) -> String? {
         let r = l.box.height / lineH
         if r >= 1.45 { return "title" }
-        if r >= 1.18 { return "subtitle" }
+        // not lower: a body line with both ascenders and descenders already measures about 1.2
+        if r >= 1.3 { return "subtitle" }
         let letters = l.words.filter { $0.core.contains(where: \.isLetter) }
         if letters.count >= 1, letters.count <= 10, letters.allSatisfy(\.isBold), !endsSentence(l.words.last?.t ?? "") || letters.count <= 4 {
             return "subtitle"

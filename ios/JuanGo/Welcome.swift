@@ -103,7 +103,7 @@ private struct WelcomeLogin: View {
                             .keyboardType(.emailAddress).textContentType(.emailAddress)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .padding(.horizontal, 16).frame(minHeight: 54)
-                            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+                            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
                     } else {
                         CodeBoxes(code: $code).onChange(of: code) { _, c in if c.count == 6 { Task { await verify() } } }
                         Button("換一個 Email") { sentTo = nil; code = "" }.font(.app(.subheadline, .semibold))

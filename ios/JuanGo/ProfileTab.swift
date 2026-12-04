@@ -9,6 +9,12 @@ struct ProfileTab: View {
     @State private var dayLogs: DayLogs?
     struct DayLogs: Identifiable { let id = UUID(); let logs: [ReviewLog] }
 
+    /// iPhone Duo（內外螢幕短邊 466／669）：一般 iPhone 最寬 440
+    private var isDuo: Bool {
+        guard let b = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.bounds else { return false }
+        return min(b.width, b.height) > 450
+    }
+
     private var stats: Stats { Stats(logs: logs, words: words) }
 
     var body: some View {
@@ -28,7 +34,7 @@ struct ProfileTab: View {
             .listStyle(.insetGrouped)
             .navigationTitle("我的")
             .themedBackground(title: "我的")
-            .toolbar { ToolbarItem { Button("設定", pulso: "slider.horizontal.3") { showSettings = true } } }
+            .toolbar { ToolbarItem(placement: isDuo ? .topBarLeading : .automatic) { Button("設定", pulso: "slider.horizontal.3") { showSettings = true } } }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(item: $dayLogs) { HistoryView(logs: $0.logs) }
             #if DEBUG

@@ -8,6 +8,9 @@ struct WordsTab: View {
     @Query private var words: [Word]
     @Query(sort: \WordList.createdAt) private var lists: [WordList]
     @State private var segment = 0
+    /// 畫面上實際列出的那一段：舊的淡出後才換成 `segment`，再淡入
+    @State private var shown = 0
+    @State private var fade = 1.0
     @State private var search = ""
     @State private var sort = WordSort.newest
     @State private var selecting = false
@@ -23,6 +26,8 @@ struct WordsTab: View {
     /// worked out when words are added or removed, not on every redraw (each word's spelling gets cleaned)
     @State private var duplicates: [(junk: Word, keep: Word)] = []
 
+    @AppStorage("ownBar") private var ownBar = true
+
     var body: some View {
         NavigationStack {
             // one list for all three, so switching keeps the search field and the picker where they are
@@ -30,14 +35,25 @@ struct WordsTab: View {
                 SearchRow(text: $search, prompt: "搜尋英文或中文")
                 segmentRow
                 Group {
-                    switch segment {
+                    switch shown {
                     case 0: allWords
                     case 1: myLists
                     default: decks
                     }
-                }.listRowBackground(Color.cardFill)
+                }
+                .opacity(fade)
+                .listRowBackground(Color.cardFill.opacity(fade))
             }
             .listStyle(.insetGrouped)
+            .task(id: segment) {
+                if shown != segment {
+                    withAnimation(.easeOut(duration: 0.12)) { fade = 0 }
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard !Task.isCancelled else { return }
+                    shown = segment
+                }
+                withAnimation(.easeIn(duration: 0.18)) { fade = 1 }
+            }
             .overlay {
                 if segment == 0, !words.isEmpty, !search.isEmpty, filtered.isEmpty {
                     EmptyState("沒有「\(search)」", icon: "magnifyingglass", message: "到「新增」可以查字典裡的字。")
@@ -47,8 +63,12 @@ struct WordsTab: View {
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("字庫")
             .themedBackground(title: "字庫")
+            .ownBarItems(segment == 0 ? [OwnBarButton(title: selecting ? "完成" : "選取", icon: selecting ? "checkmark" : "checklist") { selecting.toggle(); selection = [] }] : [],
+                         menu: segment == 0 ? ("排序", "arrow.up.arrow.down") : nil, menuFirst: true, back: false) {
+                AppChoices(selection: $sort, options: WordSort.allCases.map { ($0.rawValue, $0) })
+            }
             .toolbar {
-                ToolbarItemGroup {
+                if !ownBar { ToolbarItemGroup {
                     if segment == 0 {
                         AppPopMenu {
                             AppChoices(selection: $sort, options: WordSort.allCases.map { ($0.rawValue, $0) })
@@ -59,7 +79,7 @@ struct WordsTab: View {
                             selecting.toggle(); selection = []
                         }
                     }
-                }
+                } }
                 if selecting && !selection.isEmpty {
                     ToolbarItemGroup(placement: .bottomBar) {
                         Button("加入清單", pulso: "folder.badge.plus") { moveSheet = true }
@@ -361,6 +381,8 @@ struct ListWordsView: View {
     @State private var onlyNew = false
     #endif
 
+    @AppStorage("ownBar") private var ownBar = true
+
     var body: some View {
         let have = Set(words.map(\.term))   // once, not a scan of every saved word for each of the deck's rows
         List {
@@ -419,7 +441,11 @@ struct ListWordsView: View {
         } message: { Text(shareResult ?? "") }
         .fullScreenCover(item: $practice) { StudyFlow(request: $0) }
         .scrollDismissesKeyboard(.immediately)
+        .ownBarItems((isDeck ? [OwnBarButton(title: onlyNew ? "顯示全部" : "只看未加入", icon: onlyNew ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") { withAnimation { onlyNew.toggle() } }] : [])
+                     + (routeWords.isEmpty ? [] : [OwnBarButton(title: "練習", icon: "play.fill") { practice = StudyRequest(title: title, words: routeWords.shuffled()) }]),
+                     menu: routeWords.isEmpty ? nil : ("分享清單", "square.and.arrow.up")) { shareItems }
         .toolbar {
+            if !ownBar {
             if isDeck {
                 ToolbarItem {
                     Button(onlyNew ? "顯示全部" : "只看未加入", pulso: onlyNew ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
@@ -433,14 +459,17 @@ struct ListWordsView: View {
                     Button("練習", pulso: "play.fill") { practice = StudyRequest(title: title, words: routeWords.shuffled()) }
                 }
                 ToolbarItem {
-                    AppPopMenu {
-                        AppMenuRow(title: "產生分享代碼", icon: "number") { Task { await shareCode() } }
-                        AppMenuRow(title: "分享成檔案", icon: "doc") {
-                            if let url = try? Backup.write(Backup.list(name: title, words: routeWords)) { presentShareSheet(url) }
-                        }
-                    } label: { Label("分享清單", pulso: "square.and.arrow.up") }
+                    AppPopMenu { shareItems } label: { Label("分享清單", pulso: "square.and.arrow.up") }
                 }
             }
+            }
+        }
+    }
+
+    @ViewBuilder private var shareItems: some View {
+        AppMenuRow(title: "產生分享代碼", icon: "number") { Task { await shareCode() } }
+        AppMenuRow(title: "分享成檔案", icon: "doc") {
+            if let url = try? Backup.write(Backup.list(name: title, words: routeWords)) { presentShareSheet(url) }
         }
     }
 
@@ -518,6 +547,18 @@ struct WordDetailView: View {
         related = Array(Dictionary_.entries(level: word.cefr).filter { $0.w != word.term && !saved.contains($0.w) }.shuffled().prefix(4))
     }
 
+    @AppStorage("ownBar") private var ownBar = true
+    @ViewBuilder private var moreItems: some View {
+        AppMenuRow(title: "編輯詳細資料", icon: "square.and.pencil") { editing = true }
+        if dictMeanings != nil {
+            AppMenuRow(title: "改用字典的解釋", icon: "book") { confirmDictMeaning = true }
+        }
+        AppMenuRow(title: "重設學習進度", icon: "arrow.counterclockwise") { confirmReset = true }
+        AppMenuRow(title: "回報問題", icon: "exclamationmark.bubble") { reporting = true }
+        AppMenuRow(title: "刪除單字", icon: "trash", destructive: true) { confirmDelete = true }
+    }
+
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -591,22 +632,17 @@ struct WordDetailView: View {
         }
         .themedBackground()
         .onAppear { if AppSettings.shared.detailAutoSpeak { Speech.say(word.term) }; if related.isEmpty { pickRelated() } }
+        .ownBarItems([OwnBarButton(title: "加入清單", icon: "folder") { showLists = true },
+                      OwnBarButton(title: "喜歡", icon: word.favorite ? "heart.fill" : "heart") { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } }],
+                     menu: ("更多", "ellipsis")) { moreItems }
         .toolbar {
-            ToolbarItemGroup {
+            if !ownBar { ToolbarItemGroup {
                 Button("加入清單", pulso: "folder") { showLists = true }
                 Button("喜歡", pulso: word.favorite ? "heart.fill" : "heart") { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } }
                     .tint(word.favorite ? .pink : nil)
-                AppPopMenu {
-                    AppMenuRow(title: "編輯詳細資料", icon: "square.and.pencil") { editing = true }
-                    if dictMeanings != nil {
-                        AppMenuRow(title: "改用字典的解釋", icon: "book") { confirmDictMeaning = true }
-                    }
-                    AppMenuRow(title: "重設學習進度", icon: "arrow.counterclockwise") { confirmReset = true }
-                    AppMenuRow(title: "回報問題", icon: "exclamationmark.bubble") { reporting = true }
-                    AppMenuRow(title: "刪除單字", icon: "trash", destructive: true) { confirmDelete = true }
-                } label: { LIcon("ellipsis") }
+                AppPopMenu { moreItems } label: { LIcon("ellipsis") }
                 .accessibilityLabel("更多")
-            }
+            } }
         }
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) }
         .sheet(isPresented: $reporting) { WordReportSheet(word: word) }

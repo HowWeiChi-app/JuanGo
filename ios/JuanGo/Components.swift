@@ -548,7 +548,8 @@ struct ScoreRing: View {
 
 // MARK: - Menus and pickers in the app font
 // The system's menus and compact date picker can't use the app font, so a menu is a list of the app's own
-// rows in a system pop-over, which iOS draws as glass.
+// rows in a Liquid Glass panel (LiquidGlass.swift) that grows out of the button. From the toolbar it's the
+// system's popover instead: only the system can turn the toolbar's own glass into the menu.
 
 /// A button whose pop-up is a list of `AppMenuRow`s: the app's replacement for `Menu`.
 struct AppPopMenu<Items: View, Label: View>: View {
@@ -573,29 +574,111 @@ private struct AppContextMenu<Items: View>: ViewModifier {
     let onOpen: () -> Void
     let items: () -> Items
     @State private var open = false
-
-    private func show() { onOpen(); open = true }
+    @State private var anchor = AppMenuAnchor()
 
     func body(content: Content) -> some View {
         content
             .contentShape(Rectangle())
-            .gesture(AppLongPress(action: show))
-            .accessibilityAction(named: "更多選項", show)
-            .modifier(AppMenu(open: $open, items: items))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor.item = $0 }
+            .accessibilityAction(named: "更多選項") { anchor.touch = nil; onOpen(); open = true }
+            .modifier(AppMenu(open: $open, anchor: anchor, atTouch: true, onOpen: onOpen, items: items))
     }
 }
 
-/// UIKit's long press: it cancels the tap underneath and leaves scrolling alone.
+/// UIKit's long press: it cancels the tap underneath and leaves scrolling alone. The finger can go on
+/// to slide onto a row of the menu and let go there.
 private struct AppLongPress: UIGestureRecognizerRepresentable {
-    let action: () -> Void
+    var duration = 0.5
+    let began: (CGPoint) -> Void
+    let moved: (CGPoint) -> Void
+    let ended: (CGPoint) -> Void
 
-    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer { UILongPressGestureRecognizer() }
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let r = UILongPressGestureRecognizer()
+        r.minimumPressDuration = duration
+        return r
+    }
 
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
-        guard recognizer.state == .began else { return }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        action()
+        // not location(in: nil): on iPhone Duo's inner screen held upright that came back turned half way round
+        let p = context.converter.location(in: .global)
+        switch recognizer.state {
+        case .began: began(p)
+        case .changed: moved(p)
+        case .ended: ended(p)
+        default: break
+        }
     }
+}
+
+/// Where the menu grows from, in window coordinates.
+@MainActor private final class AppMenuAnchor {
+    weak var view: UIView?
+    var touch: CGPoint?
+    /// the long-pressed item, in window coordinates
+    var item: CGRect?
+    /// nil when the view isn't where it looks (a toolbar button's label has no place of its own in the window)
+    var frame: CGRect? {
+        guard let view, view.window != nil, view.bounds.width > 0, view.bounds.height > 0 else { return nil }
+        return view.convert(view.bounds, to: nil)
+    }
+}
+
+/// Remembers where the window was last touched, without taking the touch from anyone.
+private final class AppLastTouch: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    static var point = CGPoint.zero
+
+    static func install() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows where window.gestureRecognizers?.contains(where: { $0 is AppLastTouch }) != true {
+                let r = AppLastTouch(target: nil, action: nil)
+                r.cancelsTouchesInView = false
+                r.delaysTouchesEnded = false
+                r.delegate = r
+                window.addGestureRecognizer(r)
+            }
+        }
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let t = touches.first { Self.point = t.location(in: nil) }
+        state = .failed
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
+
+/// Whether the last touch was in a navigation bar or a toolbar, whatever the button's label is made of.
+/// The side toolbar is only known by its glass's UIKit class name; if a later iOS renames it, the custom panel shows instead.
+@MainActor private func appInToolbar(at point: CGPoint) -> Bool {
+    let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+    var view = window?.hitTest(point, with: nil)
+    while let v = view {
+        if v is UINavigationBar || v is UIToolbar || String(describing: type(of: v)).contains("GlassInteractionView") { return true }
+        view = v.superview
+    }
+    return false
+}
+
+@MainActor private func appPicture(of rect: CGRect) -> UIImage? {
+    guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
+          rect.width > 0, rect.height > 0 else { return nil }
+    return UIGraphicsImageRenderer(bounds: rect).image { _ in
+        window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+    }
+}
+
+private struct AppMenuProbe: UIViewRepresentable {
+    let anchor: AppMenuAnchor
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.isUserInteractionEnabled = false
+        anchor.view = v
+        return v
+    }
+
+    func updateUIView(_ v: UIView, context: Context) { anchor.view = v }
 }
 
 /// What to do once a menu or an alert is gone.
@@ -603,40 +686,130 @@ private struct AppLongPress: UIGestureRecognizerRepresentable {
     var then: (() -> Void)?
 }
 
-/// The menu's pop-over. It points at the edge of the view it's on, so its arrow never lies over that view.
-/// From a toolbar iOS grows it out of the button and draws no arrow.
+/// Shows the menu's panel over everything, growing out of the view this is on (or out of the finger).
 private struct AppMenu<Items: View>: ViewModifier {
     @Binding var open: Bool
+    var anchor: AppMenuAnchor? = nil
+    var atTouch = false
+    var onOpen: () -> Void = {}
     let items: () -> Items
+    @State private var own = AppMenuAnchor()
+    @State private var model = LiquidMenuModel()
+    @State private var cover = false
+    @State private var system = false
     @State private var after = AppAfterClose()
+    @State private var moved = false
+    @State private var start = CGPoint.zero
+
+    private var place: AppMenuAnchor { anchor ?? own }
 
     func body(content: Content) -> some View {
-        content.popover(isPresented: $open) {
-            let list = VStack(alignment: .leading, spacing: 0, content: items).padding(.vertical, 8).frame(width: 260)
-            ViewThatFits(in: .vertical) {
-                list
-                ScrollView { list }.frame(width: 260)
+        content
+            .background(AppMenuProbe(anchor: place))
+            .onAppear { AppLastTouch.install() }
+            .gesture(AppLongPress(duration: atTouch ? 0.5 : 0.25) { p in
+                start = p
+                moved = false
+                place.touch = p
+                if atTouch { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+                onOpen()
+                open = true
+            } moved: { p in
+                if hypot(p.x - start.x, p.y - start.y) > 12 { moved = true }
+                if moved { model.track(p) }
+            } ended: { p in
+                model.release(at: p, commit: moved)
+            })
+            .onChange(of: open) { _, now in now ? show() : hide() }
+            .popover(isPresented: $system) {
+                let list = VStack(alignment: .leading, spacing: 0, content: items).padding(.vertical, 8).frame(width: 260)
+                ViewThatFits(in: .vertical) {
+                    list
+                    ScrollView { list }.frame(width: 260)
+                }
+                .font(.app(.body))
+                .foregroundStyle(.primary)
+                .environment(\.appMenuClose) { then in
+                    after.then = then
+                    open = false
+                }
+                .presentationCompactAdaptation(.popover)
+                .onDisappear(perform: finish)
             }
-            .font(.app(.body))
-            .foregroundStyle(.primary)
-            .environment(\.appMenuClose) { then in
-                after.then = then
-                open = false
+            .onChange(of: system) { _, now in if !now { open = false } }
+            .fullScreenCover(isPresented: $cover, onDismiss: finish) {
+                LiquidMenuPanel(model: model, close: { open = false }) {
+                    VStack(alignment: .leading, spacing: 0, content: items)
+                }
+                .font(.app(.body))
+                .foregroundStyle(.primary)
+                .environment(\.appMenuModel, model)
+                .environment(\.appMenuClose) { then in
+                    after.then = then
+                    open = false
+                }
+                .presentationBackground(.clear)
             }
-            .presentationCompactAdaptation(.popover)
-            .onDisappear {
-                // a sheet or an alert can't come up before the menu is gone
-                let then = after.then
-                after.then = nil
-                if let then { Task { then() } }
-            }
+    }
+
+    private func show() {
+        let frame = atTouch ? nil : place.frame
+        if !atTouch, appInToolbar(at: AppLastTouch.point) {
+            system = true
+            return
         }
+        // the same object every time: the cover can still hold the one from before it was shown
+        model.open = false
+        model.closing = false
+        model.rows = [:]
+        model.preview = nil
+        if atTouch, let item = place.item, let picture = appPicture(of: item.insetBy(dx: -12, dy: -6)) {
+            // like the system's context menu: the pressed item lifts, and the menu has its place beside it
+            model.preview = picture
+            model.source = item.insetBy(dx: -12, dy: -6)
+        } else if let frame {
+            model.source = frame
+        } else {
+            // VoiceOver opens a long-press menu without a touch: the middle of the row then
+            let p = atTouch ? place.touch ?? place.frame.map { CGPoint(x: $0.midX, y: $0.midY) } ?? AppLastTouch.point
+                            : AppLastTouch.point
+            model.source = CGRect(x: p.x - 22, y: p.y - 22, width: 44, height: 44)
+        }
+        withoutAnimation { cover = true }
+    }
+
+    private func hide() {
+        system = false
+        guard cover else { return }
+        model.closing = true
+        model.highlight = nil
+        let closing = model
+        withAnimation(.spring(duration: 0.3, bounce: 0.1)) {
+            closing.open = false
+        } completion: {
+            if !open { withoutAnimation { cover = false } }
+        }
+    }
+
+    private func finish() {
+        open = false
+        // a sheet or an alert can't come up before the menu is gone
+        let then = after.then
+        after.then = nil
+        if let then { Task { then() } }
+    }
+
+    private func withoutAnimation(_ change: () -> Void) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t, change)
     }
 }
 
 extension EnvironmentValues {
     /// Closes the menu a row is in, then runs the closure once it's gone.
-    @Entry fileprivate var appMenuClose: ((_ then: (() -> Void)?) -> Void)? = nil
+    @Entry var appMenuClose: ((_ then: (() -> Void)?) -> Void)? = nil
+    @Entry var appMenuModel: LiquidMenuModel? = nil
 }
 
 // MARK: - Alerts in the app font
@@ -720,11 +893,13 @@ private struct AppAlertScreen<A: View, M: View>: View {
                     if items.isEmpty { Button("好", role: .cancel) {} }
                 }
             }
-            .textFieldStyle(.roundedBorder)
+            .textFieldStyle(AppAlertField())
             .buttonStyle(AppAlertButton(close: close))
         }
-        .padding(18)
-        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        .padding(.top, 8)   // the title keeps its distance from the rounder top
+        .padding(AppAlertMetrics.padding)
+        // concentric corners: the card's radius is the buttons' radius plus the space around them
+        let shape = RoundedRectangle(cornerRadius: AppAlertMetrics.button / 2 + AppAlertMetrics.padding, style: .continuous)
         ZStack {
             Color.black.opacity(shown ? 0.3 : 0).ignoresSafeArea()
             ViewThatFits(in: .vertical) {
@@ -734,13 +909,28 @@ private struct AppAlertScreen<A: View, M: View>: View {
             .frame(width: 300)
             .font(.app(.body))
             .clipShape(shape)
-            .glassEffect(.regular, in: shape)
-            .scaleEffect(shown ? 1 : 1.08)
+            .glassEffect(.regular.interactive(), in: shape)
+            .scaleEffect(shown ? 1 : 1.18)
             .opacity(shown ? 1 : 0)
             .padding(.vertical, 24)
         }
         .accessibilityAddTraits(.isModal)
-        .onAppear { withAnimation(.easeOut(duration: 0.18)) { shown = true } }
+        .onAppear { withAnimation(.spring(duration: 0.36, bounce: 0.22)) { shown = true } }
+    }
+}
+
+private enum AppAlertMetrics {
+    static let button: CGFloat = 48
+    static let padding: CGFloat = 14
+}
+
+/// The same capsule as the buttons, so a field's corners follow the card's too.
+private struct AppAlertField: TextFieldStyle {
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        configuration
+            .padding(.horizontal, 18)
+            .frame(minHeight: AppAlertMetrics.button)
+            .background(Capsule().fill(Color.primary.opacity(0.08)))
     }
 }
 
@@ -753,7 +943,7 @@ private struct AppAlertButton: PrimitiveButtonStyle {
             configuration.label
                 .font(.app(.body, .semibold))
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 46)
+                .frame(maxWidth: .infinity, minHeight: AppAlertMetrics.button)
                 .foregroundStyle(role == .destructive ? Color.red : role == .cancel ? Color.primary : Color.themeAccent)
                 .background(Capsule().fill(Color.primary.opacity(0.08)))
                 .contentShape(Capsule())
@@ -809,17 +999,22 @@ struct AppMenuRow: View {
     var closes = true
     let action: () -> Void
     @Environment(\.appMenuClose) private var close
+    @Environment(\.appMenuModel) private var menu
+    @State private var id = UUID()
+    @State private var frame = CGRect.zero
+
+    private func perform() {
+        // an action waits for the menu to go; a choice shows at once
+        if closes, icon != nil {
+            close?(action)
+        } else {
+            action()
+            if closes { close?(nil) }
+        }
+    }
 
     var body: some View {
-        Button {
-            // an action waits for the menu to go; a choice shows at once
-            if closes, icon != nil {
-                close?(action)
-            } else {
-                action()
-                if closes { close?(nil) }
-            }
-        } label: {
+        Button(action: perform) {
             HStack(spacing: 10) {
                 LIcon(icon ?? "checkmark").font(.app(.subheadline, .semibold)).opacity(icon != nil || on ? 1 : 0).frame(width: 20)
                 VStack(alignment: .leading, spacing: 2) {
@@ -835,6 +1030,13 @@ struct AppMenuRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
+        .background {
+            Capsule().fill(.primary.opacity(menu?.highlight == id ? 0.1 : 0)).padding(.horizontal, 8).padding(.vertical, 1)
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+        // the row's own values change (checkmarks), so register what it does now
+        .onChange(of: frame) { menu?.rows[id] = (frame, perform) }
+        .onDisappear { menu?.rows[id] = nil }
     }
 }
 

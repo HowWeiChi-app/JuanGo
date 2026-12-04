@@ -16,6 +16,12 @@ struct ExploreTab: View {
     @State private var lookup: LookupTerm?
     @State private var listTarget: DictEntry?
     @State private var tipStep = 0
+    // 自製工具列
+    @AppStorage("ownBar") private var ownBar = true
+    @State private var openDeck = false
+    @State private var openFilter = false
+    @State private var deckModel = LiquidMenuModel()
+    @State private var filterModel = LiquidMenuModel()
 
     var body: some View {
         @Bindable var settings = settings
@@ -77,8 +83,12 @@ struct ExploreTab: View {
             .navigationTitle(deck.rawValue).navigationBarTitleDisplayMode(.inline)
             .hingeCentered()
             .themedBackground(insetsScrollContent: false)
+            .toolbar(ownBar ? .hidden : .automatic, for: .navigationBar)
             // above the cards rather than over them: at large text sizes the banner covered the word
             .safeAreaInset(edge: .top, spacing: 0) { if !settings.exploreTipsDone && !feed.isEmpty { tipBanner.padding(.horizontal, deckMargin).hingeCentered() } }
+            // 後加的在外層：讓出標題的位置，提示橫幅才會排在它下面
+            .safeAreaInset(edge: .top, spacing: 0) { // Duo 直式的工具列跟時間同一排，不用另外讓位
+                if ownBar { Color.clear.frame(height: deckSize.width >= 600 && deckSize.sideBar == 0 ? 0 : 70) } }
             .toolbar {
                 ToolbarItem(placement: .principal) { deckMenu }
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -91,6 +101,7 @@ struct ExploreTab: View {
                     filterMenu
                 }
             }
+            .overlay { if ownBar { ownToolbar } }
             .onAppear {
                 if feed.isEmpty { rebuild() }
                 // the first cards' sentences start right away, ahead of any background filling
@@ -122,12 +133,16 @@ struct ExploreTab: View {
         withTransaction(t) { proxy.scrollTo(id, anchor: .leading) }
     }
 
+    @ViewBuilder private var deckItems: some View {
+        ForEach(Deck.allCases) { d in
+            AppMenuRow(title: d.rawValue, subtitle: "\(Dictionary_.entries(deck: d).count) 個單字・\(d.subtitle)",
+                       on: deck == d) { deck = d }
+        }
+    }
+
     private var deckMenu: some View {
         AppPopMenu {
-            ForEach(Deck.allCases) { d in
-                AppMenuRow(title: d.rawValue, subtitle: "\(Dictionary_.entries(deck: d).count) 個單字・\(d.subtitle)",
-                           on: deck == d) { deck = d }
-            }
+            deckItems
         } label: {
             HStack(spacing: 4) {
                 Text(deck.rawValue).font(.app(.headline, .bold))
@@ -138,8 +153,20 @@ struct ExploreTab: View {
         .tint(.primary)
     }
 
+    private var filterIcon: String {
+        levels.isEmpty && posFilter == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill"
+    }
+
     private var filterMenu: some View {
         AppPopMenu {
+            filterItems
+        } label: {
+            LIcon(filterIcon)
+        }
+        .accessibilityLabel("篩選")
+    }
+
+    @ViewBuilder private var filterItems: some View {
             AppMenuHeader("等級")
             ForEach(examLevels, id: \.self) { lv in
                 AppMenuRow(title: levelLabel(lv), on: levels.contains(lv), closes: false) {
@@ -154,10 +181,73 @@ struct ExploreTab: View {
                 Divider()
                 AppMenuRow(title: "清除篩選", on: false) { levels = []; posFilter = nil }
             }
-        } label: {
-            LIcon(levels.isEmpty && posFilter == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+    }
+
+    private var ownToolbar: some View {
+        GeometryReader { geo in
+            let insets = geo.safeAreaInsets
+            // iPhone Duo 展開時工具列直排在右側欄
+            let side = insets.trailing > 60
+            let width = geo.size.width + insets.leading + insets.trailing
+            let height = geo.size.height + insets.top + insets.bottom
+            // 側欄裡系統膠囊的高度（試作先寫死）：折疊時上面多了相機，要低一些
+            // Duo 直式：左上是空的，按鈕靠左、標題置中，跟右上的時間同高
+            let level = !side && width >= 600 && insets.top > 60
+            let barTop: CGFloat = side ? (width < 600 ? 174 : 124) : level ? 24 : insets.top + 4
+            let titleTop: CGFloat = side ? 16 : level ? 24 : insets.top + 4
+            let trailing: CGFloat = side ? 24 : 16
+            let layout = side ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+            ZStack(alignment: .topLeading) {
+                if openDeck || openFilter {
+                    Color.black.opacity(0.001).onTapGesture { openDeck = false; openFilter = false }
+                        .accessibilityLabel("關閉選單")
+                }
+                LiquidMorph(open: $openDeck, model: deckModel, size: CGSize(width: 170, height: 48), anchor: .top,
+                            width: 280, maxHeight: height - titleTop - 24) {
+                    Button { openDeck = true } label: {
+                        HStack(spacing: 4) {
+                            Text(deck.rawValue).font(.app(.headline, .bold))
+                            LIcon("chevron.up.chevron.down").font(.app(.caption, .bold)).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .modifier(LiquidPressSlide(open: $openDeck, model: deckModel))
+                } items: { deckItems }
+                // 跟卡片同一條中線（同 hingeCentered）：寬螢幕在整個畫面中央，窄的在扣掉側欄的內容區中央
+                .frame(width: geo.size.width > 600 ? width : geo.size.width, alignment: .top)
+                .offset(x: geo.size.width > 600 ? 0 : insets.leading, y: titleTop)
+                .zIndex(openDeck ? 1 : 0)
+
+                LiquidMorph(open: $openFilter, model: filterModel,
+                            size: side ? CGSize(width: 48, height: 100) : CGSize(width: 100, height: 48),
+                            anchor: level ? .topLeading : .topTrailing, maxHeight: height - barTop - 24) {
+                    layout {
+                        Button { settings.autoSpeak.toggle(); LiquidHaptic.press() } label: {
+                            LIcon(settings.autoSpeak ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                                .frame(width: 48, height: 46).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(settings.autoSpeak ? "關閉自動唸單字" : "開啟自動唸單字")
+                        Button { openFilter = true } label: {
+                            LIcon(filterIcon).frame(width: 48, height: 46).contentShape(Rectangle())
+                        }
+                        .modifier(LiquidPressSlide(open: $openFilter, model: filterModel))
+                        .accessibilityLabel("篩選")
+                    }
+                    .buttonStyle(.plain)
+                    .font(.app(.title3))
+                    .foregroundStyle(Color.themeAccent)
+                } items: { filterItems }
+                // 系統的分頁列永遠畫在上面：側欄打開時整塊往左讓開它
+                .frame(width: level ? width : width - (side && openFilter ? insets.trailing : trailing),
+                       alignment: level ? .topLeading : .topTrailing)
+                .offset(x: level ? 28 : 0)      // 對齊卡片左緣
+                .animation(.spring(duration: 0.42, bounce: 0.24), value: openFilter)
+                .offset(y: barTop)
+            }
+            .frame(width: width, height: height, alignment: .topLeading)
+            .ignoresSafeArea()
         }
-        .accessibilityLabel("篩選")
     }
 
     private var tipBanner: some View {
@@ -204,9 +294,10 @@ struct ExploreTab: View {
             let mine = Set(saved.filter(\.inMyWords).map(\.term))
             pool = pool.filter { !mine.contains($0.w) }.shuffled() + pool.filter { mine.contains($0.w) }.shuffled()
         }
-        #if DEBUG   // simulator testing: SIMCTL_CHILD_JUANGO_EXPLORE_FIRST=word puts that word's card first
-        if let w = ProcessInfo.processInfo.environment["JUANGO_EXPLORE_FIRST"], let i = pool.firstIndex(where: { $0.w == w }) {
-            pool.insert(pool.remove(at: i), at: 0)
+        #if DEBUG   // simulator testing: SIMCTL_CHILD_JUANGO_EXPLORE_FIRST=a,b,c puts those cards first, in that order; the demo account always starts with vehicle
+        let first = ProcessInfo.processInfo.environment["JUANGO_EXPLORE_FIRST"] ?? (Cloud.demoAccount ? "vehicle,journey,harvest,fluent" : "")
+        for w in first.split(separator: ",").reversed() {
+            if let i = pool.firstIndex(where: { $0.w == String(w) }) { pool.insert(pool.remove(at: i), at: 0) }
         }
         #endif
         feed = pool

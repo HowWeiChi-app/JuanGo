@@ -16,6 +16,8 @@ struct BookshelfView: View {
     private var shelf: Shelf { .shared }
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
 
+    @AppStorage("ownBar") private var ownBar = true
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -43,7 +45,12 @@ struct BookshelfView: View {
         }
         .themedBackground(title: "課文書架")
         .navigationTitle("課文書架")
+        .ownBarItems([OwnBarButton(title: "新增書", icon: "plus") { add() }],
+                     menu: Cloud.shared.signedIn ? ("更多", "ellipsis") : nil) {
+            AppMenuRow(title: "立即同步", icon: "arrow.triangle.2.circlepath") { Task { await shelf.sync() } }
+        }
         .toolbar {
+            if !ownBar {
             ToolbarItem(placement: .primaryAction) {
                 Button { add() } label: { LIcon("plus") }.accessibilityLabel("新增書")
             }
@@ -54,6 +61,7 @@ struct BookshelfView: View {
                     } label: { LIcon("ellipsis") }
                     .accessibilityLabel("更多")
                 }
+            }
             }
         }
         .sheet(isPresented: $newBook) { BookEditor(bookID: nil) }
@@ -171,6 +179,12 @@ struct BookView: View {
     @State private var confirmDelete = false
     private var shelf: Shelf { .shared }
 
+    @AppStorage("ownBar") private var ownBar = true
+    @ViewBuilder private var bookItems: some View {
+        AppMenuRow(title: "編輯書名", icon: "pencil") { editing = true }
+        AppMenuRow(title: "刪除這本書", icon: "trash", destructive: true) { confirmDelete = true }
+    }
+
     var body: some View {
         let lessons = shelf.lessons(in: bookID)
         List {
@@ -195,14 +209,12 @@ struct BookView: View {
         }
         .themedBackground(title: shelf.book(bookID)?.title ?? "")
         .navigationTitle(shelf.book(bookID)?.title ?? "")
+        .ownBarItems([], menu: ("更多", "ellipsis")) { bookItems }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                AppPopMenu {
-                    AppMenuRow(title: "編輯書名", icon: "pencil") { editing = true }
-                    AppMenuRow(title: "刪除這本書", icon: "trash", destructive: true) { confirmDelete = true }
-                } label: { LIcon("ellipsis") }
+            if !ownBar { ToolbarItem(placement: .primaryAction) {
+                AppPopMenu { bookItems } label: { LIcon("ellipsis") }
                 .accessibilityLabel("更多")
-            }
+            } }
         }
         .navigationDestination(item: $open) { LessonReader(lessonID: $0) }
         .sheet(isPresented: $editing) { BookEditor(bookID: bookID) }
@@ -281,12 +293,7 @@ struct LessonReader: View {
         .themedBackground()
         .columnTitle(shelf.lesson(lessonID)?.title ?? "")
         .toolbar { ToolbarItem(placement: .primaryAction) { menu(pages) } }
-        .overlay {
-            if let progress {
-                ProgressView("正在整理第 \(progress.0) / \(progress.1) 頁…")
-                    .font(.app(.body)).padding(24).background(.regularMaterial, in: .rect(cornerRadius: Radius.lg))
-            }
-        }
+        .liquidProgress(progress) { "正在整理第 \($0) / \($1) 頁…" }
         .onAppear { if let l = shelf.lesson(lessonID) { index = min(l.lastReadPage, max(0, pages.count - 1)) } }
         .task { await shelf.markGrammar(lessonID) }
         .onChange(of: index) { _, i in if i < pages.count { shelf.setLastRead(lessonID, page: i) } }
