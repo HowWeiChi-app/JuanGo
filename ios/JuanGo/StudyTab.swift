@@ -58,7 +58,7 @@ struct StudyTab: View {
                         showHistory = true
                     }
                 }
-                // the lists come before the chart: practising a list is what this screen is opened for most
+                Section { MasteryCard(distribution: Stats(logs: [], words: h.studyable).distribution, boxed: false) }
                 Section {
                     listRow("我的單字", icon: "character.book.closed.fill", words: words.filter(\.inMyWords))
                     listRow("喜歡", icon: "heart.fill", words: words.filter(\.favorite))
@@ -79,7 +79,6 @@ struct StudyTab: View {
                 } footer: {
                     Text("題目取自大考中心公布試題。")
                 }
-                Section { MasteryCard(distribution: Stats(logs: [], words: h.studyable).distribution, boxed: false) }
                 Section {
                     deckRows
                 } header: {

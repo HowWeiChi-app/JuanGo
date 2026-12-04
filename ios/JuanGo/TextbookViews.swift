@@ -14,7 +14,6 @@ struct BookshelfView: View {
     @State private var newBook = false
     @State private var paywall = false
     private var shelf: Shelf { .shared }
-    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
 
     @AppStorage("ownBar") private var ownBar = true
 
@@ -33,11 +32,26 @@ struct BookshelfView: View {
                     Button { add() } label: { Text("新增第一本書") }
                         .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
                 } else {
-                    LazyVGrid(columns: columns, spacing: 18) {
+                    VStack(spacing: 0) {
                         ForEach(shelf.liveBooks) { b in
-                            NavigationLink { BookView(bookID: b.id) } label: { BookCover(book: b) }.buttonStyle(.plain)
+                            NavigationLink { BookView(bookID: b.id) } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(b.title).font(.app(.headline)).foregroundStyle(.primary)
+                                        Text([b.subject, "\(shelf.lessons(in: b.id).count) 課"].compactMap { $0 }.joined(separator: "・"))
+                                            .font(.app(.caption)).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                }
+                                .padding(.vertical, 12).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            if b.id != shelf.liveBooks.last?.id { Divider() }
                         }
                     }
+                    .padding(.horizontal, 16)
+                    .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(Color.cardFill))
                 }
                 footer
             }
@@ -101,7 +115,7 @@ struct BookshelfView: View {
     }
 }
 
-private struct BookCover: View {
+struct BookCover: View {
     let book: TBBook
     private var shelf: Shelf { .shared }
 
@@ -110,18 +124,22 @@ private struct BookCover: View {
         let last = lessons.max { $0.updatedAt < $1.updatedAt }
         VStack(alignment: .leading, spacing: 6) {
             ZStack {
-                RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(Color.themeAccent.opacity(0.18))
+                RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.themeAccent.opacity(0.18))
                 Text(book.title).font(.app(.title3, .bold)).foregroundStyle(Color.themeAccent)
                     .multilineTextAlignment(.center).padding(12)
             }
             .aspectRatio(3 / 4, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-            Text(book.title).font(.app(.headline)).lineLimit(1)
-            Text([book.subject, "\(lessons.count) 課"].compactMap { $0 }.joined(separator: "・"))
-                .font(.app(.caption)).foregroundStyle(.secondary)
-            if let last {
-                Text("讀到 \(last.title) 第 \(last.lastReadPage + 1) 頁").font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
+            // a hair in from the cover's edge
+            VStack(alignment: .leading, spacing: 6) {
+                Text(book.title).font(.app(.headline)).lineLimit(1)
+                Text([book.subject, "\(lessons.count) 課"].compactMap { $0 }.joined(separator: "・"))
+                    .font(.app(.caption)).foregroundStyle(.secondary)
+                if let last {
+                    Text("讀到 \(last.title) 第 \(last.lastReadPage + 1) 頁").font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
+            .padding(.leading, 3)
         }
         .accessibilityElement(children: .combine)
     }
@@ -224,10 +242,11 @@ struct BookView: View {
             Button("取消", role: .cancel) {}
             Button(naming == .some(nil) ? "新增" : "儲存") {
                 let t = name.trimmingCharacters(in: .whitespaces)
-                guard !t.isEmpty, let target = naming else { return }
-                if let id = target { shelf.renameLesson(id, title: t) } else { open = shelf.addLesson(to: bookID, title: t).id }
+                guard let target = naming else { return }
+                if let id = target { if !t.isEmpty { shelf.renameLesson(id, title: t) } }
+                else { open = shelf.addLesson(to: bookID, title: t.isEmpty ? Shelf.untitledLesson : t).id }
             }
-        } message: { Text("標題可於日後修改。") }
+        } message: { Text(naming == .some(nil) ? "留白時，將以拍攝頁面上的標題自動命名。標題可於日後修改。" : "標題可於日後修改。") }
         .appAlert("刪除「\(shelf.book(bookID)?.title ?? "")」？", isPresented: $confirmDelete) {
             Button("刪除這本書和所有課", role: .destructive) { shelf.deleteBook(bookID); dismiss() }
             Button("取消", role: .cancel) {}
@@ -330,7 +349,7 @@ struct LessonReader: View {
             Button("儲存") { let t = name.trimmingCharacters(in: .whitespaces); if !t.isEmpty { shelf.renameLesson(lessonID, title: t) } }
         }
         .appAlert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-            Button("好", role: .cancel) {}
+            Button("好") {}
         }
         #if DEBUG
         .task {   // JUANGO_TEXTBOOK_VIEW=words | list (the word-list page)

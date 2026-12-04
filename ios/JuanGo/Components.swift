@@ -860,6 +860,8 @@ private struct AppAlert<A: View, M: View>: ViewModifier {
                 }
                 .presentationBackground(.clear)
             }
+            // from inside a List row the transaction below is lost and the cover slides up, shade and all
+            .transaction(value: cover) { $0.disablesAnimations = true }
     }
 
     /// The card animates itself; the full-screen cover it sits in must not slide.
@@ -896,7 +898,7 @@ private struct AppAlertScreen<A: View, M: View>: View {
             Group(subviews: actions()) { items in
                 AppAlertStack {
                     items
-                    if items.isEmpty { Button("好", role: .cancel) {} }
+                    if items.isEmpty { Button("好") {} }
                 }
             }
             .textFieldStyle(AppAlertField())
@@ -957,8 +959,9 @@ private struct AppAlertButton: PrimitiveButtonStyle {
                 .font(.app(.body, .semibold))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, minHeight: AppAlertMetrics.button)
-                .foregroundStyle(role == .destructive ? Color.red : role == .cancel ? Color.primary : Color.themeAccent)
-                .background(Capsule().fill(Color.primary.opacity(0.08)))
+                // the answer that goes ahead (確認、加入、好) is filled with the accent; cancel and delete stay quiet
+                .foregroundStyle(role == .destructive ? Color.red : role == .cancel ? Color.primary : Color.onAccent)
+                .background(Capsule().fill(role == nil || role == .confirm ? Color.themeAccent : Color.primary.opacity(0.08)))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

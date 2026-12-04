@@ -75,7 +75,7 @@ struct ImportTab: View {
             .scrollDismissesKeyboard(.immediately)
             // 加入結果、錯誤一律用 alert（以前是畫面下方自己跳出來的提示）
             .appAlert(toast ?? "", isPresented: Binding(get: { toast != nil }, set: { if !$0 { toast = nil } })) {
-                Button("好", role: .cancel) {}
+                Button("好") {}
             }
             .liquidProgress(busy ? (1, 1) : nil) { _, _ in "正在辨識文字…" }
             .navigationTitle("新增")

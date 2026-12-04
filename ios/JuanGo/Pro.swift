@@ -390,10 +390,10 @@ struct ProPaywall: View {
             .themedBackground()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
             .appAlert("無法完成", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-                Button("好", role: .cancel) {}
+                Button("好") {}
             } message: { Text(message ?? "") }
             .appAlert(done ?? "", isPresented: Binding(get: { done != nil }, set: { if !$0 { done = nil } })) {
-                Button("好", role: .cancel) {}
+                Button("好") {}
             }
             .sheet(isPresented: $signingIn) { NavigationStack { AccountView() } }
             .offerCodeRedemption(isPresented: $redeeming) { _ in Task { await Cloud.shared.loadAccount() } }
@@ -646,7 +646,7 @@ private struct ProMergePrompt: ViewModifier {
                 Text("這支手機有登入前的購買紀錄。合併到 \(Cloud.shared.session?.email ?? "這個帳號") 後，換手機也能使用。")
             }
             .appAlert("無法完成", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } })) {
-                Button("好", role: .cancel) {}
+                Button("好") {}
             } message: { Text(failed ?? "") }
     }
 }

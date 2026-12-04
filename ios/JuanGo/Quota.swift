@@ -356,7 +356,7 @@ struct QuotaReminders: ViewModifier {
                    isPresented: Binding(get: { grace.warning != nil }, set: { if !$0 { grace.acknowledge() } }),
                    presenting: grace.warning) { _ in
                 Button("升級 Pro") { grace.acknowledge(); paywall = true }
-                Button("我知道了", role: .cancel) { grace.acknowledge() }
+                Button("我知道了") { grace.acknowledge() }
             } message: { w in
                 Text("還有 \(w.daysLeft) 天。\(WordQuota.graceMessage(date: w.date))")
             }

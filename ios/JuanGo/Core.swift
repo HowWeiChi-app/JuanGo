@@ -375,7 +375,7 @@ enum SRS {
         d.register(defaults: ["language": "zh-Hant", "level": "3", "dailyGoal": 10, "reminderMinutes": 20 * 60,
                               "themeID": "phoenix", "fontStyle": 0, "aiTranslate": true, "showTranslation": true, "haptics": true,
                               "speechRate": 0.45, "listShowMeaning": true, "exploreShowIPA": true,
-                              "apiBaseURL": "https://apihub.agnes-ai.com/v1", "apiModel": "agnes-3.0-flash",
+                              "apiBaseURL": "", "apiModel": "",
                               "examName": "學測", "examTop": 6])
         onboarded = d.bool(forKey: "onboarded")
         welcomed = d.bool(forKey: "welcomed")
@@ -402,8 +402,10 @@ enum SRS {
         exploreShowIPA = d.bool(forKey: "exploreShowIPA")
         aiTranslate = d.bool(forKey: "aiTranslate")
         cloudAI = d.bool(forKey: "cloudAI")
-        apiBaseURL = d.string(forKey: "apiBaseURL")!
-        apiModel = d.string(forKey: "apiModel")!
+        // the old preset, written by a restored backup: gone unless the user saved a key to use it
+        let preset = d.string(forKey: "apiBaseURL")!.contains("agnes-ai.com") && APIKey.value.isEmpty
+        apiBaseURL = preset ? "" : d.string(forKey: "apiBaseURL")!
+        apiModel = preset ? "" : d.string(forKey: "apiModel")!
         examOn = d.bool(forKey: "examOn")
         examName = d.string(forKey: "examName")!
         let stamp = d.double(forKey: "examDate")

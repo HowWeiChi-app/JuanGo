@@ -8,6 +8,9 @@ struct WordsTab: View {
     @Query private var words: [Word]
     @Query(sort: \WordList.createdAt) private var lists: [WordList]
     @State private var segment = 0
+    @State private var openBook: UUID?
+    @State private var newBook = false
+    @State private var shelfPaywall = false
     @State private var shelfHits: [ShelfHit] = []
     @State private var shelfLookup: LookupTerm?
     /// 畫面上實際列出的那一段：舊的淡出後才換成 `segment`，再淡入
@@ -40,7 +43,7 @@ struct WordsTab: View {
                     switch shown {
                     case 0: allWords
                     case 1: myLists
-                    case 3: ShelfRows()
+                    case 3: ShelfCovers(open: $openBook)
                     default: decks
                     }
                 }
@@ -69,12 +72,14 @@ struct WordsTab: View {
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("字庫")
             .themedBackground(title: "字庫")
-            .ownBarItems(segment == 0 ? [OwnBarButton(title: selecting ? "完成" : "選取", icon: selecting ? "checkmark" : "checklist") { selecting.toggle(); selection = [] }] : [],
+            .ownBarItems(segment == 0 ? [OwnBarButton(title: selecting ? "完成" : "選取", icon: selecting ? "checkmark" : "checklist") { selecting.toggle(); selection = [] }]
+                         : segment == 3 ? [OwnBarButton(title: "新增書籍", icon: "plus") { addBook() }] : [],
                          menu: segment == 0 ? ("排序", "arrow.up.arrow.down") : nil, menuFirst: true, back: false) {
                 AppChoices(selection: $sort, options: WordSort.allCases.map { ($0.rawValue, $0) })
             }
             .toolbar {
                 if !ownBar { ToolbarItemGroup {
+                    if segment == 3 { Button("新增書籍", pulso: "plus") { addBook() } }
                     if segment == 0 {
                         AppPopMenu {
                             AppChoices(selection: $sort, options: WordSort.allCases.map { ($0.rawValue, $0) })
@@ -94,7 +99,12 @@ struct WordsTab: View {
                     }
                 }
             }
+            // while selecting, the bottom actions take the tab bar's place instead of sitting under it
+            .toolbarVisibility(selecting ? .hidden : .automatic, for: .tabBar)
             .navigationDestination(for: Word.self) { WordDetailView(word: $0) }
+            .navigationDestination(item: $openBook) { BookView(bookID: $0) }
+            .sheet(isPresented: $newBook) { BookEditor(bookID: nil) }
+            .sheet(isPresented: $shelfPaywall) { ProPaywall() }
             .appAlert("刪除 \(selection.count) 個單字？", isPresented: $confirmBulkDelete) {
                 Button("刪除", role: .destructive) { deleteSelected() }
                 Button("取消", role: .cancel) {}
@@ -102,6 +112,7 @@ struct WordsTab: View {
             .navigationDestination(item: $debugWord) { WordDetailView(word: $0) }
             .task {   // simulator testing: SIMCTL_CHILD_JUANGO_WORD=reduce opens that word's page
                 if let t = ProcessInfo.processInfo.environment["JUANGO_WORD"] { debugWord = words.first { $0.term == t } }
+                if let n = ProcessInfo.processInfo.environment["JUANGO_SEGMENT"].flatMap(Int.init) { segment = n }
                 if let q = ProcessInfo.processInfo.environment["JUANGO_SEARCH"] { search = q }   // JUANGO_SEARCH=keep alive
                 if let v = ProcessInfo.processInfo.environment["JUANGO_SORT"].flatMap(WordSort.init(rawValue:)) { sort = v }   // JUANGO_SORT=下次複習
             }
@@ -142,6 +153,8 @@ struct WordsTab: View {
         } header: { Text("課文書架").font(.app(.headline)) }
         .listRowBackground(Color.cardFill)
     }
+
+    private func addBook() { if Shelf.shared.canAddBook { newBook = true } else { shelfPaywall = true } }
 
     // MARK: segments
 
@@ -185,8 +198,8 @@ struct WordsTab: View {
         Picker("顯示", selection: $segment) {
             Text("全部 \(words.count)").tag(0)
             Text("清單").tag(1)
-            Text("內建字庫").tag(2)
             Text("課文").tag(3)
+            Text("內建字庫").tag(2)
         }
         .pickerStyle(.segmented)
     }
@@ -460,7 +473,7 @@ struct ListWordsView: View {
                 Button("拷貝代碼") { UIPasteboard.general.string = c }
                 Button("傳給朋友") { presentShareSheet(["用 JuanGo 輸入分享代碼 \(c)，加入我的單字清單「\(title)」"]) }
             }
-            Button("好", role: .cancel) {}
+            Button("好") {}
         } message: { Text(shareResult ?? "") }
         .fullScreenCover(item: $practice) { StudyFlow(request: $0) }
         .scrollDismissesKeyboard(.immediately)
@@ -777,27 +790,23 @@ func dueText(_ due: Date) -> String {
     return d <= 0 ? "今天" : d == 1 ? "明天" : d == 2 ? "後天" : "\(d) 天後"
 }
 
-/// The 課文 segment of 字庫: the books of the 課文書架.
-private struct ShelfRows: View {
-    @State private var newBook = false
-    @State private var paywall = false
+/// The 課文 segment of 字庫: the books of the 課文書架, by their covers.
+private struct ShelfCovers: View {
+    @Binding var open: UUID?
     private var shelf: Shelf { .shared }
 
     var body: some View {
         Section {
-            ForEach(shelf.liveBooks) { b in
-                NavigationLink { BookView(bookID: b.id) } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(b.title).font(.app(.headline))
-                        Text("\(shelf.lessons(in: b.id).count) 課").font(.app(.caption)).foregroundStyle(.secondary)
-                    }
+            // plain buttons, not links: a List row with several links opens them all at once
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14, alignment: .top)], spacing: 18) {
+                ForEach(shelf.liveBooks) { b in
+                    Button { open = b.id } label: { BookCover(book: b) }.buttonStyle(.plain)
                 }
             }
-            Button { if shelf.canAddBook { newBook = true } else { paywall = true } } label: {
-                Label { Text("新增書籍") } icon: { LIcon("plus") }
-            }
-            .sheet(isPresented: $newBook) { BookEditor(bookID: nil) }
-            .sheet(isPresented: $paywall) { ProPaywall() }
+            // clear of the section's rounded bottom corners, which cut the last book's text
+            .padding(.bottom, 14)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
             .task { await shelf.sync() }
         } footer: {
             Text("課文受著作權保護，僅供本人閱讀，無法分享或匯出。")

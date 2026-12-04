@@ -461,17 +461,21 @@ struct AITranslationSettings: View {
                      ? "字典未收錄的單字以 AI 翻譯。"
                      : "Apple 翻譯較快，但只有一個意思。")
             }
-            if CloudAI.eligible, !ExampleStore.onDevice {
+            if ProStore.shared.isPro {
+                // Apple Intelligence answers on the device, so there the cloud is never asked
+                let usable = Cloud.shared.signedIn && !ExampleStore.onDevice
                 Section {
-                    Toggle("雲端 AI（Anthropic Claude）", isOn: $settings.cloudAI)
+                    Toggle("雲端 AI（Anthropic Claude）", isOn: usable ? $settings.cloudAI : .constant(false))
+                        .disabled(!usable)
                 } footer: {
-                    Text(CloudAI.disclosure)
+                    Text(ExampleStore.onDevice ? "此裝置支援 Apple Intelligence，翻譯與例句均於裝置上完成，不會使用雲端 AI。"
+                         : Cloud.shared.signedIn ? CloudAI.disclosure : "登入後即可使用雲端 AI。")
                 }
             }
             if settings.aiTranslate {
                 Section {
                     DisclosureGroup("進階：自訂 API") {
-                        TextField("API 網址", text: $settings.apiBaseURL)
+                        TextField("API 網址（https://…/v1）", text: $settings.apiBaseURL)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         TextField("模型", text: $settings.apiModel)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -604,7 +608,7 @@ struct AccountView: View {
                presenting: openList) { l in
             Button("拷貝代碼") { UIPasteboard.general.string = Cloud.pretty(l.code) }
             Button("停止分享", role: .destructive) { stopSharing(l) }
-            Button("好", role: .cancel) {}
+            Button("好") {}
         } message: { l in
             Text("代碼 \(Cloud.pretty(l.code))・\(l.word_count) 個字・剩 \(l.hoursLeft) 小時")
         }

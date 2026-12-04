@@ -304,6 +304,9 @@ final class Shelf {
         save(); pushSoon()
         return l
     }
+    /// a lesson added without a title: the first page that has one names it
+    static let untitledLesson = "未命名課次"
+
     func renameLesson(_ id: UUID, title: String) {
         guard let i = lessons.firstIndex(where: { $0.id == id }) else { return }
         lessons[i].title = title; lessons[i].updatedAt = .now; lessons[i].dirty = true; save(); pushSoon()
@@ -688,10 +691,23 @@ nonisolated enum PageReader {
         let pen = Handwriting(cg)
         func printed(_ lines: [Line]) -> [Line] { pen?.drop(lines) ?? lines }
         let chinese = printed(await recognize(cg, languages: ["zh-Hant", "en-US"]))
-        if let vocab = VocabPage.read(PageCleaner.clean(chinese, picture: picture, mode: .list)) { return vocab }
-        var lines = PageCleaner.clean(printed(await recognize(cg, languages: ["en-US"])), picture: picture, mode: .lesson, chinese: chinese)
-        if let ink = InkMap(cg) { BoldDetector.mark(&lines, ink: ink) }
-        return layout(lines)
+        let all = await recognize(cg, languages: ["en-US"])
+        var english = printed(all)
+        let ink = InkMap(cg)
+        if let ink { english = PageCleaner.dropPencil(PageCleaner.dropPosters(english, ink: ink), ink: ink) }
+        // a lesson page with its own word list at the foot is still a lesson page
+        let footnotes = PageCleaner.footnoteTop(english)
+        if footnotes == nil, let vocab = VocabPage.read(PageCleaner.clean(chinese, picture: picture, mode: .list)) { return vocab }
+        let title = PageCleaner.title(all)
+        if let footnotes { english.removeAll { $0.box.minY >= footnotes } }
+        // the labels are often coloured, so they are found before anything is taken for pen
+        var lines = PageCleaner.clean(english, picture: picture, mode: .lesson, chinese: chinese, labels: PageCleaner.boxLabelFrames(all))
+        if let ink { BoldDetector.mark(&lines, ink: ink) }
+        var content = layout(lines.filter { l in !(title?.lines.contains { $0.intersects(l.box) } ?? false) })
+        if let title, !content.paragraphs.isEmpty {
+            content.paragraphs.insert(TBParagraph(sentences: [TBSentence(words: title.words)], style: "title"), at: 0)
+        }
+        return content
     }
 
     /// Vision lines with a box and confidence for each word (the same recogniser settings as the word scanner).
@@ -723,7 +739,8 @@ nonisolated enum PageReader {
     /// "title", "subtitle" or nil: a line clearly taller than the page's usual line, or a short line all in bold
     /// that doesn't end like a sentence.
     static func style(_ l: Line, lineH: CGFloat) -> String? {
-        let r = l.box.height / lineH
+        // a long line is body text however tall (a drop cap, a curved page)
+        let r = l.words.count >= 9 ? 1 : PageCleaner.size(l) / lineH
         if r >= 1.45 { return "title" }
         // not lower: a body line with both ascenders and descenders already measures about 1.2
         if r >= 1.3 { return "subtitle" }
@@ -741,8 +758,10 @@ nonisolated enum PageReader {
         let all = raw.filter { !$0.words.isEmpty }
         guard !all.isEmpty else { return TBContent() }
         func median(_ a: [CGFloat]) -> CGFloat { let s = a.sorted(); return s[s.count / 2] }
-        let lineH = max(median(all.map(\.box.height)), 0.005)
-        let lines = all.filter { !isFurniture($0, lineH: lineH) }
+        let lineH = max(median(all.map(PageCleaner.size)), 0.005)
+        let lines = all.filter { l in
+            !isFurniture(l, lineH: lineH) && !(l.box.minY > 0.45 && l.words.count <= 2 && PageCleaner.size(l) > lineH * 1.8)
+        }
         guard !lines.isEmpty else { return TBContent() }
         let body = lines.filter { style($0, lineH: lineH) == nil }
         let left = median((body.isEmpty ? lines : body).map(\.box.minX))
@@ -754,13 +773,20 @@ nonisolated enum PageReader {
         var currentStyle: String?
         var prev: Line?
         func close() { if !current.isEmpty { paragraphs.append((current, currentStyle)) }; current = [] }
-        for line in lines {
+        for (n, line) in lines.enumerated() {
             var words = line.words
-            let st = style(line, lineH: lineH)
+            var st = style(line, lineH: lineH)
+            if st == nil, n + 1 < lines.count, words.count <= 5, !endsSentence(words.last?.t ?? ""), words[0].t.first?.isUppercase == true,
+               current.isEmpty || endsSentence(current.last?.t ?? "") || line.block != prev?.block,
+               PageCleaner.size(line) >= PageCleaner.size(lines[n + 1]) * 1.15, lines[n + 1].words.first?.t.first?.isUppercase == true,
+               abs(lines[n + 1].box.minX - line.box.minX) < 0.03 { st = "subtitle" }
+            // the last words of a sentence are no heading, however short and bold
+            if st == "subtitle", currentStyle == nil, !current.isEmpty, !endsSentence(current.last?.t ?? ""),
+               words.first?.t.first?.isLowercase == true { st = nil }
             if let p = prev {
                 let gap = line.box.minY - p.box.maxY
                 let endsSentence = endsSentence(current.last?.t ?? "")
-                let newColumn = gap < -lineH * 1.5
+                let newColumn = line.box.midY < p.box.midY - lineH * 1.5
                 let indented = line.box.minX - left > lineH * 1.2
                 let shortLast = p.box.width < fullW * 0.8
                 // a full line that stops mid-sentence carries on, however far apart the book sets its lines
@@ -1052,6 +1078,10 @@ enum PageImporter {
             let content = await PageReader.read(cg)
             let fixes = content.isVocab ? [] : await OCRFixer.suggest(content, ai: shelf.aiFixes)
             shelf.addPage(to: lesson, content: content, corrections: fixes)
+            if shelf.lesson(lesson)?.title == Shelf.untitledLesson, let head = content.paragraphs.first(where: { $0.style == "title" }) {
+                let title = head.sentences.flatMap(\.words).map(\.t).joined(separator: " ")
+                shelf.renameLesson(lesson, title: String(title.prefix(80)))
+            }
             if content.isVocab {
                 DevLog.add("textbook", "word list read: \(content.entries?.count ?? 0) entries, \(content.grammar?.count ?? 0) grammar points")
             } else {

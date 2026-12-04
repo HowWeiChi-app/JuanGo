@@ -863,7 +863,7 @@ private struct BattleHome: View {
                 FriendsView(model: model, myPid: model.me?.pid, addCode: c)
             }
             .appAlert("無法對戰", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
-                Button("好", role: .cancel) {}
+                Button("好") {}
             } message: { Text(model.error ?? "") }
         }
     }
@@ -1885,7 +1885,7 @@ private struct PlayerMenu: ViewModifier {
                     Button("不用", role: .cancel) {}
                 } message: { Text("是否一併封鎖此玩家？") }
                 .appAlert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-                    Button("好", role: .cancel) {}
+                    Button("好") {}
                 }
         } else {
             content

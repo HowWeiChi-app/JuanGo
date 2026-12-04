@@ -409,7 +409,7 @@ extension AppSettings {
         showTranslation = true; haptics = true; speechRate = 0.45
         exploreTipsDone = false; studyRulesSeen = false; listShowMeaning = true
         detailAutoSpeak = false; exploreShowIPA = true; aiTranslate = true
-        apiBaseURL = "https://apihub.agnes-ai.com/v1"; apiModel = "agnes-3.0-flash"
+        apiBaseURL = ""; apiModel = ""
         examOn = false; examName = "學測"; examDate = ExamPlan.defaultDate(); examTop = 6
         UserDefaults.standard.removeObject(forKey: "practiceLimit")
     }

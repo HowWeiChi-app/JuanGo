@@ -211,7 +211,8 @@ nonisolated enum PageCleaner {
     /// Lines worth reading, each with its block. Lesson text comes back in reading order (block by block, pieces of one
     /// printed line joined), with Chinese and the marks around the words taken out; `chinese` is the same page read
     /// with the Chinese recogniser, to find where the Chinese is.
-    static func clean(_ raw: [PageReader.Line], picture: PictureMap?, mode: Mode, chinese: [PageReader.Line] = []) -> [PageReader.Line] {
+    static func clean(_ raw: [PageReader.Line], picture: PictureMap?, mode: Mode, chinese: [PageReader.Line] = [],
+                      labels: [CGRect] = []) -> [PageReader.Line] {
         var lines = raw.filter { !$0.words.isEmpty }
         if mode == .lesson { lines = dropChinese(lines, chinese) }
         guard !lines.isEmpty else { return [] }
@@ -223,14 +224,19 @@ nonisolated enum PageCleaner {
             kept.append(l)
         }
         guard mode == .lesson, !kept.isEmpty else { return kept }
+        // after the pictures were judged, so the text in those boxes still counts as text there
+        kept = dropBetweenLines(joinPieces(dropBoxes(kept, labels: labels + boxLabelFrames(kept))))
+        guard !kept.isEmpty else { return [] }
         let lineH = median(kept.map(\.box.height))
         kept = dropSideColumn(dropLineNumbers(kept, lineH: lineH))
         guard !kept.isEmpty else { return [] }
-        kept = joinDropCaps(kept, lineH: lineH).compactMap { tidy($0, lineH: lineH) }
+        kept = joinDropCaps(kept, lineH: lineH).compactMap { tidy($0, lineH: min(lineH, median(kept.map(size)))) }
         // a single letter left on a line of its own is a pen mark ("S" for subject)
         kept.removeAll { $0.words.count == 1 && $0.words[0].t.filter(\.isLetter).count == 1 && $0.words[0].core.count <= 2
             && !["a", "i"].contains($0.words[0].core.lowercased()) }
-        return order(kept)
+        // a margin number read on its own joins its line only now
+        let usualH = median(kept.map(size))
+        return order(kept).compactMap { tidy($0, lineH: min(lineH, usualH)) }
     }
 
     static func median(_ a: [CGFloat]) -> CGFloat {
@@ -263,13 +269,18 @@ nonisolated enum PageCleaner {
         let n = boxes.count
         var keep = boxes.map { !cutOff($0) }
         var parent = Array(0..<n)
+        // as tall as its letters: a tilted or curved line's box is taller than the line
+        let tight = lines.map { l in
+            let h = min(size(l), l.box.height)
+            return CGRect(x: l.box.minX, y: l.box.midY - h / 2, width: l.box.width, height: h)
+        }
         func find(_ i: Int) -> Int {
             var i = i
             while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }
             return i
         }
         for a in 0..<n where keep[a] {
-            for b in (a + 1)..<max(a + 1, n) where keep[b] && together(boxes[a], boxes[b]) { parent[find(a)] = find(b) }
+            for b in (a + 1)..<max(a + 1, n) where keep[b] && together(tight[a], tight[b]) { parent[find(a)] = find(b) }
         }
         let block = (0..<n).map(find)
         let groups = Dictionary(grouping: (0..<n).filter { keep[$0] }, by: { block[$0] })
@@ -284,7 +295,10 @@ nonisolated enum PageCleaner {
             let h = median(g.map { boxes[$0].height })
             let f = frame(g)
             var drop = false
-            if let pic {
+            // running text is kept whatever is printed behind or around it
+            let prose = mode == .lesson && (g.contains { lines[$0].words.count >= 9 } || g.filter { lines[$0].words.count >= 7 }.count >= 2)
+                && f.width > 0.3
+            if let pic, !prose {
                 // on a picture: mostly picture all around, or on three sides
                 let a = pic.around(f, inner: h * 0.6, outer: h * 2.5)
                 if (a.all ?? 0) >= 0.5 || a.sides.filter({ ($0 ?? 0) >= 0.35 }).count >= 3 { drop = true }
@@ -334,6 +348,149 @@ nonisolated enum PageCleaner {
         return out
     }
 
+    // MARK: pencil, notes, boxes, title
+
+    /// a letter's height: the usual height of the line's word boxes
+    static func size(_ l: PageReader.Line) -> CGFloat {
+        let h = l.words.compactMap { $0.rect?.height }
+        return h.isEmpty ? l.box.height : median(h)
+    }
+
+    /// how much darker than its paper the darkest ink in the box is, 0…1
+    static func darkness(_ r: CGRect, _ ink: InkMap) -> Double {
+        let x0 = max(0, Int(r.minX * CGFloat(ink.w))), x1 = min(ink.w - 1, Int(r.maxX * CGFloat(ink.w)))
+        let y0 = max(0, Int(r.minY * CGFloat(ink.h))), y1 = min(ink.h - 1, Int(r.maxY * CGFloat(ink.h)))
+        guard x1 > x0, y1 > y0 else { return 1 }
+        var v: [UInt8] = []
+        for y in stride(from: y0, through: y1, by: 2) { for x in stride(from: x0, through: x1, by: 2) { v.append(ink.px[y * ink.w + x]) } }
+        v.sort()
+        return 1 - Double(v[v.count / 25]) / Double(max(1, v[v.count * 4 / 5]))
+    }
+
+    /// Light letters on a dark ground are a poster, a map or a screen set into the page, not its running text.
+    /// Left alone when that is how most of the page reads.
+    static func dropPosters(_ lines: [PageReader.Line], ink: InkMap) -> [PageReader.Line] {
+        let dark = lines.map { l -> Bool in
+            let r = l.box
+            let x0 = max(0, Int(r.minX * CGFloat(ink.w))), x1 = min(ink.w - 1, Int(r.maxX * CGFloat(ink.w)))
+            let y0 = max(0, Int(r.minY * CGFloat(ink.h))), y1 = min(ink.h - 1, Int(r.maxY * CGFloat(ink.h)))
+            guard x1 > x0, y1 > y0 else { return false }
+            var v: [Int] = []
+            for y in stride(from: y0, through: y1, by: 2) { for x in stride(from: x0, through: x1, by: 2) { v.append(Int(ink.px[y * ink.w + x])) } }
+            v.sort()
+            // letters are the smaller part of the box: the ground sits near the median, the letters far from it
+            let low = v[v.count / 20], mid = v[v.count / 2], high = v[v.count * 19 / 20]
+            // nothing much darker than the ground, as there is under dark letters, shadow or not
+            return high - mid > (mid - low) * 3 / 2 && high - low > 30 && mid < 150 && low * 100 > mid * 55
+        }
+        guard dark.filter({ !$0 }).count >= dark.filter({ $0 }).count / 4, lines.indices.filter({ !dark[$0] && lines[$0].words.count >= 7 }).count >= 2 else { return lines }
+        return lines.indices.filter { !dark[$0] }.map { lines[$0] }
+    }
+
+    /// Pencil notes: short lines much fainter than the page's running text. Print in a shadow keeps its contrast.
+    static func dropPencil(_ lines: [PageReader.Line], ink: InkMap) -> [PageReader.Line] {
+        let dark = lines.map { darkness($0.box, ink) }
+        let long = lines.indices.filter { lines[$0].words.count >= 7 }.map { dark[$0] }.sorted()
+        guard long.count >= 5 else { return lines }
+        let usual = long[long.count / 2]
+        let left = median(lines.filter { $0.words.count >= 7 }.map(\.box.minX))
+        return lines.indices.filter { i in
+            // a short faint line starting at the text's margin is print in poor light ("except")
+            dark[i] >= usual * (lines[i].words.count >= 7 ? 0.57 : 0.6) || abs(lines[i].box.minX - left) < 0.008
+        }.map { lines[$0] }
+    }
+
+    /// Where the page's own word list starts at the foot ("1. custom […] n.", "2. astonish …"), under the text.
+    static func footnoteTop(_ lines: [PageReader.Line]) -> CGFloat? {
+        let items = lines.filter { l in
+            !cutOff(l.box) && l.box.minY > 0.7 && l.words.count >= 2 && l.words[0].t.range(of: #"^\d{1,2}\.$"#, options: .regularExpression) != nil
+        }
+        guard items.count >= 3, let top = items.map(\.box.minY).min(),
+              lines.filter({ $0.box.maxY < top && $0.words.count >= 7 }).count >= 6 else { return nil }
+        return top - 0.008
+    }
+
+    /// The page's title: a line in much larger type near the top, else the running head naming the lesson
+    /// ("Lesson 2 Goodbye, John").
+    static func title(_ lines: [PageReader.Line]) -> (words: [TBWord], lines: [CGRect])? {
+        let body = lines.filter { $0.words.count >= 7 }.map(size)
+        guard !body.isEmpty else { return nil }
+        let usual = median(body)
+        var big = lines.filter { l in
+            l.box.minY < 0.45 && !cutOff(l.box) && l.words.count <= 8 && size(l) > usual * 2.2 && (l.words[0].conf ?? 0) >= 0.5
+                && l.words.contains { $0.t.filter(\.isLetter).count >= 4 }
+        }
+        if big.isEmpty {
+            big = Array(lines.filter { l in
+                l.box.minY < 0.12 && l.words.count >= 2
+                    && l.words.map(\.t).joined(separator: " ").range(of: #"^(lesson|unit|review|chapter)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+            }.prefix(1))
+        }
+        guard !big.isEmpty else { return nil }
+        big.sort { $0.box.minY < $1.box.minY }
+        return (big.flatMap(\.words), big.map(\.box))
+    }
+
+    /// a line without the icon read in front of it ("& Word Bank")
+    private static func label(_ l: PageReader.Line) -> String {
+        var words = l.words.map { $0.t.lowercased() }
+        if words.count > 1, words[0].count == 1, words[0] != "a" { words.removeFirst() }
+        return words.joined(separator: " ")
+    }
+
+    static func boxLabelFrames(_ lines: [PageReader.Line]) -> [CGRect] {
+        lines.filter { l in
+            let t = label(l)
+            return t == "chat" || t.hasPrefix("4u ") || (l.words.count <= 6 && boxLabels.contains { t.hasPrefix($0) })
+        }.map(\.box)
+    }
+
+    /// The boxes magazines and textbooks set beside the text: from the label down, in its column.
+    static func dropBoxes(_ lines: [PageReader.Line], labels: [CGRect]) -> [PageReader.Line] {
+        return lines.filter { l in
+            // a strip at the foot ("Word Bank   anaglyph glasses …") goes whole
+            if labels.contains(where: { $0.minY > 0.9 && abs($0.midY - l.box.midY) < 0.012 && l.box.minX >= $0.minX }) { return false }
+            // the tab naming the unit, not a box
+            if l.words.count == 1, l.words[0].t.lowercased() == "unit" { return false }
+            // a pronunciation note: "(Tamagotchi [ˌtɑməˈɡɑtʃɪ])"
+            if l.words.count <= 6, l.words[0].t.hasPrefix("("), l.words.contains(where: { $0.t.contains("[") }) { return false }
+            return !labels.contains { b in l.box.minY >= b.minY - 0.012 && l.box.minY < b.minY + 0.25 && l.box.minX > b.minX - 0.05 && l.box.minX < b.minX + 0.1 }
+        }
+    }
+
+    /// Pieces of one printed line read apart ("You inspire" … "me to").
+    static func joinPieces(_ lines: [PageReader.Line]) -> [PageReader.Line] {
+        var out: [PageReader.Line] = []
+        for l in lines.sorted(by: { $0.box.minX < $1.box.minX }) {
+            if let i = out.firstIndex(where: { o in
+                let h = min(o.box.height, l.box.height), gap = l.box.minX - o.box.maxX
+                // a line number stays a piece of its own, to be taken out
+                if [o, l].contains(where: { $0.words.count == 1 && Int($0.words[0].t) != nil }) { return false }
+                return abs(o.box.midY - l.box.midY) < max(o.box.height, l.box.height) * 0.4 && h > 0 && gap > -0.01 && gap < 0.025
+            }) {
+                out[i].words += l.words
+                out[i].box = out[i].box.union(l.box)
+            } else { out.append(l) }
+        }
+        return out.sorted { $0.box.minY < $1.box.minY }
+    }
+
+    /// Notes written between the printed lines: a few words, well inside the column, squeezed closer to a line
+    /// of text than the text's own lines are to each other.
+    static func dropBetweenLines(_ lines: [PageReader.Line]) -> [PageReader.Line] {
+        let long = lines.filter { $0.words.count >= 7 }.sorted { $0.box.minY < $1.box.minY }
+        guard long.count >= 6 else { return lines }
+        let pitch = median(zip(long, long.dropFirst()).map { $1.box.minY - $0.box.minY })
+        let left = median(long.map(\.box.minX))
+        return lines.filter { l in
+            guard l.words.count <= 5, l.box.minX > left + 0.1 else { return true }
+            return !long.contains { p in
+                let d = abs(p.box.midY - l.box.midY)
+                return p.box.minX < l.box.midX && p.box.maxX > l.box.midX && d > l.box.height * 0.4 && d < pitch * 0.65
+            }
+        }
+    }
+
     // MARK: margins
 
     /// A side column ("Reading Strategy", "Note the Details") starts to the right of where the text's long lines
@@ -366,7 +523,9 @@ nonisolated enum PageCleaner {
 
     /// English words read off Chinese text: where the Chinese recogniser found Chinese characters.
     static func dropChinese(_ lines: [PageReader.Line], _ chinese: [PageReader.Line]) -> [PageReader.Line] {
-        let han = chinese.flatMap(\.words).filter { $0.t.range(of: #"\p{Han}"#, options: .regularExpression) != nil }.compactMap(\.rect)
+        let han = chinese.flatMap(\.words).filter { w in
+            w.t.matches(of: /\p{Han}/).count * 2 >= w.t.count
+        }.compactMap(\.rect)
         guard !han.isEmpty else { return lines }
         return lines.compactMap { line in
             var l = line
@@ -383,6 +542,15 @@ nonisolated enum PageCleaner {
     static func joinDropCaps(_ lines: [PageReader.Line], lineH: CGFloat) -> [PageReader.Line] {
         var out = lines
         var used = Set<Int>()
+        // "I" set two lines tall and not read at all: "n this month's…", and its foot read as a dash under it
+        for i in out.indices where out[i].words.count >= 5 && out[i].words[0].t == "n" {
+            out[i].words[0].t = "In"
+            let first = out[i].box
+            for j in out.indices where j != i && abs(out[j].box.minX - first.minX) < 0.02 && out[j].box.minY > first.minY
+                && out[j].box.minY < first.maxY + lineH && out[j].words[0].t.hasPrefix("-") {
+                out[j].words[0].t = String(out[j].words[0].t.dropFirst())
+            }
+        }
         for (i, cap) in lines.enumerated() {
             guard cap.words.count == 1, cap.words[0].t.count == 1, let c = cap.words[0].t.first, c.isUppercase,
                   cap.box.height >= lineH * 1.8 else { continue }
@@ -419,7 +587,7 @@ nonisolated enum PageCleaner {
     /// "accompany²," → "accompany,", "deceased*" → "deceased", "accompany2" (a footnote number read as a digit) → "accompany"
     static func strip(_ t: String) -> String {
         var s = ""
-        s.unicodeScalars.append(contentsOf: t.unicodeScalars.filter { !markers.contains($0) })
+        s.unicodeScalars.append(contentsOf: t.unicodeScalars.filter { !markers.contains($0) && !(0x1E00...0x1EFF).contains($0.value) })
         return s.replacingOccurrences(of: #"^([("“‘']*[A-Za-z][A-Za-z'’-]*[a-z])\d{1,2}([.,;:!?)\]"”’']*)$"#, with: "$1$2",
                                       options: .regularExpression)
     }
@@ -433,7 +601,9 @@ nonisolated enum PageCleaner {
             guard let x = a.rect, let y = b.rect else { return nil }
             return y.minX - x.maxX
         }
-        if words.count >= 2, isNumber(words[0].t), let g = gap(words[0], words[1]), g > lineH * 0.8 { words.removeFirst() }
+        // a margin number: set well apart, or a fifth line's number run into the sentence ("20 cultural")
+        if words.count >= 2, isNumber(words[0].t), let g = gap(words[0], words[1]),
+           g > lineH * 0.8 || (g > lineH * 0.5 && (Int(words[0].t) ?? 1) % 5 == 0 && words.count >= 7) { words.removeFirst() }
         if words.count >= 2, isNumber(words[words.count - 1].t), let g = gap(words[words.count - 2], words[words.count - 1]), g > lineH * 0.8 {
             words.removeLast()
         }

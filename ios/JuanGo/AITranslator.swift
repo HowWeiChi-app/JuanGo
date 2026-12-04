@@ -42,7 +42,7 @@ struct AIWordInfo: Codable, Hashable {
 
 /// Translates words that are not in the built-in dictionary (scanned off-list words, typed words, imported files).
 /// Off by default (設定 › API); when on:
-/// 1. the user's own OpenAI-compatible API (Agnes, OpenRouter, Groq, …) when a key is saved
+/// 1. the user's own OpenAI-compatible API (OpenRouter, Groq, …) when a key is saved
 /// 2. otherwise Apple Intelligence on the device (free, offline)
 /// When off (or neither works) WordConfirmSheet falls back to Apple Translation.
 /// Results are cached in Application Support/translations.json so a word is only asked once.

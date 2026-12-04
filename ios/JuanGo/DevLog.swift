@@ -130,7 +130,7 @@ struct DevReportView: View {
         .navigationTitle("回報問題")
         .navigationBarTitleDisplayMode(.inline)
         .appAlert(result ?? "", isPresented: Binding(get: { result != nil }, set: { if !$0 { result = nil } })) {
-            Button("好", role: .cancel) { if sent { dismiss() } }
+            Button("好") { if sent { dismiss() } }
         }
         .onAppear { typing = true }
     }

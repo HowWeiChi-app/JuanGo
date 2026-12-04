@@ -317,6 +317,8 @@ struct SearchRow: View {
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel("關閉搜尋")
-        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        // comes in once the field has made room, and is gone before the field takes it back
+        .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15).delay(0.15)),
+                                removal: .opacity.animation(.easeOut(duration: 0.08))))
     }
 }

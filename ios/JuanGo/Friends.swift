@@ -235,7 +235,7 @@ struct FriendsView: View {
             }
         }
         .appAlert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-            Button("好", role: .cancel) {}
+            Button("好") {}
         }
     }
 
