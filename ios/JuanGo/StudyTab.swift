@@ -50,11 +50,11 @@ struct StudyTab: View {
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                 Section {
-                    actionRow("自由練習", "沒學會的字隨機考", icon: { LIcon("infinity", size: 22).fontWeight(.semibold).foregroundStyle(Color.themeAccent) }) {
+                    actionRow("自由練習", "隨機測驗尚未掌握的單字", icon: { LIcon("infinity", size: 22).fontWeight(.semibold).foregroundStyle(Color.themeAccent) }) {
                         flow = StudyRequest(title: "自由練習", words: h.studyable.filter { !$0.isMastered }.shuffled())
                     }
                     .disabled(h.studyable.isEmpty)
-                    actionRow("學習紀錄", "每天練了哪些字", icon: { LIcon("calendar").font(.app(.title3)).foregroundStyle(.tint) }) {
+                    actionRow("學習紀錄", "查看每日練習的單字", icon: { LIcon("calendar").font(.app(.title3)).foregroundStyle(.tint) }) {
                         showHistory = true
                     }
                 }
@@ -90,7 +90,7 @@ struct StudyTab: View {
                 } header: {
                     Text("國中小・檢定考試")
                 } footer: {
-                    Text("會把還沒學過的字加入「我的單字」。")
+                    Text("尚未學習的單字將加入「我的單字」。")
                 }
             }.listRowBackground(Color.cardFill) }
             .listStyle(.insetGrouped)
@@ -149,9 +149,9 @@ struct StudyTab: View {
             .frame(minWidth: 64)
             VStack(alignment: .leading, spacing: 3) {
                 Text(p.daysLeft == 0 ? "今天就是\(p.name)" : "距\(p.name)還有 \(p.daysLeft) 天").font(.app(.headline))
-                Text(p.daysLeft == 0 ? "放輕鬆，你準備好了。"
+                Text(p.daysLeft == 0 ? "請放鬆心情，您已準備充分。"
                      : p.reviewOnly ? "最後兩週只複習，不再加新字"
-                     : p.remaining == 0 ? "第 1–\(p.top) 級都學過了，專心複習"
+                     : p.remaining == 0 ? "第 1–\(p.top) 級均已學習，請專注複習"
                      : "每天\(p.capped ? "上限" : "") \(p.perDay) 個新字・還剩 \(p.remaining) 字")
                     .font(.app(.caption)).foregroundStyle(.secondary)
             }
@@ -226,13 +226,13 @@ struct StudyTab: View {
             Button {
                 if empty { onFindWords() } else { flow = StudyRequest(title: "今日學習", words: todayWords(h, plan: plan)) }
             } label: {
-                Label(empty ? (newLeft > 0 ? "去探索找新字" : "今天都完成了") : "開始今日學習",
+                Label(empty ? (newLeft > 0 ? "去探索找新字" : "今日任務已完成") : "開始今日學習",
                       pulso: empty ? (newLeft > 0 ? "sparkles" : "checkmark") : "play.fill")
             }
             .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
             .disabled(empty && newLeft == 0)
             if h.studyable.isEmpty && empty {
-                Text("先到「新增」或「探索」加入幾個單字吧。").font(.app(.caption)).foregroundStyle(.secondary)
+                Text("請先至「新增」或「探索」加入單字。").font(.app(.caption)).foregroundStyle(.secondary)
             } else if empty {
                 // with today done, say what tomorrow holds
                 let cal = Calendar.current

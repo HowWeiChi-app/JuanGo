@@ -254,7 +254,7 @@ struct ExploreTab: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(tipStep == 0 ? "往左滑，看下一張" : "點兩下卡片，收進我的單字").font(.app(.subheadline, .bold))
-                Text("\(tipStep + 1) / 2・自己試一次就到下一步").font(.app(.caption)).opacity(0.7)
+                Text("\(tipStep + 1) / 2・操作一次即可進入下一步").font(.app(.caption)).opacity(0.7)
             }
             Spacer()
             Button(tipStep == 0 ? "略過" : "完成") { withAnimation { settings.exploreTipsDone = true } }

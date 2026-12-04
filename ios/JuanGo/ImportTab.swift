@@ -40,21 +40,6 @@ struct ImportTab: View {
                     Section {
                         AppMenuPicker(title: "存到", icon: "folder", selection: $destination,
                                       options: [("我的單字", WordList?.none)] + lists.map { ($0.name, WordList?.some($0)) })
-                    } footer: {
-                        Text("查過的字會存在這裡。")
-                    }
-                    Section {
-                        Button { showShelf = true } label: {
-                            HStack {
-                                Label { Text("課文書架").foregroundStyle(.primary) } icon: { LIcon("books.vertical").foregroundStyle(.tint) }
-                                Spacer()
-                                if !ProStore.shared.has(.textbook) {
-                                    Label("Pro", pulso: "lock.fill").labelStyle(.titleAndIcon)
-                                        .font(.app(.caption, .semibold)).foregroundStyle(.secondary)
-                                }
-                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
-                            }
-                        }
                     }
                     Section("其他加入方式") {
                         sourceRow("拍照掃描", "camera.viewfinder") { showCamera = true }
@@ -69,6 +54,19 @@ struct ImportTab: View {
                                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
                         }
                         sourceRow("輸入分享代碼", "square.and.arrow.down.fill") { codeInput = ""; askCode = true }
+                    }
+                    Section("課文書架") {
+                        Button { showShelf = true } label: {
+                            HStack {
+                                Label { Text("加入課文").foregroundStyle(.primary) } icon: { LIcon("books.vertical").foregroundStyle(.tint) }
+                                Spacer()
+                                if !ProStore.shared.has(.textbook) {
+                                    Label("Pro", pulso: "lock.fill").labelStyle(.titleAndIcon)
+                                        .font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                                }
+                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                            }
+                        }
                     }
                     Section("最近新增") { recentList }
                 }
@@ -179,7 +177,7 @@ struct ImportTab: View {
     /// Recently added words; swipe or long-press to delete.
     @ViewBuilder private var recentList: some View {
         if recent.isEmpty {
-            Text("還沒有新增任何字。在上方搜尋，或拍下課本、講義、螢幕截圖。").font(.app(.subheadline)).foregroundStyle(.secondary)
+            Text("尚未新增任何單字。請於上方搜尋，或拍攝課本、講義、螢幕截圖。").font(.app(.subheadline)).foregroundStyle(.secondary)
         } else {
             ForEach(recent.prefix(60)) { w in
                 Button { detail = w } label: {
@@ -204,7 +202,7 @@ struct ImportTab: View {
     /// answering 不允許 reads the same as an empty clipboard.
     private func paste() {
         let text = UIPasteboard.general.strings?.joined(separator: "\n") ?? ""
-        if text.isEmpty { toast = "沒有讀到可貼上的文字" }
+        if text.isEmpty { toast = "未讀取到可貼上的文字" }
         else { candidates = OCRCandidates(text: text, fromFile: true) }
     }
 
@@ -223,7 +221,7 @@ struct ImportTab: View {
         defer { busy = false }
         guard let r = await PhotoScanner.scan(image) else { return }
         if r.tokens.isEmpty {
-            candidates = OCRCandidates(text: "", fromFile: false)   // shows "沒有找到英文單字"
+            candidates = OCRCandidates(text: "", fromFile: false)   // shows "未找到英文單字"
         } else {
             try? await Task.sleep(for: .milliseconds(350))   // let the camera / picker finish dismissing
             scan = r
@@ -298,7 +296,7 @@ struct OCRPickerView: View {
         NavigationStack {
             List { Group {
                 if candidates.known.isEmpty && candidates.unknown.isEmpty {
-                    EmptyState("沒有找到英文單字", icon: "text.viewfinder", message: "換一張更清楚的照片再試一次。")
+                    EmptyState("未找到英文單字", icon: "text.viewfinder", message: "換一張更清楚的照片再試一次。")
                 }
                 if !candidates.known.isEmpty {
                     Section("字典裡有的單字") {

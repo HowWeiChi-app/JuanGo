@@ -132,6 +132,10 @@ final class ExampleStore {
 
     /// Apple Intelligence on this device (free, offline, no limit).
     static var onDevice: Bool {
+        #if DEBUG
+        // 模擬器測雲端 AI 用：SIMCTL_CHILD_JUANGO_CLOUDAI=1
+        if ProcessInfo.processInfo.environment["JUANGO_CLOUDAI"] != nil { return false }
+        #endif
         #if canImport(FoundationModels)
         if case .available = SystemLanguageModel.default.availability { return true }
         #endif
@@ -139,7 +143,7 @@ final class ExampleStore {
     }
 
     /// Sentences can be written: on the device, or for Pro on an iPhone without Apple Intelligence by JuanGo's
-    /// cloud AI (Agnes). The cloud only writes the sentences the student is looking at, never the background
+    /// cloud AI (Claude). The cloud only writes the sentences the student is looking at, never the background
     /// filling of saved words, so the monthly quota isn't spent behind their back.
     static var isAvailable: Bool { onDevice || CloudAI.available }
 
@@ -315,15 +319,9 @@ final class ExampleStore {
     /// One sentence from JuanGo's cloud AI; nil when it can't (not signed in, quota used up, offline…).
     private static func cloudExample(_ e: DictEntry) async -> Example? {
         guard CloudAI.available, let token = try? await Cloud.shared.bearer() else { return nil }
-        let prompt = """
-            Word: \(e.w)
-            Part of speech: \(e.pos)
-            Meaning: \(e.zh.prefix(3).joined(separator: "、"))\(e.def.isEmpty ? "" : " (\(e.def))")
-            Write one natural, everyday English sentence (6 to 12 words) using the word in this meaning, \
-            and its fluent Traditional Chinese (Taiwan) translation. Never use Simplified Chinese.
-            JSON only: {"en": "…", "zh": "…"}
-            """
-        guard let text = try? await ChatAPI.complete(prompt, baseURL: CloudAI.baseURL, model: CloudAI.model, key: token, cloud: true),
+        let body: [String: Any] = ["task": "example", "word": e.w, "pos": e.pos,
+                                   "meaning": e.zh.prefix(3).joined(separator: "、"), "def": e.def]
+        guard let text = try? await ChatAPI.send(body, baseURL: CloudAI.baseURL, key: token, cloud: true),
               let a = text.firstIndex(of: "{"), let b = text.lastIndex(of: "}"),
               let o = try? JSONSerialization.jsonObject(with: Data(text[a...b].utf8)) as? [String: Any],
               let en = (o["en"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),

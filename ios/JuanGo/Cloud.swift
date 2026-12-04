@@ -12,13 +12,16 @@ enum CloudConfig {
     static var configured: Bool { !url.absoluteString.contains("PROJECT") }
 }
 
-/// JuanGo's cloud AI for Pro (supabase/functions/ai): an OpenAI-compatible endpoint that forwards to Agnes with the
+/// JuanGo's cloud AI for Pro (supabase/functions/ai): an OpenAI-compatible endpoint that forwards to Anthropic (Claude) with the
 /// key kept on the server, within a monthly quota. Used when the iPhone has no Apple Intelligence.
 enum CloudAI {
     static let baseURL = CloudConfig.url.appendingPathComponent("functions/v1/ai").absoluteString
     /// the server picks the model; sent only because the API shape expects one
-    static let model = "agnes-3.0-flash"
-    static var available: Bool { ProStore.shared.isPro && Cloud.shared.signedIn }
+    static let model = "claude-haiku-5-5"
+    /// 可以用雲端 AI 的帳號（還要使用者同意才會送出任何內容）
+    static var eligible: Bool { ProStore.shared.isPro && Cloud.shared.signedIn }
+    static var available: Bool { eligible && AppSettings.shared.cloudAI }
+    static let disclosure = "字典未收錄的單字及需要例句的單字（含詞性、意思）會經由捲字伺服器傳送至 Anthropic 公司的 Claude AI 產生翻譯與例句，不會附上您的姓名或 Email。產生的解釋與例句會儲存於捲字資料庫供其他使用者共用，且不記錄查詢者。您可隨時於設定中關閉。"
 }
 
 /// Account (email sign-in link), backup sync and share codes, talking to Supabase's REST API directly.
@@ -95,6 +98,9 @@ final class Cloud {
             account = Account(id: "HOWWEICHI1", tester: false, placed_level: nil, plan: "juango", expires_at: nil)
             return
         }
+        #endif
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["JUANGO_SIGNOUT"] != nil { Keychain.delete("session") }   // 清掉模擬器上卡住的登入
         #endif
         session = Keychain.read("session").flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
         lastSync = UserDefaults.standard.object(forKey: "cloud.lastSync") as? Date
@@ -185,7 +191,7 @@ final class Cloud {
             // a sync already running may have read the phone before the latest changes: let it finish, then sync again
             if let syncTask { _ = try? await syncTask.value }
             do { _ = try await runSync(ctx) }
-            catch { throw Failure(message: "沒有登出：資料還沒傳到雲端（\(error.localizedDescription)）。連上網路再試一次。") }
+            catch { throw Failure(message: "尚未登出：資料尚未上傳至雲端（\(error.localizedDescription)）。請連接網路後再試一次。") }
         }
         Library.deleteEverything(in: ctx)
         SyncRecords.clear()
@@ -346,7 +352,7 @@ final class Cloud {
     }
 
     private func stillSignedIn(_ owner: String) throws {
-        guard session?.userID == owner else { throw Failure(message: "登入狀態變了，這次沒有同步") }
+        guard session?.userID == owner else { throw Failure(message: "登入狀態已變更，本次未同步") }
     }
 
     /// Quiet push when the app goes to the background. It replaces only the backup this phone wrote last: before the
@@ -417,7 +423,7 @@ final class Cloud {
     func fetch(code: String) async throws -> BackupFile {
         let d = try await send(rest("rpc/get_shared_list"), method: "POST", json: ["p_code": code], auth: session != nil)
         guard let rows = try JSONSerialization.jsonObject(with: d) as? [[String: Any]], let data = rows.first?["data"] else {
-            throw Failure(message: "找不到代碼「\(Self.pretty(code))」的清單，可能打錯了，或已經超過 72 小時")
+            throw Failure(message: "找不到代碼「\(Self.pretty(code))」的清單，代碼可能有誤，或已超過 72 小時")
         }
         return try Self.decode(data)
     }
@@ -471,7 +477,7 @@ final class Cloud {
         do {
             return try await send(rest("rpc/" + name), method: "POST", json: args, timeout: timeout)
         } catch let f as Failure where f.message.contains("Could not find the function") {
-            throw Failure(message: "對戰伺服器還沒開通")
+            throw Failure(message: "對戰伺服器尚未開通")
         }
     }
 
@@ -489,7 +495,7 @@ final class Cloud {
     func sendRaw(_ url: URL, method: String, body: Data? = nil, contentType: String = "application/json",
                  prefer: String? = nil, headers: [String: String] = [:], auth: Bool = true,
                  timeout: TimeInterval = 30) async throws -> Data {
-        guard CloudConfig.configured else { throw Failure(message: "雲端還沒設定好") }
+        guard CloudConfig.configured else { throw Failure(message: "雲端尚未完成設定") }
         #if DEBUG
         if Self.demoAccount { throw Failure(message: "示範帳號不會連到伺服器") }
         #endif
@@ -512,7 +518,7 @@ final class Cloud {
             let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             let msg = (o?["msg"] ?? o?["message"] ?? o?["error_description"] ?? o?["error"]) as? String
             DevLog.add("cloud", "\(method) \(url.path) → \(status) \(msg ?? "")")
-            if status == 429 { throw Failure(message: "太頻繁了，請稍後再試", status: status) }
+            if status == 429 { throw Failure(message: "操作過於頻繁，請稍後再試", status: status) }
             throw Failure(message: "\(msg ?? "伺服器錯誤")（\(status)）", status: status)
         }
         return data

@@ -355,6 +355,8 @@ enum SRS {
     var exploreShowIPA: Bool { didSet { d.set(exploreShowIPA, forKey: "exploreShowIPA") } }
     /// translate words the dictionary doesn't know with a language model (off by default: it's slow)
     var aiTranslate: Bool { didSet { d.set(aiTranslate, forKey: "aiTranslate") } }
+    /// 同意把單字和例句要求送到第三方 AI（雲端 AI）；預設沒有同意
+    var cloudAI: Bool { didSet { d.set(cloudAI, forKey: "cloudAI") } }
     /// any OpenAI-compatible chat API; the key lives in the Keychain (APIKey)
     var apiBaseURL: String { didSet { d.set(apiBaseURL, forKey: "apiBaseURL") } }
     var apiModel: String { didSet { d.set(apiModel, forKey: "apiModel") } }
@@ -399,6 +401,7 @@ enum SRS {
         detailAutoSpeak = d.bool(forKey: "detailAutoSpeak")
         exploreShowIPA = d.bool(forKey: "exploreShowIPA")
         aiTranslate = d.bool(forKey: "aiTranslate")
+        cloudAI = d.bool(forKey: "cloudAI")
         apiBaseURL = d.string(forKey: "apiBaseURL")!
         apiModel = d.string(forKey: "apiModel")!
         examOn = d.bool(forKey: "examOn")
@@ -515,11 +518,11 @@ enum Reminders {
                       let at = cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) else { continue }
                 if d == 0, studiedToday || at <= .now { continue }
                 let content = UNMutableNotificationContent()
-                content.title = "該複習單字囉"
+                content.title = "單字複習提醒"
                 let end = cal.date(byAdding: .day, value: 1, to: day) ?? day
                 let due = dueDates.count { $0 < end }
-                content.body = due > 0 ? "今天有 \(due) 個字到期，花幾分鐘複習完，別讓剛學的字又忘光。"
-                                       : "花幾分鐘把今天到期的字複習完，別讓剛學的字又忘光。"
+                content.body = due > 0 ? "今日有 \(due) 個單字到期，建議撥幾分鐘完成複習，以鞏固記憶。"
+                                       : "建議撥幾分鐘複習今日到期的單字，以鞏固記憶。"
                 content.sound = .default
                 let when = cal.dateComponents([.year, .month, .day, .hour, .minute], from: at)
                 try? await center.add(UNNotificationRequest(identifier: "day\(d)", content: content,

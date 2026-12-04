@@ -11,6 +11,8 @@ struct AIWordInfo: Codable, Hashable {
     var meanings: [String]   // Traditional Chinese (Taiwan)
     var def: String = ""     // short English definition
     var ipa: String = ""
+    var source: String? = nil   // who actually answered; nil in results saved before this was recorded
+    var real: Bool? = nil       // false: gibberish or a typo, nothing to show or keep
 
     func entry(for term: String) -> DictEntry {
         DictEntry(w: term.lowercased(), ipa: ipa, pos: pos, zh: meanings, def: def, ex: "", exZh: "", lv: "—")
@@ -21,14 +23,14 @@ struct AIWordInfo: Codable, Hashable {
     func normalized(for term: String) -> AIWordInfo {
         var list: [String] = []
         for raw in meanings {
-            var depth = 0, part = ""
-            for c in raw + "；" {
-                if "（(".contains(c) { depth += 1 } else if "）)".contains(c) { depth -= 1 }
-                guard depth <= 0, "；;，,、/／\n".contains(c) else { part.append(c); continue }
-                let m = part.replacingOccurrences(of: #"^\s*(\d+[.)、．]|[①-⑩•\-]|(n|v|vt|vi|adj|adv|prep|conj|pron|phr)\.)\s*"#, with: "", options: .regularExpression)
+            // 括號裡的補充整段拿掉；省略號先收成一個字，免得被當句點修掉
+            var text = raw.replacingOccurrences(of: #"(…|\.{3,})+"#, with: "…", options: .regularExpression)
+            while let r = text.range(of: #"[（(][^（）()]*[）)]"#, options: .regularExpression) { text.removeSubrange(r) }
+            for part in text.split(whereSeparator: { "；;，,、/／\n".contains($0) }) {
+                let m = String(part).replacingOccurrences(of: #"^\s*(\d+[.)、．]|[①-⑩•\-]|(n|v|vt|vi|adj|adv|prep|conj|pron|phr)\.)\s*"#, with: "", options: .regularExpression)
                     .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "。.")))
+                    .replacingOccurrences(of: "…", with: "...")
                 if !m.isEmpty, !list.contains(m) { list.append(m) }
-                part = ""
             }
         }
         var out = self
@@ -50,6 +52,8 @@ final class WordTranslator {
 
     enum Provider: Equatable { case api, onDevice, cloud, none }
 
+    /// Asked this launch and answered "not a word"; never saved.
+    private(set) var unknown: Set<String> = []
     private(set) var cache: [String: AIWordInfo]
     private(set) var working: Set<String> = []
     private(set) var lastError: String?
@@ -69,9 +73,9 @@ final class WordTranslator {
         guard AppSettings.shared.aiTranslate else { return .none }
         if !APIKey.value.isEmpty { return .api }
         #if canImport(FoundationModels)
-        if case .available = SystemLanguageModel.default.availability { return .onDevice }
+        if ExampleStore.onDevice { return .onDevice }
         #endif
-        // Pro on an iPhone without Apple Intelligence: JuanGo's cloud AI (Agnes, within the monthly quota)
+        // Pro on an iPhone without Apple Intelligence: JuanGo's cloud AI (Claude, within the monthly quota)
         if CloudAI.available { return .cloud }
         return .none
     }
@@ -113,7 +117,8 @@ final class WordTranslator {
                         ? try await ChatAPI.translate(chunk, baseURL: s.apiBaseURL, model: s.apiModel, key: APIKey.value)
                         : try await ChatAPI.translate(chunk, baseURL: CloudAI.baseURL, model: CloudAI.model,
                                                       key: try await Cloud.shared.bearer(), cloud: true)
-                    got.merge(r) { a, _ in a }
+                    let name = providerName
+                    got.merge(r.mapValues { var v = $0; v.source = name; return v }) { a, _ in a }
                 } catch { lastError = error.localizedDescription; break }
             }
         }
@@ -121,11 +126,12 @@ final class WordTranslator {
         #if canImport(FoundationModels)
         if provider != .none, case .available = SystemLanguageModel.default.availability {
             for k in todo where got[k] == nil {
-                if let r = await OnDevice.translate(k) { got[k] = r }
+                if var r = await OnDevice.translate(k) { r.source = "Apple Intelligence"; got[k] = r }
             }
         }
         #endif
         for (k, raw) in got {
+            if raw.real == false { unknown.insert(k); continue }
             let v = raw.normalized(for: k)
             if !v.meanings.isEmpty { cache[k] = v; out[k] = v }
         }
@@ -177,21 +183,27 @@ nonisolated enum ChatAPI {
     }
 
     static func translate(_ words: [String], baseURL: String, model: String, key: String, cloud: Bool = false) async throws -> [String: AIWordInfo] {
+        // 雲端 AI：只送單字，提示詞在伺服器，結果大家共用快取
+        if cloud { return parse(try await send(["task": "word_info", "words": words], baseURL: baseURL, key: key, cloud: true), words: words) }
         let prompt = """
             Words: \(words.joined(separator: ", "))
-            JSON only: {"word": {"pos": "n./v./adj.…", "meanings": ["1–3 common meanings"], "def": "short English definition", "ipa": ""}}
+            JSON only: {"word": {"pos": "n./v./adj.…", "meanings": ["1–3 short common meanings, no parentheses or explanations"], "def": "short English definition"}}
             """
         return parse(try await complete(prompt, baseURL: baseURL, model: model, key: key, cloud: cloud), words: words)
     }
 
     /// One chat request; returns the reply's text.
     static func complete(_ prompt: String, baseURL: String, model: String, key: String, cloud: Bool = false) async throws -> String {
-        guard let url = endpoint(baseURL), url.scheme == "https" else { throw Failure(message: "API 網址要用 https://") }
         let body: [String: Any] = [
             "model": model,
             "temperature": 0.2,
             "messages": [["role": "system", "content": instructions], ["role": "user", "content": prompt]],
         ]
+        return try await send(body, baseURL: baseURL, key: key, cloud: cloud)
+    }
+
+    static func send(_ body: [String: Any], baseURL: String, key: String, cloud: Bool) async throws -> String {
+        guard let url = endpoint(baseURL), url.scheme == "https" else { throw Failure(message: "API 網址要用 https://") }
         var req = URLRequest(url: url, timeoutInterval: 40)
         req.httpMethod = "POST"
         req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -203,7 +215,7 @@ nonisolated enum ChatAPI {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
                 .flatMap { ($0["error"] as? [String: Any])?["message"] as? String }
             throw Failure(message: cloud ? (msg ?? "雲端 AI 暫時不能用（HTTP \(status)）")
-                          : status == 401 ? "API key 無效" : status == 429 ? "請求太頻繁，稍後再試" : (msg ?? "HTTP \(status)"))
+                          : status == 401 ? "API key 無效" : status == 429 ? "請求過於頻繁，請稍後再試" : (msg ?? "HTTP \(status)"))
         }
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let content = ((root["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])?["content"] as? String
@@ -222,7 +234,8 @@ nonisolated enum ChatAPI {
             let meanings = d["meanings"] as? [String] ?? (d["meanings"] as? String).map { [$0] } ?? []
             out[k.lowercased()] = AIWordInfo(pos: d["pos"] as? String ?? "", meanings: meanings,
                                              def: d["def"] as? String ?? "",
-                                             ipa: (d["ipa"] as? String ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/[] ")))
+                                             ipa: (d["ipa"] as? String ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/[] ")),
+                                             real: d["real"] as? Bool)
         }
         return out
     }
@@ -233,9 +246,11 @@ nonisolated enum ChatAPI {
 #if canImport(FoundationModels)
 @Generable
 struct GeneratedWordInfo {
+    @Guide(description: "false only if this is not a real English word, name or phrase, such as random letters or a made-up word")
+    var real: Bool
     @Guide(description: "Part of speech such as n., v., adj., adv.; several joined with /")
     var pos: String
-    @Guide(description: "Two or three common meanings in Traditional Chinese (Taiwan). One short meaning per item, no numbering, no punctuation, no English", .count(1...3))
+    @Guide(description: "Two or three common meanings in Traditional Chinese (Taiwan). One short meaning per item, no numbering, no punctuation, no English, no parentheses or explanations. Write an omitted part of a phrase as ...", .count(1...3))
     var meanings: [String]
     @Guide(description: "A short English definition")
     var definition: String
@@ -245,6 +260,7 @@ nonisolated enum OnDevice {
     static func translate(_ word: String) async -> AIWordInfo? {
         let session = LanguageModelSession(instructions: instructions)
         guard let r = try? await session.respond(to: "Word: \(word)", generating: GeneratedWordInfo.self).content else { return nil }
+        if !r.real { return AIWordInfo(pos: "", meanings: [], real: false) }
         let meanings = r.meanings.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         return meanings.isEmpty ? nil : AIWordInfo(pos: r.pos, meanings: meanings, def: r.definition)
     }

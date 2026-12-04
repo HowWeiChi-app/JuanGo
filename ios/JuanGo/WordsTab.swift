@@ -8,6 +8,8 @@ struct WordsTab: View {
     @Query private var words: [Word]
     @Query(sort: \WordList.createdAt) private var lists: [WordList]
     @State private var segment = 0
+    @State private var shelfHits: [ShelfHit] = []
+    @State private var shelfLookup: LookupTerm?
     /// 畫面上實際列出的那一段：舊的淡出後才換成 `segment`，再淡入
     @State private var shown = 0
     @State private var fade = 1.0
@@ -38,12 +40,16 @@ struct WordsTab: View {
                     switch shown {
                     case 0: allWords
                     case 1: myLists
+                    case 3: ShelfRows()
                     default: decks
                     }
                 }
                 .opacity(fade)
                 .listRowBackground(Color.cardFill.opacity(fade))
+                if segment == 0, !selecting, !shelfHits.isEmpty { shelfSection }
             }
+            .task(id: search) { shelfHits = ShelfHit.search(search) }
+            .sheet(item: $shelfLookup) { WordConfirmSheet(term: $0.term) }
             .listStyle(.insetGrouped)
             .task(id: segment) {
                 if shown != segment {
@@ -55,8 +61,8 @@ struct WordsTab: View {
                 withAnimation(.easeIn(duration: 0.18)) { fade = 1 }
             }
             .overlay {
-                if segment == 0, !words.isEmpty, !search.isEmpty, filtered.isEmpty {
-                    EmptyState("沒有「\(search)」", icon: "magnifyingglass", message: "到「新增」可以查字典裡的字。")
+                if segment == 0, !search.isEmpty, filtered.isEmpty, shelfHits.isEmpty, !words.isEmpty {
+                    EmptyState("沒有「\(search)」", icon: "magnifyingglass", message: "請至「新增」查詢字典單字。")
                 }
             }
             .task(id: "\(words.count)|\(dismissedDuplicates)") { duplicates = scanDuplicates }
@@ -121,6 +127,22 @@ struct WordsTab: View {
         }
     }
 
+    /// Search also finds the words of the lessons on the 課文書架, saved or not.
+    private var shelfSection: some View {
+        Section {
+            ForEach(shelfHits) { h in
+                Button { shelfLookup = LookupTerm(term: h.term) } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(h.term).font(.app(.headline)).foregroundStyle(.primary)
+                        if !h.meaning.isEmpty { Text(h.meaning).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1) }
+                        Text(h.place).font(.app(.caption)).foregroundStyle(.tertiary)
+                    }
+                }
+            }
+        } header: { Text("課文書架").font(.app(.headline)) }
+        .listRowBackground(Color.cardFill)
+    }
+
     // MARK: segments
 
     private var filtered: [Word] {
@@ -164,6 +186,7 @@ struct WordsTab: View {
             Text("全部 \(words.count)").tag(0)
             Text("清單").tag(1)
             Text("內建字庫").tag(2)
+            Text("課文").tag(3)
         }
         .pickerStyle(.segmented)
     }
@@ -173,7 +196,7 @@ struct WordsTab: View {
 
     @ViewBuilder private var allWords: some View {
         if words.isEmpty {
-            EmptyState("還沒有單字", icon: "character.book.closed", message: "到「新增」或「探索」收集第一個單字吧。")
+            EmptyState("尚無單字", icon: "character.book.closed", message: "請至「新增」或「探索」收集第一個單字。")
                 .padding(.vertical, 40).listRowBackground(Color.clear)
         } else {
             let dups = search.isEmpty && !selecting ? duplicates : []
@@ -396,7 +419,7 @@ struct ListWordsView: View {
             switch route {
             case .deck, .level:
                 let shown = onlyNew ? entries.filter { !have.contains($0.w) } : entries
-                if onlyNew && shown.isEmpty { EmptyState(query.isEmpty ? "這個字庫的字都加入了" : "沒有未加入的字", icon: "checkmark.circle") }
+                if onlyNew && shown.isEmpty { EmptyState(query.isEmpty ? "此字庫單字已全部加入" : "沒有未加入的字", icon: "checkmark.circle") }
                 ForEach(shown) { e in
                     let saved = have.contains(e.w)
                     HStack {
@@ -474,12 +497,12 @@ struct ListWordsView: View {
     }
 
     private func shareCode() async {
-        guard Cloud.shared.signedIn else { shareResult = "要先到「設定 › 帳號」登入，才能產生分享代碼。也可以改用「分享成檔案」。"; return }
+        guard Cloud.shared.signedIn else { shareResult = "請先至「設定 › 帳號」登入以產生分享代碼，或改用「分享成檔案」。"; return }
         sharing = true; defer { sharing = false }
         do {
             let code = try await Cloud.shared.share(Backup.list(name: title, words: routeWords), key: "\(route)")
             shareCodeValue = Cloud.pretty(code)
-            shareResult = "分享代碼：\(Cloud.pretty(code))\n別人在「新增 › 輸入分享代碼」輸入就能加入這個清單（\(routeWords.count) 個字）。代碼 72 小時後失效，再分享一次會更新內容並重新計算 72 小時。"
+            shareResult = "分享代碼：\(Cloud.pretty(code))\n他人於「新增 › 輸入分享代碼」輸入即可加入此清單（\(routeWords.count) 個字）。代碼 72 小時後失效，再次分享將更新內容並重新計算 72 小時。"
         } catch { shareResult = error.localizedDescription }
     }
 
@@ -752,4 +775,73 @@ func dueText(_ due: Date) -> String {
     let cal = Calendar.current
     let d = cal.dateComponents([.day], from: cal.startOfDay(for: .now), to: cal.startOfDay(for: due)).day ?? 0
     return d <= 0 ? "今天" : d == 1 ? "明天" : d == 2 ? "後天" : "\(d) 天後"
+}
+
+/// The 課文 segment of 字庫: the books of the 課文書架.
+private struct ShelfRows: View {
+    @State private var newBook = false
+    @State private var paywall = false
+    private var shelf: Shelf { .shared }
+
+    var body: some View {
+        Section {
+            ForEach(shelf.liveBooks) { b in
+                NavigationLink { BookView(bookID: b.id) } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(b.title).font(.app(.headline))
+                        Text("\(shelf.lessons(in: b.id).count) 課").font(.app(.caption)).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Button { if shelf.canAddBook { newBook = true } else { paywall = true } } label: {
+                Label { Text("新增書籍") } icon: { LIcon("plus") }
+            }
+            .sheet(isPresented: $newBook) { BookEditor(bookID: nil) }
+            .sheet(isPresented: $paywall) { ProPaywall() }
+            .task { await shelf.sync() }
+        } footer: {
+            Text("課文受著作權保護，僅供本人閱讀，無法分享或匯出。")
+        }
+    }
+}
+
+private struct ShelfHit: Identifiable {
+    let term: String, meaning: String, place: String
+    var id: String { term }
+
+    @MainActor static func search(_ query: String) -> [ShelfHit] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return [] }
+        let shelf = Shelf.shared
+        var seen = Set<String>(), out: [ShelfHit] = []
+        for book in shelf.liveBooks {
+            for lesson in shelf.lessons(in: book.id) {
+                for w in shelf.lessonWords(lesson.id) {
+                    let meanings = w.meanings ?? w.entry.zh
+                    guard w.entry.w.localizedCaseInsensitiveContains(q) || meanings.contains(where: { $0.contains(q) }),
+                          seen.insert(w.entry.w).inserted else { continue }
+                    out.append(ShelfHit(term: w.entry.w, meaning: meanings.prefix(3).joined(separator: "・"),
+                                        place: "\(book.title)・\(lesson.title)"))
+                    if out.count == 30 { return out }
+                }
+            }
+        }
+        // then every other English word printed in a lesson
+        let low = q.lowercased()
+        guard low.allSatisfy(\.isASCII), low.count >= 2 else { return out }
+        for book in shelf.liveBooks {
+            for lesson in shelf.lessons(in: book.id) {
+                for page in shelf.pages(in: lesson.id) {
+                    for (pos, _) in page.content.allWords {
+                        let word = page.shown(pos).lowercased()
+                        guard word.hasPrefix(low), seen.insert(word).inserted else { continue }
+                        out.append(ShelfHit(term: word, meaning: Dictionary_.lookup(word)?.zh.prefix(3).joined(separator: "・") ?? "",
+                                            place: "\(book.title)・\(lesson.title)・內文"))
+                        if out.count >= 30 { return out }
+                    }
+                }
+            }
+        }
+        return out
+    }
 }

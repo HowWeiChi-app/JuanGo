@@ -37,7 +37,7 @@ enum ProExtra: String, CaseIterable, Identifiable {
     var productID: String { self == .pass180 ? "juango.pass_180" : "juango.tip.mars" }
     var name: String { self == .pass180 ? "180 天大考衝刺包" : "火星贊助者" }
     var blurb: String {
-        self == .pass180 ? "捲字 Pro 180 天，不自動續訂，沒有試用。再買一次天數會往後加。"
+        self == .pass180 ? "捲字 Pro 180 天，不自動續訂，無試用期。再次購買時天數累加。"
                          : "單次贊助，不解鎖功能，獲得「火星贊助者」徽章，可以重複贊助。"
     }
 }
@@ -107,7 +107,7 @@ final class ProStore {
     }
 
     struct NotOpen: LocalizedError {
-        var errorDescription: String? { "商店還沒開通，App 上架後就能訂閱。" }
+        var errorDescription: String? { "商店尚未開通，App 上架後即可訂閱。" }
     }
     struct Failure: LocalizedError {
         let message: String
@@ -227,7 +227,7 @@ final class ProStore {
             apply(try await Purchases.shared.logIn(user).customerInfo)
             // an account RevenueCat already knew isn't aliased by logIn: send the receipt so the purchases move over
             apply(try await Purchases.shared.syncPurchases())
-        } catch { throw Failure(message: "合併沒有完成：\(error.localizedDescription)") }
+        } catch { throw Failure(message: "合併未完成：\(error.localizedDescription)") }
         UserDefaults.standard.removeObject(forKey: "pro.keepLocal")
         signedInStore(user)
         await claim(user)
@@ -273,9 +273,9 @@ final class ProStore {
         } catch ErrorCode.purchaseCancelledError {
             return false
         } catch ErrorCode.paymentPendingError {
-            throw Failure(message: "付款還在處理中，完成後 Pro 會自動開通。")
+            throw Failure(message: "付款處理中，完成後將自動開通 Pro。")
         } catch {
-            throw Failure(message: "購買沒有完成：\(error.localizedDescription)")
+            throw Failure(message: "購買未完成：\(error.localizedDescription)")
         }
     }
 
@@ -312,7 +312,7 @@ final class ProStore {
         return nil
     }
 
-    private static let localDone = "完成了。購買記在這支手機的 Apple 帳號；要在其他裝置使用，登入後可以合併到捲字帳號。"
+    private static let localDone = "購買完成。購買紀錄儲存於此裝置的 Apple 帳號；如需於其他裝置使用，登入後可合併至捲字帳號。"
 
     /// What to tell the user; nil when they cancelled.
     func purchase(_ extra: ProExtra) async throws -> String? {
@@ -326,15 +326,15 @@ final class ProStore {
     func restore() async throws -> String {
         try await ready()
         do { apply(try await Purchases.shared.restorePurchases()) }
-        catch { throw Failure(message: "恢復購買沒有完成：\(error.localizedDescription)") }
+        catch { throw Failure(message: "恢復購買未完成：\(error.localizedDescription)") }
         // the store may know nothing about it: a 衝刺包 or a transferred record is only on the server
         if plan != nil { return "已經恢復購買。" }
-        if storeUser == nil { return "找不到可以恢復的購買。用 Email 買的話，請先登入。" }
-        return await waitServer { plan != nil } ? "已經恢復購買。" : "找不到可以恢復的購買。"
+        if storeUser == nil { return "查無可恢復的購買項目。若以 Email 購買，請先登入。" }
+        return await waitServer { plan != nil } ? "已經恢復購買。" : "查無可恢復的購買項目。"
     }
 
     /// what signing in adds; buying works without it
-    static let signInReason = "不登入也能購買，紀錄記在這支手機的 Apple 帳號。登入後可以合併到捲字帳號，換手機或在 Android 上使用，AI 和對戰等雲端功能也需要登入。"
+    static let signInReason = "未登入亦可購買，紀錄儲存於此裝置的 Apple 帳號。登入後可合併至捲字帳號，以便更換手機或於 Android 使用；AI 與對戰等雲端功能亦需登入。"
 
     static let termsURL = URL(string: "https://howweichi-app.github.io/terms/")!
     static let privacyURL = URL(string: "https://howweichi-app.github.io/privacy/")!
@@ -375,7 +375,7 @@ struct ProPaywall: View {
                             ForEach(ProPlan.allCases) { card($0) }
                         }
                         .fixedSize(horizontal: false, vertical: true)
-                        Text("解鎖捲字 Pro 與 GOs PRO 合作服務完整功能，並享有未來新服務優先體驗權。")
+                        Text("解鎖捲字 Pro 與 GOs PRO 合作服務完整功能。")
                             .font(.app(.footnote)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     }
                     features
@@ -462,11 +462,10 @@ struct ProPaywall: View {
     private var features: some View {
         VStack(alignment: .leading, spacing: 12) {
             feature("infinity", "「我的單字」不限個數", "免費版最多 1000 個")
-            feature("character.bubble", "AI 智慧引擎", "無上限智慧例句生成、課文掃描自動校對與免填 Key 翻譯")
+            feature("character.bubble", "AI 智慧引擎", "智慧例句生成、課文掃描自動校對與免填 Key 翻譯")
             feature("bolt.fill", "單字對戰不限場次", "免費版每天 10 場")
             feature("books.vertical.fill", "課文書架不限課數", "掃描課文變成電子書，免費版可試用 1 課，最多 3 頁")
             feature("chart.bar.xaxis", "進階統計", "每週報告、常錯字、學測詞彙涵蓋率")
-            feature("paintpalette.fill", "額外主題色和 App 圖示", "即將推出")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
@@ -511,7 +510,7 @@ struct ProPaywall: View {
             .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
             .disabled(busy)
             let price = pro.price(plan.productID(period))
-            Text(held == .juango ? "改成 \(price) / \(period.unit)，剩下的捲字 Pro 費用由 App Store 按比例退還。"
+            Text(held == .juango ? "改成 \(price) / \(period.unit)，捲字 Pro 剩餘費用由 App Store 按比例退還。"
                  : trial ? "試用 7 天後 \(price) / \(period.unit)，自動續訂。"
                  : "\(price) / \(period.unit)，自動續訂。")
                 .font(.app(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -642,7 +641,7 @@ private struct ProMergePrompt: ViewModifier {
         content
             .appAlert("把購買合併到帳號？", isPresented: Binding(get: { ProStore.shared.mergeOffer }, set: { ProStore.shared.mergeOffer = $0 })) {
                 Button("合併") { Task { do { try await ProStore.shared.merge() } catch { failed = error.localizedDescription } } }
-                Button("先不要", role: .cancel) { ProStore.shared.keepLocal() }
+                Button("暫不", role: .cancel) { ProStore.shared.keepLocal() }
             } message: {
                 Text("這支手機有登入前的購買紀錄。合併到 \(Cloud.shared.session?.email ?? "這個帳號") 後，換手機也能使用。")
             }

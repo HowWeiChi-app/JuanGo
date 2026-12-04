@@ -7,7 +7,7 @@ enum WordQuota {
     static let limit = 1000
     /// 「已用 x / 1000」 shows from this many words on
     static let showFrom = 900
-    static let fullMessage = "免費版最多 1000 個單字，升級 Pro 就沒有上限"
+    static let fullMessage = "免費版最多 1000 個單字，升級 Pro 即無上限"
 
     /// Whether a saved word takes one of the 1,000 places: it is in 我的單字, 喜歡 or one of the user's lists,
     /// and is neither 大考 vocabulary (level 1–6) nor a word added from an exam's missed words.
@@ -68,7 +68,7 @@ enum WordQuota {
     /// Which of the three warnings is due: 1 on going over, 2 with 7 days left, 3 with 1 day left.
     static func warning(daysLeft: Int) -> Int { daysLeft <= 1 ? 3 : daysLeft <= 7 ? 2 : 1 }
 
-    static let overMessage = "單字都會保留，可以照常瀏覽和複習；只是暫停新增，刪到 1000 個以內或訂閱 Pro 就能再加。"
+    static let overMessage = "單字都會保留，可以照常瀏覽和複習；僅暫停新增；刪減至 1000 個以內或訂閱 Pro 後即可繼續新增。"
 
     /// `date` is the day adding stops, e.g. 「12/28」.
     static func graceMessage(date: String) -> String {

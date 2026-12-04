@@ -66,7 +66,14 @@ private struct IntroView: View {
             if !font.ready { try? await Task.sleep(for: .seconds(4)) }
             if Task.isCancelled { return }
             shown = true
-            try? await Task.sleep(for: .seconds(2.2))
+            // a tap as each character lands, then a softer one under the line
+            let haptics = AppSettings.shared.haptics
+            for (wait, weight) in [(0.3, 0.7), (0.18, 0.9), (0.4, 0.5)] {
+                try? await Task.sleep(for: .seconds(wait))
+                if Task.isCancelled || finished { return }
+                if haptics { UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: weight) }
+            }
+            try? await Task.sleep(for: .seconds(1.32))
             if !Task.isCancelled { finish() }
         }
     }
@@ -95,7 +102,7 @@ private struct WelcomeLogin: View {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("登入").font(.app(size: 34, .bold))
-                        Text(sentTo.map { "驗證碼已寄到 \($0)。沒收到請查看垃圾郵件。" } ?? "登入後可雲端同步和單字對戰。之後也能在設定裡登入。")
+                        Text(sentTo.map { "驗證碼已寄到 \($0)。若未收到，請查看垃圾郵件。" } ?? "登入後可雲端同步和單字對戰。之後也能在設定裡登入。")
                             .font(.app(.subheadline)).foregroundStyle(.secondary)
                     }
                     if sentTo == nil {
@@ -117,7 +124,7 @@ private struct WelcomeLogin: View {
                 Button(title) { Task { if sentTo == nil { await send() } else { await verify() } } }
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
                     .disabled(busy || (sentTo == nil ? !email.contains("@") || !email.contains(".") : code.count != 6))
-                Button("先不登入") { settings.welcomed = true }
+                Button("暫不登入") { settings.welcomed = true }
                     .buttonStyle(PillButtonStyle(foreground: .secondary))
                     .disabled(busy)
             }

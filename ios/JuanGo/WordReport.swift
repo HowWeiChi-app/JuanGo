@@ -125,7 +125,7 @@ struct WordReportSheet: View {
         Task {
             let sent = await WordReport.submit(word: word.term, kind: kind.id, note: note, snapshot: snapshot)
             sending = false
-            done = sent ? "已送出，謝謝你的回報" : "目前沒有網路，連上網路後會自動送出"
+            done = sent ? "已送出，謝謝你的回報" : "目前無網路連線，連線後將自動送出"
         }
     }
 }

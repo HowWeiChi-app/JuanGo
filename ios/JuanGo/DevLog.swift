@@ -69,7 +69,7 @@ struct DevLogView: View {
 
     var body: some View {
         ScrollView {
-            Text(text.isEmpty ? "還沒有紀錄。" : text)
+            Text(text.isEmpty ? "尚無紀錄。" : text)
                 .font(.app(.caption)).monospaced()
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,7 +104,7 @@ struct DevReportView: View {
     var body: some View {
         Form { Group {
             Section {
-                TextField("哪裡怪怪的？怎麼發生的？", text: $message, axis: .vertical)
+                TextField("請描述問題內容與發生經過", text: $message, axis: .vertical)
                     .lineLimit(5...12)
                     .focused($typing)
             } footer: {
@@ -158,7 +158,7 @@ struct DevReportView: View {
             result = "已送出，謝謝回報！"
         } catch {
             let text = error.localizedDescription
-            result = text.contains("dev_reports") || text.contains("relation") ? "回報的伺服器還沒開通。" : "沒有送出：\(text)"
+            result = text.contains("dev_reports") || text.contains("relation") ? "回報伺服器尚未開通。" : "未能送出：\(text)"
         }
     }
 }

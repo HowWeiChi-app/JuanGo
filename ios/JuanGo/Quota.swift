@@ -317,7 +317,7 @@ struct QuotaOverView: View {
                 Section {
                     Button { paywall = true } label: { Label("訂閱 Pro，不限個數", systemImage: "crown.fill") }
                 } header: { Text("你可以") } footer: {
-                    Text("把「我的單字」刪到 \(WordQuota.limit) 個以內也可以。")
+                    Text("把「我的單字」刪到 \(WordQuota.limit) 個以內亦可。")
                 }
             }.listRowBackground(Color.cardFill) }
             .themedBackground()
@@ -356,7 +356,7 @@ struct QuotaReminders: ViewModifier {
                    isPresented: Binding(get: { grace.warning != nil }, set: { if !$0 { grace.acknowledge() } }),
                    presenting: grace.warning) { _ in
                 Button("升級 Pro") { grace.acknowledge(); paywall = true }
-                Button("知道了", role: .cancel) { grace.acknowledge() }
+                Button("我知道了", role: .cancel) { grace.acknowledge() }
             } message: { w in
                 Text("還有 \(w.daysLeft) 天。\(WordQuota.graceMessage(date: w.date))")
             }

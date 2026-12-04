@@ -46,6 +46,11 @@ struct RootView: View {
     @State private var battleLink: BattleLink?
     /// a friend's invite to their room (supabase/09_房間等候室.sql)
     @State private var invite: BattleInvite?
+    /// 沒有 Apple Intelligence 的 Pro 用戶：送任何內容給第三方 AI 之前先問一次
+    @AppStorage("cloudAIAsked") private var cloudAIAsked = false
+    private var askCloudAI: Bool {
+        settings.onboarded && !cloudAIAsked && !settings.cloudAI && CloudAI.eligible && !ExampleStore.onDevice
+    }
     /// Debug hook: `SIMCTL_CHILD_JUANGO_ONBOARD=1` shows the onboarding again without resetting settings.
     static var forceOnboarding: Bool {
         #if DEBUG
@@ -67,6 +72,7 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.4), value: settings.onboarded)
         .modifier(WordRepair())
         .modifier(QuotaReminders())
+        .modifier(UpdateNotices())
         // the emailed sign-in link comes back as juango://login-callback#access_token=…
         .onOpenURL { url in
             if let l = BattleLink(url: url) { battleLink = l; return }
@@ -85,9 +91,15 @@ struct RootView: View {
         .appAlert("\(invite?.name ?? "") 邀請你對戰", isPresented: Binding(get: { invite != nil }, set: { if !$0 { invite = nil } }),
                presenting: invite) { i in
             Button("加入") { battleLink = BattleLink(room: i.code) }
-            Button("不要", role: .cancel) {}
+            Button("拒絕", role: .cancel) {}
         } message: { i in
             Text("房間代碼 \(i.code)")
+        }
+        .appAlert("使用雲端 AI？", isPresented: Binding(get: { askCloudAI }, set: { if !$0 { cloudAIAsked = true } })) {
+            Button("同意") { settings.cloudAI = true; cloudAIAsked = true }
+            Button("不同意", role: .cancel) { cloudAIAsked = true }
+        } message: {
+            Text(CloudAI.disclosure)
         }
         .task { DevLog.add("app", "launch · \(DevLog.deviceSummary) · \(cloud.signedIn ? "signed in" : "signed out")") }
         .onChange(of: phase) { _, p in

@@ -323,7 +323,7 @@ final class BattleModel {
                 // asked to leave, or not in the room any more: no point trying again
                 if m.contains("請你離開") || m.contains("已經離開這個房間") { fail(error); return }
                 // the server hasn't run 09_房間等候室.sql yet: fall back to the old poll
-                if m.contains("還沒開通"), case .room = phase, !noLobby { noLobby = true; continue }
+                if m.contains("尚未開通"), case .room = phase, !noLobby { noLobby = true; continue }
                 failures += 1
                 if failures >= 16 { fail(error); return }
             }
@@ -365,7 +365,7 @@ final class BattleModel {
             if case .room = phase {
                 let guest = !roomHost
                 reset(.home)
-                if guest { error = "房主關閉了房間" }
+                if guest { error = "房主已關閉房間" }
                 return
             }
             if phase == .rematch { phase = .home; return }
@@ -413,7 +413,7 @@ final class BattleModel {
 
     func autoFind() {
         guard Self.autoDelay != nil else { return }
-        guard Cloud.shared.signedIn else { Self.log("沒有登入，不能對戰：先在 App 裡登入"); return }
+        guard Cloud.shared.signedIn else { Self.log("尚未登入，無法對戰。請先在 App 內登入"); return }
         games += 1
         Self.log("—— 第 \(games) 場：開始配對 ——")
         reported = 0
@@ -452,7 +452,7 @@ final class BattleModel {
         }
         if let l = s.last, l.n > max(reported, 0) {
             reported = l.n
-            let mine = l.points > 0 ? "答對 +\(l.points)" : l.pick == nil ? "沒作答" : "答錯（正解 \(l.term) \(l.zh)）"
+            let mine = l.points > 0 ? "答對 +\(l.points)" : l.pick == nil ? "未作答" : "答錯（正解 \(l.term) \(l.zh)）"
             Self.log("　→ \(mine)｜對手 +\(l.opponentPoints)｜比分 \(s.you.score) : \(s.opponent?.score ?? 0)")
         }
         if s.status == "finished", let r = s.result, reported != Int.max {
@@ -579,7 +579,7 @@ final class BattleModel {
         error = e.localizedDescription
         #if DEBUG
         if Self.autoDelay != nil {
-            Self.log("出錯了：\(Self.clean(e))，10 秒後重新配對")
+            Self.log("發生錯誤：\(Self.clean(e))，10 秒後重新配對")
             Task { try? await Task.sleep(for: .seconds(10)); if phase == .home { autoFind() } }
         }
         #endif
@@ -820,7 +820,7 @@ private struct BattleHome: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("一局 10 題，每題 10 秒，答錯不扣分。")
                             if let left = model.me?.freeLeft {
-                                Text(left > 0 ? "今天還能打 \(left) 場。" : "今天的免費場次已用完。")
+                                Text(left > 0 ? "今日尚可對戰 \(left) 場。" : "今天的免費場次已用完。")
                             }
                         }
                     }
@@ -840,9 +840,9 @@ private struct BattleHome: View {
                     }
                 } else {
                     Section {
-                        NavigationLink { AccountView() } label: { Text("登入後就能對戰") }
+                        NavigationLink { AccountView() } label: { Text("登入後即可對戰") }
                     } footer: {
-                        Text("對手看得到名稱和積分，看不到 Email。")
+                        Text("對手可看到名稱與積分，無法看到 Email。")
                     }
                 }
             }.listRowBackground(Color.cardFill) }
@@ -1050,9 +1050,9 @@ private struct BattleRoom: View {
     }
     private var other: BattleState.Side? { model.roomGuest || !host ? model.state?.opponent : nil }
     private var status: String {
-        if !host { return model.guestReady ? "準備好了，等房主開始" : "準備好就按「準備」" }
+        if !host { return model.guestReady ? "已準備完成，等待房主開始" : "準備完成後請按「準備」" }
         guard let o = other else { return "等朋友加入" }
-        return model.guestReady ? "\(o.name) 準備好了" : "等 \(o.name) 按準備"
+        return model.guestReady ? "\(o.name) 已準備" : "等 \(o.name) 按準備"
     }
 
     var body: some View {
@@ -1401,7 +1401,7 @@ private struct BattleGame: View {
     private func pointsLine(_ l: BattleState.Last) -> some View {
         VStack(spacing: 2) {
             PopIn(key: l.n) {
-                Text(l.points > 0 ? "+\(l.points)" : l.pick == nil ? "時間到" : "答錯了")
+                Text(l.points > 0 ? "+\(l.points)" : l.pick == nil ? "時間到" : "答錯")
                     .font(.app(.title2, .bold)).foregroundStyle(l.points > 0 ? Color.hsnuSky : Color.hsnuMagenta)
                     .monospacedDigit().lineLimit(1).fixedSize()   // "+83" was cut to "+…"
             }
@@ -1436,7 +1436,7 @@ private struct BattleResult: View {
                                 Text(title(r)).font(.app(size: 36, .bold))
                             }
                         }
-                        if r.reason == "left" { Text(r.outcome == "win" ? "對手離開了" : "你離開了這場對戰").font(.app(.subheadline)).foregroundStyle(.secondary) }
+                        if r.reason == "left" { Text(r.outcome == "win" ? "對手已離開" : "您已離開本場對戰").font(.app(.subheadline)).foregroundStyle(.secondary) }
                         HStack(spacing: 18) {
                             Text("\(s.you.score)").font(.app(size: 40, .bold)).foregroundStyle(Color.themeAccent)
                             Text(":").font(.app(.title2)).foregroundStyle(.tertiary)
@@ -1883,7 +1883,7 @@ private struct PlayerMenu: ViewModifier {
                 .appAlert("謝謝，我們會處理", isPresented: $askBlock) {
                     Button("一併封鎖", role: .destructive) { block(pid) }
                     Button("不用", role: .cancel) {}
-                } message: { Text("要不要一併封鎖這位玩家？") }
+                } message: { Text("是否一併封鎖此玩家？") }
                 .appAlert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                     Button("好", role: .cancel) {}
                 }
@@ -1946,14 +1946,14 @@ struct BattleBoardView: View {
         List { Group {
             if let b = board {
                 Section {
-                    rows(b.current, min: b.liveMinGames, empty: "還沒有人打滿 \(b.liveMinGames) 場排名賽")
+                    rows(b.current, min: b.liveMinGames, empty: "尚無玩家完成 \(b.liveMinGames) 場排名賽")
                 } header: { Text("\(b.season) 即時排名") } footer: {
                     Text("長按暱稱可以檢舉或封鎖。")
                 }
                 // 第一季（2026 S6）沒有上賽季，整個 section 不顯示；第二季起顯示上賽季的最終排名
                 if b.hasPrevious {
                     Section {
-                        rows(b.last, min: b.minGames, empty: "上賽季沒有人打滿 \(b.minGames) 場")
+                        rows(b.last, min: b.minGames, empty: "上賽季無玩家完成 \(b.minGames) 場")
                     } header: { Text("\(b.previous) 最終排名") }
                 }
             } else if let failed {
@@ -2036,7 +2036,7 @@ struct BattleSettingsView: View {
             Section {
                 if let blocked {
                     if blocked.isEmpty {
-                        Text("沒有封鎖任何玩家").foregroundStyle(.secondary)
+                        Text("尚未封鎖任何玩家").foregroundStyle(.secondary)
                     } else {
                         ForEach(blocked) { b in Text(b.name ?? "玩家") }
                             .onDelete { idx in unblock(idx.map { blocked[$0] }) }

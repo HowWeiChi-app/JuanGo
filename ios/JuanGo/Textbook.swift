@@ -466,7 +466,7 @@ final class Shelf {
             } else if text.contains("textbook_page_limit") {
                 syncMessage = "已經到 1000 頁的上限，刪掉一些頁面才能再上傳。"
             } else if text.contains("Could not find the table") || text.contains("relation") {
-                syncMessage = "課文書架的雲端還沒開通，先存在這支手機。"
+                syncMessage = "課文書架雲端尚未開通，資料暫存於此裝置。"
             } else {
                 syncMessage = text
             }

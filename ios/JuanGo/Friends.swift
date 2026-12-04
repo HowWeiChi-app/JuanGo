@@ -306,7 +306,7 @@ struct FriendsView: View {
     private func story(_ img: UIImage) {
         switch InstagramStory.share(img) {
         case .opened: break
-        case .notInstalled: notice = "這台裝置沒有安裝 Instagram"
+        case .notInstalled: notice = "此裝置未安裝 Instagram"
         // 還沒有 Meta App ID：Instagram 會拒絕直接開限動，先改用分享選單
         case .noAppID: presentShareSheet([img])
         }
@@ -337,7 +337,7 @@ struct FriendsView: View {
             Text(friends.map { "好友 \($0.count)" } ?? "好友")
         } footer: {
             Text(failed ?? (friends?.isEmpty == true
-                ? "還沒有好友。"
+                ? "尚無好友。"
                 : "點好友可加入房間或刪除。"))
         }
     }
@@ -455,7 +455,7 @@ struct BattleRoomOptions: View {
             }
             .buttonStyle(PillButtonStyle())
             .disabled(model.addingBot || model.roomID == nil)
-            Text("等不到朋友就讓電腦陪你打").font(.app(.footnote)).foregroundStyle(.secondary)
+            Text("好友未上線時，可與電腦對戰").font(.app(.footnote)).foregroundStyle(.secondary)
         }
     }
 }

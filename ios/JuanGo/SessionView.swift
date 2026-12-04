@@ -88,11 +88,11 @@ struct SessionView: View {
         .sheet(isPresented: $showRules) { RulesSheet() }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(item: $detail) { WordDetailSheet(word: $0) }
-        .appAlert("先休息一下？", isPresented: $confirmExit) {
+        .appAlert("是否暫停休息？", isPresented: $confirmExit) {
             Button("繼續練", role: .cancel) {}
             Button("離開") { onClose() }
         } message: {
-            Text(engine.endless ? "已完成 \(engine.answered) 題，答過的字都已記錄。" : "已完成的進度會保留，沒考到的字下次再練。")
+            Text(engine.endless ? "已完成 \(engine.answered) 題，答過的字都已記錄。" : "已完成的進度會保留，未測驗的單字下次再練習。")
         }
     }
 
@@ -148,13 +148,13 @@ struct RulesSheet: View {
                     rule("checkmark.circle", "右滑：會", "安排到下次到期再出現。")
                     rule("xmark.circle", "左滑：不會", "約 20 分鐘後再出現，本輪也會再考一次。")
                     rule("questionmark.circle", "不確定", "明天再複習一次。")
-                    rule("hand.tap", "點一下：看解釋", "卡片會翻到解釋面。")
+                    rule("hand.tap", "點按：查看解釋", "卡片會翻到解釋面。")
                     rule("heart", "愛心：加入喜歡", "喜歡的單字會進入「喜歡」清單。")
                     rule("arrow.uturn.backward", "復原", "收回上一個答案。")
                 }
                 Section("選擇題與拼字") {
                     rule("questionmark.circle", "不知道", "直接看答案，算作不會；比用猜的更準。")
-                    rule("lightbulb", "提示", "拼字時補上下一個字母。用了提示答對算不確定。")
+                    rule("lightbulb", "提示", "拼字時補上下一個字母。使用提示後答對，記為不確定。")
                     rule("tortoise", "慢速再聽", "聽力題用較慢的速度再念一次。")
                     rule("exclamationmark.circle", "差一點", "拼錯一個字母算不確定，不算不會。")
                     rule("keyboard", "再打一次", "拼錯後照著正確拼法打一遍，成績仍照第一次。")

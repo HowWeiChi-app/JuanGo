@@ -87,7 +87,7 @@ struct FlashcardQuestion: View {
                         .background(RoundedRectangle(cornerRadius: Radius.sm).fill(Color.themeAccent.opacity(0.12)))
                 }
                 Spacer()
-                Text(back ? "解釋" : "點一下翻面").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                Text(back ? "解釋" : "點按翻面").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             Text(word.term).font(.app(size: back ? 36 : 46, .bold)).minimumScaleFactor(0.5).lineLimit(1)
@@ -438,7 +438,7 @@ struct SpellingQuestion: View {
                 .accessibilityAddTraits(.isButton)
                 .modifier(StaggerIn(index: 0))
             if let checked {
-                Label(checked ? (hints > 0 ? "拼對了，用了 \(hints) 次提示" : Self.sameWord(text.lowercased(), word.term.lowercased()) ? "拼對了！另一種拼法是 \(word.term)" : "拼對了！") : nearMiss ? "差一點！答案是 \(word.term)" : "答案是 \(word.term)",
+                Label(checked ? (hints > 0 ? "拼寫正確，使用 \(hints) 次提示" : Self.sameWord(text.lowercased(), word.term.lowercased()) ? "拼寫正確。另一種拼法為 \(word.term)" : "拼寫正確") : nearMiss ? "差一點！答案是 \(word.term)" : "答案是 \(word.term)",
                       pulso: checked ? "checkmark.circle.fill" : nearMiss ? "exclamationmark.circle.fill" : "xmark.circle.fill")
                     .font(.app(.headline)).foregroundStyle(checked ? Color.knowInk : nearMiss ? Color.unsureInk : Color.themeAccent)
             } else {

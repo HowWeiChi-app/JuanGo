@@ -148,6 +148,9 @@ struct WordConfirmSheet: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
                 .containerBackground(.clear, for: .navigation)
         }
+        // on the stack, not the page inside it: there the half height was ignored and the sheet filled the screen
+        .presentationDetents([.height(500), .large])
+        .presentationBackground(.regularMaterial)
     }
 
     @ViewBuilder private var page: some View {
@@ -168,18 +171,16 @@ struct WordConfirmSheet: View {
             } else {
                 Button { add(myWords: true) } label: { Text(destination.map { "加入「\($0.name)」" } ?? "加入我的單字") }
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
-                    .disabled(entry == nil || translating)
+                    .disabled(entry == nil || translating || noMeaning)
             }
             Button { showLists = true } label: { Label("加入其他清單", pulso: "folder.badge.plus") }
                 .buttonStyle(PillButtonStyle())
-                .disabled(entry == nil)
+                .disabled(entry == nil || noMeaning)
             Button { showEdit = true } label: { Label("編輯詳細資料", pulso: "square.and.pencil") }
                 .buttonStyle(PillButtonStyle(foreground: .secondary))
                 .disabled(entry == nil)
         }
         .padding(22)
-        .presentationDetents([.height(500), .large])
-        .presentationBackground(.regularMaterial)
         .task { await load() }
         .translationTask(config) { session in
             defer { translating = false }
@@ -202,6 +203,9 @@ struct WordConfirmSheet: View {
         }
     }
 
+    /// nothing to learn yet: fill one in with 編輯詳細資料 first
+    private var noMeaning: Bool { chosen.allSatisfy(\.isEmpty) }
+
     @ViewBuilder private var meaningPicker: some View {
         if translating {
             ProgressView("正在翻譯…")
@@ -218,7 +222,7 @@ struct WordConfirmSheet: View {
                     .font(.app(.title3, .semibold)).foregroundStyle(.secondary)
             }
         } else {
-            Text(chosen.first ?? "找不到解釋，可以自己編輯")
+            Text(chosen.first ?? "查無解釋，可自行編輯")
                 .font(.app(.title3, .semibold)).foregroundStyle(.secondary)
         }
     }
@@ -236,10 +240,11 @@ struct WordConfirmSheet: View {
             translating = true
             // AI (the user's API / Apple Intelligence, when turned on) gives part of speech + several meanings; Apple Translation is the fallback
             let translator = WordTranslator.shared
-            let source = translator.cached(term) == nil ? translator.providerName : "AI"
             if let r = await translator.translate(term) {
-                entry = r.entry(for: term); chosen = r.meanings; aiSource = source
+                entry = r.entry(for: term); chosen = r.meanings; aiSource = r.source ?? "AI"
                 translating = false
+            } else if translator.unknown.contains(term.lowercased()) {
+                translating = false   // not a word: no made-up meaning, and no Apple Translation spelling it out
             } else {
                 config = .init(source: .init(identifier: "en"), target: .init(identifier: "zh-Hant"))
             }
@@ -397,7 +402,7 @@ struct MasteryCard: View {
         .appAlert("熟練階梯", isPresented: $showInfo) {
             Button("好") {}
         } message: {
-            Text("答「會」往上爬一階，答「不會」退一階。\n初見 翻卡片 → 認得 英翻中 → 熟悉 中翻英 → 穩固 克漏字 → 精通 拼單字。\n爬到精通並再答對一次，就算真正學會。")
+            Text("答「會」晉升一階，答「不會」退回一階。\n初見 翻卡片 → 認得 英翻中 → 熟悉 中翻英 → 穩固 克漏字 → 精通 拼單字。\n達到精通並再次答對，即視為完全掌握。")
         }
     }
 
@@ -537,12 +542,12 @@ struct ScoreRing: View {
             }
             VStack(spacing: 0) {
                 Text("\(Int((Double(good) / Double(total) * 100).rounded()))%").font(.app(size: 40, .bold))
-                Text("一次就會").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                Text("首次即會").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
             }
         }
         .onAppear { withAnimation(.easeOut(duration: 0.9)) { shown = true } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("一次就會 \(Int((Double(good) / Double(max(1, good + unsure + again)) * 100).rounded()))%：會 \(good) 個、不確定 \(unsure) 個、不會 \(again) 個")
+        .accessibilityLabel("首次即會 \(Int((Double(good) / Double(max(1, good + unsure + again)) * 100).rounded()))%：會 \(good) 個、不確定 \(unsure) 個、不會 \(again) 個")
     }
 }
 
@@ -879,6 +884,7 @@ private struct AppAlertScreen<A: View, M: View>: View {
     let message: () -> M
     let close: (@escaping () -> Void) -> Void
     @State private var shown = false
+    @State private var leaving = false
 
     var body: some View {
         let card = VStack(spacing: 16) {
@@ -894,7 +900,7 @@ private struct AppAlertScreen<A: View, M: View>: View {
                 }
             }
             .textFieldStyle(AppAlertField())
-            .buttonStyle(AppAlertButton(close: close))
+            .buttonStyle(AppAlertButton(close: leave))
         }
         .padding(.top, 8)   // the title keeps its distance from the rounder top
         .padding(AppAlertMetrics.padding)
@@ -910,12 +916,19 @@ private struct AppAlertScreen<A: View, M: View>: View {
             .font(.app(.body))
             .clipShape(shape)
             .glassEffect(.regular.interactive(), in: shape)
-            .scaleEffect(shown ? 1 : 1.18)
+            .scaleEffect(shown ? 1 : leaving ? 0.92 : 1.18)
             .opacity(shown ? 1 : 0)
             .padding(.vertical, 24)
         }
         .accessibilityAddTraits(.isModal)
         .onAppear { withAnimation(.spring(duration: 0.36, bounce: 0.22)) { shown = true } }
+    }
+
+    /// The card fades and settles back before its cover is taken away.
+    private func leave(_ then: @escaping () -> Void) {
+        guard !leaving else { return }
+        leaving = true
+        withAnimation(.easeIn(duration: 0.18)) { shown = false } completion: { close(then) }
     }
 }
 

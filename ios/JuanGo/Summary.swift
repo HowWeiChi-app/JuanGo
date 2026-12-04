@@ -124,7 +124,7 @@ struct SummaryView: View {
         let count = { (g: Grade) in results.filter { $0.grade == g }.count }
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("這一輪完成了").font(.app(.largeTitle, .bold)).padding(.top, 30)
+                Text("本輪已完成").font(.app(.largeTitle, .bold)).padding(.top, 30)
                 Text("共 \(roundCount) 個字・今天新學 \(stats.newToday) 個・連續 \(stats.streak) 天")
                     .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
                 HStack(spacing: 22) {
@@ -145,7 +145,7 @@ struct SummaryView: View {
                         Label("每天提醒你回來練習？", pulso: "bell.badge.fill").font(.app(.headline))
                         Text("每天 \(settings.reminderText) 通知你，複習才不會中斷。").font(.app(.subheadline)).foregroundStyle(.secondary)
                         HStack {
-                            Button("先不要") { settings.reminderAsked = true }.buttonStyle(PillButtonStyle(height: 44))
+                            Button("暫不") { settings.reminderAsked = true }.buttonStyle(PillButtonStyle(height: 44))
                             Button("開啟提醒") { settings.reminderAsked = true; settings.reminderOn = true }
                                 .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 44, glass: true))
                         }
@@ -246,7 +246,7 @@ struct HistoryView: View {
         let byTerm = Swift.Dictionary(((try? ctx.fetch(FetchDescriptor<Word>())) ?? []).map { ($0.term, $0) }, uniquingKeysWith: { a, _ in a })
         NavigationStack {
             List { Group {
-                if logs.isEmpty { EmptyState("還沒有學習紀錄", icon: "clock") }
+                if logs.isEmpty { EmptyState("尚無學習紀錄", icon: "clock") }
                 let groups = Swift.Dictionary(grouping: logs.prefix(500)) { Calendar.current.startOfDay(for: $0.date) }
                 ForEach(groups.keys.sorted(by: >), id: \.self) { day in
                     Section(day.formatted(.dateTime.month().day().weekday().locale(.zh))) {

@@ -55,7 +55,7 @@ struct ProfileTab: View {
                     Text("\(stats.streak)").font(.app(size: 40, .bold))
                     Text("天連續學習").font(.app(.headline))
                 }
-                Text(stats.studiedToday > 0 ? "今天已經練過了，明天見！" : "今天還沒練習，別讓火熄掉。")
+                Text(stats.studiedToday > 0 ? "今日練習已完成，明天見。" : "今日尚未練習，請維持連續紀錄。")
                     .font(.app(.subheadline)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -124,7 +124,7 @@ struct ProfileTab: View {
                 HStack {
                     Text(chosen.formatted(.dateTime.month().day().weekday().locale(.zh))).foregroundStyle(.primary)
                     Spacer()
-                    Text("練了 \(stats.count(on: chosen)) 個字").fontWeight(.bold).foregroundStyle(.primary)
+                    Text("練習 \(stats.count(on: chosen)) 個單字").fontWeight(.bold).foregroundStyle(.primary)
                     if stats.count(on: chosen) > 0 { LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary) }
                 }
                 .contentShape(Rectangle())
@@ -271,7 +271,7 @@ struct SettingsView: View {
             .appAlert("重設所有學習進度？", isPresented: $confirmReset) {
                 Button("重設", role: .destructive) { resetProgress() }
                 Button("取消", role: .cancel) {}
-            } message: { Text("單字保留，進度和紀錄歸零。其他裝置同步後也一樣，無法復原。") }
+            } message: { Text("單字將保留，進度與紀錄歸零。其他裝置同步後亦同，且無法復原。") }
             .appAlert("清除所有單字與紀錄？", isPresented: $confirmWipe) {
                 Button("全部清除", role: .destructive) { wipe() }
                 Button("取消", role: .cancel) {}
@@ -370,8 +370,8 @@ struct DailyPlanSettings: View {
 
     private func note(_ plan: ExamPlan) -> String {
         let why = plan.reviewOnly ? "考前兩週只複習，不加新字。"
-            : plan.perDay == 0 ? "目標單字都學過了，不加新字。"
-            : plan.capped ? "時間較趕，先用每天上限 100 個。" : ""
+            : plan.perDay == 0 ? "目標單字均已學習，不再新增。"
+            : plan.capped ? "時間較緊迫，暫以每日上限 100 個安排。" : ""
         return why + "由考前倒數自動決定。"
     }
 }
@@ -458,8 +458,15 @@ struct AITranslationSettings: View {
                 if settings.aiTranslate { LabeledContent("目前使用", value: translator.providerName) }
             } footer: {
                 Text(settings.aiTranslate
-                     ? "字典沒有的字用 AI 翻譯。"
+                     ? "字典未收錄的單字以 AI 翻譯。"
                      : "Apple 翻譯較快，但只有一個意思。")
+            }
+            if CloudAI.eligible, !ExampleStore.onDevice {
+                Section {
+                    Toggle("雲端 AI（Anthropic Claude）", isOn: $settings.cloudAI)
+                } footer: {
+                    Text(CloudAI.disclosure)
+                }
             }
             if settings.aiTranslate {
                 Section {
@@ -522,7 +529,7 @@ struct AccountView: View {
             if let s = cloud.session {
                 Section {
                     LabeledContent("Email", value: s.email)
-                    LabeledContent("上次同步", value: cloud.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "還沒同步")
+                    LabeledContent("上次同步", value: cloud.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "尚未同步")
                     Button(cloud.syncing ? "同步中…" : "立即同步") {
                         Task { do { message = try await cloud.sync(ctx) } catch { message = error.localizedDescription } }
                     }.disabled(cloud.syncing)
@@ -558,13 +565,13 @@ struct AccountView: View {
                         }
                     }
                 } header: { Text("我分享的清單") } footer: {
-                    Text("代碼 72 小時後失效。點一下可拷貝或停止分享。")
+                    Text("代碼 72 小時後失效。點按可拷貝或停止分享。")
                 }
                 Section {
                     Button(signingOut ? "登出中…" : "登出", role: .destructive) { confirmSignOut = true }.disabled(signingOut)
                     Button(deleting ? "刪除中…" : "刪除帳號", role: .destructive) { confirmDelete = true }.disabled(deleting)
                 } footer: {
-                    Text("登出會移除這台裝置上的帳號資料，再登入就回來。刪除帳號會刪掉雲端資料，這台裝置的單字會保留。")
+                    Text("登出將移除此裝置上的帳號資料，重新登入即可復原。刪除帳號將刪除雲端資料，此裝置的單字會保留。")
                 }
             } else {
                 Section {
@@ -587,7 +594,7 @@ struct AccountView: View {
                         Button("重新寄驗證碼") { Task { await sendCode() } }.disabled(sending)
                         Button("換一個 Email") { self.sentTo = nil; code = "" }
                     } header: { Text("輸入驗證碼") } footer: {
-                        Text("已寄到 \(sentTo)。沒收到請查看垃圾郵件。")
+                        Text("已寄到 \(sentTo)。若未收到，請查看垃圾郵件。")
                     }
                 }
             }
@@ -612,7 +619,7 @@ struct AccountView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("會先把資料傳到雲端，再從這台裝置移除這個帳號的單字、紀錄和設定。再登入同一個帳號就會回來。")
+            Text("系統會先將資料上傳至雲端，再自此裝置移除此帳號的單字、紀錄與設定。重新登入同一帳號即可復原。")
         }
         .onChange(of: cloud.signedIn) { _, _ in Task { await loadLists() } }
         .appAlert("刪除帳號？", isPresented: $confirmDelete) {

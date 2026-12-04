@@ -28,8 +28,8 @@ struct BookshelfView: View {
                         .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(Color.cardFill))
                 }
                 if shelf.liveBooks.isEmpty {
-                    EmptyState("書架還是空的", icon: "books.vertical",
-                               message: "拍下課本、講義或補充閱讀，整理成可以點字查詢的電子書。")
+                    EmptyState("書架目前沒有書籍", icon: "books.vertical",
+                               message: "拍攝課本、講義或補充閱讀，整理為可點字查詢的電子書。")
                     Button { add() } label: { Text("新增第一本書") }
                         .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
                 } else {
@@ -85,7 +85,7 @@ struct BookshelfView: View {
             if !shelf.isPro {
                 Text("免費版可試用 1 課，最多 3 頁。AI 修正和更多課需要 Pro。")
             } else if shelf.pageCount >= Shelf.warnPages {
-                Text("已用 \(shelf.pageCount) / \(Shelf.proPages) 頁，快到上限了。可以刪掉讀完的舊課。")
+                Text("已用 \(shelf.pageCount) / \(Shelf.proPages) 頁，即將達到上限，建議刪除已讀完的課程。")
                     .foregroundStyle(Color.againInk)
             } else if shelf.pageCount > 0 {
                 Text("已用 \(shelf.pageCount) / \(Shelf.proPages) 頁")
@@ -94,7 +94,7 @@ struct BookshelfView: View {
                 Text("開啟 Apple Intelligence 後修正會更準，現在用字典比對找出掃錯的字。")
             }
             Text("照片只用來辨識，存下來的是整理好的電子版，不保留原圖。")
-            Text(Cloud.shared.signedIn ? "電子版會同步到你的其他裝置。" : "登入後就能在其他裝置閱讀。")
+            Text(Cloud.shared.signedIn ? "電子版會同步到你的其他裝置。" : "登入後即可於其他裝置閱讀。")
             Text("課文有著作權，書架只給自己看，不能分享或匯出。")
         }
         .font(.app(.footnote)).foregroundStyle(.secondary)
@@ -128,7 +128,7 @@ private struct BookCover: View {
 }
 
 /// New book, or the title and subject of one.
-private struct BookEditor: View {
+struct BookEditor: View {
     let bookID: UUID?
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
@@ -227,7 +227,7 @@ struct BookView: View {
                 guard !t.isEmpty, let target = naming else { return }
                 if let id = target { shelf.renameLesson(id, title: t) } else { open = shelf.addLesson(to: bookID, title: t).id }
             }
-        } message: { Text("標題之後也可以改。") }
+        } message: { Text("標題可於日後修改。") }
         .appAlert("刪除「\(shelf.book(bookID)?.title ?? "")」？", isPresented: $confirmDelete) {
             Button("刪除這本書和所有課", role: .destructive) { shelf.deleteBook(bookID); dismiss() }
             Button("取消", role: .cancel) {}
@@ -238,7 +238,7 @@ struct BookView: View {
         let n = shelf.pages(in: l.id).count
         return VStack(alignment: .leading, spacing: 3) {
             Text(l.title).font(.app(.headline))
-            Text(n == 0 ? "還沒有頁面" : "\(n) 頁・讀到第 \(min(l.lastReadPage, n - 1) + 1) 頁")
+            Text(n == 0 ? "尚無頁面" : "\(n) 頁・讀到第 \(min(l.lastReadPage, n - 1) + 1) 頁")
                 .font(.app(.caption)).foregroundStyle(.secondary)
         }
     }
@@ -274,8 +274,8 @@ struct LessonReader: View {
         Group {
             if pages.isEmpty {
                 VStack(spacing: 14) {
-                    EmptyState("這課還沒有頁面", icon: "doc.viewfinder",
-                               message: "課文和單字表都拍進來。一次可以拍好幾頁，App 會自動裁切、拉正，整理成電子版。")
+                    EmptyState("本課尚無頁面", icon: "doc.viewfinder",
+                               message: "請拍攝課文與單字表。可一次拍攝多頁，App 會自動裁切、校正並整理為電子版。")
                     addButtons
                 }
                 .padding(24)
@@ -405,7 +405,7 @@ struct LessonReader: View {
             progress = nil
             if added > 0 { index = before }
             if added < images.count {
-                if shelf.isPro { notice = "已經到 \(Shelf.proPages) 頁的上限，只加入了 \(added) 頁。" }
+                if shelf.isPro { notice = "已經到 \(Shelf.proPages) 頁的上限，僅加入 \(added) 頁。" }
                 else { paywall = true }
             }
         }
@@ -481,7 +481,7 @@ private struct PageView: View {
         let grammarSentences = Set(marks.map { "\($0.p)-\($0.s)" })
         VStack(alignment: .leading, spacing: 18) {
             if page.content.isEmpty {
-                Text("這頁沒有辨識到英文。可以刪掉這頁再拍一次。").font(.app(.body)).foregroundStyle(.secondary)
+                Text("本頁未辨識到英文，建議刪除後重新拍攝。").font(.app(.body)).foregroundStyle(.secondary)
             }
             legend(kinds: Set(found.kinds.values), phrase: !found.phrase.isEmpty, grammar: !marks.isEmpty)
             ForEach(page.content.paragraphs.indices, id: \.self) { p in
@@ -663,7 +663,7 @@ private struct VocabPageView: View {
                 }
             }
             if (page.content.entries ?? []).isEmpty && (page.content.grammar ?? []).isEmpty {
-                Text("這頁沒有辨識到單字。").font(.app(.body)).foregroundStyle(.secondary)
+                Text("本頁未辨識到單字。").font(.app(.body)).foregroundStyle(.secondary)
             }
         }
     }
@@ -748,7 +748,7 @@ private struct TBWordSheet: View {
                     Text([entry.pos, entry.zh.prefix(3).joined(separator: "；")].filter { !$0.isEmpty }.joined(separator: " "))
                         .font(.app(.title3, .semibold)).foregroundStyle(.secondary)
                 } else {
-                    Text("字典裡沒有這個字，加入時會幫你翻譯。").font(.app(.subheadline)).foregroundStyle(.secondary)
+                    Text("字典未收錄此單字，加入時將自動翻譯。").font(.app(.subheadline)).foregroundStyle(.secondary)
                 }
                 if let fix, fix.isPending { suggestion(fix) }
                 else if let fix, fix.status == "accepted" {
@@ -803,7 +803,7 @@ private struct TBWordSheet: View {
                 Task {
                     repaired = await OCRFixer.repair(sentence)
                     repairing = false
-                    if repaired == nil { repairNote = "沒有可以放心修改的地方。" }
+                    if repaired == nil { repairNote = "沒有可確定修正的內容。" }
                 }
             } label: { Label(repairing ? "修復中…" : "用 Apple Intelligence 修復這一句", pulso: "wand.and.stars") }
                 .buttonStyle(PillButtonStyle())
@@ -860,6 +860,13 @@ private struct LessonWordsView: View {
     @Query(filter: #Predicate<Word> { $0.inMyWords }) private var mine: [Word]
     @State private var lookup: LookupTerm?
     @State private var partial: Int?
+    /// bold words ticked to be added together
+    /// what 全部加入 / 加入所選 was asked to add, for when the quota only takes part of it
+    @State private var batch: [LessonWord] = []
+    @State private var picked: Set<String> = []
+    /// meanings the AI supplied for bold words the dictionary doesn't have
+    @State private var filled: [String: AIWordInfo] = [:]
+    @State private var filling = false
     @State private var practice: StudyRequest?
     @State private var startAfterAdd = false
     private var shelf: Shelf { .shared }
@@ -870,14 +877,20 @@ private struct LessonWordsView: View {
         let fresh = all.filter { !saved.contains($0.entry.w) }
         let fromList = all.contains { $0.kind != "dict" && $0.kind != "bold" }
         // bold words wait to be confirmed one by one, so "全部加入" leaves them out
-        let pending = fresh.filter { $0.kind == "bold" }
+        let pending = fresh.filter { $0.kind == "bold" }.map { w -> LessonWord in
+            guard let i = filled[w.entry.w] else { return w }
+            return LessonWord(entry: i.entry(for: w.entry.w), kind: w.kind, meanings: i.meanings, example: w.example, unsure: w.unsure)
+        }
+        let addable = pending.filter { !$0.entry.zh.isEmpty && !$0.unsure }
+        let chosen = addable.filter { picked.contains($0.entry.w) }
+        let blank = pending.filter { $0.entry.zh.isEmpty }.map(\.entry.w)
         let ready = fresh.filter { $0.kind != "bold" }
         List {
             Group {
                 if fresh.isEmpty {
                     Section {
-                        Text(all.isEmpty ? "這課還沒有大考或多益單字。拍下課本的單字表，就會用課本列的生字。"
-                             : "這課的生字都在「我的單字」裡了。")
+                        Text(all.isEmpty ? "本課尚無大考或多益單字。拍攝課本單字表後，將以課本所列生字為準。"
+                             : "本課生字均已收錄於「我的單字」。")
                             .font(.app(.subheadline)).foregroundStyle(.secondary)
                     } header: { Text("這課的生字").font(.app(.headline)) }
                 }
@@ -898,10 +911,27 @@ private struct LessonWordsView: View {
                 if !pending.isEmpty {
                     Section {
                         ForEach(pending) { w in pendingRow(w) }
+                        if !addable.isEmpty {
+                            Button(chosen.count == addable.count ? "取消全選" : "全選", pulso: "checklist") {
+                                picked = chosen.count == addable.count ? [] : Set(addable.map(\.entry.w))
+                            }
+                            Button("加入所選 \(chosen.count) 個", pulso: "plus.circle") { addAll(chosen, thenStudy: false); picked = [] }
+                                .disabled(chosen.isEmpty)
+                        }
+                        if !blank.isEmpty, WordTranslator.shared.provider != .none {
+                            Button(filling ? "查詢中…" : "以 AI 補充 \(blank.count) 個單字的意思", pulso: "sparkles") {
+                                filling = true
+                                Task {
+                                    filled.merge(await WordTranslator.shared.translate(blank)) { _, new in new }
+                                    filling = false
+                                }
+                            }
+                            .disabled(filling)
+                        }
                     } header: {
                         Text("課文粗體字・待確認").font(.app(.headline))
                     } footer: {
-                        Text("依印刷粗細判斷，可能有誤。意思取自內建字典，請對照課本後再加入。")
+                        Text("依印刷粗細判斷，可能有誤。意思取自內建字典或標示的 AI 補充，請對照課本後再加入。")
                     }
                 }
                 if !ready.isEmpty {
@@ -917,7 +947,7 @@ private struct LessonWordsView: View {
         }
         .scrollContentBackground(.hidden)
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) }
-        .quotaPartial($partial) { add(ready, thenStudy: startAfterAdd) }
+        .quotaPartial($partial) { add(batch, thenStudy: startAfterAdd) }
         .fullScreenCover(item: $practice) { StudyFlow(request: $0) }
     }
 
@@ -939,6 +969,7 @@ private struct LessonWordsView: View {
                     HStack(spacing: 6) {
                         Text(w.entry.w).font(.app(.headline)).foregroundStyle(.primary)
                         Text(w.entry.pos).font(.app(.caption)).italic().foregroundStyle(.secondary)
+                        if filled[w.entry.w] != nil { Text("AI 補充").font(.app(.caption, .semibold)).foregroundStyle(.orange) }
                         if w.unsure { Text("辨識待確認").font(.app(.caption, .semibold)).foregroundStyle(.orange) }
                     }
                     Text(meaning.isEmpty ? "中文待確認" : meaning).font(.app(.subheadline)).foregroundStyle(.secondary)
@@ -949,15 +980,18 @@ private struct LessonWordsView: View {
             .buttonStyle(.plain)
             // without a meaning or a sure reading, the word goes through the confirm sheet instead
             if !meaning.isEmpty && !w.unsure {
-                Button { add([w], thenStudy: false) } label: { LIcon("plus.circle") }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("加入 \(w.entry.w)")
+                Button { picked.formSymmetricDifference([w.entry.w]) } label: {
+                    LIcon(picked.contains(w.entry.w) ? "checkmark.circle.fill" : "circle")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("選取 \(w.entry.w)")
             }
         }
     }
 
     private func addAll(_ words: [LessonWord], thenStudy: Bool) {
         startAfterAdd = thenStudy
+        batch = words
         partial = WordQuota.batch(words.map(\.entry), list: nil, in: ctx) { add(words, thenStudy: thenStudy) }
     }
 

@@ -221,7 +221,7 @@ struct SessionSetupView: View {
             }.card()
             }
             Toggle(isOn: $listening) { Label("包含聽力題", pulso: "headphones").font(.app(.headline)) }.card()
-            Text("自動安排會依熟練階梯出題：初見的字翻卡片，越往上越考中翻英、克漏字和拼字。只練一部分時，該複習的字會先排進來。")
+            Text("自動安排會依熟練階梯出題：初見單字以翻卡片練習，熟練度越高則改考中翻英、克漏字與拼字。僅練習部分單字時，優先安排待複習者。")
                 .font(.app(.caption)).foregroundStyle(.secondary)
         }
     }

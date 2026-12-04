@@ -647,7 +647,7 @@ struct ScanView: View {
             HStack {
                 Button { showList = true } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(selected.isEmpty ? "點一下字或畫圈圈選" : "已選 \(selected.count) 個").font(.app(.headline))
+                        Text(selected.isEmpty ? "點按單字或畫圈選取" : "已選 \(selected.count) 個").font(.app(.headline))
                         Text(selected.isEmpty ? "黃色虛線框：符合「\(filter.summary)」的 \(matchKeys.count) 個字"
                              : selected.prefix(6).joined(separator: ", ") + (selected.count > 6 ? "…" : ""))
                             .font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
@@ -685,7 +685,7 @@ struct ScanView: View {
             }
             Divider()
             Group {
-                Toggle("只找還沒加入的", isOn: $filter.onlyNew)
+                Toggle("僅尋找尚未加入的單字", isOn: $filter.onlyNew)
                 Toggle("包含 7000 單以外的字", isOn: $filter.includeOffList)
             }
             .padding(.horizontal, 16).padding(.vertical, 6)
@@ -712,12 +712,12 @@ struct ScanView: View {
             Task {
                 let cmd = await LLMInstruction.interpret(text, words: unique(result.tokens.map { $0.text.lowercased() }))
                 thinking = false
-                if let cmd { apply(cmd); instruction = "" } else { flash("看不懂這個指令，換個說法試試") }
+                if let cmd { apply(cmd); instruction = "" } else { flash("無法理解此指令，請換一種說法") }
             }
             return
         }
         #endif
-        flash("看不懂，可以試試「第4級以上」「名詞」「還沒加入的」")
+        flash("無法理解，可嘗試「第4級以上」「名詞」「還沒加入的」")
     }
 
     private func apply(_ cmd: ScanCommand) {
@@ -734,7 +734,7 @@ struct ScanView: View {
             case .selectMatches:
                 filter = cmd.filter
                 selected = matchKeys
-                flash(selected.isEmpty ? "沒有符合「\(filter.summary)」的字" : "找到 \(selected.count) 個：\(filter.summary)")
+                flash(selected.isEmpty ? "沒有符合「\(filter.summary)」的單字" : "找到 \(selected.count) 個：\(filter.summary)")
             }
         }
     }
@@ -750,7 +750,7 @@ struct ScanView: View {
     private var selectionList: some View {
         NavigationStack {
             List { Group {
-                if selected.isEmpty { Text("還沒有選取任何字").foregroundStyle(.secondary) }
+                if selected.isEmpty { Text("尚未選取任何單字").foregroundStyle(.secondary) }
                 ForEach(selected, id: \.self) { key in
                     let e = pageEntries[key] != nil ? exactEntry(key) : Dictionary_.lookup(key)
                     HStack {
@@ -777,7 +777,7 @@ struct ScanView: View {
                                 } else if translator.working.contains(key) {
                                     Text("AI 翻譯中…").font(.app(.subheadline)).foregroundStyle(.secondary)
                                 } else {
-                                    Text(translator.provider == .none ? "不在字典裡，加入後可以自己填意思" : "不在字典裡，加入時用 AI 翻譯")
+                                    Text(translator.provider == .none ? "字典未收錄，加入後可自行填寫意思" : "不在字典裡，加入時用 AI 翻譯")
                                         .font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
                                 }
                             }
