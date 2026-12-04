@@ -202,12 +202,12 @@ struct ExploreTab: View {
                     Color.black.opacity(0.001).onTapGesture { openDeck = false; openFilter = false }
                         .accessibilityLabel("關閉選單")
                 }
-                LiquidMorph(open: $openDeck, model: deckModel, size: CGSize(width: 170, height: 48), anchor: .top,
+                LiquidMorph(open: $openDeck, model: deckModel, size: CGSize(width: 136, height: 48), anchor: .top,
                             width: 280, maxHeight: height - titleTop - 24) {
                     Button { openDeck = true } label: {
                         HStack(spacing: 4) {
-                            Text(deck.rawValue).font(.app(.headline, .bold))
-                            LIcon("chevron.up.chevron.down").font(.app(.caption, .bold)).foregroundStyle(.secondary)
+                            Text(deck.rawValue).font(.app(.subheadline, .bold))
+                            LIcon("chevron.up.chevron.down").font(.app(.caption2, .bold)).foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                     }
@@ -234,7 +234,7 @@ struct ExploreTab: View {
                         .modifier(LiquidPressSlide(open: $openFilter, model: filterModel))
                         .accessibilityLabel("篩選")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(LiquidSwell())
                     .font(.app(.title3))
                     .foregroundStyle(Color.themeAccent)
                 } items: { filterItems }

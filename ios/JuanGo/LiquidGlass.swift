@@ -135,7 +135,8 @@ struct LiquidMenuPanel<Content: View>: View {
         .clipShape(shape)
         .contentShape(shape)
         .glassEffect(.regular.interactive(), in: shape)
-        .opacity(height == 0 || ((reduceMotion || model.preview != nil) && !open) ? 0 : 1)
+        // 淡入淡出：縮回按鈕上的那塊玻璃不淡掉，會像放大鏡一樣蓋著按鈕直到收走
+        .opacity(height == 0 || !open ? 0 : 1)
         // 打開後在選單裡滑動，放開時選手指下的那一項；內容要捲動時讓給捲動
         .highPriorityGesture(
             DragGesture(minimumDistance: 12, coordinateSpace: .global)
@@ -160,6 +161,9 @@ struct LiquidMorph<Closed: View, Items: View>: View {
     @ViewBuilder let closed: () -> Closed
     @ViewBuilder let items: () -> Items
     @State private var content: CGFloat = 0
+    @State private var touch: CGPoint?              // 按著的位置（玻璃自己的座標）
+    @State private var glow = UnitPoint.center
+    @State private var since = Date.distantPast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var animation: Animation? { reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.24) }
@@ -191,7 +195,32 @@ struct LiquidMorph<Closed: View, Items: View>: View {
         .frame(width: open ? width : size.width, height: height, alignment: anchor)
         .clipShape(shape)
         .contentShape(shape)
-        .glassEffect(.regular.interactive(), in: shape)
+        // 按壓回饋（仿系統的 _UIFlexInteraction）：整塊玻璃鼓起、手指下發光。
+        // 放開時用不回彈的曲線收回，直接接上展開，不會先縮一下
+        .overlay {
+            shape.fill(RadialGradient(colors: [.white.opacity(0.28), .white.opacity(0.06)], center: glow,
+                                      startRadius: 0, endRadius: 60))
+                .opacity(touch != nil && !open ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .glassEffect(.regular, in: shape)
+        .scaleEffect(touch != nil && !open && !reduceMotion ? 1.08 : 1,
+                     anchor: anchor == .top ? .center : anchor == .topLeading ? .leading : .trailing)
+        .animation(touch != nil ? .spring(duration: 0.22, bounce: 0.35) : .smooth(duration: 0.35), value: touch != nil)
+        .gesture(TouchDown { point in
+            if let point {
+                if touch == nil { since = .now }
+                touch = point
+                glow = UnitPoint(x: point.x / max(size.width, 1), y: point.y / max(size.height, 1))
+            } else {
+                // 輕點太快會看不到，至少亮一下
+                let began = since
+                Task {
+                    try? await Task.sleep(for: .seconds(max(0, 0.18 - Date.now.timeIntervalSince(began))))
+                    if since == began { touch = nil }
+                }
+            }
+        })
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.panel = $0 }
         .highPriorityGesture(
             DragGesture(minimumDistance: 12, coordinateSpace: .global)
@@ -215,24 +244,70 @@ struct LiquidMorph<Closed: View, Items: View>: View {
     }
 }
 
-/// 按住按鈕就打開，不放手滑到選項上再放開就選它
+/// 手指碰到就回報位置、離開回報 nil。SwiftUI 的手勢會被裡面的按鈕搶走，所以用 UIKit 的辨識器並行收。
+private struct TouchDown: UIGestureRecognizerRepresentable {
+    let change: (CGPoint?) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let g = UILongPressGestureRecognizer()
+        g.minimumPressDuration = 0
+        g.allowableMovement = .greatestFiniteMagnitude
+        g.cancelsTouchesInView = false
+        g.delegate = context.coordinator
+        return g
+    }
+
+    func handleUIGestureRecognizerAction(_ g: UILongPressGestureRecognizer, context: Context) {
+        switch g.state {
+        case .began, .changed: change(context.converter.localLocation)
+        default: change(nil)
+        }
+    }
+}
+
+/// 展開型按鈕的按壓回饋。不用 glassEffect 的 interactive：它放開時一定先縮回去，接著展開就像彈兩下。
+/// 整塊膠囊的鼓起在 LiquidMorph；這裡是按到的那顆圖示再放大。
+struct LiquidSwell: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 1.15 : 1)
+            .animation(.spring(duration: 0.3, bounce: 0.4), value: configuration.isPressed)
+    }
+}
+
+/// 點一下放開就打開；按住或往外滑也會打開，不放手滑到選項上再放開就選它。
+/// 不在碰到的瞬間打開，按下的鼓起回饋才看得到。
 struct LiquidPressSlide: ViewModifier {
     @Binding var open: Bool
     let model: LiquidMenuModel
+    @State private var hold: Task<Void, Never>?
     @State private var moved = false
 
     func body(content: Content) -> some View {
-        content.gesture(
-            LongPressGesture(minimumDuration: 0.25)
-                .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
-                .onChanged { value in
-                    guard case .second(true, let drag) = value else { return }
-                    if !open { open = true; moved = false }
-                    if let drag, hypot(drag.translation.width, drag.translation.height) > 12 { moved = true }
-                    if let drag, moved { model.track(drag.location) }
+        content.highPriorityGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .onChanged { drag in
+                    if hold == nil {
+                        moved = false
+                        hold = Task {
+                            try? await Task.sleep(for: .milliseconds(250))
+                            if !Task.isCancelled { open = true }
+                        }
+                    }
+                    if hypot(drag.translation.width, drag.translation.height) > 12 { moved = true; open = true }
+                    if moved { model.track(drag.location) }
                 }
-                .onEnded { value in
-                    if case .second(true, let drag?) = value { model.release(at: drag.location, commit: moved) }
+                .onEnded { drag in
+                    hold?.cancel()
+                    hold = nil
+                    open = true
+                    model.release(at: drag.location, commit: moved)
                 }
         )
     }
@@ -305,7 +380,7 @@ private struct OwnBarItems<Items: View>: ViewModifier {
                         }
                         if !menuFirst { menuButton }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(LiquidSwell())
                     .font(.app(.title3))
                     .foregroundStyle(Color.themeAccent)
                 } items: { items() }

@@ -48,7 +48,10 @@ nonisolated enum GlossaryParser {
     /// The "word (pos) 中文" entries on one row; nil when the row isn't bilingual at all.
     static func entries(inRow raw: String) -> [GlossaryEntry]? {
         // Chinese OCR prints ASCII brackets and letters full-width (［ ］ （adj.）)
+        // "run out (of…) 用完", "n. [U, C] 文明": what sits between the word and its meaning
         let row = halfwidth(raw)
+            .replacingOccurrences(of: #"\((of|to|for|with|on|in|at)?[.…⋯]*\)|\([a-z]+[.…⋯]+\)"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\[[UCS]\s*([,、]\s*[UC7]\s*)?[\]7]?|▶"#, with: " ", options: .regularExpression)
         let hasHan = row.range(of: #"\p{Han}"#, options: .regularExpression) != nil
         let hasLatin = row.range(of: "[A-Za-z]{2}", options: .regularExpression) != nil
         guard hasHan && hasLatin else { return nil }
@@ -90,6 +93,7 @@ nonisolated enum GlossaryParser {
     /// A mark followed by more text starts a legend that OCR read into the row ("種類 ★表示近五年大考出現字彙"),
     /// so everything from that mark on goes. A legend that has already lost its mark is cut at 表示.
     static func stripMarks(_ s: String) -> String {
+        let s = s.replacingOccurrences(of: #"\s*第?\s*[1-6]\s*級\s*$"#, with: "", options: .regularExpression)
         let marks = "[*＊★☆※]"
         var t = s.replacingOccurrences(of: "^\\s*" + marks + "+\\s*\\d*\\s*", with: "", options: .regularExpression)
         if let r = t.range(of: marks, options: .regularExpression) { t = String(t[..<r.lowerBound]) }

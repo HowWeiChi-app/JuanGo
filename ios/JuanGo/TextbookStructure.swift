@@ -50,6 +50,61 @@ nonisolated enum BoldDetector {
     }
 }
 
+// MARK: - Handwritten notes
+
+/// Notes written on the page in coloured pen: a line of coloured ink on its own that the recogniser is unsure of,
+/// or that is only a few words and neither numbered nor larger than the page's text (printed headwords and
+/// headings are). Pencil and black pen look like print and stay.
+nonisolated struct Handwriting {
+    private let w: Int, h: Int
+    private let px: [UInt8]
+
+    init?(_ cg: CGImage) {
+        let W = cg.width, H = cg.height
+        var buf = [UInt8](repeating: 0, count: W * H * 4)
+        let ok = buf.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(data: raw.baseAddress, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: W, height: H))
+            return true
+        }
+        guard ok else { return nil }
+        w = W; h = H; px = buf
+    }
+
+    /// share of the dark pixels in the box that are clearly coloured
+    func coloured(_ r: CGRect) -> Double {
+        let x0 = max(0, Int(r.minX * CGFloat(w))), x1 = min(w - 1, Int(r.maxX * CGFloat(w)))
+        let y0 = max(0, Int(r.minY * CGFloat(h))), y1 = min(h - 1, Int(r.maxY * CGFloat(h)))
+        guard x1 > x0, y1 > y0 else { return 0 }
+        var values: [(l: Int, c: Bool)] = []
+        for y in stride(from: y0, through: y1, by: 2) {
+            for x in stride(from: x0, through: x1, by: 2) {
+                let i = (y * w + x) * 4
+                let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
+                let mx = max(r, g, b), mn = min(r, g, b)
+                values.append(((r * 299 + g * 587 + b * 114) / 1000, mx - mn > 40 && Double(mx - mn) > Double(mx) * 0.22))
+            }
+        }
+        let paper = values.map(\.l).sorted()[values.count * 4 / 5]
+        let ink = values.filter { $0.l < paper - 45 }
+        return ink.count < 10 ? 0 : Double(ink.filter(\.c).count) / Double(ink.count)
+    }
+
+    func drop(_ lines: [PageReader.Line]) -> [PageReader.Line] {
+        guard !lines.isEmpty else { return lines }
+        let usual = PageCleaner.median(lines.map(\.box.height))
+        return lines.filter { l in
+            let numbered = l.words.first?.t.range(of: #"^\d{1,2}[.、)]"#, options: .regularExpression) != nil
+            let unsure = (l.words.first?.conf ?? 1) <= 0.35
+            guard !numbered, l.box.height < usual * 1.4, unsure || l.words.count <= 4 else { return true }
+            // a lone letter in pen ("S", "V") goes on less colour
+            let lone = l.words.count == 1 && l.words[0].core.count <= 1
+            return coloured(l.box) < (lone ? 0.2 : 0.28)
+        }
+    }
+}
+
 // MARK: - Where the pictures are
 
 /// A coarse map of the photo's pictures: cells that are colourful, or have a photo's in-between tones (print is
@@ -169,7 +224,12 @@ nonisolated enum PageCleaner {
         }
         guard mode == .lesson, !kept.isEmpty else { return kept }
         let lineH = median(kept.map(\.box.height))
+        kept = dropSideColumn(dropLineNumbers(kept, lineH: lineH))
+        guard !kept.isEmpty else { return [] }
         kept = joinDropCaps(kept, lineH: lineH).compactMap { tidy($0, lineH: lineH) }
+        // a single letter left on a line of its own is a pen mark ("S" for subject)
+        kept.removeAll { $0.words.count == 1 && $0.words[0].t.filter(\.isLetter).count == 1 && $0.words[0].core.count <= 2
+            && !["a", "i"].contains($0.words[0].core.lowercased()) }
         return order(kept)
     }
 
@@ -272,6 +332,34 @@ nonisolated enum PageCleaner {
             }
         }
         return out
+    }
+
+    // MARK: margins
+
+    /// A side column ("Reading Strategy", "Note the Details") starts to the right of where the text's long lines
+    /// end. Also drops the running header ("Lesson 2 …") at the top of the page.
+    static func dropSideColumn(_ lines: [PageReader.Line]) -> [PageReader.Line] {
+        let body = lines.filter { $0.words.count >= 7 }
+        let rest = lines.filter {
+            !($0.box.minY < 0.08 && $0.words.first?.t.lowercased() == "lesson" && $0.words.count >= 3 && body.count >= 3)
+        }
+        guard body.count >= 5 else { return rest }
+        let right = body.map(\.box.maxX).sorted()[body.count * 3 / 4]
+        return rest.filter { $0.box.minX < right - 0.01 }
+    }
+
+    /// "10 them with…": a number sticking out to the left of the text is the margin's line number
+    /// (often read only in part, "15" as "1").
+    static func dropLineNumbers(_ lines: [PageReader.Line], lineH: CGFloat) -> [PageReader.Line] {
+        let long = lines.filter { $0.words.count >= 7 }
+        guard long.count >= 5 else { return lines }
+        let left = median(long.map(\.box.minX))
+        return lines.compactMap { line in
+            guard let first = line.words.first, let n = Int(first.t), n > 0, n < 1000, line.box.minX < left - lineH * 0.5 else { return line }
+            var l = line
+            l.words.removeFirst()
+            return l.words.isEmpty ? nil : l
+        }
     }
 
     // MARK: words
@@ -394,7 +482,7 @@ nonisolated enum VocabPage {
 
     /// The page as a word list, or nil when it reads like lesson text.
     static func read(_ lines: [PageReader.Line]) -> TBContent? {
-        let rows = rows(lines)
+        let rows = joinHeadwords(rows(lines))
         guard !rows.isEmpty else { return nil }
         let han = rows.filter { $0.text.range(of: #"\p{Han}"#, options: .regularExpression) != nil }.count
         var section = "word"
@@ -402,10 +490,23 @@ nonisolated enum VocabPage {
         var entries: [TBEntry] = [], seen = Set<String>()
         var grammar: [TBGrammar] = []
         var bilingual = 0
+        // English lines after an entry, gathered until they end a sentence (the entry's printed example)
+        var exampleFor: Int?, example = ""
+        func take(_ text: String) {
+            guard let i = exampleFor, entries[i].ex == nil else { return }
+            if text.range(of: #"^\s*[•·●▪◆▶►]"#, options: .regularExpression) != nil { example = "" }
+            // the rest of an English definition starts in lower case; a sentence doesn't
+            if example.isEmpty, ExampleSentence.join("", text).first?.isLowercase == true { return }
+            example = ExampleSentence.join(example, text)
+            guard PageReader.endsSentence(example) else { return }
+            entries[i].ex = ExampleSentence.accepted(example, for: entries[i].t)
+            example = ""
+        }
         for row in rows {
             // "Vocabulary 生字" reads like an entry too, so a row counts as a heading when all it lists are headings
-            if let h = heading(row.text), (GlossaryParser.entries(inRow: row.text) ?? []).allSatisfy({ heading($0.term) != nil }) {
-                section = h; sawHeading = true; continue
+            if !PageReader.endsSentence(row.text), let h = heading(row.text),
+               (GlossaryParser.entries(inRow: row.text) ?? []).allSatisfy({ heading($0.term) != nil }) {
+                section = h; sawHeading = true; exampleFor = nil; example = ""; continue
             }
             if section == "grammar" {
                 let text = GlossaryParser.halfwidth(row.text).trimmingCharacters(in: .whitespaces)
@@ -421,19 +522,48 @@ nonisolated enum VocabPage {
                 }
                 continue
             }
-            guard let found = GlossaryParser.entries(inRow: row.text) else { continue }
+            guard let found = GlossaryParser.entries(inRow: row.text) else {
+                // a line of Chinese (the example's translation) is left out; an English line may be the example
+                if row.text.range(of: #"\p{Han}"#, options: .regularExpression) == nil { take(row.text) }
+                continue
+            }
             bilingual += 1
+            if found.isEmpty { take(ExampleSentence.english(in: row.text)); continue }
+            exampleFor = nil; example = ""
             for e in found {
                 let term = GlossaryParser.cleanTerm(e.term)
                 let kind = section == "word" && term.contains(" ") ? "phrase" : section
                 guard seen.insert(term).inserted else { continue }
                 entries.append(TBEntry(t: term, pos: e.pos.isEmpty ? nil : e.pos, zh: e.meanings, kind: kind))
+                exampleFor = entries.count - 1
             }
+            // the example printed on the entry's own row ("bench n. 長椅 She sat on the bench.")
+            if found.count == 1 { take(ExampleSentence.english(in: row.text, afterChinese: true)) }
         }
         let list = entries.count >= 3 && entries.count * 2 >= bilingual
         let sectioned = sawHeading && entries.count + grammar.count >= 2 && Double(han) >= Double(rows.count) * 0.3
         guard list || sectioned else { return nil }
         return TBContent(kind: "vocab", paragraphs: [], entries: entries, grammar: grammar.isEmpty ? nil : grammar)
+    }
+
+    /// Entries laid out in two columns put "21. civilization" a little above or below its "n. [U, C] 文明":
+    /// the numbered headword goes onto that row.
+    static func joinHeadwords(_ rows: [Row]) -> [Row] {
+        var out = rows
+        var i = 0
+        while i < out.count {
+            if out[i].text.range(of: #"^\s*\d{1,3}\s*[.、]\s*[A-Za-z][A-Za-z'’-]*\s*$"#, options: .regularExpression) != nil,
+               let j = (i + 1..<min(out.count, i + 4)).first(where: {
+                   GlossaryParser.halfwidth(out[$0].text).range(of: #"^\s*(n|v|vt|vi|adj|adv|prep|conj|pron)\.\s*(\[[^\]\p{Han}]*)?\]?\s*\p{Han}"#,
+                                                               options: .regularExpression) != nil
+               }) {
+                out[j].text = out[i].text + "  " + out[j].text
+                out.remove(at: i)
+            } else {
+                i += 1
+            }
+        }
+        return out
     }
 
     /// Lines on the same printed row joined left to right, top to bottom; a two-column page is read
@@ -461,6 +591,43 @@ nonisolated enum VocabPage {
             }
         }
         return out
+    }
+}
+
+// MARK: - Printed example sentences
+
+/// Keeps a word list's example only when it's clearly a whole sentence using the word; anything else is dropped
+/// rather than guessed at.
+nonisolated enum ExampleSentence {
+    /// the row's English text; `afterChinese` takes only what follows the first Chinese on it
+    static func english(in row: String, afterChinese: Bool = false) -> String {
+        var s = Substring(GlossaryParser.halfwidth(row))
+        if afterChinese {
+            guard let han = s.range(of: #"\p{Han}"#, options: .regularExpression) else { return "" }
+            s = s[han.lowerBound...]
+        }
+        guard let start = s.range(of: #"([•·]\s*)?[A-Za-z"“][^\p{Han}]*"#, options: .regularExpression) else { return "" }
+        return String(s[start]).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// "She sat on the neigh-" + "bor's bench." → one line
+    static func join(_ a: String, _ b: String) -> String {
+        let b = b.replacingOccurrences(of: #"^\s*((e\.g\.|ex\.|ex:)\s*|[•·●▪■◆▶►]\s*|\d{1,2}[.)]\s+)"#, with: "",
+                                       options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespaces)
+        if a.isEmpty { return b }
+        if a.hasSuffix("-"), b.first?.isLowercase == true { return a.dropLast() + b }
+        return a + " " + b
+    }
+
+    static func accepted(_ s: String, for term: String) -> String? {
+        let words = s.split(separator: " ")
+        guard words.count >= 4, s.count <= 240, let first = s.first(where: \.isLetter), first.isUppercase else { return nil }
+        let used = Set(words.flatMap { LessonIndex.forms(TBText.core(String($0))) })
+        // every real word of a phrase ("put up", "look after sb") has to be there
+        let parts = term.lowercased().split(separator: " ").map(String.init)
+            .filter { !["sb", "sth", "sb.", "sth.", "one's", "oneself", "be", "someone", "something"].contains($0) }
+        return !parts.isEmpty && parts.allSatisfy(used.contains) ? s : nil
     }
 }
 
@@ -700,13 +867,17 @@ enum GrammarMarker {
 
 // MARK: - The shelf's side of it
 
-/// One word for 這課的生字: from the lesson's word list (kind word, general or phrase) or, without one,
-/// a 大考 or 多益 word found in the text (kind dict).
+/// One word for 這課的生字: from the lesson's word list (kind word, general or phrase), printed bold in the text
+/// and waiting to be confirmed (kind bold) or, without a list, a 大考 or 多益 word found in the text (kind dict).
 struct LessonWord: Identifiable, Hashable {
     let entry: DictEntry
     let kind: String
     /// the meanings printed in the word list
     let meanings: [String]?
+    /// the textbook's own sentence: the word list's example, or the lesson sentence the word is bold in
+    var example: String? = nil
+    /// the recognition of a bold word is doubtful (low confidence, or a spelling fix not decided yet)
+    var unsure = false
     var id: String { kind + ":" + entry.w }
 }
 
@@ -739,21 +910,43 @@ extension Shelf {
         }
     }
 
-    /// 這課的生字: the word list's words when the lesson has one, otherwise 大考 (level 2 and up: level 1 is known
-    /// by everyone in 高中) and 多益 words in the text in the order they first appear. Names (capitalised in
-    /// mid-sentence somewhere in the lesson, like "Lily") are left out.
-    func lessonWords(_ lesson: UUID) -> [LessonWord] {
-        let idx = index(lesson)
-        if !idx.entries.isEmpty {
-            var seen = Set<String>()
-            return idx.entries.compactMap { e in
-                let entry = Dictionary_.lookup(e.t).flatMap { $0.w.lowercased() == e.t.lowercased() ? $0 : nil }
-                    ?? DictEntry.custom(e.t, meaning: e.zh?.first ?? "")
-                guard seen.insert(entry.w).inserted else { return nil }
-                return LessonWord(entry: entry, kind: e.kind, meanings: e.zh)
+    /// Words printed bold in the lesson's body text (titles are bold anyway), each once, with its sentence.
+    private func boldWords(_ pages: [TBPage]) -> [(word: String, sentence: String, unsure: Bool)] {
+        var seen = Set<String>(), out: [(String, String, Bool)] = []
+        for p in pages {
+            for (pos, word) in p.content.allWords where word.isBold && p.content.paragraphs[pos.p].style == nil {
+                let core = p.shown(pos)
+                guard core.filter(\.isLetter).count >= 2, seen.insert(core.lowercased()).inserted else { continue }
+                let unsure = (word.conf ?? 1) < 0.5 || p.correction(at: pos)?.isPending == true
+                out.append((core, p.sentence(p: pos.p, s: pos.s), unsure))
             }
         }
+        return out
+    }
+
+    /// 這課的生字: the word list's words when the lesson has one, then the text's bold words that the list doesn't
+    /// have. Without a list: the bold words, then 大考 (level 2 and up: level 1 is known by everyone in 高中) and
+    /// 多益 words in the order they first appear. Names (capitalised in mid-sentence somewhere in the lesson, like
+    /// "Lily") are left out of those.
+    func lessonWords(_ lesson: UUID) -> [LessonWord] {
+        let idx = index(lesson)
         let ps = pages(in: lesson).filter { !$0.content.isVocab }
+        let bold = boldWords(ps)
+        var seen = Set<String>(), out: [LessonWord] = []
+        for e in idx.entries {
+            let entry = Dictionary_.lookup(e.t).flatMap { $0.w.lowercased() == e.t.lowercased() ? $0 : nil }
+                ?? DictEntry.custom(e.t, meaning: e.zh?.first ?? "")
+            guard seen.insert(entry.w).inserted else { continue }
+            let inText = bold.first { LessonIndex.forms($0.word).contains(e.t.lowercased()) }?.sentence
+            out.append(LessonWord(entry: entry, kind: e.kind, meanings: e.zh, example: e.ex ?? inText))
+        }
+        for b in bold where idx.entry(for: b.word) == nil {
+            // no dictionary entry: the word as printed, with no meaning made up for it
+            let entry = Dictionary_.lookup(b.word) ?? DictEntry.custom(b.word.lowercased(), meaning: "")
+            guard seen.insert(entry.w).inserted else { continue }
+            out.append(LessonWord(entry: entry, kind: "bold", meanings: nil, example: b.sentence, unsure: b.unsure))
+        }
+        guard idx.entries.isEmpty else { return out }
         var names = Set<String>()
         for p in ps {
             for (pos, _) in p.content.allWords where pos.w > 0 {
@@ -761,7 +954,6 @@ extension Shelf {
                 if core.first?.isUppercase == true { names.insert(core.lowercased()) }
             }
         }
-        var seen = Set<String>(), out: [LessonWord] = []
         for p in ps {
             for (pos, _) in p.content.allWords {
                 let core = p.shown(pos)

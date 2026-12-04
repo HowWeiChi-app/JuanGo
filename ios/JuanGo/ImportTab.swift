@@ -79,7 +79,7 @@ struct ImportTab: View {
             .appAlert(toast ?? "", isPresented: Binding(get: { toast != nil }, set: { if !$0 { toast = nil } })) {
                 Button("好", role: .cancel) {}
             }
-            .overlay { if busy { ProgressView("正在辨識文字…").padding(24).background(.regularMaterial, in: .rect(cornerRadius: Radius.lg)) } }
+            .liquidProgress(busy ? (1, 1) : nil) { _, _ in "正在辨識文字…" }
             .navigationTitle("新增")
             .themedBackground(title: "新增")
             .navigationDestination(isPresented: $showShelf) { BookshelfView() }

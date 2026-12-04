@@ -40,6 +40,8 @@ nonisolated struct TBEntry: Codable, Hashable, Identifiable {
     var zh: [String]?
     /// word, general or phrase
     var kind: String
+    /// the English example sentence printed with the word, only when it was read whole
+    var ex: String? = nil
     var id: String { kind + ":" + t }
     var meaning: String { (zh ?? []).prefix(3).joined(separator: "；") }
 }
@@ -346,6 +348,69 @@ final class Shelf {
         for j in pages[i].corrections.indices where pages[i].corrections[j].isPending { pages[i].corrections[j].status = "accepted" }
         pages[i].updatedAt = .now; pages[i].dirty = true; save(); pushSoon()
     }
+    /// "title", "subtitle" or nil (body text), as chosen by the reader
+    func setStyle(page id: UUID, paragraph p: Int, _ style: String?) {
+        reshape(page: id) { if $0.indices.contains(p) { $0[p].style = style } }
+    }
+    func deleteParagraph(page id: UUID, _ p: Int) {
+        reshape(page: id) { if $0.indices.contains(p) { $0.remove(at: p) } }
+    }
+    private typealias Draft = (style: String?, words: [(word: TBWord, fix: TBCorrection?)])
+    /// Changes the page's paragraphs, then joins body paragraphs that stop mid-sentence with the one after and splits
+    /// sentences again. Word fixes move with their words; grammar marks are looked for again.
+    private func reshape(page id: UUID, _ change: (inout [Draft]) -> Void) {
+        guard let i = pages.firstIndex(where: { $0.id == id }) else { return }
+        let page = pages[i]
+        var drafts: [Draft] = page.content.paragraphs.enumerated().map { p, para in
+            (para.style, para.sentences.enumerated().flatMap { s, sen in
+                sen.words.enumerated().map { w, word in (word, page.correction(at: TBPos(p: p, s: s, w: w))) }
+            })
+        }
+        change(&drafts)
+        var joined: [Draft] = []
+        for d in drafts where !d.words.isEmpty {
+            if d.style == nil, let last = joined.last, last.style == nil, !PageReader.endsSentence(last.words.last?.word.t ?? "") {
+                joined[joined.count - 1].words += d.words
+            } else {
+                joined.append(d)
+            }
+        }
+        var fixes: [TBCorrection] = []
+        pages[i].content.paragraphs = joined.enumerated().map { p, d in
+            let words = d.words.map(\.word)
+            let sentences = d.style == nil ? PageReader.sentences(words) : [TBSentence(words: words)]
+            var n = 0
+            for (s, sen) in sentences.enumerated() {
+                for w in sen.words.indices {
+                    if var fix = d.words[n].fix { fix.p = p; fix.s = s; fix.w = w; fixes.append(fix) }
+                    n += 1
+                }
+            }
+            return TBParagraph(sentences: sentences, style: d.style)
+        }
+        pages[i].corrections = fixes
+        pages[i].content.marks = nil
+        pages[i].content.checked = nil
+        pages[i].updatedAt = .now; pages[i].dirty = true; save(); pushSoon()
+        let lesson = page.lessonID
+        Task { await markGrammar(lesson) }
+    }
+    /// Puts a repaired sentence in place of one. Its word fixes and grammar marks pointed at the old words, so they go.
+    func replaceSentence(page id: UUID, p: Int, s: Int, with text: String) {
+        guard let i = pages.firstIndex(where: { $0.id == id }), pages[i].content.paragraphs.indices.contains(p),
+              pages[i].content.paragraphs[p].sentences.indices.contains(s) else { return }
+        let old = pages[i].content.paragraphs[p].sentences[s].words
+        let bold = Set(old.filter(\.isBold).map { $0.core.lowercased() })
+        pages[i].content.paragraphs[p].sentences[s].words = text.split(whereSeparator: \.isWhitespace).map {
+            let t = String($0)
+            return TBWord(t: t, bold: bold.contains(TBText.core(t).lowercased()) ? true : nil)
+        }
+        pages[i].corrections.removeAll { $0.p == p && $0.s == s }
+        pages[i].content.marks?.removeAll { $0.p == p && $0.s == s }
+        pages[i].content.checked = nil
+        pages[i].updatedAt = .now; pages[i].dirty = true; save(); pushSoon()
+    }
+
     /// grammar marks found for a page
     func setMarks(page id: UUID, _ marks: [TBMark], checked: [String], by: String) {
         guard let i = pages.firstIndex(where: { $0.id == id }) else { return }
@@ -620,9 +685,11 @@ nonisolated enum PageReader {
     /// titles and bold words). What isn't the page's text is cleared first (see PageCleaner), then laid out.
     static func read(_ cg: CGImage) async -> TBContent {
         let picture = PictureMap(cg)
-        let chinese = await recognize(cg, languages: ["zh-Hant", "en-US"])
+        let pen = Handwriting(cg)
+        func printed(_ lines: [Line]) -> [Line] { pen?.drop(lines) ?? lines }
+        let chinese = printed(await recognize(cg, languages: ["zh-Hant", "en-US"]))
         if let vocab = VocabPage.read(PageCleaner.clean(chinese, picture: picture, mode: .list)) { return vocab }
-        var lines = PageCleaner.clean(await recognize(cg, languages: ["en-US"]), picture: picture, mode: .lesson, chinese: chinese)
+        var lines = PageCleaner.clean(printed(await recognize(cg, languages: ["en-US"])), picture: picture, mode: .lesson, chinese: chinese)
         if let ink = InkMap(cg) { BoldDetector.mark(&lines, ink: ink) }
         return layout(lines)
     }
@@ -696,11 +763,14 @@ nonisolated enum PageReader {
                 let newColumn = gap < -lineH * 1.5
                 let indented = line.box.minX - left > lineH * 1.2
                 let shortLast = p.box.width < fullW * 0.8
-                if st != currentStyle || line.block != p.block || (st != nil && gap > lineH * 0.9) {
+                // a full line that stops mid-sentence carries on, however far apart the book sets its lines
+                let carriesOn = st == nil && currentStyle == nil && !endsSentence && !newColumn && gap < lineH * 3
+                    && p.box.width >= fullW * 0.8
+                if !carriesOn && (st != currentStyle || line.block != p.block || (st != nil && gap > lineH * 0.9)) {
                     close()
                 } else if st != nil {
                     // a title that wraps onto a second line stays one title
-                } else if gap > lineH * 0.9 || newColumn || (endsSentence && (indented || shortLast)) {
+                } else if !carriesOn && (gap > lineH * 0.9 || newColumn || (endsSentence && (indented || shortLast))) {
                     close()
                 } else if let last = current.last, last.t.count > 2, last.t.hasSuffix("-") || last.t.hasSuffix("‐"),
                           let first = words.first, first.t.first?.isLowercase == true {
@@ -779,6 +849,33 @@ enum OCRFixer {
         let sentence: String
         /// unknown to every dictionary (not just a low-confidence read)
         let unknown: Bool
+    }
+
+    /// Apple Intelligence's repair of a sentence read badly or only partly; nil when it has nothing safe to offer.
+    /// It can't see the photo, so this is only ever a suggestion for the reader to check against the book.
+    static func repair(_ sentence: String) async -> String? {
+        #if canImport(FoundationModels)
+        guard aiAvailable else { return nil }
+        let session = LanguageModelSession(instructions: """
+            You repair one sentence of an English textbook that OCR read badly: misread letters, words stuck together, \
+            stray footnote digits or symbols, a missing small word. Keep every other word exactly as it is. Never \
+            rephrase or add ideas. Reply with the sentence only.
+            """)
+        guard let r = try? await session.respond(to: sentence).content else { return nil }
+        let fixed = r.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"")))
+        return keeps(sentence, fixed) ? fixed : nil
+        #else
+        return nil
+        #endif
+    }
+
+    /// A repair has to be mostly the sentence it was given, and about as long.
+    static func keeps(_ old: String, _ new: String) -> Bool {
+        func words(_ s: String) -> [String] { s.split(whereSeparator: \.isWhitespace).map { TBText.core(String($0)).lowercased() } }
+        let a = words(old), b = words(new)
+        guard new != old, !a.isEmpty, b.count <= a.count + 4, b.count * 4 >= a.count * 3 else { return false }
+        let have = Set(b)
+        return a.filter(have.contains).count * 10 >= a.count * 7
     }
 
     static var aiAvailable: Bool {

@@ -192,6 +192,29 @@ nonisolated struct InkMap {
     }
 }
 
+/// A pinch that also reports where the two fingers are, so the photo can follow them.
+struct TwoFingerZoom: UIGestureRecognizerRepresentable {
+    var onChange: (UIGestureRecognizer.State, CGPoint, CGFloat) -> Void
+
+    final class Together: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Together { Together() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPinchGestureRecognizer {
+        let g = UIPinchGestureRecognizer()
+        g.delegate = context.coordinator
+        return g
+    }
+
+    func handleUIGestureRecognizerAction(_ g: UIPinchGestureRecognizer, context: Context) {
+        // with one finger lifted the middle point jumps to the other one
+        if g.state == .changed && g.numberOfTouches < 2 { return }
+        onChange(g.state, context.converter.localLocation, g.scale)
+    }
+}
+
 // MARK: - Filter + instructions
 
 struct ScanFilter: Equatable {
@@ -206,7 +229,8 @@ struct ScanFilter: Equatable {
         guard let e = t.entry else { return includeOffList && t.text.count >= 3 && !OCRCandidates.stopwords.contains(t.key) && !(onlyNew && saved.contains(t.key)) }
         // words from the 國中小 / test-prep lists carry no 大考 level: they count as "課外字"
         if let lv = Int(e.lv) {
-            guard (minLevel...maxLevel).contains(lv) else { return false }
+            // not a range: between picking a level and the other one following, the lowest can be above the highest
+            guard lv >= minLevel, lv <= maxLevel else { return false }
         } else if !includeOffList { return false }
         if !pos.isEmpty && pos.isDisjoint(with: t.usedAs) { return false }
         if onlyNew && saved.contains(e.w) { return false }
@@ -351,8 +375,10 @@ struct ScanView: View {
     @State private var baseZoom: CGFloat = 1
     @State private var pan: CGSize = .zero
     @State private var basePan: CGSize = .zero
-    @State private var moveMode = false
+    /// where a two-finger gesture started, from the middle of the viewport
+    @State private var pinchStart: CGSize = .zero
     @State private var pinching = false
+    @State private var pinchCount = 0
     @State private var instruction = ""
     @State private var thinking = false
     @State private var feedback: String?
@@ -360,12 +386,16 @@ struct ScanView: View {
     @State private var partial: Int?
     @FocusState private var typing: Bool
 
-    private var saved: Set<String> { Set(library.filter(\.inMyWords).map(\.term)) }
+    /// Kept, not computed: it's asked for every word on the photo on every redraw, and walking the whole word
+    /// book each time froze the screen.
+    @State private var saved: Set<String> = []
+    private func refreshSaved() { saved = Set(library.filter(\.inMyWords).map(\.term)) }
     private var matches: [ScanToken] { result.tokens.filter { filter.accepts($0, saved: saved) } }
     private var matchKeys: [String] { unique(matches.map(\.key)) }
     /// Word-list photos: what the page itself says about each word, keyed by the word exactly as printed
     /// (so "approximately" stays approximately instead of becoming the dictionary's "approximate").
-    private var pageEntries: [String: GlossaryEntry] {
+    @State private var pageEntries: [String: GlossaryEntry] = [:]
+    private func readPageEntries() -> [String: GlossaryEntry] {
         Dictionary(result.glossary.map { ($0.term, repaired($0)) }, uniquingKeysWith: { a, _ in a })
     }
     private var pageKeys: [String] { result.glossary.map(\.term) }
@@ -382,10 +412,11 @@ struct ScanView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                photo
-                controls
-            }
+            // the controls float over the bottom, and a zoomed photo carries on underneath them
+            photo
+                .safeAreaInset(edge: .bottom, spacing: 8) { controls }
+                // down to the screen's own edge, so the panel's gap is the same below as at the sides
+                .ignoresSafeArea(.container, edges: .bottom)
             .background(Color.black.opacity(0.92).ignoresSafeArea())
             .navigationTitle("圈選單字")
             .navigationBarTitleDisplayMode(.inline)
@@ -403,7 +434,10 @@ struct ScanView: View {
             }
             .sheet(isPresented: $showList) { selectionList }
             .quotaPartial($partial) { addSelected() }
+            .onChange(of: library.count) { refreshSaved() }
             .onAppear {
+                refreshSaved()
+                pageEntries = readPageEntries()
                 // level-1 words (have, are, change…) are known by everyone in 高中; start from 2 or the user's level
                 filter.minLevel = max(2, Int(settings.level) ?? 2)
                 #if DEBUG   // simulator testing: SIMCTL_CHILD_JUANGO_SCAN_POS=v. (and JUANGO_SCAN_LIST=1 to open the list)
@@ -456,6 +490,7 @@ struct ScanView: View {
                 .frame(width: fit.width, height: fit.height)
             }
             .frame(width: fit.width, height: fit.height)
+            .clipShape(.rect(cornerRadius: 26, style: .continuous))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .onChanged { v in
@@ -469,39 +504,40 @@ struct ScanView: View {
                     let travelled = zip(lasso, lasso.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
                     if travelled < 12 { tap(at: v.location, fit) } else { circle(fit) }
                     lasso = []
-                }, isEnabled: !moveMode)
+                })
             .scaleEffect(zoom)
             .offset(pan)
             .position(x: geo.size.width / 2, y: geo.size.height / 2)
             .onAppear { viewport = geo.size; fitSize = fit }
             .onChange(of: geo.size) { _, s in viewport = s; fitSize = fitted(result.image.size, in: s) }
         }
-        .clipped()
         .contentShape(Rectangle())
-        .simultaneousGesture(MagnifyGesture()
-            .onChanged { v in
-                pinching = true; lasso = []
-                zoom = min(5, max(1, baseZoom * v.magnification))
-                // keep the spot between the fingers under the fingers
-                let a = CGSize(width: v.startLocation.x - viewport.width / 2, height: v.startLocation.y - viewport.height / 2)
+        // two fingers zoom about the spot they started on, and carry it along as they move
+        .gesture(TwoFingerZoom { state, point, scale in
+            let at = CGSize(width: point.x - viewport.width / 2, height: point.y - viewport.height / 2)
+            switch state {
+            case .began:
+                pinching = true; pinchCount += 1; lasso = []
+                baseZoom = zoom; basePan = pan; pinchStart = at
+            case .changed:
+                zoom = min(5, max(1, baseZoom * scale))
                 let k = zoom / baseZoom
-                pan = clampPan(CGSize(width: a.width - (a.width - basePan.width) * k, height: a.height - (a.height - basePan.height) * k))
+                pan = clampPan(CGSize(width: at.width - (pinchStart.width - basePan.width) * k,
+                                      height: at.height - (pinchStart.height - basePan.height) * k))
+            default:
+                if zoom < 1.05 { withAnimation(.snappy) { zoom = 1; pan = .zero } }
+                baseZoom = zoom; basePan = pan
+                let this = pinchCount   // a new pinch inside the pause keeps its own lock
+                Task { try? await Task.sleep(for: .milliseconds(150)); if this == pinchCount { pinching = false } }
             }
-            .onEnded { _ in
-                baseZoom = zoom
-                if zoom < 1.05 { withAnimation(.snappy) { zoom = 1; baseZoom = 1; pan = .zero; basePan = .zero } }
-                basePan = clampPan(pan); pan = basePan
-                Task { try? await Task.sleep(for: .milliseconds(150)); pinching = false }
-            })
-        .gesture(DragGesture()
-            .onChanged { v in pan = clampPan(CGSize(width: basePan.width + v.translation.width, height: basePan.height + v.translation.height)) }
-            .onEnded { _ in basePan = pan }, isEnabled: moveMode)
+        })
         .overlay(alignment: .bottomTrailing) { zoomControls }
         .overlay(alignment: .top) {
             if let feedback {
                 Text(feedback).font(.app(.subheadline, .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(.black.opacity(0.7)))
+                    .glassEffect(.regular, in: .capsule)
+                    .environment(\.colorScheme, .dark)
                     .padding(.top, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -517,28 +553,18 @@ struct ScanView: View {
         return CGSize(width: min(mx, max(-mx, p.width)), height: min(my, max(-my, p.height)))
     }
 
-    private var zoomControls: some View {
-        HStack(spacing: 0) {
-            Button { moveMode = false } label: {
-                Label("圈選", pulso: "lasso").padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(moveMode ? Color.clear : Color.themeAccent))
-            }
-            Button { moveMode = true } label: {
-                Label("移動", pulso: "hand.draw").padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(moveMode ? Color.themeAccent : Color.clear))
-            }
-            if zoom > 1 {
-                Button {
-                    withAnimation(.snappy) { zoom = 1; baseZoom = 1; pan = .zero; basePan = .zero }; moveMode = false
-                } label: { LIcon("arrow.down.right.and.arrow.up.left").padding(8) }
-                .accessibilityLabel("還原縮放")
-            }
+    @ViewBuilder private var zoomControls: some View {
+        if zoom > 1 {
+            Button {
+                withAnimation(.snappy) { zoom = 1; baseZoom = 1; pan = .zero; basePan = .zero }
+            } label: { LIcon("arrow.down.right.and.arrow.up.left").frame(width: 44, height: 44) }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .environment(\.colorScheme, .dark)
+            .padding(10)
+            .accessibilityLabel("還原縮放")
         }
-        .font(.app(.caption, .bold))
-        .foregroundStyle(.white)
-        .padding(3)
-        .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(.black.opacity(0.65)))
-        .padding(10)
     }
 
     private func fitted(_ img: CGSize, in box: CGSize) -> CGSize {
@@ -601,8 +627,8 @@ struct ScanView: View {
                     Button("執行", action: run).bold()
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 11)
-            .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(Color.cardFill))
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .background(Capsule().fill(Color.primary.opacity(0.09)))
 
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
@@ -610,12 +636,13 @@ struct ScanView: View {
                     ForEach(examples, id: \.self) { ex in
                         Button(ex) { instruction = ex; run() }
                             .font(.app(.footnote, .semibold))
-                            .padding(.horizontal, 12).padding(.vertical, 7)
-                            .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(Color.primary.opacity(0.07)))
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Capsule().fill(Color.primary.opacity(0.09)))
                     }
                 }
             }
             .scrollIndicators(.hidden)
+            .clipShape(Capsule())
 
             HStack {
                 Button { showList = true } label: {
@@ -630,12 +657,17 @@ struct ScanView: View {
                 Button(selected.isEmpty ? "選取黃框" : "看清單") {
                     if selected.isEmpty { selected = matchKeys; flash("已選取 \(matchKeys.count) 個字") } else { showList = true }
                 }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                .buttonStyle(.glassProminent).buttonBorderShape(.capsule)
                 .disabled(selected.isEmpty && matchKeys.isEmpty)
             }
         }
-        .padding(16)
-        .background(UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26).fill(settings.theme.background).ignoresSafeArea())
+        .padding([.horizontal, .top], 18)
+        .padding(.bottom, 22)
+        // corners that follow the screen's, the same distance from every edge
+        .glassEffect(.regular, in: ConcentricRectangle(corners: .concentric(minimum: 24), isUniform: true))
+        .environment(\.colorScheme, .dark)
+        .padding([.horizontal, .bottom], 8)
+        .frame(maxWidth: 640)
     }
 
     private var filterMenu: some View {
@@ -660,8 +692,8 @@ struct ScanView: View {
         } label: {
             Label(filter.summary, pulso: "line.3.horizontal.decrease.circle.fill")
                 .font(.app(.footnote, .semibold))
-                .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(Color.themeAccent.opacity(0.18)))
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Capsule().fill(Color.themeAccent.opacity(0.25)))
         }
         .onChange(of: filter.minLevel) { _, v in if filter.maxLevel < v { filter.maxLevel = v } }
         .onChange(of: filter.maxLevel) { _, v in if filter.minLevel > v { filter.minLevel = v } }
