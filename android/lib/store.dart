@@ -48,6 +48,9 @@ class AppStore extends ChangeNotifier {
   /// 寬限期的三次提醒已經看過第幾次
   int quotaWarned = 0;
 
+  /// 套用過的「例句全部覆蓋」號碼（修正檔的 reset）
+  int contentReset = 0;
+
   File? _file;
   Timer? _timer;
   Stats? _stats;
@@ -90,12 +93,33 @@ class AppStore extends ChangeNotifier {
           : DateTime.fromMillisecondsSinceEpoch(over);
       quotaWarned = j['quotaWarned'] as int? ?? 0;
       hadPro = j['hadPro'] as bool? ?? false;
+      contentReset = j['contentReset'] as int? ?? 0;
       _nextListId = lists.fold(0, (n, l) => l.id > n ? l.id : n) + 1;
     } catch (e) {
       // 檔案壞掉時留一份副本，不直接蓋掉使用者的資料
       debugPrint('library.json 讀取失敗：$e');
       await file.copy('${file.path}.broken');
     }
+  }
+
+  /// 已存的單字：例句還是舊的內建句子（沒換過、沒改過）才跟著修正檔換
+  void applyContentPatch(List<Map<String, dynamic>> patch, {int reset = 0}) {
+    final overwrite = reset > contentReset;
+    var changed = false;
+    for (final p in patch) {
+      final set = p['set'] as Map<String, dynamic>;
+      final old = (p['was'] as Map<String, dynamic>?)?['ex'] as List?;
+      final w = word(p['w'] as String);
+      if (w == null || old == null || set['ex'] == null) continue;
+      if (w.example == set['ex']) continue;
+      if (!overwrite && (w.example.isEmpty || !old.contains(w.example)))
+        continue;
+      w.example = set['ex'] as String;
+      w.exampleZh = set['exZh'] as String? ?? '';
+      changed = true;
+    }
+    if (overwrite) contentReset = reset;
+    if (changed || overwrite) save();
   }
 
   /// 資料改變：畫面立刻更新，存檔等 0.4 秒合併（連續答題不用每次都寫檔）
@@ -122,6 +146,7 @@ class AppStore extends ChangeNotifier {
       if (overSince != null) 'overSince': overSince!.millisecondsSinceEpoch,
       if (quotaWarned > 0) 'quotaWarned': quotaWarned,
       if (hadPro) 'hadPro': true,
+      if (contentReset > 0) 'contentReset': contentReset,
     });
     final tmp = File('${file.path}.tmp');
     await tmp.writeAsString(data, flush: true);
@@ -232,8 +257,7 @@ class AppStore extends ChangeNotifier {
   }
 
   void deleteList(WordList l) {
-    if (lists.remove(l))
-      _mark('list', false, list: l.name, after: l.createdAt);
+    if (lists.remove(l)) _mark('list', false, list: l.name, after: l.createdAt);
     for (final w in words) {
       w.lists.remove(l.id);
     }
@@ -356,9 +380,8 @@ class AppStore extends ChangeNotifier {
   /// 備份裡的時間只到秒，紀錄的時間和比較也只看到秒
   static int _seconds(DateTime d) => d.millisecondsSinceEpoch ~/ 1000;
   static bool _notAfter(DateTime a, DateTime b) => _seconds(a) <= _seconds(b);
-  static DateTime _now() => DateTime.fromMillisecondsSinceEpoch(
-    _seconds(DateTime.now()) * 1000,
-  );
+  static DateTime _now() =>
+      DateTime.fromMillisecondsSinceEpoch(_seconds(DateTime.now()) * 1000);
 
   /// 現在；比 [after]（被拿掉的字或清單的建立時間）早的話用它，不同裝置時鐘不準時紀錄一樣蓋得到
   static DateTime _nowOr(DateTime? after) {

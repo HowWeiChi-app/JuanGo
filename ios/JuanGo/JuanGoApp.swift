@@ -6,6 +6,17 @@ import Translation
 struct JuanGoApp: App {
     @State private var settings = AppSettings.shared
 
+    /// cloudKitDatabase 一定要是 .none：App 有 iCloud 權限（字典線上修正用）時，SwiftData 預設會自動開 CloudKit
+    /// 同步，而 Word.term 的 unique 不支援，資料庫會打不開，單字看起來全部消失。
+    private static let container: ModelContainer = {
+        do {
+            return try ModelContainer(for: Word.self, WordList.self, ReviewLog.self,
+                                      configurations: ModelConfiguration(cloudKitDatabase: .none))
+        } catch {
+            fatalError("無法開啟單字資料庫：\(error)")   // 寧可閃退，也不要用空的資料庫蓋掉雲端備份
+        }
+    }()
+
     init() {
         AppFont.shared.applyAppearance()   // before the first screen, so its segmented controls pick it up
         #if DEBUG
@@ -33,7 +44,7 @@ struct JuanGoApp: App {
                 .preferredColorScheme(settings.colorScheme)
                 .environment(\.locale, .zh)
         }
-        .modelContainer(for: [Word.self, WordList.self, ReviewLog.self])
+        .modelContainer(Self.container)
     }
 }
 
@@ -104,6 +115,8 @@ struct RootView: View {
         } message: {
             Text(CloudAI.disclosure)
         }
+        .task { ContentPatch.updateSaved(ctx) }
+        .modifier(ContentPatchPrompt())
         .task { DevLog.add("app", "launch · \(DevLog.deviceSummary) · \(cloud.signedIn ? "signed in" : "signed out")") }
         .onChange(of: phase) { _, p in
             if p != .inactive { DevLog.add("app", p == .active ? "foreground" : "background") }

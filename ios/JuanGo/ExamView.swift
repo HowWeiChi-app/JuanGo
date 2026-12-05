@@ -9,6 +9,8 @@ struct Exam: Decodable, Identifiable, Hashable {
     let year: Int
     let title: String
     let groups: [ExamGroup]
+    /// 線上修正過幾次（tools/content/發布修正.py）
+    var rev: Int?
     var id: Int { year }
     var questionCount: Int { groups.reduce(0) { $0 + $1.questions.count } }
 }
@@ -35,7 +37,7 @@ struct ExamQuestion: Decodable, Hashable {
         guard let url = Bundle.main.url(forResource: "exams", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let list = try? JSONDecoder().decode([Exam].self, from: data) else { return [] }
-        return list
+        return ContentPatch.saved?.apply(to: list) ?? list
     }()
     static let sections = ["詞彙題", "綜合測驗", "文意選填", "篇章結構", "閱讀測驗"]
 

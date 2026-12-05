@@ -2,19 +2,29 @@ import SwiftUI
 import StoreKit
 
 /// 更新提醒（App Store 或 TestFlight 有新版）和更新後的導覽。
-/// 出新版時改 `WhatsNew.items`；導覽只在 build 號變了的時候出現一次，全新安裝不出現。
+/// 出新版時在 `WhatsNew.items` 最前面加上該版的項目（舊的保留），跳版更新的人才看得到中間的重點；導覽只在 build 號變了的時候出現一次，全新安裝不出現。
 enum WhatsNew {
-    struct Item { let icon: String; let title: String; let body: String }
+    struct Item { let build: Int; let icon: String; let title: String; let body: String }
     static let items: [Item] = [
-        Item(icon: "hand.draw", title: "課文翻頁改版",
+        Item(build: 14, icon: "text.quote", title: "例句重新編寫",
+             body: "依單字級別與大考程度調整難度。"),
+        Item(build: 14, icon: "arrow.triangle.2.circlepath", title: "換一句改善",
+             body: "換出的句子不再重複，難度符合字級。"),
+        Item(build: 14, icon: "arrow.down.circle", title: "線上內容更新",
+             body: "單字和考古題的修正可以直接下載。"),
+        Item(build: 14, icon: "flag.checkered", title: "對戰照段位出題",
+             body: "段位越高，單字級別越高。"),
+        Item(build: 13, icon: "hand.draw", title: "課文翻頁改版",
              body: "改善左右滑動時的停頓。"),
-        Item(icon: "list.bullet.rectangle", title: "單字表置中",
+        Item(build: 13, icon: "list.bullet.rectangle", title: "單字表置中",
              body: "修正單字表偏向一側的問題。"),
-        Item(icon: "textformat", title: "頁數套用自訂字體",
+        Item(build: 13, icon: "textformat", title: "頁數套用自訂字體",
              body: "課名下方的小標題與內文字體一致。"),
-        Item(icon: "iphone", title: "iPhone Duo 版面",
+        Item(build: 13, icon: "iphone", title: "iPhone Duo 版面",
              body: "修正課文頁側邊露出下一頁的問題。"),
     ]
+    /// 上次看過的版本之後的所有項目
+    static func items(since seen: String) -> [Item] { items.filter { $0.build > (Int(seen) ?? 0) } }
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 }
@@ -26,17 +36,30 @@ struct StoreRelease: Identifiable, Decodable {
     let trackViewUrl: URL
     var id: String { version }
 
-    /// TestFlight builds get theirs from supabase/32_TestFlight版本.sql: Apple has no way to ask.
-    static func newerBeta() async -> StoreRelease? {
-        struct Row: Decodable { let build: Int; let version: String; let notes: String }
+    /// 更新說明放在 supabase/32_TestFlight版本.sql 的資料表：比這支 App 新的每一版都要，跳版的人才看得到中間的更新。
+    private struct Row: Decodable { let build: Int; let version: String; let notes: String }
+
+    private static func rows(_ filter: String = "") async -> [Row] {
+        guard let current = Int(WhatsNew.build) else { return [] }
         var c = URLComponents(url: CloudConfig.url.appendingPathComponent("rest/v1/juango_testflight"), resolvingAgainstBaseURL: false)!
-        c.query = "select=build,version,notes&order=build.desc&limit=1"
+        c.query = "select=build,version,notes&build=gt.\(current)&order=build.desc&limit=20" + filter
         var req = URLRequest(url: c.url!, timeoutInterval: 10)
         req.setValue(CloudConfig.key, forHTTPHeaderField: "apikey")
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
-              let r = try? JSONDecoder().decode([Row].self, from: data).first,
-              r.build > (Int(WhatsNew.build) ?? .max) else { return nil }
-        return StoreRelease(version: "\(r.version) (\(r.build))", releaseNotes: r.notes.isEmpty ? nil : r.notes,
+        guard let (data, _) = try? await URLSession.shared.data(for: req) else { return [] }
+        return (try? JSONDecoder().decode([Row].self, from: data)) ?? []
+    }
+
+    private static func joined(_ rows: [Row]) -> String? {
+        let noted = rows.filter { !$0.notes.isEmpty }
+        return noted.count > 1 ? noted.map { "\($0.version) (\($0.build))\n\($0.notes)" }.joined(separator: "\n\n")
+                               : noted.first?.notes
+    }
+
+    /// TestFlight: Apple has no way to ask, so the table also says which build is newest.
+    static func newerBeta() async -> StoreRelease? {
+        let all = await rows()
+        guard let r = all.first else { return nil }
+        return StoreRelease(version: "\(r.version) (\(r.build))", releaseNotes: joined(all),
                             trackViewUrl: URL(string: "https://testflight.apple.com/join/Wwah5fEA")!)
     }
 
@@ -53,7 +76,9 @@ struct StoreRelease: Identifiable, Decodable {
               let (data, _) = try? await URLSession.shared.data(from: url),
               let r = try? JSONDecoder().decode(Reply.self, from: data).results.first,
               r.version.compare(WhatsNew.version, options: .numeric) == .orderedDescending else { return nil }
-        return r
+        // 上架過的版本（store = true）累積顯示；表裡沒有就用 App Store 上寫的最新版說明
+        let released = await rows("&store=is.true").filter { $0.version.compare(r.version, options: .numeric) != .orderedDescending }
+        return StoreRelease(version: r.version, releaseNotes: joined(released) ?? r.releaseNotes, trackViewUrl: r.trackViewUrl)
     }
 }
 
@@ -64,6 +89,7 @@ struct UpdateNotices: ViewModifier {
     @AppStorage("updateShownDay") private var shownDay = ""
     @Environment(\.scenePhase) private var phase
     @State private var tour = false
+    @State private var items: [WhatsNew.Item] = []
     @State private var release: StoreRelease?
 
     func body(content: Content) -> some View {
@@ -81,12 +107,16 @@ struct UpdateNotices: ViewModifier {
                     return
                 }
                 #endif
-                if force || seenBuild != WhatsNew.build { tour = true; return }
+                if force || seenBuild != WhatsNew.build {
+                    items = force ? WhatsNew.items : WhatsNew.items(since: seenBuild)
+                    if !items.isEmpty { tour = true; return }
+                    seenBuild = WhatsNew.build
+                }
                 await remind()
             }
             // 隔天從背景回來也要提醒
             .onChange(of: phase) { if phase == .active, settings.onboarded, !tour, seenBuild == WhatsNew.build { Task { await remind() } } }
-            .sheet(isPresented: $tour, onDismiss: { seenBuild = WhatsNew.build }) { WhatsNewTour() }
+            .sheet(isPresented: $tour, onDismiss: { seenBuild = WhatsNew.build }) { WhatsNewTour(items: items) }
             .sheet(item: $release) { r in UpdateSheet(release: r) }
     }
 
@@ -101,6 +131,7 @@ struct UpdateNotices: ViewModifier {
 }
 
 private struct WhatsNewTour: View {
+    let items: [WhatsNew.Item]
     @Environment(\.dismiss) private var dismiss
     @State private var page = 0
 
@@ -108,7 +139,7 @@ private struct WhatsNewTour: View {
         VStack(spacing: 16) {
             Text("本次更新內容").font(.app(.title2, .bold)).padding(.top, 28)
             TabView(selection: $page) {
-                ForEach(Array(WhatsNew.items.enumerated()), id: \.offset) { i, item in
+                ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                     VStack(spacing: 14) {
                         Image(systemName: item.icon).font(.system(size: 52)).foregroundStyle(Color.themeAccent)
                         Text(item.title).font(.app(.title3, .semibold))
@@ -121,8 +152,8 @@ private struct WhatsNewTour: View {
             .tabViewStyle(.page)
             .indexViewStyle(.page(backgroundDisplayMode: .always))
             Button {
-                if page < WhatsNew.items.count - 1 { withAnimation { page += 1 } } else { dismiss() }
-            } label: { Text(page < WhatsNew.items.count - 1 ? "下一步" : "開始使用") }
+                if page < items.count - 1 { withAnimation { page += 1 } } else { dismiss() }
+            } label: { Text(page < items.count - 1 ? "下一步" : "開始使用") }
                 .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
                 .padding(.horizontal, 22).padding(.bottom, 16)
         }

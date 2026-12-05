@@ -37,3 +37,8 @@ supabase/.temp/
 /PLAN.md
 /MEMORY.md
 /SUMMARY.md
+# 例句重產的中間檔
+tools/examples/claude_batch.txt
+tools/content/patch.sql
+tools/examples/claude_out.jsonl
+tools/examples/haiku樣本.jsonl

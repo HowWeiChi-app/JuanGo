@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'content_patch.dart';
 import 'dictionary.dart';
 import 'models.dart';
 import 'services.dart';
@@ -76,7 +77,13 @@ class ExamStore {
   static Map<String, List<int>> _progress = {};
 
   static Future<void> load() async {
-    loadFromJson(await rootBundle.loadString('assets/exams.json'));
+    await ContentPatch.load();
+    final raw = await rootBundle.loadString('assets/exams.json');
+    loadFromJson(
+      jsonEncode(
+        ContentPatch.applyExams(jsonDecode(raw) as List, ContentPatch.exams),
+      ),
+    );
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_key);
     if (saved != null)

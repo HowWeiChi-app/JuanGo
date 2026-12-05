@@ -7,6 +7,9 @@ create table if not exists public.juango_testflight (
   notes      text not null default '',
   created_at timestamptz not null default now()
 );
+-- 上架到 App Store 的版本把 store 設成 true（版號要跟 App Store 上的一樣），正式版 App 會累積顯示這些說明：
+--   update public.juango_testflight set store = true where build = 20;
+alter table public.juango_testflight add column if not exists store boolean not null default false;
 alter table public.juango_testflight enable row level security;
 revoke all on public.juango_testflight from anon, authenticated;
 grant select on public.juango_testflight to anon, authenticated;

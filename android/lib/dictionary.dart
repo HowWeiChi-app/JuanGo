@@ -6,11 +6,18 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'content_patch.dart';
 import 'models.dart';
 
-List<DictEntry> _parse(String json) => (jsonDecode(json) as List)
+List<DictEntry> _parse(
+  String json, [
+  List<Map<String, dynamic>> patch = const [],
+]) => ContentPatch.apply(jsonDecode(json) as List, patch)
     .map((e) => DictEntry.fromJson(e as Map<String, dynamic>))
     .toList();
+
+List<DictEntry> _parsePatched((String, List<Map<String, dynamic>>) a) =>
+    _parse(a.$1, a.$2);
 
 class Dict {
   static List<DictEntry> all = const [];
@@ -24,7 +31,8 @@ class Dict {
   /// 字典 3 MB，放到背景執行緒解析，開 App 時畫面才不會卡住
   static Future<void> load() async {
     final json = await rootBundle.loadString('assets/words.json');
-    setEntries(await compute(_parse, json));
+    await ContentPatch.load();
+    setEntries(await compute(_parsePatched, (json, ContentPatch.entries)));
   }
 
   static void loadFromJson(String json) => setEntries(_parse(json));

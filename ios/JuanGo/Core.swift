@@ -157,7 +157,7 @@ enum Dictionary_ {
         guard let url = Bundle.main.url(forResource: "words", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let list = try? JSONDecoder().decode([DictEntry].self, from: data) else { return [] }
-        return list
+        return ContentPatch.saved?.apply(to: list) ?? list
     }()
     private static let index: [String: DictEntry] = {
         var m = [String: DictEntry]()

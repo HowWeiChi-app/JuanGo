@@ -4,17 +4,71 @@
     "CFBundleDisplayName" : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "JuanGo" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "捲字" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "捲字" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JuanGo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捲字"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捲字"
+          }
+        }
       }
     },
     "CFBundleName" : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "JuanGo" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "捲字" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "捲字" } }
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JuanGo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捲字"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捲字"
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription" : {
+      "comment" : "Privacy - Camera Usage Description",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "JuanGo 用相機拍下課本或筆記，辨識出英文單字。"
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryUsageDescription" : {
+      "comment" : "Privacy - Photo Library Usage Description",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "JuanGo 從照片辨識英文單字。"
+          }
+        }
       }
     }
   },

@@ -93,6 +93,18 @@ enum WordMatch {
 import FoundationModels
 #endif
 
+/// How hard a sentence should be, by the word's level (supabase/functions/ai/handler.ts has the same table).
+enum ExampleLevel {
+    nonisolated static func difficulty(_ level: String) -> String {
+        switch level {
+        case "1", "2", "國中小": "Write 6 to 10 words, one simple clause, using only very common words."
+        case "3", "4", "", "—": "Write 10 to 14 words, never more than 16, in the style of Taiwan's GSAT (學測) English exam, with just enough context to show the meaning."
+        case "多益": "Write 10 to 16 words, never more than 18, set in a workplace or business situation, with context that shows the meaning."
+        default: "Write 14 to 22 words (never more than 22) in the formal style of a Taiwan university entrance exam vocabulary question: the context should let a reader infer the target word."
+        }
+    }
+}
+
 /// Example sentences for words whose dictionary entry has none (about 98% of the 大考 list).
 /// Every 探索 card shows an example + translation, so JuanGo writes one with the on-device
 /// model the first time a word needs it and keeps it in Application Support/examples.json.
@@ -228,6 +240,8 @@ final class ExampleStore {
     /// Words whose sentence is being rewritten on request (換一句): the new one replaces the old when it's ready,
     /// and the old one stays if the model can't write one.
     private(set) var replacing: Set<String> = []
+    /// the sentence being replaced, which the new one must differ from
+    private var avoid: [String: String] = [:]
     func isReplacing(_ w: Word) -> Bool { replacing.contains(Self.key(term: w.term, meanings: w.meanings)) }
 
     /// 換一句: write a new sentence for a saved word.
@@ -235,6 +249,7 @@ final class ExampleStore {
         let key = Self.key(term: w.term, meanings: w.meanings)
         guard Self.isAvailable, !replacing.contains(key) else { return }
         replacing.insert(key)
+        avoid[key] = w.example
         cache[key] = nil; failed.remove(key)
         request(Self.entry(for: w), urgent: true, key: key)
         if !queue.contains(where: { $0.key == key }) && inFlight != key { replacing.remove(key) }   // refused (e.g. a junk term)
@@ -269,10 +284,16 @@ final class ExampleStore {
         guard inFlight == nil, !queue.isEmpty else { return }
         let (e, key, priority) = queue.removeFirst()
         inFlight = key
-        if !Self.onDevice {
-            // Pro without Apple Intelligence: the cloud AI writes it
+        let old = avoid.removeValue(forKey: key) ?? ""
+        // Pro without Apple Intelligence: the cloud AI writes it. 換一句 asks the cloud first too (it keeps to the
+        // word's level better) and falls back to the device when it can't.
+        if !Self.onDevice || (!old.isEmpty && CloudAI.available) {
             Task {
-                let r = await Self.cloudExample(e)
+                var r = await Self.cloudExample(e, avoid: old)
+                if r?.en == old { r = nil }
+                #if canImport(FoundationModels)
+                if r == nil, Self.onDevice { r = await Self.generate(e, avoid: old, session: Self.makeSession()) { _ in } }
+                #endif
                 inFlight = nil
                 if let r {
                     cache[key] = r
@@ -292,7 +313,7 @@ final class ExampleStore {
         #endif
         Task {
             #if canImport(FoundationModels)
-            let r = await Self.generate(e, session: session) { p in
+            let r = await Self.generate(e, avoid: old, session: session) { p in
                 Task { @MainActor in if ExampleStore.shared.inFlight == key { ExampleStore.shared.partial[key] = p } }
             }
             warmUp()   // always keep one ready: the next card's sentence then starts without loading anything
@@ -317,10 +338,11 @@ final class ExampleStore {
     var container: ModelContainer?
 
     /// One sentence from JuanGo's cloud AI; nil when it can't (not signed in, quota used up, offline…).
-    private static func cloudExample(_ e: DictEntry) async -> Example? {
+    private static func cloudExample(_ e: DictEntry, avoid: String) async -> Example? {
         guard CloudAI.available, let token = try? await Cloud.shared.bearer() else { return nil }
-        let body: [String: Any] = ["task": "example", "word": e.w, "pos": e.pos,
-                                   "meaning": e.zh.prefix(3).joined(separator: "、"), "def": e.def]
+        var body: [String: Any] = ["task": "example", "word": e.w, "pos": e.pos,
+                                   "meaning": e.zh.prefix(3).joined(separator: "、"), "def": e.def, "level": e.lv]
+        if !avoid.isEmpty { body["avoid"] = avoid }
         guard let text = try? await ChatAPI.send(body, baseURL: CloudAI.baseURL, key: token, cloud: true),
               let a = text.firstIndex(of: "{"), let b = text.lastIndex(of: "}"),
               let o = try? JSONSerialization.jsonObject(with: Data(text[a...b].utf8)) as? [String: Any],
@@ -393,20 +415,23 @@ final class ExampleStore {
     nonisolated private static func makeSession() -> LanguageModelSession {
         LanguageModelSession(instructions: """
             You write example sentences for Taiwanese high-school students learning English vocabulary. \
-            Each sentence is natural, everyday, 6 to 12 words long, and uses the target word in the given meaning. \
+            Each sentence is natural, uses the target word in the given meaning, and follows the difficulty asked for. Write about the world itself, never about words, meanings, context or exams. \
             The translation is fluent Traditional Chinese as used in Taiwan (never Simplified).
             """)
     }
 
-    nonisolated private static func generate(_ e: DictEntry, session: LanguageModelSession,
+    nonisolated private static func generate(_ e: DictEntry, avoid: String, session: LanguageModelSession,
                                              onPartial: @escaping @Sendable (Example) -> Void) async -> Example? {
         let prompt = "Word: \(e.w)\nPart of speech: \(e.pos)\nMeaning: \(e.zh.prefix(3).joined(separator: "、"))\(e.def.isEmpty ? "" : " (\(e.def))")"
             // without this the model often reaches for a relative ("recovering" for recovery), which fails the check below
             + "\nUse the word \"\(e.w)\" itself in the sentence (an ending like -s, -ed or -ing is fine, a different word of the same family is not)."
+            + "\n" + ExampleLevel.difficulty(e.lv)
+            + (avoid.isEmpty ? "" : "\nWrite a clearly different sentence, with a different situation, from this one: \"\(avoid)\"")
         for attempt in 0..<2 {
             // greedy and capped: a short sentence comes back noticeably faster; the retry samples for a different one
-            let options = attempt == 0 ? GenerationOptions(sampling: .greedy, maximumResponseTokens: 160)
-                                       : GenerationOptions(maximumResponseTokens: 160)
+            // never greedy when replacing: it would write the same sentence again
+            let options = attempt == 0 && avoid.isEmpty ? GenerationOptions(sampling: .greedy, maximumResponseTokens: 200)
+                                                        : GenerationOptions(maximumResponseTokens: 200)
             let s = attempt == 0 ? session : makeSession()
             // streamed, so the card can show the sentence word by word instead of a spinner for several seconds
             let stream = s.streamResponse(to: prompt, generating: GeneratedExample.self, options: options)
@@ -424,10 +449,11 @@ final class ExampleStore {
             zh = cleanZh(zh)
             // The sentence must really use this word, not a relative of it ("machines" for "machinery"),
             // so it can also be blanked out for a cloze question.
-            guard WordMatch.found(e.w, in: en), !zh.isEmpty, zh.count <= 60, en.split(separator: " ").count <= 24 else { continue }
+            guard WordMatch.found(e.w, in: en), !zh.isEmpty, zh.count <= 80, en.split(separator: " ").count <= 28, en != avoid else { continue }
             return Example(en: en, zh: zh)
         }
-        return await plainFallback(e, prompt: prompt)
+        let r = await plainFallback(e, prompt: prompt)
+        return r?.en == avoid ? nil : r
     }
 
     /// Some harmless words (ban, immigration) trip the default safety filter every time, so they never got an
@@ -437,18 +463,18 @@ final class ExampleStore {
         guard model.isAvailable else { return nil }
         let s = LanguageModelSession(model: model, instructions: """
             You write example sentences for Taiwanese high-school students learning English vocabulary. \
-            Reply with exactly two lines: a natural everyday English sentence of 6 to 12 words that uses the target \
-            word in the given meaning, then its fluent Traditional Chinese (Taiwan) translation. Nothing else.
+            Reply with exactly two lines: a natural English sentence that uses the target \
+            word in the given meaning at the difficulty asked for, then its fluent Traditional Chinese (Taiwan) translation. Nothing else.
             """)
-        guard let text = try? await s.respond(to: prompt, options: GenerationOptions(maximumResponseTokens: 120)).content
+        guard let text = try? await s.respond(to: prompt, options: GenerationOptions(maximumResponseTokens: 200)).content
         else { return nil }
         let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let han = #"\p{Han}"#
         guard let en = lines.first(where: { $0.range(of: han, options: .regularExpression) == nil }),
               let zhLine = lines.first(where: { $0.range(of: han, options: .regularExpression) != nil }),
-              WordMatch.found(e.w, in: en), en.split(separator: " ").count <= 24 else { return nil }
+              WordMatch.found(e.w, in: en), en.split(separator: " ").count <= 28 else { return nil }
         let zh = cleanZh(zhLine)
-        return zh.isEmpty || zh.count > 60 ? nil : Example(en: en, zh: zh)
+        return zh.isEmpty || zh.count > 80 ? nil : Example(en: en, zh: zh)
     }
 
     /// Greedy decoding sometimes runs on past the translation ("…革命。」}  }  }  }"); keep the sentence only.

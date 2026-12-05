@@ -90,3 +90,15 @@ test("亂打的字回給 App 但不進快取", async () => {
   await s.call("good", body);
   assert.equal(s.sent.length, 2);
 });
+
+test("換一句不讀不寫快取，照樣扣次數；字級決定難度", async () => {
+  const s = setup({ limit: 2, answer: JSON.stringify({ en: "I eat an apple.", zh: "我吃蘋果。" }) });
+  const body = { task: "example", word: "apple", pos: "n.", meaning: "蘋果", level: "6" };
+  await s.call("good", body);
+  assert.equal((await s.call("good", { ...body, avoid: "I eat an apple." })).status, 200);
+  assert.equal(s.sent.length, 2);
+  assert.match(s.sent[0].body.messages[0].content, /14 to 22 words/);
+  assert.match(s.sent[1].body.messages[0].content, /different sentence.*I eat an apple/);
+  assert.equal((await s.call("good", { ...body, avoid: "x" })).status, 429);
+  assert.equal((await s.call("good", body)).status, 200);   // 原本那句還在快取
+});

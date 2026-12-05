@@ -12,6 +12,7 @@ import 'dev_update.dart';
 import 'cloud.dart';
 import 'dev_log.dart';
 import 'demo.dart';
+import 'content_patch.dart';
 import 'dictionary.dart';
 import 'exam.dart';
 import 'explore_tab.dart';
@@ -54,6 +55,10 @@ class _JuanGoAppState extends State<JuanGoApp> {
         DevLog.add(
           'app',
           '開啟 · ${DevLog.deviceSummary} · ${Cloud.shared.signedIn ? '已登入' : '未登入'}',
+        );
+        AppStore.shared.applyContentPatch(
+          ContentPatch.entries,
+          reset: ContentPatch.reset,
         );
         listenForShareLinks();
         listenForInvites();
@@ -252,6 +257,11 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => unawaited(
         AppUpdate.check(() => appNavigator.currentContext ?? context),
+      ),
+    );
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(
+        ContentPatch.offer(() => appNavigator.currentContext ?? context),
       ),
     );
     WidgetsBinding.instance.addPostFrameCallback(

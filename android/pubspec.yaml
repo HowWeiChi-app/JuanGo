@@ -40,3 +40,4 @@ flutter:
     # 由 tool/產生Android專案.sh 從 iOS 版複製，兩邊共用同一份資料
     - assets/words.json
     - assets/exams.json
+    - assets/content_patch.json

@@ -111,7 +111,9 @@ export async function handle(req: Request, db: Db, env: Env, who: WhoAmI, fetche
   }
 
   const keys = await Promise.all(task.items.map((i) => cacheKey(task.name, i)));
-  const hit = await db.rpc("ai_cache_get", { p_user: user, p_keys: keys });
+  // 換一句（帶 avoid）：不讀也不寫共用快取，一律重新問（照樣扣額度、檢查 Pro）
+  const again = task.items.some((i) => i.avoid);
+  const hit = again ? { error: null, data: {} } : await db.rpc("ai_cache_get", { p_user: user, p_keys: keys });
   // 快取壞了（例如 SQL 還沒跑）不影響查字，照常問 AI
   const cached = (hit.error ? {} : hit.data ?? {}) as Record<string, Record<string, unknown>>;
   const missing = task.items.filter((_, n) => !cached[keys[n]]);
@@ -144,7 +146,7 @@ export async function handle(req: Request, db: Db, env: Env, who: WhoAmI, fetche
       }
     } catch { return fail("upstream"); }
     Object.assign(cached, fresh, unknown);
-    if (Object.keys(fresh).length) await db.rpc("ai_cache_put", { p_entries: fresh });
+    if (!again && Object.keys(fresh).length) await db.rpc("ai_cache_put", { p_entries: fresh });
   } else if (hit.data === null) return fail("not_pro");
 
   if (task.name === "example") return reply(JSON.stringify(cached[keys[0]] ?? {}));
@@ -156,7 +158,7 @@ function reply(content: string): Response {
     { status: 200, headers: { ...HEADERS, "Content-Type": "application/json; charset=utf-8" } });
 }
 
-type Item = { word: string; pos: string; meaning: string; def: string };
+type Item = { word: string; pos: string; meaning: string; def: string; level?: string; avoid?: string };
 type Task = { name: "word_info" | "example"; items: Item[] };
 
 /** 只收單字本身和短欄位；快取是大家共用的，所有會進提示詞的欄位都要算進 key */
@@ -165,7 +167,7 @@ function parseTask(b: Record<string, unknown>): Task | "invalid" {
   const short = (v: unknown, n: number) => typeof v === "string" ? v.trim().slice(0, n) : "";
   if (b.task === "example") {
     const w = word(b.word);
-    return w ? { name: "example", items: [{ word: w, pos: short(b.pos, 20), meaning: short(b.meaning, 80), def: short(b.def, 200) }] } : "invalid";
+    return w ? { name: "example", items: [{ word: w, pos: short(b.pos, 20), meaning: short(b.meaning, 80), def: short(b.def, 200), level: short(b.level, 8), avoid: short(b.avoid, 300) }] } : "invalid";
   }
   if (b.task === "word_info" && Array.isArray(b.words) && b.words.length >= 1 && b.words.length <= 25) {
     const items = b.words.map((w) => ({ word: word(w) ?? "", pos: "", meaning: "", def: "" }));
@@ -175,24 +177,33 @@ function parseTask(b: Record<string, unknown>): Task | "invalid" {
 }
 
 async function cacheKey(name: string, i: Item): Promise<string> {
-  const raw = JSON.stringify([VERSION, name, i.word.toLowerCase(), i.pos, i.meaning, i.def]);
+  const raw = JSON.stringify([VERSION, name, i.word.toLowerCase(), i.pos, i.meaning, i.def, i.level ?? ""]);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
   return Array.from(new Uint8Array(hash), (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
 // 提示詞和限制跟 App 的 Apple Intelligence 一樣（AITranslator.swift、Examples.swift），改一邊要改另一邊；
 // 改了會影響結果的話把 VERSION 加一，舊快取就不會再用
-const VERSION = 3;
+const VERSION = 4;
 const MEANINGS = "Two or three common meanings in Traditional Chinese (Taiwan). One short meaning per item, no numbering, no punctuation, no English, no parentheses or explanations. Write an omitted part of a phrase as ...";
 const SYSTEM = {
   word_info: "English→Traditional Chinese (Taiwan) dictionary for students. Never use Simplified Chinese.",
-  example: "You write example sentences for Taiwanese high-school students learning English vocabulary. Each sentence is natural, everyday, 6 to 12 words long, and uses the target word in the given meaning. The translation is fluent Traditional Chinese as used in Taiwan (never Simplified).",
+  example: "You write example sentences for Taiwanese high-school students learning English vocabulary. Each sentence is natural, uses the target word in the given meaning, and follows the difficulty asked for. Write about the world itself, never about words, meanings, context or exams. The translation is fluent Traditional Chinese as used in Taiwan (never Simplified).",
 };
+
+// 字級決定句子難度（Examples.swift 的 ExampleLevel 要一起改）
+function difficulty(level: string): string {
+  if (["1", "2", "國中小"].includes(level)) return "Write 6 to 10 words, one simple clause, using only very common words.";
+  if (["3", "4", "", "—"].includes(level))   // 沒有字級（舊版 App 不送）用中等
+    return "Write 10 to 14 words, never more than 16, in the style of Taiwan's GSAT (學測) English exam, with just enough context to show the meaning.";
+  if (level === "多益") return "Write 10 to 16 words, never more than 18, set in a workplace or business situation, with context that shows the meaning.";
+  return "Write 14 to 22 words (never more than 22) in the formal style of a Taiwan university entrance exam vocabulary question: the context should let a reader infer the target word.";
+}
 
 function prompt(name: Task["name"], items: Item[]): string {
   if (name === "word_info") return `Words: ${JSON.stringify(items.map((i) => i.word))}`;
   const i = items[0];
-  return `Word: ${i.word}\nPart of speech: ${i.pos}\nMeaning: ${i.meaning}${i.def ? ` (${i.def})` : ""}\nUse the word "${i.word}" itself in the sentence (an ending like -s, -ed or -ing is fine, a different word of the same family is not).`;
+  return `Word: ${i.word}\nPart of speech: ${i.pos}\nMeaning: ${i.meaning}${i.def ? ` (${i.def})` : ""}\nUse the word "${i.word}" itself in the sentence (an ending like -s, -ed or -ing is fine, a different word of the same family is not).\n${difficulty(i.level ?? "")}${i.avoid ? `\nWrite a clearly different sentence, with a different situation, from this one: ${JSON.stringify(i.avoid)}` : ""}`;
 }
 
 /** 拿掉括號補充，省略號統一成 ... */
