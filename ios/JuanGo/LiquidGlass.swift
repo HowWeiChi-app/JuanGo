@@ -426,29 +426,53 @@ private struct AboveNavigationBar<Content: View>: UIViewRepresentable {
         let host = UIHostingController(rootView: AnyView(EmptyView()))
         let overlay = Overlay()
 
+        private var link: CADisplayLink?
+        private weak var page: UIViewController?
+        private weak var navigation: UINavigationController?
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            let navigation = window == nil ? nil
-                : sequence(first: self as UIResponder, next: \.next).first { $0 is UINavigationController } as? UINavigationController
-            guard let parent = navigation?.view else { return hide() }
+            let chain = window == nil ? [] : Array(sequence(first: self as UIResponder, next: \.next))
+            guard let n = chain.firstIndex(where: { $0 is UINavigationController }),
+                  let nav = chain[n] as? UINavigationController else { return hide() }
+            navigation = nav
+            page = chain[..<n].last { $0 is UIViewController } as? UIViewController
             host.view.backgroundColor = .clear
             host.view.frame = overlay.bounds
             host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             overlay.addSubview(host.view)
-            overlay.frame = parent.bounds
             overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             overlay.isUserInteractionEnabled = true
-            if overlay.superview !== parent { overlay.alpha = 0 }
-            overlay.leaving = false
-            parent.addSubview(overlay)
-            Overlay.settle(parent)
+            let sliding = nav.transitionCoordinator != nil
+            if overlay.superview == nil { overlay.alpha = sliding ? 1 : 0 }
+            place()
+            if link == nil {
+                link = CADisplayLink(target: self, selector: #selector(place))
+                link?.add(to: .main, forMode: .common)
+            }
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .allowUserInteraction, .beginFromCurrentState]) {
+                self.overlay.alpha = 1
+            }
+        }
+
+        /// At rest the capsule sits above the navigation bar, which would otherwise take its touches. During a
+        /// push, pop or swipe back it is part of the page itself, so it slides with that page and is covered by
+        /// the page on top like everything else on it.
+        @objc private func place() {
+            guard let navigation else { return }
+            let home: UIView? = navigation.transitionCoordinator != nil ? page?.view : navigation.view
+            guard let home, overlay.superview !== home else { return }
+            UIView.performWithoutAnimation {
+                overlay.frame = home.bounds
+                home.addSubview(overlay)
+                overlay.layoutIfNeeded()
+            }
         }
 
         func hide() {
+            link?.invalidate()
+            link = nil
             overlay.isUserInteractionEnabled = false
-            overlay.leaving = true
-            // a cancelled swipe back: the page still there gets its buttons back
-            if let parent = overlay.superview { Overlay.settle(parent) }
             UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
                 self.overlay.alpha = 0
             } completion: { done in
@@ -459,21 +483,6 @@ private struct AboveNavigationBar<Content: View>: UIViewRepresentable {
 
     final class Overlay: UIView {
         var hit: () -> CGRect? = { .zero }
-        var leaving = false
-
-        /// Only the buttons of the page that came last show: during a push or pop both pages are in the window,
-        /// and one capsule over another left a button of the old page sticking out.
-        static func settle(_ parent: UIView) {
-            let here = parent.subviews.compactMap { $0 as? Overlay }.filter { !$0.leaving }
-            for (i, o) in here.enumerated() {
-                let top = i == here.count - 1
-                o.isUserInteractionEnabled = top
-                UIView.animate(withDuration: top ? 0.25 : 0.12, delay: 0, options: [.curveEaseInOut, .allowUserInteraction, .beginFromCurrentState]) {
-                    o.alpha = top ? 1 : 0
-                }
-            }
-        }
-
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
             guard let rect = hit() else { return super.point(inside: point, with: event) }
             return rect.contains(convert(point, to: nil))

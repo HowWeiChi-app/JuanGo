@@ -10,7 +10,6 @@ struct ImportTab: View {
     @Query(sort: \WordList.createdAt) private var lists: [WordList]
 
     @State private var query = ""
-    @FocusState private var focused: Bool
     @State private var lookup: LookupTerm?
     @State private var sharedFile: BackupFile?
     @State private var askCode = false
@@ -32,7 +31,7 @@ struct ImportTab: View {
     var body: some View {
         NavigationStack {
             List {
-                SearchRow(text: $query, prompt: "輸入英文單字或中文意思", focus: $focused) { submit() }
+                SearchRow(text: $query, prompt: "輸入英文單字或中文意思") { submit() }
                 Group {
                 if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                     suggestionList
@@ -91,7 +90,7 @@ struct ImportTab: View {
             .sheet(item: $detail) { WordDetailSheet(word: $0) }
             .sheet(item: $lookup) { item in
                 WordConfirmSheet(term: item.term, destination: destination) { w in
-                    query = ""; focused = false
+                    query = ""; UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     withAnimation { toast = destination.map { "已加入「\($0.name)」" } ?? "已加入我的單字" }
                 }
             }

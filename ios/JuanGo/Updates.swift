@@ -6,20 +6,16 @@ import StoreKit
 enum WhatsNew {
     struct Item { let icon: String; let title: String; let body: String }
     static let items: [Item] = [
-        Item(icon: "doc.text.viewfinder", title: "課文辨識更準確",
-             body: "側欄、插圖版面與鉛筆筆記不再混入課文，放大首字的段落也能完整辨識。"),
-        Item(icon: "textformat", title: "課次自動命名",
-             body: "新增課次時標題可留白，將以拍攝頁面上的標題命名。"),
-        Item(icon: "sparkles", title: "解釋更一致",
-             body: "雲端 AI 和 Apple Intelligence 用同一套規則，不再附音標和括號補充。非英文單字不提供解釋。"),
-        Item(icon: "rectangle.bottomhalf.filled", title: "確認單字回到半屏",
-             body: "查詢單字時，仍可看到下方的課文與清單。"),
-        Item(icon: "hand.tap.fill", title: "開場觸覺回饋",
-             body: "首次開啟捲字時，開場動畫會搭配觸覺回饋。"),
-        Item(icon: "books.vertical", title: "課文書架併入字庫",
-             body: "閱讀課文請由「字庫」的「課文」分頁進入；新增課文位於「新增」的「加入課文」。"),
-        Item(icon: "arrow.down.circle.fill", title: "更新提醒",
-             body: "有新版本時將顯示更新內容。"),
+        Item(icon: "character.magnify", title: "單字詳細頁字型一致",
+             body: "詳細頁套用您選擇的字型，第一個常用意思以底線標示。"),
+        Item(icon: "checkmark.circle", title: "多選按鈕位置調整",
+             body: "字庫多選時，「加入清單」與「刪除」按鈕位於分頁列上方。"),
+        Item(icon: "books.vertical", title: "課文書架版面調整",
+             body: "書架改以分組清單呈現。"),
+        Item(icon: "rectangle.on.rectangle", title: "切換畫面更順暢",
+             body: "切換分頁時整個畫面淡出淡入；側滑返回時，上方按鈕隨頁面移動。"),
+        Item(icon: "magnifyingglass", title: "搜尋框操作調整",
+             body: "新增頁面的搜尋框與字庫採用相同樣式。"),
     ]
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }

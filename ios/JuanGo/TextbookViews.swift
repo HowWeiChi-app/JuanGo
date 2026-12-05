@@ -18,45 +18,42 @@ struct BookshelfView: View {
     @AppStorage("ownBar") private var ownBar = true
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+        List {
+            Group {
                 if let m = shelf.syncMessage {
-                    Label { Text(m) } icon: { LIcon("exclamationmark.icloud") }
-                        .font(.app(.footnote)).foregroundStyle(.secondary)
-                        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(Color.cardFill))
+                    Section {
+                        Label { Text(m) } icon: { LIcon("exclamationmark.icloud") }
+                            .font(.app(.footnote)).foregroundStyle(.secondary)
+                    }
                 }
                 if shelf.liveBooks.isEmpty {
-                    EmptyState("書架目前沒有書籍", icon: "books.vertical",
-                               message: "拍攝課本、講義或補充閱讀，整理為可點字查詢的電子書。")
-                    Button { add() } label: { Text("新增第一本書") }
-                        .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
+                    Section {
+                        VStack(spacing: 14) {
+                            EmptyState("書架目前沒有書籍", icon: "books.vertical",
+                                       message: "拍攝課本、講義或補充閱讀，整理為可點字查詢的電子書。")
+                            Button { add() } label: { Text("新增第一本書") }
+                                .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
+                        }
+                        .padding(.vertical, 8)
+                    } footer: { footer }
                 } else {
-                    VStack(spacing: 0) {
+                    Section {
                         ForEach(shelf.liveBooks) { b in
                             NavigationLink { BookView(bookID: b.id) } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(b.title).font(.app(.headline)).foregroundStyle(.primary)
-                                        Text([b.subject, "\(shelf.lessons(in: b.id).count) 課"].compactMap { $0 }.joined(separator: "・"))
-                                            .font(.app(.caption)).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(b.title).font(.app(.headline)).foregroundStyle(.primary)
+                                    Text([b.subject, "\(shelf.lessons(in: b.id).count) 課"].compactMap { $0 }.joined(separator: "・"))
+                                        .font(.app(.caption)).foregroundStyle(.secondary)
                                 }
-                                .padding(.vertical, 12).contentShape(Rectangle())
+                                .padding(.vertical, 4)
                             }
-                            .buttonStyle(.plain)
-                            if b.id != shelf.liveBooks.last?.id { Divider() }
                         }
-                    }
-                    .padding(.horizontal, 16)
-                    .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(Color.cardFill))
+                    } footer: { footer }
                 }
-                footer
             }
-            .padding(20)
+            .listRowBackground(Color.cardFill)
         }
+        .listStyle(.insetGrouped)
         .themedBackground(title: "課文書架")
         .navigationTitle("課文書架")
         .ownBarItems([OwnBarButton(title: "新增書", icon: "plus") { add() }],

@@ -91,16 +91,23 @@ struct WordsTab: View {
                         }
                     }
                 } }
+            }
+            // above the tab bar: a bottom toolbar here is drawn underneath it
+            .safeAreaInset(edge: .bottom) {
                 if selecting && !selection.isEmpty {
-                    ToolbarItemGroup(placement: .bottomBar) {
+                    HStack {
                         Button("加入清單", pulso: "folder.badge.plus") { moveSheet = true }
+                            .buttonStyle(.glass)
                         Spacer()
                         Button("刪除 \(selection.count) 個", pulso: "trash", role: .destructive) { confirmBulkDelete = true }
+                            .buttonStyle(.glass).tint(.red)
                     }
+                    .font(.app(.body))
+                    .controlSize(.large)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 8)
                 }
             }
-            // while selecting, the bottom actions take the tab bar's place instead of sitting under it
-            .toolbarVisibility(selecting ? .hidden : .automatic, for: .tabBar)
             .navigationDestination(for: Word.self) { WordDetailView(word: $0) }
             .navigationDestination(item: $openBook) { BookView(bookID: $0) }
             .sheet(isPresented: $newBook) { BookEditor(bookID: nil) }
@@ -617,7 +624,8 @@ struct WordDetailView: View {
                     ForEach(Array(word.meanings.enumerated()), id: \.offset) { k, m in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text("\(k + 1)").font(.app(.caption, .bold)).foregroundStyle(.tint).frame(width: 14)
-                            Text(m).font(k == 0 ? .title3.weight(.bold) : .body)
+                            // the most common meaning is larger and underlined: the app's Chinese faces have no bold
+                            Text(m).font(.app(k == 0 ? .title3 : .body)).underline(k == 0)
                         }
                     }
                 }

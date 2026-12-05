@@ -353,28 +353,24 @@ struct FontLoadingMask: View {
     }
 }
 
+/// 離開中分頁的畫面截圖壓在分頁列下方，在新分頁上淡出（同零記 LinGo：整個畫面一起淡，只有分頁列不淡）。
 @MainActor enum TabCrossfade {
     static func run() {
-        guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
-              let tabs = find(window.rootViewController),
-              let page = tabs.selectedViewController?.view,
-              let container = page.superview,
-              let picture = page.snapshotView(afterScreenUpdates: false) else { return }
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        // UIKit has already picked the new tab but not drawn it: the whole tab container as it looks now,
+        // not just the page, so the bars and buttons around the page fade with it
+        guard let tabs = windows.lazy.compactMap({ find($0.rootViewController) }).first,
+              let picture = tabs.view.snapshotView(afterScreenUpdates: false) else { return }
         picture.isUserInteractionEnabled = false
-        picture.frame = page.frame
-        container.addSubview(picture)
-        // The new page is added to the same container after this call; lift the picture over it on the next
-        // pass, but keep it under the tab bar (and whatever holds it) so the bar itself never fades.
-        DispatchQueue.main.async {
-            if let bar = container.subviews.first(where: { tabs.tabBar.isDescendant(of: $0) }) {
-                container.insertSubview(picture, belowSubview: bar)
-            } else {
-                container.bringSubviewToFront(picture)
-            }
-            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
-                picture.alpha = 0
-            } completion: { _ in picture.removeFromSuperview() }
+        picture.frame = tabs.view.bounds
+        if let bar = tabs.view.subviews.first(where: { tabs.tabBar.isDescendant(of: $0) }) {
+            tabs.view.insertSubview(picture, belowSubview: bar)
+        } else {
+            tabs.view.addSubview(picture)
         }
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+            picture.alpha = 0
+        } completion: { _ in picture.removeFromSuperview() }
     }
 
     private static func find(_ vc: UIViewController?) -> UITabBarController? {

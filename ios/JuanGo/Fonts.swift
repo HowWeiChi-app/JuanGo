@@ -245,17 +245,15 @@ extension Font {
 // MARK: search field
 
 /// The app's one search field: a glass capsule in the app font, as the first row of a List, so it scrolls
-/// with the page and never covers the title or the rows. Pass `focus` when the page moves the keyboard itself.
+/// with the page and never covers the title or the rows. It keeps its own focus, so every page animates it the same.
 struct SearchRow: View {
     @Binding var text: String
     let prompt: String
-    var focus: FocusState<Bool>.Binding?
     var onSubmit: () -> Void = {}
-    @FocusState private var ownFocus: Bool
+    @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var focused: FocusState<Bool>.Binding { focus ?? $ownFocus }
-    private var isActive: Bool { focused.wrappedValue || !text.isEmpty }
+    private var isActive: Bool { focused || !text.isEmpty }
 
     var body: some View {
         Section {
@@ -271,7 +269,7 @@ struct SearchRow: View {
             .task {   // JUANGO_SEARCHDEMO=1 focuses the field, for screenshots
                 guard ProcessInfo.processInfo.environment["JUANGO_SEARCHDEMO"] != nil else { return }
                 try? await Task.sleep(for: .seconds(1))
-                focused.wrappedValue = true
+                focused = true
             }
             #endif
         }
@@ -282,7 +280,7 @@ struct SearchRow: View {
         HStack(spacing: 8) {
             LIcon("magnifyingglass").foregroundStyle(.secondary)
             TextField(prompt, text: $text)
-                .focused(focused)
+                .focused($focused)
                 .submitLabel(.search)
                 .onSubmit(onSubmit)
                 .autocorrectionDisabled()
@@ -299,14 +297,14 @@ struct SearchRow: View {
         .padding(.horizontal, 16)
         .frame(minHeight: 44)
         .contentShape(.capsule)
-        .onTapGesture { focused.wrappedValue = true }   // the text field is shorter than the capsule
+        .onTapGesture { focused = true }   // the text field is shorter than the capsule
         .glassEffect(.regular.interactive(), in: .capsule)
     }
 
     private var closeButton: some View {
         Button {
             text = ""
-            focused.wrappedValue = false
+            focused = false
         } label: {
             LIcon("xmark")
                 .font(.app(.body, .medium))
