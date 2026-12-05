@@ -39,7 +39,7 @@ struct StoreRelease: Identifiable, Decodable {
               let r = try? JSONDecoder().decode([Row].self, from: data).first,
               r.build > (Int(WhatsNew.build) ?? .max) else { return nil }
         return StoreRelease(version: "\(r.version) (\(r.build))", releaseNotes: r.notes.isEmpty ? nil : r.notes,
-                            trackViewUrl: URL(string: "itms-beta://")!)
+                            trackViewUrl: URL(string: "https://testflight.apple.com/join/Wwah5fEA")!)
     }
 
     /// TestFlight installs (and Xcode runs) buy in the sandbox; the App Store's don't.
@@ -62,7 +62,9 @@ struct StoreRelease: Identifiable, Decodable {
 struct UpdateNotices: ViewModifier {
     @Environment(AppSettings.self) private var settings
     @AppStorage("whatsNewBuild") private var seenBuild = ""
-    @AppStorage("updateDismissed") private var dismissed = ""
+    /// 更新提醒一天最多一次：上次跳出的日期。
+    @AppStorage("updateShownDay") private var shownDay = ""
+    @Environment(\.scenePhase) private var phase
     @State private var tour = false
     @State private var release: StoreRelease?
 
@@ -82,10 +84,19 @@ struct UpdateNotices: ViewModifier {
                 }
                 #endif
                 if force || seenBuild != WhatsNew.build { tour = true; return }
-                if let r = await StoreRelease.latest(), r.version != dismissed { release = r }
+                await remind()
             }
+            // 隔天從背景回來也要提醒
+            .onChange(of: phase) { if phase == .active, settings.onboarded, !tour, seenBuild == WhatsNew.build { Task { await remind() } } }
             .sheet(isPresented: $tour, onDismiss: { seenBuild = WhatsNew.build }) { WhatsNewTour() }
-            .sheet(item: $release) { r in UpdateSheet(release: r).onDisappear { dismissed = r.version } }
+            .sheet(item: $release) { r in UpdateSheet(release: r) }
+    }
+
+    private func remind() async {
+        let day = Calendar.current.startOfDay(for: .now).timeIntervalSince1970.description
+        guard release == nil, shownDay != day, let r = await StoreRelease.latest() else { return }
+        shownDay = day
+        release = r
     }
 }
 
