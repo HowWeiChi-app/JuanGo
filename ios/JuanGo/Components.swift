@@ -890,11 +890,13 @@ private struct AppAlertScreen<A: View, M: View>: View {
 
     var body: some View {
         let card = VStack(spacing: 16) {
-            VStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.app(.headline))
-                VStack(spacing: 4, content: message).font(.app(.subheadline)).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4, content: message).font(.app(.subheadline)).foregroundStyle(.secondary)
             }
-            .multilineTextAlignment(.center)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8).padding(.top, 4)
             Group(subviews: actions()) { items in
                 AppAlertStack {
                     items
