@@ -296,23 +296,22 @@ struct LessonReader: View {
                 }
                 .padding(24)
             } else {
-                TabView(selection: $index) {
-                    ForEach(Array(pages.enumerated()), id: \.element.id) { i, p in
-                        PageView(pageID: p.id, lessonID: lessonID, scale: scale, levels: levels).tag(i)
-                    }
-                    LessonWordsView(lessonID: lessonID).tag(pages.count)
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .safeAreaInset(edge: .bottom) { bottomBar(pages) }
+                pager(pages)
             }
         }
-        .themedBackground()
-        .columnTitle(shelf.lesson(lessonID)?.title ?? "")
+        // the pager scrolls sideways: the wide-window side margins go on each page instead (readableColumn)
+        .themedBackground(insetsScrollContent: false)
+        .columnTitle(shelf.lesson(lessonID)?.title ?? "", subtitle: pages.isEmpty ? "" : pageLabel(pages))
         .toolbar { ToolbarItem(placement: .primaryAction) { menu(pages) } }
         .liquidProgress(progress) { "正在整理第 \($0) / \($1) 頁…" }
         .onAppear { if let l = shelf.lesson(lessonID) { index = min(l.lastReadPage, max(0, pages.count - 1)) } }
         .task { await shelf.markGrammar(lessonID) }
-        .onChange(of: index) { _, i in if i < pages.count { shelf.setLastRead(lessonID, page: i) } }
+        // saving writes the whole shelf to disk: wait until the swipe has settled, or it drops frames
+        .task(id: index) {
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { saveLastRead() }
+        }
+        .onDisappear { saveLastRead() }
         .fullScreenCover(isPresented: $camera) {
             DocumentCamera { add($0) }.ignoresSafeArea()
         }
@@ -359,6 +358,10 @@ struct LessonReader: View {
         #endif
     }
 
+    private func saveLastRead() {
+        if index < shelf.pages(in: lessonID).count { shelf.setLastRead(lessonID, page: index) }
+    }
+
     private var addButtons: some View {
         VStack(spacing: 10) {
             Button { start { camera = true } } label: { Label("拍照", pulso: "camera.viewfinder") }
@@ -393,18 +396,53 @@ struct LessonReader: View {
         .accessibilityLabel("更多")
     }
 
-    @ViewBuilder private func bottomBar(_ pages: [TBPage]) -> some View {
-        HStack {
-            Text(index < pages.count ? "第 \(index + 1) / \(pages.count) 頁\(pages[index].content.isVocab ? "・單字表" : "")" : "這課的生字")
-                .font(.app(.footnote, .semibold)).foregroundStyle(.secondary).monospacedDigit()
-            Spacer()
+    private func pageLabel(_ pages: [TBPage]) -> String {
+        index < pages.count ? "第 \(index + 1) / \(pages.count) 頁\(pages[index].content.isVocab ? "・單字表" : "")" : "這課的生字"
+    }
+
+    /// The pages side by side. A paging TabView cut them off above the tab bar (a hard strip behind its glass)
+    /// and sat the word list off centre; these run edge to edge and are held clear of both bars by padding
+    /// (inside the sideways scroll view the pages lose the top inset and slid under the navigation bar).
+    private func pager(_ pages: [TBPage]) -> some View {
+        // read outside the part that ignores the safe area, where the bars' heights are still known
+        GeometryReader { geo in pager(pages, bars: geo.safeAreaInsets) }
+        .overlay(alignment: .bottomTrailing) {
             if index < pages.count, case let n = pages[index].pending.count, n > 0 {
                 Button("全部接受 \(n) 個修正") { shelf.acceptAll(page: pages[index].id) }
                     .font(.app(.footnote, .semibold))
                     .buttonStyle(.glass)
+                    .padding(.horizontal, 20).padding(.bottom, 8)
             }
         }
-        .padding(.horizontal, 20).padding(.vertical, 8)
+    }
+
+    private func pager(_ pages: [TBPage], bars: EdgeInsets) -> some View {
+        ScrollView(.horizontal) {
+            // every page is built when the lesson opens: a lazy stack laid a page's text out in the middle of the swipe
+            HStack(spacing: 0) {
+                ForEach(0...pages.count, id: \.self) { i in
+                    Group {
+                        if i < pages.count {
+                            PageView(pageID: pages[i].id, lessonID: lessonID, scale: scale, levels: levels)
+                        } else {
+                            LessonWordsView(lessonID: lessonID)
+                        }
+                    }
+                    .safeAreaPadding(.top, bars.top)
+                    .safeAreaPadding(.bottom, bars.bottom)
+                    .readableColumn()
+                    // the sides too: iPhone Duo's tab bar stands at the side, and the next page showed beside it
+                    .padding(.leading, bars.leading)
+                    .padding(.trailing, bars.trailing)
+                    .containerRelativeFrame([.horizontal, .vertical])
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: Binding(get: { index }, set: { if let i = $0 { index = i } }))
+        .scrollIndicators(.hidden)
+        .ignoresSafeArea(.container)
     }
 
     /// Opens an import only when there's room for another page.
@@ -962,6 +1000,8 @@ private struct LessonWordsView: View {
             .listRowBackground(Color.cardFill)
         }
         .scrollContentBackground(.hidden)
+        // inside the sideways pager the list lost its left margin and sat off centre: both are set here
+        .contentMargins(.horizontal, 16, for: .scrollContent)
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) }
         .quotaPartial($partial) { add(batch, thenStudy: startAfterAdd) }
         .fullScreenCover(item: $practice) { StudyFlow(request: $0) }

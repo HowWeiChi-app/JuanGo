@@ -89,7 +89,7 @@ struct ExamYearsTag: View {
             Text("考過 " + ys.map(String.init).joined(separator: "・") + " 學測")
                 .font(.app(.caption, .bold)).foregroundStyle(Color.hsnuMagenta)
                 .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: Radius.sm).fill(Color.hsnuMagentaFill))
+                .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.hsnuMagentaFill))
         }
     }
 }

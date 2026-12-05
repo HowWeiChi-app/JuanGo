@@ -213,6 +213,7 @@ final class Shelf {
     private var cursor: String?
     @ObservationIgnored var indexCache: [UUID: (key: String, index: LessonIndex)] = [:]
     @ObservationIgnored var marking = Set<UUID>()
+    @ObservationIgnored var wordsCache: [UUID: (key: String, words: [LessonWord])] = [:]
 
     private struct File: Codable {
         var books: [TBBook]

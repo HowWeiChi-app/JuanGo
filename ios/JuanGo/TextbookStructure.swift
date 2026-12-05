@@ -1098,7 +1098,17 @@ extension Shelf {
     /// have. Without a list: the bold words, then 大考 (level 2 and up: level 1 is known by everyone in 高中) and
     /// 多益 words in the order they first appear. Names (capitalised in mid-sentence somewhere in the lesson, like
     /// "Lily") are left out of those.
+    /// Kept until a page changes: working the list out walks every word of the lesson, too slow for each redraw.
     func lessonWords(_ lesson: UUID) -> [LessonWord] {
+        let all = pages(in: lesson)
+        let key = all.map { "\($0.id)\($0.updatedAt.timeIntervalSince1970)" }.joined()
+        if let c = wordsCache[lesson], c.key == key { return c.words }
+        let words = findLessonWords(lesson)
+        wordsCache[lesson] = (key, words)
+        return words
+    }
+
+    private func findLessonWords(_ lesson: UUID) -> [LessonWord] {
         let idx = index(lesson)
         let ps = pages(in: lesson).filter { !$0.content.isVocab }
         let bold = boldWords(ps)

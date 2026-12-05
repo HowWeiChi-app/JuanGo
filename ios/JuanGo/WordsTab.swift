@@ -655,7 +655,7 @@ struct WordDetailView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             TappableSentence(sentence: word.example, highlight: word.term, font: .app(.callout, .semibold)) { lookup = LookupTerm(term: $0) }
                             if showTranslation { Text(word.exampleZh).font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
-                        }.card()
+                        }.card(radius: Radius.section)
                     }
                 }
                 if !synonyms.isEmpty { wordGrid("同義字", synonyms) }
@@ -755,7 +755,7 @@ struct WordDetailView: View {
                             .buttonStyle(.plain).foregroundStyle(added ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(Color.cardFill))
+                    .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
                     .onTapGesture { lookup = LookupTerm(term: e.w) }
                 }
             }
@@ -766,14 +766,14 @@ struct WordDetailView: View {
     private func section<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.app(.subheadline, .bold))
-            content().card()
+            content().card(radius: Radius.section)
         }
     }
 
     private func detailTag(_ t: String) -> some View {
         Text(t).font(.app(.caption, .bold)).foregroundStyle(.tint)
             .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: Radius.sm).fill(Color.themeAccent.opacity(0.1)))
+            .background(RoundedRectangle(cornerRadius: Radius.section).fill(Color.themeAccent.opacity(0.1)))
     }
 }
 

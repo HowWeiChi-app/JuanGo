@@ -420,7 +420,7 @@ struct ProPaywall: View {
                 .font(.app(.subheadline)).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity).padding(18)
-        .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.cardFill))
+        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
     }
 
     private func card(_ p: ProPlan) -> some View {
@@ -450,8 +450,8 @@ struct ProPaywall: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(14)
-            .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.cardFill))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
+            .overlay(RoundedRectangle(cornerRadius: Radius.section, style: .continuous)
                 .strokeBorder(selected ? Color.themeAccent : .clear, lineWidth: 2.5))
             .opacity(current ? 0.6 : 1)
         }
@@ -469,7 +469,7 @@ struct ProPaywall: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.cardFill))
+        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
     }
 
     private func feature(_ icon: String, _ title: String, _ sub: String) -> some View {
@@ -491,7 +491,7 @@ struct ProPaywall: View {
                 .font(.app(.subheadline, .bold)).buttonStyle(.bordered).tint(Color.themeAccent)
         }
         .frame(maxWidth: .infinity).padding(16)
-        .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.cardFill))
+        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
     }
 
     private func run(_ f: @escaping () async throws -> String?) {
@@ -540,7 +540,7 @@ struct ProPaywall: View {
         }
         .tint(.primary)
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.cardFill))
+        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
     }
 
     private var extras: some View {

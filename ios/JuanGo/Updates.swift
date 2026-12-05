@@ -6,16 +6,14 @@ import StoreKit
 enum WhatsNew {
     struct Item { let icon: String; let title: String; let body: String }
     static let items: [Item] = [
-        Item(icon: "character.magnify", title: "單字詳細頁字型一致",
-             body: "詳細頁套用您選擇的字型，第一個常用意思以底線標示。"),
-        Item(icon: "checkmark.circle", title: "多選按鈕位置調整",
-             body: "字庫多選時，「加入清單」與「刪除」按鈕位於分頁列上方。"),
-        Item(icon: "books.vertical", title: "課文書架版面調整",
-             body: "書架改以分組清單呈現。"),
-        Item(icon: "rectangle.on.rectangle", title: "切換畫面更順暢",
-             body: "切換分頁時整個畫面淡出淡入；側滑返回時，上方按鈕隨頁面移動。"),
-        Item(icon: "magnifyingglass", title: "搜尋框操作調整",
-             body: "新增頁面的搜尋框與字庫採用相同樣式。"),
+        Item(icon: "hand.draw", title: "課文翻頁改版",
+             body: "改善左右滑動時的停頓。"),
+        Item(icon: "list.bullet.rectangle", title: "單字表置中",
+             body: "修正單字表偏向一側的問題。"),
+        Item(icon: "textformat", title: "頁數套用自訂字體",
+             body: "課名下方的小標題與內文字體一致。"),
+        Item(icon: "iphone", title: "iPhone Duo 版面",
+             body: "修正課文頁側邊露出下一頁的問題。"),
     ]
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
@@ -62,7 +60,7 @@ struct StoreRelease: Identifiable, Decodable {
 struct UpdateNotices: ViewModifier {
     @Environment(AppSettings.self) private var settings
     @AppStorage("whatsNewBuild") private var seenBuild = ""
-    /// 更新提醒一天最多一次：上次跳出的日期。
+    /// 同一個新版一天最多提醒一次：上次跳出的日期和版號。
     @AppStorage("updateShownDay") private var shownDay = ""
     @Environment(\.scenePhase) private var phase
     @State private var tour = false
@@ -93,9 +91,11 @@ struct UpdateNotices: ViewModifier {
     }
 
     private func remind() async {
-        let day = Calendar.current.startOfDay(for: .now).timeIntervalSince1970.description
-        guard release == nil, shownDay != day, let r = await StoreRelease.latest() else { return }
-        shownDay = day
+        guard release == nil, let r = await StoreRelease.latest() else { return }
+        // a second release on the same day still gets its own reminder
+        let key = "\(Calendar.current.startOfDay(for: .now).timeIntervalSince1970)|\(r.version)"
+        guard shownDay != key else { return }
+        shownDay = key
         release = r
     }
 }

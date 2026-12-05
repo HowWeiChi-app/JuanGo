@@ -95,7 +95,9 @@ final class Cloud {
         if Self.demoAccount {
             session = Session(accessToken: "demo", refreshToken: "demo", expiresAt: .distantFuture,
                               userID: "demo", email: "demo@howweichi.me")
-            account = Account(id: "HOWWEICHI1", tester: false, placed_level: nil, plan: "juango", expires_at: nil)
+            // JUANGO_DEMOPLAN=free: not subscribed, so the paywall offers both plans (for screenshots)
+            let free = ProcessInfo.processInfo.environment["JUANGO_DEMOPLAN"] == "free"
+            account = Account(id: "HOWWEICHI1", tester: false, placed_level: nil, plan: free ? nil : "juango", expires_at: nil)
             return
         }
         #endif

@@ -293,8 +293,13 @@ struct ColumnTitle: ViewModifier {
     func body(content: Content) -> some View {
         content
             .navigationTitle(title)
-            .navigationSubtitle(subtitle)
             .navigationBarTitleDisplayMode(.inline)
+            // drawn as a toolbar item: `navigationSubtitle` ignores the app's font
+            .toolbar {
+                if !subtitle.isEmpty, sizeClass != .regular {
+                    ToolbarItem(placement: .subtitle) { Text(subtitle).font(.app(.caption)).foregroundStyle(.secondary) }
+                }
+            }
             .toolbar(removing: sizeClass == .regular ? .title : nil)
             .safeAreaInset(edge: .top, spacing: 8) {
                 if sizeClass == .regular {
