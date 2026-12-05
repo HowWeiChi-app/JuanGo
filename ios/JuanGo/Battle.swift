@@ -1889,7 +1889,7 @@ private struct TierProgress: View {
 }
 
 /// Long press on a player's name: 檢舉暱稱 (four reasons, then an offer to block too) or 封鎖這位玩家.
-private struct PlayerMenu: ViewModifier {
+struct PlayerMenu: ViewModifier {   // 字庫戰爭排行也用
     let pid: String?
     let name: String
     let model: BattleModel

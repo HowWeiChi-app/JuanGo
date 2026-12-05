@@ -167,7 +167,13 @@ struct FlashcardQuestion: View {
 }
 
 /// Multiple-choice question: EN→ZH, ZH→EN, cloze, and the two listening variants.
+extension EnvironmentValues {
+    /// 答對不唸出單字（字庫戰爭）
+    @Entry var quietWhenRight = false
+}
+
 struct ChoiceQuestion: View {
+    @Environment(\.quietWhenRight) private var quietWhenRight
     let word: Word
     let type: QType
     var canUndo = false
@@ -301,7 +307,7 @@ struct ChoiceQuestion: View {
         guard picked == nil else { return }
         picked = o
         if o == correct {
-            Speech.say(word.term)
+            if !quietWhenRight { Speech.say(word.term) }
             Task { try? await Task.sleep(for: .seconds(0.7)); onGrade(.good) }
         }
     }
@@ -389,6 +395,7 @@ struct SlowReplay: View {
 }
 
 struct SpellingQuestion: View {
+    @Environment(\.quietWhenRight) private var quietWhenRight
     let word: Word
     let listen: Bool
     var canUndo = false
@@ -557,7 +564,7 @@ struct SpellingQuestion: View {
         let ok = typed == answer || Self.sameWord(typed, answer)
         nearMiss = !ok && answer.count >= 4 && Self.distance(typed, answer) == 1
         checked = ok
-        Speech.say(word.term)
+        if !(ok && quietWhenRight) { Speech.say(word.term) }
         let letters = word.term.filter(\.isLetter).count
         let grade: Grade = retypeGrade ?? (hints == 0 ? .good : hints * 2 > letters ? .again : .unsure)
         if ok { Task { try? await Task.sleep(for: .seconds(0.8)); onGrade(grade) } }

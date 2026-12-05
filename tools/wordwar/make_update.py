@@ -1,0 +1,23 @@
+"""產生字庫戰爭的線上更新檔。用法：python3 make_update.py 版本號 [輸出檔]
+上傳（要自己做）：CloudKit 公開資料庫，record type ContentPatch、record name "wordwar"，
+欄位 version、data（這個檔）、size、summary。"""
+import json, sys
+from pathlib import Path
+import battle, economy
+
+version = int(sys.argv[1])
+out = Path(sys.argv[2] if len(sys.argv) > 2 else "wordwar_update.json")
+reward = {0: 80, 3: 90, 7: 120, 11: 160}   # 獎勵關只在 App：總血 2 萬
+enemies = {**{k: [[(4, 5000, a, 0)]] for k, a in reward.items()}, **battle.ENEMIES}
+pack = dict(version=version, rules=economy.RULES, balance=dict(
+    power=battle.POWER, rewardGold=5,
+    enemies={str(k): [[dict(n=n, hp=h, atk=a, boss=bool(b)) for n, h, a, b in wave] for wave in v] for k, v in enemies.items()},
+    itemValues=dict(blade=.2, scope=.15, boots=.15, gloves=.15, shield=.25, charm=100, piggy=1, coupon=1, myth=.35, fit=1.5),
+    itemPrices=dict(blade=5, scope=5, boots=5, gloves=5, shield=5, charm=5, piggy=4, coupon=4, myth=5),
+    enemyGrowth=.1, allyGrowth=.04, planes=[1, 1.05, 1.1],
+    floors=[5, 8, 10, 12, 15, 20], starts=[1, 10, 22, 36, 52, 71],
+    extra={'earlyHeal': 40, 'goldCap': 10, 'compoundOff': 0.3, 'bountySeconds': 5, 'bountyRefund': 0.5, 'scholarShift': 5, 'scholarGold': 5, 'hellShift': 8, 'hellLevel': 4, 'steadyShift': -3, 'steadyHealth': 1.5, 'strategyGold': 3, 'inflation': 1, 'strictFine': 2, 'forgetting': 0.3, 'longLetters': 8, 'longSlow': 0.2, 'picky': 0.35, 'gale': 0.4, 'winHeal': 2, 'maxHealth': 100, 'lateHealth': 80, 'lateTier': 5, 'promoHealth': 0.7, 'promoBoss': 1.25, 'boxHeal': 0.2, 'insuranceGold': 4, 'betCost': 3, 'betPrize': 9, 'bloodHealth': 10, 'bloodGold': 6, 'altarGold': 3, 'gambleLoss': 15, 'scale': 10.37, 'enemyAtk': 0.275, 'aoeSpread': 0.25, 'damagePieces': 4, 'nodeXP': 2, 'ultGain': 25, 'ultHit': 10, 'ultPower': 2.5, 'traitSpd': 80, 'traitDamage': 0.3, 'bossAoeEvery': 3, 'playTotalMs': 55000, 'playMinMs': 450, 'playMaxMs': 1200, 'playExtraMs': 110, 'playFast': 2},
+    lists={'backSlots': [3, 3, 4, 4, 5, 6], 'comboAgain': [0.05, 0.1, 0.15, 0.15], 'hellStars': [1, 2, 3, 5], 'affixCount': [0, 0, 0, 1, 2, 3], 'costPower': [0.8, 1, 1.2, 1.45, 1.7, 2], 'starAtk': [1, 1.6, 2.5, 4.2], 'starHp': [1, 1.8, 3.2, 5.5], 'starSpd': [1, 1.1, 1.2, 1.3], 'timeLimit': [450, 375, 300], 'verbParts': [0.27, 0.32, 0.41], 'bossParts': [0.43, 0.57], 'traitBuff': [0.2, 0.3, 0.45], 'traitHaste': [0.1, 0.15, 0.25], 'traitPull': [0.25, 0.4, 1.0], 'gradeHealth': [40, 70, 85, 100], 'gradeSteps': [1, 2, 3, 3, 3]},
+    shields={str(k): v for k, v in battle.SHIELDED.items()}, damage={str(k): v for k, v in battle.DAMAGE.items()}))
+out.write_text(json.dumps(pack, ensure_ascii=False))
+print(out, out.stat().st_size)

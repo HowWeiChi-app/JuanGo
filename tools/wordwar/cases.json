@@ -1,0 +1,256 @@
+{
+ "fights": [
+  {
+   "words": [
+    {
+     "term": "apple",
+     "pos": "n.",
+     "level": 1
+    },
+    {
+     "term": "book",
+     "pos": "n./v.",
+     "level": 1
+    },
+    {
+     "term": "cat",
+     "pos": "n.",
+     "level": 1
+    }
+   ],
+   "star": 1,
+   "node": 1,
+   "win": true,
+   "survivors": 0
+  },
+  {
+   "words": [
+    {
+     "term": "apple",
+     "pos": "n.",
+     "level": 1
+    },
+    {
+     "term": "book",
+     "pos": "n./v.",
+     "level": 1
+    },
+    {
+     "term": "cat",
+     "pos": "n.",
+     "level": 1
+    },
+    {
+     "term": "run",
+     "pos": "v.",
+     "level": 1
+    }
+   ],
+   "star": 2,
+   "node": 4,
+   "win": true,
+   "survivors": 0
+  },
+  {
+   "words": [
+    {
+     "term": "beautiful",
+     "pos": "adj.",
+     "level": 1
+    },
+    {
+     "term": "often",
+     "pos": "adv.",
+     "level": 1
+    },
+    {
+     "term": "apple",
+     "pos": "n.",
+     "level": 1
+    },
+    {
+     "term": "water",
+     "pos": "n./v.",
+     "level": 1
+    },
+    {
+     "term": "dog",
+     "pos": "n.",
+     "level": 1
+    }
+   ],
+   "star": 2,
+   "node": 5,
+   "win": true,
+   "survivors": 0
+  },
+  {
+   "words": [
+    {
+     "term": "school",
+     "pos": "n./v.",
+     "level": 1
+    },
+    {
+     "term": "teacher",
+     "pos": "n.",
+     "level": 1
+    },
+    {
+     "term": "friend",
+     "pos": "n.",
+     "level": 1
+    },
+    {
+     "term": "house",
+     "pos": "n./v.",
+     "level": 1
+    }
+   ],
+   "star": 1,
+   "node": 12,
+   "win": true,
+   "survivors": 0
+  },
+  {
+   "words": [
+    {
+     "term": "cat",
+     "pos": "n.",
+     "level": 1
+    },
+    {
+     "term": "dog",
+     "pos": "n.",
+     "level": 1
+    }
+   ],
+   "star": 1,
+   "node": 4,
+   "win": true,
+   "survivors": 0
+  }
+ ],
+ "interest": [
+  [
+   0,
+   0
+  ],
+  [
+   4,
+   0
+  ],
+  [
+   5,
+   1
+  ],
+  [
+   9,
+   1
+  ],
+  [
+   10,
+   2
+  ],
+  [
+   15,
+   3
+  ],
+  [
+   20,
+   4
+  ],
+  [
+   25,
+   5
+  ],
+  [
+   99,
+   5
+  ]
+ ],
+ "streak": [
+  [
+   1,
+   0
+  ],
+  [
+   2,
+   1
+  ],
+  [
+   3,
+   1
+  ],
+  [
+   4,
+   2
+  ],
+  [
+   5,
+   2
+  ],
+  [
+   6,
+   3
+  ],
+  [
+   7,
+   3
+  ]
+ ],
+ "stars": [
+  [
+   0,
+   0
+  ],
+  [
+   1,
+   1
+  ],
+  [
+   2,
+   2
+  ],
+  [
+   3,
+   2
+  ],
+  [
+   4,
+   3
+  ],
+  [
+   5,
+   3
+  ],
+  [
+   6,
+   3
+  ],
+  [
+   7,
+   4
+  ],
+  [
+   8,
+   4
+  ],
+  [
+   9,
+   4
+  ],
+  [
+   10,
+   4
+  ],
+  [
+   11,
+   4
+  ],
+  [
+   12,
+   4
+  ]
+ ]
+}

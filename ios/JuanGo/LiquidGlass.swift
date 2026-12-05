@@ -48,6 +48,7 @@ import SwiftUI
 struct LiquidMenuPanel<Content: View>: View {
     let model: LiquidMenuModel
     let close: () -> Void
+    var maxWidth: CGFloat = 260
     @ViewBuilder let content: () -> Content
     @State private var height: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -90,7 +91,7 @@ struct LiquidMenuPanel<Content: View>: View {
     /// 蓋住按鈕往下長；下面放不下就往上
     private func frame(in safe: CGRect) -> CGRect {
         let source = model.source
-        let width = min(260, safe.width), h = min(height, safe.height)
+        let width = min(maxWidth, safe.width), h = min(height, safe.height)
         if model.preview != nil {
             // 固定位置：項目下方、左緣對齊；下面放不下就在上方
             let below = source.maxY + 10 + h <= safe.maxY

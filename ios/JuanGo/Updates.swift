@@ -2,10 +2,16 @@ import SwiftUI
 import StoreKit
 
 /// 更新提醒（App Store 或 TestFlight 有新版）和更新後的導覽。
-/// 出新版時在 `WhatsNew.items` 最前面加上該版的項目（舊的保留），跳版更新的人才看得到中間的重點；導覽只在 build 號變了的時候出現一次，全新安裝不出現。
+/// 出新版時在 `WhatsNew.items` 最前面加上該版的項目（舊的保留），跳版更新的人才看得到中間的重點；導覽只在版號或 build 號變了的時候出現一次，全新安裝不出現。
 enum WhatsNew {
-    struct Item { let build: Int; let icon: String; let title: String; let body: String }
+    struct Item { let build: Int; var version = "1.0.0"; let icon: String; let title: String; let body: String }
     static let items: [Item] = [
+        Item(build: 1, version: "1.1.0", icon: "gamecontroller", title: "字庫戰爭",
+             body: "招募單字組隊闖關，回合制，免費版每天 1 場。"),
+        Item(build: 1, version: "1.1.0", icon: "list.number", title: "字庫戰爭排行",
+             body: "每四個月一季，可以看本季和上季排名。"),
+        Item(build: 1, version: "1.1.0", icon: "rectangle.stack", title: "單字遊戲",
+             body: "單字對戰和字庫戰爭放在首頁同一區。"),
         Item(build: 14, icon: "text.quote", title: "例句重新編寫",
              body: "依單字級別與大考程度調整難度。"),
         Item(build: 14, icon: "arrow.triangle.2.circlepath", title: "換一句改善",
@@ -24,7 +30,21 @@ enum WhatsNew {
              body: "修正課文頁側邊露出下一頁的問題。"),
     ]
     /// 上次看過的版本之後的所有項目
-    static func items(since seen: String) -> [Item] { items.filter { $0.build > (Int(seen) ?? 0) } }
+    static func items(since seen: String) -> [Item] {
+        // 1.0.0 的時候只記 build 號；之後記「版號 build」
+        let parts = seen.split(separator: " ").map(String.init)
+        let old = parts.count == 2 ? (parts[0], Int(parts[1]) ?? 0) : (seen.isEmpty ? "0" : "1.0.0", Int(seen) ?? 0)
+        return items.filter { isNewer($0.version, $0.build, than: old.0, old.1) }
+    }
+    /// 先比版號，同版號才比 build：build 每個新版都從 1 開始
+    static func isNewer(_ v: String, _ b: Int, than other: String, _ otherBuild: Int) -> Bool {
+        switch v.compare(other, options: .numeric) {
+        case .orderedDescending: true
+        case .orderedSame: b > otherBuild
+        case .orderedAscending: false
+        }
+    }
+    static var stamp: String { "\(version) \(build)" }
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 }
@@ -42,11 +62,13 @@ struct StoreRelease: Identifiable, Decodable {
     private static func rows(_ filter: String = "") async -> [Row] {
         guard let current = Int(WhatsNew.build) else { return [] }
         var c = URLComponents(url: CloudConfig.url.appendingPathComponent("rest/v1/juango_testflight"), resolvingAgainstBaseURL: false)!
-        c.query = "select=build,version,notes&build=gt.\(current)&order=build.desc&limit=20" + filter
+        c.query = "select=build,version,notes&order=created_at.desc&limit=30" + filter
         var req = URLRequest(url: c.url!, timeoutInterval: 10)
         req.setValue(CloudConfig.key, forHTTPHeaderField: "apikey")
         guard let (data, _) = try? await URLSession.shared.data(for: req) else { return [] }
-        return (try? JSONDecoder().decode([Row].self, from: data)) ?? []
+        return ((try? JSONDecoder().decode([Row].self, from: data)) ?? [])
+            .filter { WhatsNew.isNewer($0.version, $0.build, than: WhatsNew.version, current) }
+            .sorted { WhatsNew.isNewer($0.version, $0.build, than: $1.version, $1.build) }
     }
 
     private static func joined(_ rows: [Row]) -> String? {
@@ -96,7 +118,7 @@ struct UpdateNotices: ViewModifier {
         content
             .task {
                 // a fresh install has nothing "new": remember this build and stay quiet
-                guard settings.onboarded else { seenBuild = WhatsNew.build; return }
+                guard settings.onboarded else { seenBuild = WhatsNew.stamp; return }
                 var force = false
                 #if DEBUG
                 let env = ProcessInfo.processInfo.environment
@@ -107,16 +129,16 @@ struct UpdateNotices: ViewModifier {
                     return
                 }
                 #endif
-                if force || seenBuild != WhatsNew.build {
+                if force || seenBuild != WhatsNew.stamp {
                     items = force ? WhatsNew.items : WhatsNew.items(since: seenBuild)
                     if !items.isEmpty { tour = true; return }
-                    seenBuild = WhatsNew.build
+                    seenBuild = WhatsNew.stamp
                 }
                 await remind()
             }
             // 隔天從背景回來也要提醒
-            .onChange(of: phase) { if phase == .active, settings.onboarded, !tour, seenBuild == WhatsNew.build { Task { await remind() } } }
-            .sheet(isPresented: $tour, onDismiss: { seenBuild = WhatsNew.build }) { WhatsNewTour(items: items) }
+            .onChange(of: phase) { if phase == .active, settings.onboarded, !tour, seenBuild == WhatsNew.stamp { Task { await remind() } } }
+            .sheet(isPresented: $tour, onDismiss: { seenBuild = WhatsNew.stamp }) { WhatsNewTour(items: items) }
             .sheet(item: $release) { r in UpdateSheet(release: r) }
     }
 

@@ -558,13 +558,14 @@ struct ScoreRing: View {
 
 /// A button whose pop-up is a list of `AppMenuRow`s: the app's replacement for `Menu`.
 struct AppPopMenu<Items: View, Label: View>: View {
+    var width: CGFloat = 260
     @ViewBuilder let items: () -> Items
     @ViewBuilder let label: () -> Label
     @State private var open = false
 
     var body: some View {
         Button { open = true } label: { label() }
-            .modifier(AppMenu(open: $open, items: items))
+            .modifier(AppMenu(open: $open, width: width, items: items))
     }
 }
 
@@ -696,6 +697,7 @@ private struct AppMenu<Items: View>: ViewModifier {
     @Binding var open: Bool
     var anchor: AppMenuAnchor? = nil
     var atTouch = false
+    var width: CGFloat = 260
     var onOpen: () -> Void = {}
     let items: () -> Items
     @State private var own = AppMenuAnchor()
@@ -727,10 +729,10 @@ private struct AppMenu<Items: View>: ViewModifier {
             })
             .onChange(of: open) { _, now in now ? show() : hide() }
             .popover(isPresented: $system) {
-                let list = VStack(alignment: .leading, spacing: 0, content: items).padding(.vertical, 8).frame(width: 260)
+                let list = VStack(alignment: .leading, spacing: 0, content: items).padding(.vertical, 8).frame(width: width)
                 ViewThatFits(in: .vertical) {
                     list
-                    ScrollView { list }.frame(width: 260)
+                    ScrollView { list }.frame(width: width)
                 }
                 .font(.app(.body))
                 .foregroundStyle(.primary)
@@ -743,7 +745,7 @@ private struct AppMenu<Items: View>: ViewModifier {
             }
             .onChange(of: system) { _, now in if !now { open = false } }
             .fullScreenCover(isPresented: $cover, onDismiss: finish) {
-                LiquidMenuPanel(model: model, close: { open = false }) {
+                LiquidMenuPanel(model: model, close: { open = false }, maxWidth: width) {
                     VStack(alignment: .leading, spacing: 0, content: items)
                 }
                 .font(.app(.body))
@@ -852,23 +854,13 @@ private struct AppAlert<A: View, M: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: isPresented, initial: true) { _, now in show(now) }
-            .fullScreenCover(isPresented: $cover, onDismiss: finish) {
+            .onChange(of: isPresented, initial: true) { _, now in cover = now }
+            .appOverlay(cover, onDismiss: finish) {
                 AppAlertScreen(title: title, actions: actions, message: message) { then in
                     after.then = then
-                    show(false)
+                    cover = false
                 }
-                .presentationBackground(.clear)
             }
-            // from inside a List row the transaction below is lost and the cover slides up, shade and all
-            .transaction(value: cover) { $0.disablesAnimations = true }
-    }
-
-    /// The card animates itself; the full-screen cover it sits in must not slide.
-    private func show(_ value: Bool) {
-        var t = Transaction()
-        t.disablesAnimations = true
-        withTransaction(t) { cover = value }
     }
 
     /// The button's action runs once the card is gone, and before the caller hears that it closed, so the
@@ -887,8 +879,11 @@ private struct AppAlertScreen<A: View, M: View>: View {
     let close: (@escaping () -> Void) -> Void
     @State private var shown = false
     @State private var leaving = false
+    /// 按鈕的停用狀態看的是呼叫端的 @State，另一個視窗不會自己收到通知：打字時重畫一次
+    @State private var typed = 0
 
     var body: some View {
+        let _ = typed
         let card = VStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.app(.headline))
@@ -911,7 +906,7 @@ private struct AppAlertScreen<A: View, M: View>: View {
         // concentric corners: the card's radius is the buttons' radius plus the space around them
         let shape = RoundedRectangle(cornerRadius: AppAlertMetrics.button / 2 + AppAlertMetrics.padding, style: .continuous)
         ZStack {
-            Color.black.opacity(shown ? 0.3 : 0).ignoresSafeArea()
+            AppAlertShade(shown: shown)
             ViewThatFits(in: .vertical) {
                 card
                 ScrollView { card }
@@ -926,6 +921,9 @@ private struct AppAlertScreen<A: View, M: View>: View {
         }
         .accessibilityAddTraits(.isModal)
         .onAppear { withAnimation(.spring(duration: 0.36, bounce: 0.22)) { shown = true } }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)) { _ in
+            Task { typed += 1 }
+        }
     }
 
     /// The card fades and settles back before its cover is taken away.
@@ -933,6 +931,84 @@ private struct AppAlertScreen<A: View, M: View>: View {
         guard !leaving else { return }
         leaving = true
         withAnimation(.easeIn(duration: 0.18)) { shown = false } completion: { close(then) }
+    }
+}
+
+/// 視窗後面的黑色遮罩
+struct AppAlertShade: View {
+    let shown: Bool
+    var body: some View {
+        Color.black.opacity(shown ? 0.3 : 0).ignoresSafeArea()
+    }
+}
+
+extension View {
+    /// 蓋在獨立的最上層 UIWindow，不用 fullScreenCover：玻璃按下時變大小的手勢掛在整個視窗上，
+    /// 同一個視窗裡的話，後面的按鈕照樣收得到（會動但不執行）。進退場動畫由內容自己做
+    func appOverlay<V: View>(_ shown: Bool, onDismiss: @escaping () -> Void, @ViewBuilder content: @escaping () -> V) -> some View {
+        background(AppOverlay(shown: shown, onDismiss: onDismiss, content: content))
+    }
+}
+
+final class AppOverlayWindow: UIWindow {}
+
+private struct AppOverlay<V: View>: UIViewRepresentable {
+    let shown: Bool
+    let onDismiss: () -> Void
+    let content: () -> V
+
+    func makeUIView(context: Context) -> Probe { Probe() }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        view.onDismiss = onDismiss
+        // the other window starts with an empty environment: hand over the whole of this one
+        view.root = shown ? AnyView(content().environment(\.self, context.environment)) : nil
+        view.scheme = context.environment.colorScheme
+        view.sync()
+    }
+
+    static func dismantleUIView(_ view: Probe, coordinator: ()) { view.close() }
+
+    final class Probe: UIView {
+        var root: AnyView?
+        var onDismiss: () -> Void = {}
+        var scheme = ColorScheme.light
+        private var overlay: AppOverlayWindow?
+        private weak var before: UIWindow?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            sync()
+        }
+
+        func sync() {
+            guard let root else {
+                if overlay != nil { close(); Task { self.onDismiss() } }
+                return
+            }
+            if let host = overlay?.rootViewController as? UIHostingController<AnyView> {
+                host.rootView = root
+            } else if let scene = window?.windowScene {
+                let host = UIHostingController(rootView: root)
+                host.view.backgroundColor = .clear
+                let w = AppOverlayWindow(windowScene: scene)
+                w.windowLevel = .normal + 1
+                w.accessibilityViewIsModal = true
+                w.rootViewController = host
+                before = scene.keyWindow
+                w.makeKeyAndVisible()
+                overlay = w
+            }
+            overlay?.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
+        }
+
+        func close() {
+            guard let w = overlay else { return }
+            overlay = nil
+            w.isHidden = true
+            w.rootViewController = nil
+            before?.makeKey()
+        }
     }
 }
 
@@ -1015,6 +1091,8 @@ struct AppMenuRow: View {
     var destructive = false
     /// false for rows where more than one can be picked
     var closes = true
+    /// 不留圖示欄，文字貼齊左邊
+    var bare = false
     let action: () -> Void
     @Environment(\.appMenuClose) private var close
     @Environment(\.appMenuModel) private var menu
@@ -1034,7 +1112,9 @@ struct AppMenuRow: View {
     var body: some View {
         Button(action: perform) {
             HStack(spacing: 10) {
-                LIcon(icon ?? "checkmark").font(.app(.subheadline, .semibold)).opacity(icon != nil || on ? 1 : 0).frame(width: 20)
+                if !bare {
+                    LIcon(icon ?? "checkmark").font(.app(.subheadline, .semibold)).opacity(icon != nil || on ? 1 : 0).frame(width: 20)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.app(.body))
                     if let subtitle { Text(subtitle).font(.app(.caption)).foregroundStyle(.secondary) }

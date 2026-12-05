@@ -178,23 +178,36 @@ struct ContentPatchPrompt: ViewModifier {
     @State private var ok = false
     @State private var finished = false
 
+    private static var somethingPresented: Bool {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            .contains { ($0 is AppOverlayWindow && !$0.isHidden) || $0.isKeyWindow && $0.rootViewController?.presentedViewController != nil }
+    }
+
     func body(content: Content) -> some View {
         content
-            .task { offer = await ContentPatch.check() }
+            .task {
+                var offered = await ContentPatch.check()
+                #if DEBUG
+                // 測試用：不管雲端版本，一定跳詢問視窗
+                if ProcessInfo.processInfo.environment["JUANGO_PATCH"] != nil {
+                    offered = ContentPatch.Offer(size: 3_340_631, summary: "更新單字例句")
+                }
+                #endif
+                guard let found = offered else { return }
+                // 更新導覽、更新提醒還開著時跳視窗，系統會排隊到它關掉才用滑入的方式放上來
+                repeat { try? await Task.sleep(for: .milliseconds(600)) } while Self.somethingPresented && !Task.isCancelled
+                offer = found
+            }
             .appAlert("下載更新？", isPresented: Binding(get: { offer != nil }, set: { if !$0 { offer = nil } })) {
                 Button("下載") { size = offer?.size ?? 0; downloading = true }
                 Button("稍後", role: .cancel) {}
             } message: { Text(offer?.message ?? "") }
-            .fullScreenCover(isPresented: $downloading, onDismiss: { finished = true }) {
+            .appOverlay(downloading, onDismiss: { finished = true }) {
                 ContentPatchDownload(size: size) { done in
                     ok = done
-                    var t = Transaction()
-                    t.disablesAnimations = true
-                    withTransaction(t) { downloading = false }
+                    downloading = false
                 }
-                .presentationBackground(.clear)
             }
-            .transaction(value: downloading) { $0.disablesAnimations = true }
             // 完成／失敗用一般的自製 alert，進場和退出動畫跟其他視窗一樣
             .appAlert(ok ? "下載完成" : "下載失敗", isPresented: $finished) {
                 Button("好") {}
@@ -213,7 +226,7 @@ private struct ContentPatchDownload: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 38, style: .continuous)
         ZStack {
-            Color.black.opacity(shown ? 0.3 : 0).ignoresSafeArea()
+            AppAlertShade(shown: shown)
             VStack(alignment: .leading, spacing: 6) {
                 Text("下載中").font(.app(.headline))
                 ProgressView(value: progress).tint(Color.themeAccent).padding(.top, 6)

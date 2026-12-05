@@ -14,6 +14,7 @@ struct StudyTab: View {
     @State private var showHistory = false
     @State private var exam: Exam?
     @State private var showBattle = false
+    @State private var showWordWar = false
     /// Switches to the Explore tab when the daily goal needs more words than are saved.
     var onFindWords: () -> Void = {}
 
@@ -45,10 +46,16 @@ struct StudyTab: View {
                 } header: {
                     Text(Date.now.formatted(.dateTime.month().day().weekday(.wide).locale(.zh)))
                 }
-                // battles get a card of their own, so they don't read as one more row
-                Section { battleCard }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
+                Section {
+                    // 兩個放同一列，分隔線自己畫：單獨一列會被撐高，系統分隔線在色底上有多餘細線
+                    VStack(spacing: 8) {
+                        gameRow("單字對戰", "即時配對，比準也比快", ["10 回合", "每題 10 秒", "積分配對"], icon: "bolt.fill") { showBattle = true }
+                        Rectangle().fill(Color.onAccent.opacity(0.3)).frame(height: 1).accessibilityHidden(true)
+                        gameRow("字庫戰爭", "招募單字，組隊闖關", ["J1～J6", "70 層", "回合制"], icon: "gamecontroller.fill") { showWordWar = true }
+                    }
+                } header: { Text("單字遊戲") }
+                    .listRowBackground(Color.themeAccent)
+                    .listRowSeparator(.hidden)
                 Section {
                     actionRow("自由練習", "隨機測驗尚未掌握的單字", icon: { LIcon("infinity", size: 22).fontWeight(.semibold).foregroundStyle(Color.themeAccent) }) {
                         flow = StudyRequest(title: "自由練習", words: h.studyable.filter { !$0.isMastered }.shuffled())
@@ -98,6 +105,8 @@ struct StudyTab: View {
             .fullScreenCover(item: $flow) { StudyFlow(request: $0) }
             .fullScreenCover(item: $exam) { ExamView(exam: $0) }
             .fullScreenCover(isPresented: $showBattle) { BattleView() }
+            // 要掛在清單外面：掛在列上的話，裡面跳題目時整個會被收掉
+            .fullScreenCover(isPresented: $showWordWar) { NavigationStack { WordWarView() } }
             #if DEBUG
             .task {   // JUANGO_BATTLE=<step> opens the battle screen with sample data
                 if ProcessInfo.processInfo.environment["JUANGO_BATTLE"] != nil || BattleModel.autoDelay != nil { showBattle = true }
@@ -253,15 +262,16 @@ struct StudyTab: View {
 
     /// A tappable list row: icon, title over subtitle, chevron.
     /// The way into 單字對戰: a theme-coloured card with what a match is like at a glance.
-    private var battleCard: some View {
-        Button { showBattle = true } label: {
+    /// 單字遊戲的列：強調色當底，版面照原本的對戰卡
+    private func gameRow(_ title: String, _ sub: String, _ tags: [String], icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("單字對戰").font(.app(.title2, .bold))
-                    Text("即時配對，比準也比快").font(.app(.subheadline)).opacity(0.85)
+                    Text(title).font(.app(.title2, .bold))
+                    Text(sub).font(.app(.subheadline)).opacity(0.85).lineLimit(1).minimumScaleFactor(0.8)
                     HStack(spacing: 6) {
-                        ForEach(["10 回合", "每題 10 秒", "積分配對"], id: \.self) { t in
-                            Text(t).font(.app(.caption, .semibold))
+                        ForEach(tags, id: \.self) { t in
+                            Text(t).font(.app(.caption, .semibold)).lineLimit(1).fixedSize()
                                 .padding(.horizontal, 8).padding(.vertical, 4)
                                 .background(Capsule().fill(Color.onAccent.opacity(0.18)))
                         }
@@ -269,20 +279,16 @@ struct StudyTab: View {
                     .padding(.top, 2)
                 }
                 Spacer(minLength: 0)
-                LIcon("bolt.fill").font(.app(size: 30, .bold))
-                    .frame(width: 64, height: 64)
+                LIcon(icon).font(.app(size: 26, .bold))
+                    .frame(width: 52, height: 52)
                     .background(Circle().fill(Color.onAccent.opacity(0.18)))
             }
             .foregroundStyle(Color.onAccent)
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                LinearGradient(colors: [Color.themeAccent, Color.themeAccent.opacity(0.82)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("單字對戰，十回合即時對戰，比準也比快")
+        .buttonStyle(.borderless)   // 同一列有兩個按鈕，plain 會一起觸發
+        .accessibilityLabel("\(title)，\(sub)")
     }
 
     private func actionRow<I: View>(_ title: String, _ sub: String, @ViewBuilder icon: () -> I, action: @escaping () -> Void) -> some View {
