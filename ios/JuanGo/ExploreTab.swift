@@ -295,7 +295,8 @@ struct ExploreTab: View {
             pool = pool.filter { !mine.contains($0.w) }.shuffled() + pool.filter { mine.contains($0.w) }.shuffled()
         }
         #if DEBUG   // simulator testing: SIMCTL_CHILD_JUANGO_EXPLORE_FIRST=a,b,c puts those cards first, in that order; the demo account always starts with vehicle
-        let first = ProcessInfo.processInfo.environment["JUANGO_EXPLORE_FIRST"] ?? (Cloud.demoAccount ? "vehicle,journey,harvest,fluent" : "")
+        let first = ProcessInfo.processInfo.environment["JUANGO_EXPLORE_FIRST"] ?? UserDefaults.standard.string(forKey: "exploreFirst")
+            ?? (Cloud.demoAccount ? "vehicle,journey,harvest,fluent" : "")
         for w in first.split(separator: ",").reversed() {
             if let i = pool.firstIndex(where: { $0.w == String(w) }) { pool.insert(pool.remove(at: i), at: 0) }
         }
