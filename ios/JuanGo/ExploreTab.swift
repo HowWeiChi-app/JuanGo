@@ -263,7 +263,7 @@ struct ExploreTab: View {
         .foregroundStyle(Color.onAccent)
         .tint(Color.onAccent.opacity(0.25))
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: Radius.lg).fill(Color.themeAccent))
+        .background(RoundedRectangle(cornerRadius: Radius.section).fill(Color.themeAccent))
         .padding(.top, 6)
         .transition(.move(edge: .top).combined(with: .opacity))
     }

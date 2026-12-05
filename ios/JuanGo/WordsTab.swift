@@ -24,6 +24,8 @@ struct WordsTab: View {
     @State private var newList = false
     @State private var newListName = ""
     @State private var moveSheet = false
+    @State private var newFolder = false
+    @State private var editingList = ListEditing()
     @State private var debugWord: Word?
     @State private var confirmMerge = false
     /// junk terms whose merge notice was turned down with 不用 (newline-separated)
@@ -96,7 +98,7 @@ struct WordsTab: View {
             .safeAreaInset(edge: .bottom) {
                 if selecting && !selection.isEmpty {
                     HStack {
-                        Button("加入清單", pulso: "folder.badge.plus") { moveSheet = true }
+                        Button("加入清單", pulso: "text.badge.plus") { moveSheet = true }
                             .buttonStyle(.glass)
                         Spacer()
                         Button("刪除 \(selection.count) 個", pulso: "trash", role: .destructive) { confirmBulkDelete = true }
@@ -124,6 +126,9 @@ struct WordsTab: View {
                 if let v = ProcessInfo.processInfo.environment["JUANGO_SORT"].flatMap(WordSort.init(rawValue:)) { sort = v }   // JUANGO_SORT=下次複習
             }
             .navigationDestination(for: ListRoute.self) { ListWordsView(route: $0) }
+            .navigationDestination(for: FolderRoute.self) { FolderView(name: $0.name) }
+            .sheet(isPresented: $newFolder) { FolderEditor(folder: nil) }
+            .listEditing($editingList)
             .appAlert("建立新清單", isPresented: $newList) {
                 TextField("清單名稱", text: $newListName)
                 Button("建立") {
@@ -340,15 +345,26 @@ struct WordsTab: View {
         if search.isEmpty {
             Section {
                 Button { newList = true } label: { Label("建立新清單", pulso: "plus.circle.fill").font(.app(.headline)) }
+                if !lists.isEmpty {
+                    Button { newFolder = true } label: { Label("建立新資料夾", pulso: "folder.badge.plus").font(.app(.headline)) }
+                }
+            }
+            let folders = lists.folderNames
+            if !folders.isEmpty {
+                Section("資料夾") {
+                    ForEach(folders, id: \.self) { f in
+                        FolderRow(name: f, count: lists.count { $0.folder == f })
+                    }
+                }
             }
         }
-        Section {
-            if matches("我的單字") { NavigationLink(value: ListRoute.myWords) { listLabel("我的單字", "folder.fill", words.filter(\.inMyWords).count) } }
+        Section("清單") {
+            if matches("我的單字") { NavigationLink(value: ListRoute.myWords) { listLabel("我的單字", "tray.full.fill", words.filter(\.inMyWords).count) } }
             if matches("喜歡") { NavigationLink(value: ListRoute.favorites) { listLabel("喜歡", "heart.fill", words.filter(\.favorite).count) } }
-            ForEach(lists.filter { matches($0.name) }) { l in
-                NavigationLink(value: ListRoute.custom(l.persistentModelID)) { listLabel(l.name, "folder", l.words.count) }
+            // searching looks inside the folders too
+            ForEach(lists.filter { search.isEmpty ? $0.folder.isEmpty : matches($0.name) }) { l in
+                ListRow(list: l, editing: $editingList)
             }
-            .onDelete { idx in let shown = lists.filter { matches($0.name) }; Library.remove(idx.map { shown[$0] }, in: ctx) }
         }
     }
 
@@ -417,6 +433,8 @@ struct ListWordsView: View {
     @State private var shareCodeValue: String?
     @State private var practice: StudyRequest?
     @State private var query = ""
+    @State private var editingList = ListEditing()
+    private var customList: WordList? { if case .custom(let id) = route { ctx.model(for: id) as? WordList } else { nil } }
     // a deck's words not added yet, for picking the rest of a deck
     #if DEBUG
     @State private var onlyNew = ProcessInfo.processInfo.environment["JUANGO_ONLYNEW"] != nil
@@ -473,7 +491,7 @@ struct ListWordsView: View {
         .navigationTitle(title)
         .themedBackground(title: title)
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) }
-        .overlay { if sharing { ProgressView("上傳中…").padding(24).background(.regularMaterial, in: .rect(cornerRadius: Radius.lg)) } }
+        .overlay { if sharing { ProgressView("上傳中…").padding(24).background(.regularMaterial, in: .rect(cornerRadius: Radius.section)) } }
         .appAlert(shareCodeValue == nil ? "分享清單" : "已建立分享代碼",
                isPresented: Binding(get: { shareResult != nil }, set: { if !$0 { shareResult = nil; shareCodeValue = nil } })) {
             if let c = shareCodeValue {
@@ -486,7 +504,9 @@ struct ListWordsView: View {
         .scrollDismissesKeyboard(.immediately)
         .ownBarItems((isDeck ? [OwnBarButton(title: onlyNew ? "顯示全部" : "只看未加入", icon: onlyNew ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") { withAnimation { onlyNew.toggle() } }] : [])
                      + (routeWords.isEmpty ? [] : [OwnBarButton(title: "練習", icon: "play.fill") { practice = StudyRequest(title: title, words: routeWords.shuffled()) }]),
-                     menu: routeWords.isEmpty ? nil : ("分享清單", "square.and.arrow.up")) { shareItems }
+                     menu: customList != nil ? ("清單選項", "ellipsis.circle")
+                         : routeWords.isEmpty ? nil : ("分享清單", "square.and.arrow.up")) { menuItems }
+        .listEditing($editingList)
         .toolbar {
             if !ownBar {
             if isDeck {
@@ -501,12 +521,24 @@ struct ListWordsView: View {
                 ToolbarItem {
                     Button("練習", pulso: "play.fill") { practice = StudyRequest(title: title, words: routeWords.shuffled()) }
                 }
+            }
+            if customList != nil || !routeWords.isEmpty {
                 ToolbarItem {
-                    AppPopMenu { shareItems } label: { Label("分享清單", pulso: "square.and.arrow.up") }
+                    AppPopMenu { menuItems } label: {
+                        Label(customList != nil ? "清單選項" : "分享清單", pulso: customList != nil ? "ellipsis.circle" : "square.and.arrow.up")
+                    }
                 }
             }
             }
         }
+    }
+
+    @ViewBuilder private var menuItems: some View {
+        if let l = customList {
+            AppMenuRow(title: "重新命名", icon: "pencil") { editingList.rename(l) }
+            AppMenuRow(title: "移到資料夾", icon: "folder") { editingList.moving = l }
+        }
+        if !routeWords.isEmpty { shareItems }
     }
 
     @ViewBuilder private var shareItems: some View {
@@ -563,6 +595,255 @@ struct ListWordsView: View {
         default: break
         }
         try? ctx.save()
+    }
+}
+
+// MARK: - 清單改名與資料夾
+
+struct FolderRoute: Hashable { let name: String }
+
+extension [WordList] {
+    var folderNames: [String] { Set(map(\.folder)).filter { !$0.isEmpty }.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+}
+
+/// The list being renamed or moved on one screen.
+struct ListEditing {
+    var renaming: WordList?
+    var moving: WordList?
+    var name = ""
+    mutating func rename(_ l: WordList) { name = l.name; renaming = l }
+}
+
+private struct ListEditingModifier: ViewModifier {
+    @Binding var editing: ListEditing
+    @Environment(\.modelContext) private var ctx
+
+    func body(content: Content) -> some View {
+        content
+            .appAlert("重新命名清單", isPresented: Binding(get: { editing.renaming != nil }, set: { if !$0 { editing.renaming = nil } })) {
+                TextField("清單名稱", text: $editing.name)
+                Button("儲存") { editing.renaming?.rename(to: editing.name, in: ctx) }
+                    .disabled(!WordList.isNewName(editing.name, in: ctx))
+                Button("取消", role: .cancel) {}
+            }
+            .sheet(item: $editing.moving) { MoveToFolderSheet(list: $0) }
+    }
+}
+
+extension View {
+    func listEditing(_ editing: Binding<ListEditing>) -> some View { modifier(ListEditingModifier(editing: editing)) }
+}
+
+/// A saved list's row: swipe or hold it to rename, move or delete.
+private struct ListRow: View {
+    let list: WordList
+    @Binding var editing: ListEditing
+    @Environment(\.modelContext) private var ctx
+
+    var body: some View {
+        NavigationLink(value: ListRoute.custom(list.persistentModelID)) {
+            LabeledContent { Text("\(list.words.count)") } label: { Label(list.name, pulso: "list.bullet.rectangle") }
+        }
+        .swipeActions {
+            Button("刪除", pulso: "trash", role: .destructive) { Library.remove([list], in: ctx) }
+            Button("資料夾", pulso: "folder") { editing.moving = list }.tint(.themeAccent)
+            Button("改名", pulso: "pencil") { editing.rename(list) }.tint(.gray)
+        }
+        .appContextMenu {
+            AppMenuRow(title: "重新命名", icon: "pencil") { editing.rename(list) }
+            AppMenuRow(title: "移到資料夾", icon: "folder") { editing.moving = list }
+            AppMenuRow(title: "刪除清單", icon: "trash", destructive: true) { Library.remove([list], in: ctx) }
+        }
+    }
+}
+
+/// A folder's row: hold it to edit or dissolve it.
+private struct FolderRow: View {
+    let name: String
+    let count: Int
+    @Environment(\.modelContext) private var ctx
+    @Query private var lists: [WordList]
+    @State private var editing = false
+    @State private var confirmDissolve = false
+
+    var body: some View {
+        NavigationLink(value: FolderRoute(name: name)) {
+            LabeledContent { Text("\(count)") } label: { Label(name, pulso: "folder.fill") }
+        }
+        .appContextMenu {
+            AppMenuRow(title: "編輯資料夾", icon: "pencil") { editing = true }
+            AppMenuRow(title: "解散資料夾", icon: "folder.badge.minus") { confirmDissolve = true }
+        }
+        .sheet(isPresented: $editing) { FolderEditor(folder: name) }
+        .appAlert("解散資料夾「\(name)」？", isPresented: $confirmDissolve) {
+            Button("解散", role: .destructive) {
+                for l in lists where l.folder == name { l.file(inFolder: "") }
+                try? ctx.save()
+            }
+            Button("取消", role: .cancel) {}
+        } message: { Text("裡面的清單和單字都會保留。") }
+    }
+}
+
+private struct MoveToFolderSheet: View {
+    let list: WordList
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \WordList.createdAt) private var lists: [WordList]
+    @State private var creating = false
+    @State private var newName = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Group {
+                    Section {
+                        Button { creating = true } label: { Label("建立新資料夾", pulso: "plus.circle.fill").font(.app(.headline)) }
+                    }
+                    Section {
+                        row("不放資料夾", "")
+                        ForEach(lists.folderNames, id: \.self) { row($0, $0) }
+                    }
+                }.listRowBackground(Color.cardFill)
+            }
+            .themedBackground()
+            .foregroundStyle(.primary)
+            .navigationTitle("移到資料夾")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } } }
+            .appAlert("建立新資料夾", isPresented: $creating) {
+                TextField("資料夾名稱", text: $newName)
+                Button("建立") {
+                    let n = newName.trimmingCharacters(in: .whitespaces)
+                    if !n.isEmpty { move(to: n) }
+                }
+                .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("取消", role: .cancel) { newName = "" }
+            }
+        }
+    }
+
+    private func row(_ title: String, _ folder: String) -> some View {
+        Button { move(to: folder) } label: {
+            HStack {
+                Label(title, pulso: folder.isEmpty ? "tray" : "folder.fill")
+                Spacer()
+                if list.folder == folder { LIcon("checkmark").foregroundStyle(Color.themeAccent) }
+            }
+        }
+    }
+
+    private func move(to folder: String) {
+        list.file(inFolder: folder)
+        try? ctx.save()
+        dismiss()
+    }
+}
+
+/// A new folder, or an existing one's name and which lists are in it.
+struct FolderEditor: View {
+    let folder: String?
+    var onSave: (String) -> Void = { _ in }
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \WordList.createdAt) private var lists: [WordList]
+    @State private var name = ""
+    @State private var picked = Set<PersistentIdentifier>()
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
+    private var taken: Bool { trimmed != folder && lists.folderNames.contains(trimmed) }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Group {
+                    Section {
+                        TextField("資料夾名稱", text: $name)
+                    } footer: {
+                        if taken { Text("已經有同名的資料夾。") }
+                    }
+                    Section("放入的清單") {
+                        ForEach(lists) { l in
+                            let on = picked.contains(l.persistentModelID)
+                            Button { if on { picked.remove(l.persistentModelID) } else { picked.insert(l.persistentModelID) } } label: {
+                                HStack {
+                                    LIcon(on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Color.themeAccent : .secondary)
+                                    VStack(alignment: .leading) {
+                                        Text(l.name)
+                                        if !l.folder.isEmpty, l.folder != folder { Text("目前在「\(l.folder)」").font(.app(.caption)).foregroundStyle(.secondary) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }.listRowBackground(Color.cardFill)
+            }
+            .themedBackground()
+            .foregroundStyle(.primary)
+            .navigationTitle(folder == nil ? "新資料夾" : "編輯資料夾")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("儲存") { save() }.disabled(trimmed.isEmpty || picked.isEmpty || taken)
+                }
+            }
+            .onAppear {
+                guard let folder, name.isEmpty else { return }
+                name = folder
+                picked = Set(lists.filter { $0.folder == folder }.map(\.persistentModelID))
+            }
+        }
+    }
+
+    private func save() {
+        for l in lists {
+            if picked.contains(l.persistentModelID) { l.file(inFolder: trimmed) }
+            else if let folder, l.folder == folder { l.file(inFolder: "") }
+        }
+        try? ctx.save()
+        onSave(trimmed)
+        dismiss()
+    }
+}
+
+struct FolderView: View {
+    @State var name: String
+    @Environment(\.modelContext) private var ctx
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \WordList.createdAt) private var lists: [WordList]
+    @State private var editingList = ListEditing()
+    @State private var editingFolder = false
+    @State private var confirmDissolve = false
+    @AppStorage("ownBar") private var ownBar = true
+
+    private var inside: [WordList] { lists.filter { $0.folder == name } }
+
+    var body: some View {
+        List {
+            if inside.isEmpty { EmptyState("資料夾是空的", icon: "tray") }
+            ForEach(inside) { ListRow(list: $0, editing: $editingList) }
+                .listRowBackground(Color.cardFill)
+        }
+        .navigationTitle(name)
+        .themedBackground(title: name)
+        .listEditing($editingList)
+        .sheet(isPresented: $editingFolder) { FolderEditor(folder: name) { name = $0 } }
+        .appAlert("解散資料夾「\(name)」？", isPresented: $confirmDissolve) {
+            Button("解散", role: .destructive) {
+                for l in inside { l.file(inFolder: "") }
+                try? ctx.save()
+                dismiss()
+            }
+            Button("取消", role: .cancel) {}
+        } message: { Text("裡面的清單和單字都會保留。") }
+        .ownBarItems([], menu: ("資料夾選項", "ellipsis.circle")) { menuItems }
+        .toolbar {
+            if !ownBar { ToolbarItem { AppPopMenu { menuItems } label: { Label("資料夾選項", pulso: "ellipsis.circle") } } }
+        }
+    }
+
+    @ViewBuilder private var menuItems: some View {
+        AppMenuRow(title: "編輯資料夾", icon: "pencil") { editingFolder = true }
+        AppMenuRow(title: "解散資料夾", icon: "folder.badge.minus") { confirmDissolve = true }
     }
 }
 
@@ -805,10 +1086,15 @@ private struct ShelfCovers: View {
 
     var body: some View {
         Section {
-            // plain buttons, not links: a List row with several links opens them all at once
+            // taps, not links (a List row with several links opens them all at once) nor buttons (a button still
+            // fired after being held for its menu)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14, alignment: .top)], spacing: 18) {
                 ForEach(shelf.liveBooks) { b in
-                    Button { open = b.id } label: { BookCover(book: b) }.buttonStyle(.plain)
+                    BookCover(book: b)
+                        .contentShape(Rectangle())
+                        .onTapGesture { open = b.id }
+                        .accessibilityAddTraits(.isButton)
+                        .bookMenu(b)
                 }
             }
             // clear of the section's rounded bottom corners, which cut the last book's text

@@ -174,20 +174,27 @@ struct RulesSheet: View {
 /// 不會 / 不確定 / 會 as three square tiles with an icon over the label.
 struct GradeButtons: View {
     var onGrade: (Grade) -> Void
+    /// One bar in the theme's colour, not three traffic lights: only 會 is filled.
     var body: some View {
-        HStack(spacing: 10) {
-            tile("不會", "xmark", .againPink, .againInk, .again)
-            tile("不確定", "questionmark", .unsureYellow, .unsureInk, .unsure)
-            tile("會", "checkmark", .knowGreen, .knowInk, .good)
+        HStack(spacing: 4) {
+            segment("不會", "xmark", .again)
+            segment("不確定", "questionmark", .unsure)
+            segment("會", "checkmark", .good, filled: true)
         }
+        .padding(4)
+        .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
     }
-    private func tile(_ t: String, _ icon: String, _ fill: Color, _ ink: Color, _ g: Grade) -> some View {
+    private func segment(_ t: String, _ icon: String, _ g: Grade, filled: Bool = false) -> some View {
         Button { onGrade(g) } label: {
-            VStack(spacing: 4) {
-                LIcon(icon).font(.app(.title3, .bold))
-                Text(t).font(.app(.subheadline, .bold))
+            HStack(spacing: 6) {
+                LIcon(icon).font(.app(.subheadline, .bold))
+                Text(t).font(.app(.headline)).lineLimit(1).minimumScaleFactor(0.7)
             }
+            .foregroundStyle(filled ? Color.onAccent : Color.themeAccent)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(filled ? Color.themeAccent : .clear, in: .rect(cornerRadius: Radius.section - 4))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(PillButtonStyle(fill: fill, foreground: ink, height: 66))
+        .buttonStyle(.plain)
     }
 }

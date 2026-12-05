@@ -123,8 +123,9 @@ struct SessionSetupView: View {
         VStack(alignment: .leading, spacing: 16) {
             Picker("", selection: $smart) { Text("自動安排").tag(true); Text("手動挑選").tag(false) }.pickerStyle(.segmented)
             ScrollView {
-                if smart { smartPanel } else { customPanel }
+                if smart { smartPanel } else { typeSection }
             }
+            .scrollIndicators(.hidden)
             VStack(spacing: 10) {
                 AppPopMenu {
                     AppChoices(selection: Binding(get: { limit }, set: { limit = $0; savedLimit = $0 }),
@@ -226,25 +227,78 @@ struct SessionSetupView: View {
         }
     }
 
-    private var customPanel: some View {
+    private func heading(_ title: String, _ subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.app(.title3, .bold))
+            Text(subtitle).font(.app(.footnote)).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The question types, gathered into four kinds; any number of them can be on.
+    private static let kinds: [(name: String, icon: String, types: [QType])] = [
+        ("翻卡片", "rectangle.on.rectangle.angled", [.flashcard]),
+        ("基礎", "eye", [.enToZh, .zhToEn]),
+        ("精實", "pencil.line", [.cloze, .spelling]),
+        ("聽力", "headphones", [.listenZh, .listenEn, .listenSpell]),
+    ]
+
+    private var typeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             if endless { endlessCard }
-            ForEach(QType.groups, id: \.self) { g in
-                Text(g).font(.app(.caption, .bold)).foregroundStyle(.secondary)
-                StackGrid(items: QType.allCases.filter { $0.group == g }, columns: 2, spacing: 10) { t in
-                        let on = types.contains(t)
-                        Button { if on { types.remove(t) } else { types.insert(t) } } label: {
-                            HStack {
-                                Text(t.rawValue).font(.app(.headline))
-                                Spacer(minLength: 0)
-                                if on { LIcon("checkmark.circle.fill") }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 44)
+            heading("題目類型", "選擇要練習的題型（可複選）")
+            HStack(spacing: 8) {
+                ForEach(Self.kinds, id: \.name) { kind in
+                    let on = !types.isDisjoint(with: kind.types)
+                    let all = types.isSuperset(of: kind.types)
+                    Button {
+                        if on { types.subtract(kind.types) } else { types.formUnion(kind.types) }
+                    } label: {
+                        VStack(spacing: 10) {
+                            LIcon(kind.icon, size: 30).foregroundStyle(Color.themeAccent)
+                            Text(kind.name).font(.app(.subheadline, .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                            LIcon(all ? "checkmark.circle.fill" : on ? "minus.circle.fill" : "circle", size: 24)
+                                .foregroundStyle(on ? Color.themeAccent : Color.secondary.opacity(0.5))
                         }
-                        .buttonStyle(ChoiceTileStyle(selected: on))
-                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14).padding(.horizontal, 4)
+                        .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
+                        .overlay { RoundedRectangle(cornerRadius: Radius.section).strokeBorder(Color.themeAccent, lineWidth: on ? 2.5 : 0) }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityValue(on && !all ? "部分選取" : "")
                 }
             }
+            // a kind that is on lists its modes: all ticked to begin with, any of them can be left out
+            ForEach(Self.kinds.filter { $0.types.count > 1 && !types.isDisjoint(with: $0.types) }, id: \.name) { kind in
+                detail(kind.name, kind.types)
+            }
         }
+    }
+
+    private func detail(_ name: String, _ modes: [QType]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(name).font(.app(.footnote, .bold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            ForEach(modes) { t in
+                let on = types.contains(t)
+                if t != modes.first { Divider() }
+                Button { if on { types.remove(t) } else { types.insert(t) } } label: {
+                    HStack {
+                        Text(t.rawValue).font(.app(.headline))
+                        Spacer()
+                        LIcon(on ? "checkmark.circle.fill" : "circle", size: 22)
+                            .foregroundStyle(on ? Color.themeAccent : Color.secondary.opacity(0.5))
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .card(padding: 14)
     }
 }

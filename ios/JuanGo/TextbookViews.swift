@@ -47,6 +47,7 @@ struct BookshelfView: View {
                                 }
                                 .padding(.vertical, 4)
                             }
+                            .bookMenu(b)
                         }
                     } footer: { footer }
                 }
@@ -143,6 +144,30 @@ struct BookCover: View {
 }
 
 /// New book, or the title and subject of one.
+/// Hold a book on a shelf to rename or delete it without opening it.
+private struct BookMenu: ViewModifier {
+    let book: TBBook
+    @State private var editing = false
+    @State private var confirmDelete = false
+
+    func body(content: Content) -> some View {
+        content
+            .appContextMenu {
+                AppMenuRow(title: "編輯書名", icon: "pencil") { editing = true }
+                AppMenuRow(title: "刪除這本書", icon: "trash", destructive: true) { confirmDelete = true }
+            }
+            .sheet(isPresented: $editing) { BookEditor(bookID: book.id) }
+            .appAlert("刪除「\(book.title)」？", isPresented: $confirmDelete) {
+                Button("刪除這本書和所有課", role: .destructive) { Shelf.shared.deleteBook(book.id) }
+                Button("取消", role: .cancel) {}
+            } message: { Text("所有裝置上的這本書都會刪掉，無法復原。") }
+    }
+}
+
+extension View {
+    func bookMenu(_ book: TBBook) -> some View { modifier(BookMenu(book: book)) }
+}
+
 struct BookEditor: View {
     let bookID: UUID?
     @Environment(\.dismiss) private var dismiss

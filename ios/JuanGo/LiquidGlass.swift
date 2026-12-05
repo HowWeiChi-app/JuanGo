@@ -548,7 +548,7 @@ struct LiquidGlassDemo: View {
                         Text(["resilience 韌性", "perspective 觀點", "pivotal 關鍵的", "abandon 放棄"][i % 4])
                             .font(.app(.title3, .semibold)).foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 64)
-                            .background([Color.themeAccent, .orange, .teal, .indigo][i % 4], in: .rect(cornerRadius: Radius.lg))
+                            .background([Color.themeAccent, .orange, .teal, .indigo][i % 4], in: .rect(cornerRadius: Radius.section))
                     }
                 }
                 .padding(.horizontal, 20)

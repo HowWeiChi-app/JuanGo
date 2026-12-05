@@ -87,9 +87,11 @@ struct FlashcardQuestion: View {
                         .background(RoundedRectangle(cornerRadius: Radius.sm).fill(Color.themeAccent.opacity(0.12)))
                 }
                 Spacer()
-                Text(back ? "解釋" : "點按翻面").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                // says "this turns over" without a line of instructions
+                LIcon("arrow.triangle.2.circlepath").font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
-            Spacer(minLength: 0)
+            if !back { Spacer(minLength: 0) }
             Text(word.term).font(.app(size: back ? 36 : 46, .bold)).minimumScaleFactor(0.5).lineLimit(1)
             Button { Speech.say(word.term) } label: {
                 HStack(spacing: 6) {
@@ -115,9 +117,13 @@ struct FlashcardQuestion: View {
                 Button { onDetail() } label: { Label("完整單字頁", pulso: "arrow.up.right") }.font(.app(.subheadline, .bold))
             }
         }
-        .padding(22)
+        .padding(22).padding(.leading, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.cardFill))
+        // a book's spine down the left edge: the card is a page of the 捲字 shelf
+        .background(alignment: .leading) { Color.themeAccent.frame(width: 8) }
+        .background(Color.cardFill)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
+        .shadow(color: .black.opacity(0.07), radius: 6, y: 2)
     }
 
     @ViewBuilder private func exampleBlock(back: Bool) -> some View {
@@ -214,7 +220,7 @@ struct ChoiceQuestion: View {
                     }
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, minHeight: 58)
-                    .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(fill(for: o)))
+                    .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(fill(for: o)))
                 }
                 .buttonStyle(.plain)
                 // not .disabled: that dimmed every row, the right answer included, just when it should stand out
@@ -273,7 +279,7 @@ struct ChoiceQuestion: View {
         default:
             Button { Speech.say(word.term) } label: {
                 LIcon("speaker.wave.3.fill").font(.app(size: 44)).frame(width: 110, height: 110)
-                    .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.themeAccent.opacity(0.12)))
+                    .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.themeAccent.opacity(0.12)))
             }.buttonStyle(.plain).foregroundStyle(.tint)
             .accessibilityLabel("再聽一次")
             SlowReplay(term: word.term)
@@ -410,7 +416,7 @@ struct SpellingQuestion: View {
                 if listen {
                     Button { Speech.say(word.term) } label: {
                         LIcon("speaker.wave.3.fill").font(.app(size: 40)).frame(width: 100, height: 100)
-                            .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.themeAccent.opacity(0.12)))
+                            .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.themeAccent.opacity(0.12)))
                     }.buttonStyle(.plain).foregroundStyle(.tint)
                     .accessibilityLabel("再聽一次")
                     SlowReplay(term: word.term)

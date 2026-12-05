@@ -55,6 +55,10 @@ import UserNotifications
     var name: String
     var createdAt: Date
     @Relationship(deleteRule: .nullify, inverse: \Word.lists) var words: [Word] = []
+    /// the 資料夾 it is filed in; "" for none. A folder exists as long as a list is in it.
+    var folder: String = ""
+    /// when `folder` was last changed, so a sync keeps the newer choice
+    var folderAt: Date?
     init(name: String) { self.name = name; createdAt = .now }
 }
 
@@ -631,14 +635,13 @@ extension Color {
 enum Radius {
     static let sm: CGFloat = 8
     static let md: CGFloat = 11
-    static let lg: CGFloat = 18
-    /// the corners of iOS 26's list sections, for a card as big as one
+    /// every card-sized surface: the corners of iOS 26's list sections
     static let section: CGFloat = 26
 }
 
 struct CardBackground: ViewModifier {
     var padding: CGFloat = 18
-    var radius: CGFloat = Radius.lg
+    var radius: CGFloat = Radius.section
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content.padding(padding)
@@ -649,13 +652,13 @@ struct CardBackground: ViewModifier {
 }
 
 extension View {
-    func card(padding: CGFloat = 18, radius: CGFloat = Radius.lg) -> some View { modifier(CardBackground(padding: padding, radius: radius)) }
+    func card(padding: CGFloat = 18, radius: CGFloat = Radius.section) -> some View { modifier(CardBackground(padding: padding, radius: radius)) }
 }
 
 /// JuanGo's buttons are native iOS 26 buttons, not hand-drawn shapes (DESIGN.md: the pill is the action signal).
 /// - `glass: true` or a `fill`: Liquid Glass prominent button tinted with that colour (the main action, the answer buttons).
 /// - otherwise: a plain Liquid Glass button for secondary actions.
-/// Buttons up to 56 pt tall are pills; taller ones are 18 pt tiles (`Radius.lg`).
+/// Buttons up to 56 pt tall are pills; taller ones are 26 pt tiles (`Radius.section`).
 struct PillButtonStyle: PrimitiveButtonStyle {
     var fill: Color? = nil
     var foreground: Color? = nil
@@ -678,24 +681,9 @@ struct PillButtonStyle: PrimitiveButtonStyle {
                 button.buttonStyle(.glass)
             }
         }
-        .buttonBorderShape(height > 56 ? .roundedRectangle(radius: Radius.lg) : .capsule)
+        .buttonBorderShape(height > 56 ? .roundedRectangle(radius: Radius.section) : .capsule)
         .buttonSizing(.flexible)
         .controlSize(.large)
-    }
-}
-
-/// A selectable tile (goal, font, question type): native glass, prominent and tinted when selected.
-struct ChoiceTileStyle: PrimitiveButtonStyle {
-    var selected: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        let button = Button(role: configuration.role, action: configuration.trigger) {
-            configuration.label.foregroundStyle(selected ? Color.onAccent : Color.primary)
-        }
-        Group {
-            if selected { button.buttonStyle(.glassProminent).tint(.themeAccent) } else { button.buttonStyle(.glass) }
-        }
-        .buttonBorderShape(.roundedRectangle(radius: Radius.lg))
-        .buttonSizing(.flexible)
     }
 }
 
@@ -981,5 +969,21 @@ extension WordList {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty, !builtInNames.contains(n) else { return false }
         return ((try? ctx.fetch(FetchDescriptor<WordList>())) ?? []).allSatisfy { $0.name != n }
+    }
+
+    /// A sync matches lists by name, so a rename is noted as the old list gone and the new one there.
+    @MainActor func rename(to new: String, in ctx: ModelContext) {
+        let n = new.trimmingCharacters(in: .whitespaces)
+        guard Self.isNewName(n, in: ctx) else { return }
+        SyncRecords.mark("list", on: false, list: name, after: createdAt)
+        SyncRecords.mark("list", on: true, list: n, after: createdAt)
+        name = n
+        try? ctx.save()
+        SyncRecords.reconcile(ctx)
+    }
+
+    func file(inFolder f: String) {
+        guard f != folder else { return }
+        folder = f; folderAt = .now
     }
 }

@@ -178,7 +178,7 @@ struct OnboardingView: View {
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 56)
-            .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous)
                 .fill(right ? Color.hsnuSkyFill : wrong ? Color.hsnuMagentaFill : Color.cardFill))
             .contentShape(Rectangle())
         }
@@ -411,7 +411,7 @@ struct ThemePreview: View {
                 Color.themeAccent.frame(width: 5)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("預覽")
     }

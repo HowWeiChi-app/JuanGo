@@ -173,7 +173,7 @@ struct WordConfirmSheet: View {
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
                     .disabled(entry == nil || translating || noMeaning)
             }
-            Button { showLists = true } label: { Label("加入其他清單", pulso: "folder.badge.plus") }
+            Button { showLists = true } label: { Label("加入其他清單", pulso: "text.badge.plus") }
                 .buttonStyle(PillButtonStyle())
                 .disabled(entry == nil || noMeaning)
             Button { showEdit = true } label: { Label("編輯詳細資料", pulso: "square.and.pencil") }
@@ -285,10 +285,10 @@ struct AddToListSheet: View {
                     Button { creating = true } label: { Label("建立新清單", pulso: "plus.circle.fill").font(.app(.headline)) }
                 }
                 Section {
-                    Button { onPick(nil); dismiss() } label: { Label("我的單字", pulso: "folder.fill") }
+                    Button { onPick(nil); dismiss() } label: { Label("我的單字", pulso: "tray.full.fill") }
                     ForEach(shown) { l in
                         Button { onPick(l); dismiss() } label: {
-                            LabeledContent { Text("\(l.words.count)") } label: { Label(l.name, pulso: "folder") }
+                            LabeledContent { Text("\(l.words.count)") } label: { Label(l.name, pulso: "list.bullet.rectangle") }
                         }
                     }
                     .onDelete { idx in let rows = shown; Library.remove(idx.map { rows[$0] }, in: ctx) }

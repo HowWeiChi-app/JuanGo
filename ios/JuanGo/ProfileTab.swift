@@ -49,7 +49,7 @@ struct ProfileTab: View {
             LIcon("flame.fill").font(.app(size: 40))
                 .foregroundStyle(Color.themeAccent)
                 .frame(width: 64, height: 64)
-                .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.themeAccent.opacity(0.12)))
+                .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.themeAccent.opacity(0.12)))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text("\(stats.streak)").font(.app(size: 40, .bold))

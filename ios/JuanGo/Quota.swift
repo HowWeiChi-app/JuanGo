@@ -286,7 +286,7 @@ struct QuotaBanner: View {
                     LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
                 }
                 .padding(14)
-                .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.hsnuMagentaFill))
+                .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.hsnuMagentaFill))
             }
             .buttonStyle(.plain)
             .sheet(isPresented: $details) { QuotaOverView() }

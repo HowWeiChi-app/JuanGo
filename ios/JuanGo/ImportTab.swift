@@ -37,7 +37,7 @@ struct ImportTab: View {
                     suggestionList
                 } else {
                     Section {
-                        AppMenuPicker(title: "存到", icon: "folder", selection: $destination,
+                        AppMenuPicker(title: "存到", icon: "tray.and.arrow.down", selection: $destination,
                                       options: [("我的單字", WordList?.none)] + lists.map { ($0.name, WordList?.some($0)) })
                     }
                     Section("其他加入方式") {

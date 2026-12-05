@@ -62,7 +62,7 @@ struct StudyTab: View {
                 Section {
                     listRow("我的單字", icon: "character.book.closed.fill", words: words.filter(\.inMyWords))
                     listRow("喜歡", icon: "heart.fill", words: words.filter(\.favorite))
-                    ForEach(lists) { l in listRow(l.name, icon: "folder.fill", words: l.words) }
+                    ForEach(lists) { l in listRow(l.name, icon: "list.bullet.rectangle", words: l.words) }
                     // made from the log: the words to go over again, without building a list by hand
                     let missed = recentlyMissed()
                     if !missed.isEmpty { listRow("最近答錯", icon: "exclamationmark.circle.fill", words: missed) }
@@ -278,8 +278,8 @@ struct StudyTab: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 LinearGradient(colors: [Color.themeAccent, Color.themeAccent.opacity(0.82)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+                in: RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("單字對戰，十回合即時對戰，比準也比快")
@@ -357,16 +357,6 @@ enum QType: String, CaseIterable, Identifiable {
     case flashcard = "翻卡片", enToZh = "英翻中", zhToEn = "中翻英", cloze = "克漏字", spelling = "拼單字"
     case listenZh = "聽音選中文", listenEn = "聽音選英文", listenSpell = "聽音拼字"
     var id: String { rawValue }
-    var group: String {
-        switch self {
-        case .flashcard, .enToZh: "認得"
-        case .zhToEn, .cloze: "想得起來"
-        case .spelling: "寫得出來"
-        default: "聽力"
-        }
-    }
-    static let groups = ["認得", "想得起來", "寫得出來", "聽力"]
-
     static func smart(for w: Word, listening: Bool) -> QType {
         switch w.srsLevel {
         case 0, 1: return .flashcard

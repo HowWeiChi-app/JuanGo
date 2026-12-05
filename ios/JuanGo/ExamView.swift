@@ -234,7 +234,7 @@ struct ExamView: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).fill(Color.cardFill))
+            .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
             .overlay(alignment: .leading) { Rectangle().fill(Color.hsnuNavy).frame(width: 3).padding(.vertical, 14) }
             .padding(.horizontal, 20)
             .onAppear { if let here { proxy.scrollTo(here, anchor: .top) } }
@@ -429,7 +429,7 @@ struct AnswerOption: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous)
                 .fill(state == .right ? Color.hsnuSkyFill : state == .wrong ? Color.hsnuMagentaFill : Color.cardFill))
             .opacity(state == .used ? 0.45 : 1)
             .contentShape(Rectangle())

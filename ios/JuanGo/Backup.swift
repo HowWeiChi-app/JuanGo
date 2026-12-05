@@ -75,6 +75,8 @@ struct BackupFile: Codable {
         var name: String
         var createdAt: Date? = nil
         var terms: [String]
+        var folder: String? = nil
+        var folderAt: Date? = nil
     }
     struct RemovedRecord: Codable {
         var term: String
@@ -179,7 +181,8 @@ enum Backup {
         let logs = (try? ctx.fetch(FetchDescriptor<ReviewLog>(sortBy: [SortDescriptor(\.date)]))) ?? []
         return BackupFile(format: 2, kind: .backup,
                           words: words.map { record($0, progress: true) },
-                          lists: lists.map { .init(name: $0.name, createdAt: $0.createdAt, terms: $0.words.map(\.term)) },
+                          lists: lists.map { .init(name: $0.name, createdAt: $0.createdAt, terms: $0.words.map(\.term),
+                                                   folder: $0.folderAt == nil ? nil : $0.folder, folderAt: $0.folderAt) },
                           logs: logs.map { .init(term: $0.term, date: $0.date, result: $0.result, wasNew: $0.wasNew) },
                           settings: AppSettings.shared.backupValues,
                           removed: SyncRecords.removed.isEmpty ? nil : SyncRecords.removed.map { .init(term: $0.key, at: $0.value) }
@@ -306,6 +309,7 @@ enum Backup {
                 if let d = r.createdAt { l.createdAt = d }
                 ctx.insert(l); lists[r.name] = l
             }
+            if let at = r.folderAt, at > (l.folderAt ?? .distantPast) { l.folder = r.folder ?? ""; l.folderAt = at }
             for t in r.terms where only?.contains(t) != false {
                 guard let w = existing[t], !w.lists.contains(where: { $0.persistentModelID == l.persistentModelID }) else { continue }
                 w.lists.append(l)
@@ -629,7 +633,7 @@ extension Backup {
         for e in entries { Library.add(e, in: a) }
         let words = try! a.fetch(FetchDescriptor<Word>(sortBy: [SortDescriptor(\.term)]))
         words[0].srsLevel = 3; words[0].reviewCount = 7; words[0].lastReviewed = .now; words[0].favorite = true
-        let l = WordList(name: "測試/清單"); a.insert(l); words[1].lists.append(l); words[2].lists.append(l)
+        let l = WordList(name: "測試/清單"); a.insert(l); l.file(inFolder: "測試夾"); words[1].lists.append(l); words[2].lists.append(l)
         a.insert(ReviewLog(term: words[0].term, result: 2, wasNew: true))
         try! a.save()
 
@@ -644,7 +648,7 @@ extension Backup {
         let w0 = bw.first { $0.term == words[0].term }!
         print("SELFTEST file:", url.lastPathComponent)
         print("SELFTEST restore1:", r1, "| restore2:", r2)
-        print("SELFTEST words", bw.count, "lists", bl.map { "\($0.name)=\($0.words.count)" }, "logs", logs,
+        print("SELFTEST words", bw.count, "lists", bl.map { "\($0.folder)/\($0.name)=\($0.words.count)" }, "logs", logs,
               "w0 level", w0.srsLevel, "reviews", w0.reviewCount, "fav", w0.favorite)
 
         let lu = try! write(list(name: l.name, words: l.words))
