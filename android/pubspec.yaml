@@ -41,3 +41,4 @@ flutter:
     - assets/words.json
     - assets/exams.json
     - assets/content_patch.json
+    - assets/wordwar_rules.json
