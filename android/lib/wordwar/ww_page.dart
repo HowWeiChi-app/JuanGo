@@ -1,6 +1,6 @@
 // 字庫戰爭畫面（簡化版）：關卡選擇、投資策略、商店答題招募、擺位與裝備、遭遇事件、戰鬥結算與詳情
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../dictionary.dart';
 import '../models.dart';

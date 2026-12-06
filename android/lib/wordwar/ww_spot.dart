@@ -1,6 +1,6 @@
 // 教學關的聚光燈：依序把畫面上的一塊亮出來，其餘壓暗，旁邊給說明
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class WWSpotStep {
   final String id, title, text;

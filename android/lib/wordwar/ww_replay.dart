@@ -1,6 +1,6 @@
 // 戰鬥回放：逐下重播，顯示雙方血量、護盾與行動條順序
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'ww_engine.dart';
 
 class WWReplay extends StatefulWidget {

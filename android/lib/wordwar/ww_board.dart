@@ -1,5 +1,5 @@
 // 本季排行（supabase/36_字庫戰爭排行.sql）：打開時順便回報自己的進度
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../cloud.dart';
 import 'ww_data.dart';
