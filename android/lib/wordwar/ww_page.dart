@@ -7,7 +7,9 @@ import '../models.dart';
 import '../theme.dart';
 import 'ww_data.dart';
 import 'ww_engine.dart';
+import 'ww_replay.dart';
 import 'ww_run.dart';
+import 'ww_update.dart';
 
 const _posName = {'v': '動詞', 'n': '名詞', 'a': '形容詞', 'd': '副詞', '': '—'};
 
@@ -32,9 +34,9 @@ class _WordWarPageState extends State<WordWarPage> {
   Future<void> _load() async {
     final raw = await DefaultAssetBundleX.rules(context);
     prefs = await SharedPreferences.getInstance();
-    final pack = WWPack.read('${(await _dir())}/wordwar_update.json');
-    WWBalance.pack = pack;
-    rules = pack?.rules ?? WWRules(jsonDecode(raw));
+    await WWUpdate.loadLocal();
+    rules = WWBalance.pack?.rules ?? WWRules(jsonDecode(raw));
+    offer = await WWUpdate.check();
     progress = prefs!.getInt('wordwar.progress') ?? 0;
     tier = WWStage.at(progress.clamp(0, WWStage.all.length - 1)).tier;
     final s = prefs!.getString('wordwar.run');
@@ -46,7 +48,8 @@ class _WordWarPageState extends State<WordWarPage> {
     if (mounted) setState(() {});
   }
 
-  Future<String> _dir() async => '';
+  WWOffer2? offer;
+  bool loading = false, failed = false;
 
   void _save() {
     if (run == null || run!.cleared != null) {
@@ -93,9 +96,42 @@ class _WordWarPageState extends State<WordWarPage> {
                 child: const Text('放棄')),
         ],
       ),
-      body: rules == null ? const Center(child: CircularProgressIndicator()) : run == null ? _picker(p) : _runView(p),
+      body: rules == null ? const Center(child: CircularProgressIndicator()) : offer != null ? _gate(p) : run == null ? _picker(p) : _runView(p),
     );
   }
+
+  // 有新版就一定要下載才能玩
+  Widget _gate(Palette p) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.download_for_offline_rounded, size: 52, color: p.accent),
+            const SizedBox(height: 12),
+            const Text('要先下載遊戲更新', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Text(offer!.message, textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            if (loading)
+              const CircularProgressIndicator()
+            else
+              FilledButton(
+                onPressed: () async {
+                  setState(() => loading = true);
+                  final ok = await WWUpdate.download();
+                  if (!mounted) return;
+                  if (ok) {
+                    final raw = await DefaultAssetBundleX.rules(context);
+                    rules = WWBalance.pack?.rules ?? WWRules(jsonDecode(raw));
+                    progress = prefs!.getInt('wordwar.progress') ?? 0;
+                    offer = null;
+                  }
+                  setState(() { loading = false; failed = !ok; });
+                },
+                child: Text(failed ? '下載失敗，重試' : '下載'),
+              ),
+          ]),
+        ),
+      );
 
   // ───── 關卡選擇 ─────
   Widget _picker(Palette p) {
@@ -416,8 +452,10 @@ class _WordWarPageState extends State<WordWarPage> {
     if (kind == 'encounter' && r.tacticDone?.contains(r.node) != true && r.tacticOffer == null) {
       // 沒有事件可選時直接前進
     }
-    final names = <String>[...r.team(rl).map((u) => u.name), ...r.foes().map((u) => u.name == '頭目' ? '頭目' : '小怪'), ...r.units(1, rl).map((u) => u.name)];
-    final node = r.node;
+    final tm = r.team(rl), fo = r.foes(), sp = r.units(1, rl);
+    final names = <String>[...tm.map((u) => u.name), ...fo.map((u) => u.name), ...sp.map((u) => u.name)];
+    final maxes = <double>[...tm.map((u) => u.hp), ...fo.map((u) => u.hp), ...sp.map((u) => u.hp)];
+    final shape = [tm.length, fo.length];
     WWResult? res;
     setState(() => res = r.advance(rl));
     _save();
@@ -432,11 +470,11 @@ class _WordWarPageState extends State<WordWarPage> {
       }
     }
     if (res == null || !mounted) return;
-    await showDialog(context: context, builder: (c) => _resultDialog(c, res!, names, node));
+    await showDialog(context: context, builder: (c) => _resultDialog(c, res!, names, maxes, shape));
     if (mounted) setState(() {});
   }
 
-  Widget _resultDialog(BuildContext c, WWResult res, List<String> names, int node) {
+  Widget _resultDialog(BuildContext c, WWResult res, List<String> names, List<double> maxes, List<int> shape) {
     final title = kindTitle(res);
     return AlertDialog(
       title: Text(title),
@@ -445,6 +483,8 @@ class _WordWarPageState extends State<WordWarPage> {
           Text('出手 ${res.actions} 次　敵人剩 ${res.survivors}${res.progress == null ? '' : '　進度 ${(res.progress! * 100).round()}%'}'),
           Text('生命 ${res.health}（${res.healthChange >= 0 ? '+' : ''}${res.healthChange}）'),
           for (final i in res.income) Text('${i.$1} +${i.$2}'),
+          const Divider(),
+          SizedBox(width: double.maxFinite, child: WWReplay(result: res, names: names, maxHp: maxes, teamCount: shape[0], foeCount: shape[1])),
           const Divider(),
           const Text('戰鬥詳情', style: TextStyle(fontWeight: FontWeight.bold)),
           for (final h in res.hits.take(120))
