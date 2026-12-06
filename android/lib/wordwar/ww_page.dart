@@ -1,14 +1,21 @@
 // 字庫戰爭畫面（版面照 iOS WordWarView）：開始畫面、整頁選擇、對局（HUD、節點、戰場、羈絆、商店）、結算
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/services.dart';
+import '../cloud.dart';
+import '../pro.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../dictionary.dart';
 import '../models.dart';
+import '../store.dart';
 import '../questions.dart';
 import '../theme.dart';
 import 'ww_board.dart';
 import 'ww_data.dart';
+import 'ww_widgets.dart';
+import 'ww_dex.dart';
 import 'ww_engine.dart';
 import 'ww_replay.dart';
 import 'ww_run.dart';
@@ -96,6 +103,65 @@ class _WordWarPageState extends State<WordWarPage> {
     _save();
   }
 
+  Future<void> _begin(int i) async {
+    if (!await _allowStart()) return;
+    _newRun(i);
+  }
+
+  /// 賽季收尾、每日免費場次與 Pro
+  Future<bool> _allowStart() async {
+    final now = await _serverNow();
+    if (now == null) {
+      _alert('連不上伺服器，請重試');
+      return false;
+    }
+    final t = now.toUtc().add(const Duration(hours: 8));
+    final q = (t.month - 1) ~/ 4;
+    final end = DateTime.utc(t.year, q * 4 + 5, 1);
+    if (end.difference(t).inMinutes < 30) {
+      _alert('本季即將結算，00:00 後再開新局');
+      return false;
+    }
+    final key = '${t.year}-T${q + 1}';
+    final old = prefs?.getString('wordwar.season');
+    if (old != null && old != key) {
+      final tier = progress >= WWStage.all.length ? 6 : WWStage.at(progress).tier;
+      final to = (tier - 3).clamp(1, 6);
+      final f = WWStage.all.indexWhere((e) => e.tier == to);
+      progress = f < 0 ? 0 : f;
+      prefs?.setInt('wordwar.progress', progress);
+      run = null;
+      prefs?.remove('wordwar.run');
+      if (mounted) setState(() {});
+    }
+    prefs?.setString('wordwar.season', key);
+    if (ProStore.shared.isPro) return true;
+    if (!Cloud.shared.signedIn) {
+      _alert('請先登入，才能開每天的免費場');
+      return false;
+    }
+    final r = await Cloud.shared.rpc('wordwar_start', {}, const Duration(seconds: 10));
+    if (r is Map && r['ok'] == true) return true;
+    if (mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => const ProPaywall()));
+    return false;
+  }
+
+  Future<DateTime?> _serverNow() async {
+    try {
+      final c = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+      final rq = await c.headUrl(Uri.parse('${CloudConfig.url}/rest/v1/'));
+      rq.headers.set('apikey', CloudConfig.key);
+      final rs = await rq.close();
+      final d = rs.headers.value('date');
+      c.close();
+      return d == null ? null : HttpDate.parse(d);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _alert(String m) => showDialog(context: context, builder: (c) => AlertDialog(content: Text(m), actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('好'))]));
+
   void _newRun(int i, {bool lesson = false}) {
     final stage = WWStage.at(i);
     final words = <WWWord>[
@@ -105,6 +171,7 @@ class _WordWarPageState extends State<WordWarPage> {
     ];
     final r = WordWarRun(rules!, stage.difficulty, words, DateTime.now().microsecondsSinceEpoch);
     r.setUp(i);
+    if (!lesson && prefs?.getBool('wordwar.review') == true) _reviewFirst(r, words);
     if (lesson) {
       r.lesson = true;
       r.affixes = null;
@@ -113,6 +180,19 @@ class _WordWarPageState extends State<WordWarPage> {
     chosen = null;
     setState(() => run = r);
     _save();
+  }
+
+  void _reviewFirst(WordWarRun r, List<WWWord> words) {
+    final due = AppStore.shared.words.where((w) => w.isDue).map((w) => w.term).toSet();
+    WWRecord.all().then((d) {
+      final bad = d.entries.where((e) => e.value.wrong > 0).map((e) => e.key);
+      final set = {...due, ...bad};
+      final first = words.where((w) => set.contains(w.term)).toList();
+      if (first.isEmpty || !mounted) return;
+      r.prefer(first, words, rl);
+      setState(() {});
+      _save();
+    });
   }
 
   void _quit() {
@@ -354,7 +434,7 @@ class _WordWarPageState extends State<WordWarPage> {
         const SizedBox(height: 8),
         Text('J${next.tier} 還剩 ${tierIdx.length - done} 關・已通過 $progress 關', style: TextStyle(fontSize: 12, color: p.sec)),
         const SizedBox(height: 14),
-        SizedBox(width: double.infinity, child: _pill(p, '開始闖關', () => _newRun(idx), icon: Icons.bolt)),
+        SizedBox(width: double.infinity, child: _pill(p, '開始闖關', () => _begin(idx), icon: Icons.bolt)),
         const SizedBox(height: 6),
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -363,7 +443,23 @@ class _WordWarPageState extends State<WordWarPage> {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WWBoardPage())),
         ),
-      ], header: '闖關', footer: '換季後退三個大階。'),
+      ], header: '闖關', footer: '換季後退三個大階。${ProStore.shared.isPro ? 'GOs PRO 不限場次。' : '免費版每天 1 場，升級 Pro 不限。'}'),
+      _section(p, [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('個人複習牌庫'),
+          subtitle: const Text('到期與答錯過的字會先出現'),
+          value: prefs?.getBool('wordwar.review') == true,
+          onChanged: (v) => setState(() => prefs?.setBool('wordwar.review', v)),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.collections_bookmark, color: p.accent),
+          title: const Text('單字圖鑑'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WWDexPage())),
+        ),
+      ], header: '牌庫'),
       _section(p, [
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -384,7 +480,7 @@ class _WordWarPageState extends State<WordWarPage> {
                 Opacity(
                   opacity: i <= progress ? 1 : .4,
                   child: GestureDetector(
-                    onTap: i <= progress ? () => _newRun(i) : null,
+                    onTap: i <= progress ? () => _begin(i) : null,
                     child: Container(
                       width: w,
                       height: 56,
@@ -551,7 +647,7 @@ class _WordWarPageState extends State<WordWarPage> {
               width: 150,
               height: 128,
               child: Stack(clipBehavior: Clip.none, children: [
-                Positioned.fill(child: _token(p, u, 128)),
+                Positioned.fill(child: wwToken(p, u, 128)),
                 if (s.owned)
                   Positioned(
                     right: -6,
@@ -691,7 +787,7 @@ class _WordWarPageState extends State<WordWarPage> {
         child: SizedBox(
           height: 56,
           child: Row(children: [
-            for (final f in foes.where((e) => e.wave == shown)) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: _foeToken(p, f))),
+            for (final f in foes.where((e) => e.wave == shown)) Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: wwFoeToken(p, f))),
             if (last > 0) Padding(padding: const EdgeInsets.only(left: 6), child: Text('第 ${shown + 1}／${last + 1} 波', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: p.sec))),
           ]),
         ),
@@ -700,51 +796,6 @@ class _WordWarPageState extends State<WordWarPage> {
   }
 
   Widget _pair(Palette p, String a, String b) => Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [Text(a, style: TextStyle(color: p.sec)), const Spacer(), Text(b, style: TextStyle(fontWeight: FontWeight.bold, color: p.accent))]));
-
-  Widget _foeToken(Palette p, WWUnit f) => Container(
-        constraints: const BoxConstraints(maxWidth: 64),
-        decoration: BoxDecoration(color: Colors.red.withValues(alpha: .35), borderRadius: BorderRadius.circular(Radii.section)),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(f.name == '頭目' ? Icons.workspace_premium : Icons.blur_on, size: f.name == '頭目' ? 22 : 16),
-          if (f.weak != null) Text('↓${f.weak} ↑${f.eager}', maxLines: 1, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-        ]),
-      );
-
-  Color _costColor(Palette p, int c) => [p.card, p.knowGreen, p.hsnuSkyFill, p.hsnuMagentaFill, p.unsureYellow, p.againPink][c.clamp(1, 6) - 1];
-  Color _posColor(Palette p, String pos) => {'v': p.hsnuMagenta, 'n': p.hsnuNavy, 'a': p.accent, 'd': p.hsnuSky}[pos] ?? Colors.grey;
-
-  Widget _badge(Palette p, String pos) => pos.isEmpty
-      ? const SizedBox()
-      : Container(width: 15, height: 15, alignment: Alignment.center, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: p.ink.withValues(alpha: .7))), child: Text(pos, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, height: 1)));
-
-  Widget _dots(Palette p, WWPost post) => Column(mainAxisSize: MainAxisSize.min, children: [
-        for (var i = 0; i < 2; i++)
-          Container(
-            margin: const EdgeInsets.symmetric(vertical: 1.5),
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: (i == 0 ? post != WWPost.back : post != WWPost.field) ? p.ink : null, border: Border.all(color: p.ink.withValues(alpha: .7), width: 1)),
-          ),
-      ]);
-
-  Widget _token(Palette p, WWUnit u, double h) => Container(
-        height: h,
-        decoration: BoxDecoration(color: _costColor(p, u.level ?? 1), borderRadius: BorderRadius.circular(Radii.section)),
-        child: Stack(alignment: Alignment.center, children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 17),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                Text('★' * u.star, style: const TextStyle(fontSize: 10, color: Colors.orange)),
-                if (wwPuller(u.name)) const Icon(Icons.fast_forward, size: 10),
-              ]),
-              FittedBox(fit: BoxFit.scaleDown, child: Text(u.name, maxLines: 1, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold))),
-            ]),
-          ),
-          Positioned(left: 5, child: _badge(p, u.pos)),
-          Positioned(right: 8, child: _dots(p, wwPost(u.name))),
-        ]),
-      );
 
   Widget _zone(Palette p, int z, String title, WordWarRun x, double h) {
     final slots = x.capacity(z, rl);
@@ -771,9 +822,9 @@ class _WordWarPageState extends State<WordWarPage> {
       body = LongPressDraggable<_Drag>(
         data: _Drag.unit(name),
         delay: const Duration(milliseconds: 120),
-        feedback: Material(color: Colors.transparent, child: SizedBox(width: 80, height: h, child: _token(p, u, h))),
-        childWhenDragging: Opacity(opacity: .3, child: _token(p, u, h)),
-        child: GestureDetector(onTap: () => _unitMenu(u, x), child: _token(p, u, h)),
+        feedback: Material(color: Colors.transparent, child: SizedBox(width: 80, height: h, child: wwToken(p, u, h))),
+        childWhenDragging: Opacity(opacity: .3, child: wwToken(p, u, h)),
+        child: GestureDetector(onTap: () => _unitMenu(u, x), child: wwToken(p, u, h)),
       );
     } else if (empty.contains(s) && empty.indexOf(s) < spare.length && x.word(spare[empty.indexOf(s)]) != null) {
       final t = spare[empty.indexOf(s)];
@@ -785,7 +836,7 @@ class _WordWarPageState extends State<WordWarPage> {
               builder: (c) => AlertDialog(title: Text('$t 重複卡　${Dict.lookup(t)?.zh.firstOrNull ?? ''}'), content: Text('張數 ${x.copies[t] ?? 0}'), actions: [
                     TextButton(onPressed: () { Navigator.pop(c); _act((r) => r.sellSpare(t, rl)); }, child: Text('賣出這張　+${x.sparePrice(t, rl)} 金幣', style: const TextStyle(color: Colors.red))),
                   ])),
-          child: _token(p, WWUnit.word(x.word(t)!, 1), h),
+          child: wwToken(p, WWUnit.word(x.word(t)!, 1), h),
         ),
       );
     } else {
@@ -860,7 +911,7 @@ class _WordWarPageState extends State<WordWarPage> {
                 width: 36,
                 height: 52,
                 margin: const EdgeInsets.only(bottom: 8),
-                decoration: BoxDecoration(color: _posColor(p, pos).withValues(alpha: n >= 2 ? .55 : .12), borderRadius: BorderRadius.circular(Radii.section)),
+                decoration: BoxDecoration(color: wwPosColor(p, pos).withValues(alpha: n >= 2 ? .55 : .12), borderRadius: BorderRadius.circular(Radii.section)),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Text(_posName[pos]!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   Text(n >= 2 ? 'Lv.${(n ~/ 2).clamp(0, 3)}' : '—', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
@@ -933,15 +984,15 @@ class _WordWarPageState extends State<WordWarPage> {
         onTap: blocked ? null : () { if (x.buy(o, rl)) { setState(() {}); _save(); _ask(o); } },
         child: Container(
           height: 84,
-          decoration: BoxDecoration(color: _costColor(p, o.cost), borderRadius: BorderRadius.circular(Radii.section)),
+          decoration: BoxDecoration(color: wwCost(p, o.cost), borderRadius: BorderRadius.circular(Radii.section)),
           child: Stack(alignment: Alignment.center, children: [
             Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               Icon(o.isNew ? Icons.person_search : Icons.arrow_circle_up, size: 22),
               Text(o.isNew ? '新角色' : '升星', style: const TextStyle(fontSize: 11)),
               Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.monetization_on, size: 13, color: Colors.orange), Text('$price', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.orange))]),
             ]),
-            Positioned(left: 7, child: _badge(p, pos)),
-            Positioned(right: 9, child: _dots(p, wwPost(o.term))),
+            Positioned(left: 7, child: wwBadge(p, pos)),
+            Positioned(right: 9, child: wwDots(p, wwPost(o.term))),
           ]),
         ),
       ),
@@ -1006,8 +1057,17 @@ class _WordWarPageState extends State<WordWarPage> {
     final cloze = e.ex.split(' ').length >= 8;
     final types = const [[0, 1], [1, 2, 0], [2, 3], [3, 2]][o.difficulty].where((t) => cloze || t != 2).toList();
     final t = r.pickType(o.term, types);
+    final asked = DateTime.now();
     final ok = await _quizTerm(o.term, t);
-    _act((r) => r.answer(o, ok, rl));
+    final quick = DateTime.now().difference(asked).inMilliseconds / 1000 <= WWBalance.v('bountySeconds');
+    _act((r) {
+      r.answer(o, ok, rl);
+      if (ok && quick && r.took('bounty')) r.gold += (rl.price(o.cost) * WWBalance.v('bountyRefund')).toInt();
+    });
+    if (ok) {
+      final st = r.stars(r.copies[o.term] ?? 0, rl);
+      WWRecord.update(o.term, (x) { if (st > x.star) x.star = st; });
+    }
   }
 
   Future<bool> _spell(String term) => _quizTerm(term, 3);
@@ -1046,7 +1106,10 @@ class _WordWarPageState extends State<WordWarPage> {
         ),
       ),
     );
-    return ok ?? false;
+    final res = ok ?? false;
+    WWRecord.update(term, (x) => res ? x.right++ : x.wrong++);
+    if (!res) WWRecord.mistake(term);
+    return res;
   }
 
   // ───── 出發：戰鬥與結算 ─────
@@ -1057,6 +1120,9 @@ class _WordWarPageState extends State<WordWarPage> {
     final maxes = <double>[...tm.map((u) => u.hp), ...fo.map((u) => u.hp), ...sp.map((u) => u.hp)];
     final shape = [tm.length, fo.length];
     WWResult? res;
+    for (final u in tm) {
+      WWRecord.update(u.name, (x) => x.gear.addAll(r.gear(u.name)));
+    }
     setState(() => res = r.advance(rl));
     _save();
     if (r.cleared == true && r.lesson != true) {
@@ -1069,6 +1135,7 @@ class _WordWarPageState extends State<WordWarPage> {
     }
     if (res == null || !mounted) return;
     final out = res!;
+    if (r.cleared == true) HapticFeedback.mediumImpact();
     await Navigator.push(
         context,
         MaterialPageRoute(
@@ -1095,6 +1162,7 @@ class _WordWarPageState extends State<WordWarPage> {
           padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
           decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(Radii.section)),
           child: Column(children: [
+            if (cleared && line != null && line.contains('→') && WWStage.at(x.stage!).tier != WWStage.all[WWStage.unlockedAfter(x.stage!, g.$2)].tier) TweenAnimationBuilder<double>(tween: Tween(begin: 0, end: 1), duration: const Duration(milliseconds: 700), curve: Curves.elasticOut, builder: (_, v, c) => Transform.scale(scale: v, child: c), child: const Icon(Icons.workspace_premium, size: 56, color: Color(0xFFE0A100))),
             Text(x.lesson == true ? '教學完成' : cleared ? '通關！' : '挑戰失敗', style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: col)),
             const SizedBox(height: 24),
             Text('評級 ${g.$1}', style: TextStyle(fontSize: 56, fontWeight: FontWeight.bold, color: col)),
