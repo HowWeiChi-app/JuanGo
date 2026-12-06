@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../dictionary.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'ww_board.dart';
 import 'ww_data.dart';
 import 'ww_engine.dart';
 import 'ww_replay.dart';
@@ -86,6 +87,7 @@ class _WordWarPageState extends State<WordWarPage> {
         backgroundColor: p.bg,
         title: Text(run == null ? '字庫戰爭' : WWStage.at(run!.stage ?? 0).title),
         actions: [
+          if (run == null) TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WWBoardPage())), child: const Text('排行')),
           if (run != null)
             TextButton(
                 onPressed: () => setState(() {
@@ -294,7 +296,8 @@ class _WordWarPageState extends State<WordWarPage> {
         if (r.upgradeCost(rl) != null) Text('經驗 ${r.xp ?? 0}/${r.xpNeed(rl)}'),
       ]),
       if ((r.affixes ?? []).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('詞條：${r.affixes!.map(wwAffixTitle).join('；')}', style: TextStyle(color: p.sec, fontSize: 12))),
-      const SizedBox(height: 10),
+      TextButton(onPressed: _waves, child: const Text('查看敵人波次')),
+      const SizedBox(height: 4),
       Row(children: [
         FilledButton.tonal(onPressed: r.upgradeCost(rl) != null && r.gold >= r.upgradeCost(rl)! ? () => _act((r) => r.upgrade(rl)) : null, child: Text('升級 ${r.upgradeCost(rl) ?? '—'}')),
         const SizedBox(width: 8),
@@ -323,6 +326,33 @@ class _WordWarPageState extends State<WordWarPage> {
       const SizedBox(height: 16),
       FilledButton(onPressed: r.team(rl).isEmpty && nodeKind != 'encounter' ? null : _go, child: Text(nodeKind == 'encounter' ? '繼續' : '出發')),
     ]);
+  }
+
+  void _waves() {
+    final r = run!;
+    final foes = r.foes();
+    final waves = <int, List<WWUnit>>{};
+    for (final u in foes) {
+      waves.putIfAbsent(u.wave, () => []).add(u);
+    }
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('${wwNodeLabel(r.node)} 敵人'),
+        content: SingleChildScrollView(
+          child: foes.isEmpty
+              ? const Text('這一關沒有敵人')
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  for (final e in waves.entries) ...[
+                    Text('第 ${e.key + 1} 波', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    for (final u in e.value)
+                      Text('${u.name}　血 ${(u.hp / WWBattle.scale).round()}　攻 ${(u.atk / WWBattle.scale).round()}　被${_posName[u.weak]}打延後、被${_posName[u.eager]}打提前', style: const TextStyle(fontSize: 12)),
+                  ],
+                ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('好'))],
+      ),
+    );
   }
 
   Widget _tile(Palette p, String title, String sub, VoidCallback? tap) => Padding(
