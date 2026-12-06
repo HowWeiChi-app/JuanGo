@@ -10,6 +10,7 @@ import 'ww_data.dart';
 import 'ww_engine.dart';
 import 'ww_replay.dart';
 import 'ww_run.dart';
+import 'ww_spot.dart';
 import 'ww_update.dart';
 
 const _posName = {'v': '動詞', 'n': '名詞', 'a': '形容詞', 'd': '副詞', '': '—'};
@@ -25,6 +26,9 @@ class _WordWarPageState extends State<WordWarPage> {
   WordWarRun? run;
   SharedPreferences? prefs;
   int progress = 0, tier = 1;
+  bool lessonDone = false, tipBusy = false;
+  Set<String> seen = {};
+  final kHud = GlobalKey(), kField = GlobalKey(), kShop = GlobalKey(), kGear = GlobalKey(), kGo = GlobalKey();
 
   @override
   void initState() {
@@ -39,6 +43,8 @@ class _WordWarPageState extends State<WordWarPage> {
     rules = WWBalance.pack?.rules ?? WWRules(jsonDecode(raw));
     offer = await WWUpdate.check();
     progress = prefs!.getInt('wordwar.progress') ?? 0;
+    lessonDone = prefs!.getBool('wordwar.lessonDone') ?? false;
+    seen = (prefs!.getStringList('wordwar.seenTips') ?? []).toSet();
     tier = WWStage.at(progress.clamp(0, WWStage.all.length - 1)).tier;
     final s = prefs!.getString('wordwar.run');
     if (s != null) {
@@ -65,7 +71,7 @@ class _WordWarPageState extends State<WordWarPage> {
     _save();
   }
 
-  void _newRun(int i) {
+  void _newRun(int i, {bool lesson = false}) {
     final stage = WWStage.at(i);
     final words = <WWWord>[
       for (final lv in stage.levelsList)
@@ -74,13 +80,63 @@ class _WordWarPageState extends State<WordWarPage> {
     ];
     final r = WordWarRun(rules!, stage.difficulty, words, DateTime.now().microsecondsSinceEpoch);
     r.setUp(i);
+    if (lesson) {
+      r.lesson = true;
+      r.affixes = null;
+      r.gold = r.gold > 20 ? r.gold : 20;
+    }
     setState(() => run = r);
     _save();
+  }
+
+  void _markSeen(String id) {
+    seen.add(id);
+    prefs?.setStringList('wordwar.seenTips', seen.toList());
+  }
+
+  /// 教學關：第一次遇到的東西各講一次
+  Future<void> _tips() async {
+    final r = run;
+    if (tipBusy || r == null || r.lesson != true || r.cleared != null || offer != null || !mounted) return;
+    tipBusy = true;
+    try {
+      if (r.picksLeft <= 0 && r.supplyOffer == null && r.tacticOffer == null && !seen.contains('intro') && kHud.currentContext != null) {
+        _markSeen('intro');
+        await showSpotlight(context, [
+          WWSpotStep('hud', '生命・金幣・商店等級', '生命歸零就失敗。金幣用來買角色、裝備和刷新。', kHud),
+          WWSpotStep('field', '場上・後台・備戰席', '點空格選單字放進去：場上的出戰、後台的支援，備戰席放待命的。點單字看詳情。', kField),
+          WWSpotStep('shop', '商店', '買新角色、把重複的升星，也能刷新、鎖定或升級商店。', kShop),
+          WWSpotStep('go', '開戰', '準備好就按開戰，打完會結算金幣和生命。', kGo),
+        ]);
+        return;
+      }
+      final kind = const {0: 'reward', 3: 'reward', 7: 'reward', 11: 'reward', 1: 'battle', 5: 'battle', 9: 'battle', 2: 'event', 6: 'event', 10: 'event', 4: 'boss', 8: 'boss', 12: 'boss'}[r.node] ?? 'battle';
+      final calm = r.supplyOffer == null && r.tacticOffer == null && r.picksLeft == 0;
+      final all = <(String, String, String)>[
+        (r.picksLeft > 0 ? 'pick' : '', '投資環境', '每個階段開始先選投資環境，它會改變整個階段的規則。選好就不能換，高階要選兩個。'),
+        (r.tacticOffer != null ? 'tactic' : '', '投資策略', '遭遇節點前會三選一：有的立刻給金幣、補血，有的讓之後某場更強。'),
+        (r.supplyOffer != null ? 'supply' : '', '補給 3 選 1', '每次選一組同時拿到角色和裝備。已有的角色再拿會升星。'),
+        (calm && kind == 'reward' ? 'reward' : '', '獎勵關', '要打一場，但輸了也不扣生命。打贏才拿額外金幣，趁這時候買角色、升星、整理隊伍。'),
+        (calm && kind == 'battle' ? 'battle' : '', '戰鬥', '按開戰後自動對打，每個回合依行動條出手。打贏拿金幣，輸了扣生命。有些戰鬥分兩波。'),
+        (calm && kind == 'event' ? 'event' : '', '遭遇事件', '打倒夠多敵人就算達標，沒達標扣生命。這裡的敵人比一般戰鬥更強。'),
+        (calm && kind == 'boss' ? 'boss' : '', '頭目', '每個位面最後一關，血量和傷害都高，還會分擔傷害。打贏才能進下一個位面。'),
+      ];
+      if (!seen.contains('intro') && r.picksLeft <= 0 && calm) return;
+      for (final t in all) {
+        if (t.$1.isEmpty || seen.contains(t.$1)) continue;
+        _markSeen(t.$1);
+        await showDialog(context: context, builder: (c) => AlertDialog(title: Text(t.$2), content: Text(t.$3), actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('知道了'))]));
+        break;
+      }
+    } finally {
+      tipBusy = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tips());
     return Scaffold(
       backgroundColor: p.bg,
       appBar: AppBar(
@@ -91,6 +147,7 @@ class _WordWarPageState extends State<WordWarPage> {
           if (run != null)
             TextButton(
                 onPressed: () => setState(() {
+                      if (run!.lesson == true) { lessonDone = true; prefs?.setBool('wordwar.lessonDone', true); }
                       run = null;
                       _save();
                       prefs?.remove('wordwar.run');
@@ -288,7 +345,7 @@ class _WordWarPageState extends State<WordWarPage> {
     final nodeKind = rl.nodes[r.node];
     final name = const {'reward': '獎勵關', 'battle': '戰鬥', 'encounter': '遭遇事件'}[nodeKind]!;
     return ListView(padding: const EdgeInsets.all(14), children: [
-      Wrap(spacing: 12, runSpacing: 4, children: [
+      Wrap(key: kHud, spacing: 12, runSpacing: 4, children: [
         Text('${wwNodeLabel(r.node)} $name', style: const TextStyle(fontWeight: FontWeight.bold)),
         Text('金幣 ${r.gold}'),
         Text('生命 ${r.health}/${r.maxHealth}'),
@@ -307,6 +364,7 @@ class _WordWarPageState extends State<WordWarPage> {
       ]),
       const SizedBox(height: 10),
       SizedBox(
+        key: kShop,
         height: 108,
         child: ListView(scrollDirection: Axis.horizontal, children: [
           for (final o in r.shelf) _offer(p, o),
@@ -315,16 +373,14 @@ class _WordWarPageState extends State<WordWarPage> {
         ]),
       ),
       const SizedBox(height: 12),
-      _zone(p, '場上', 0),
-      _zone(p, '後台', 1),
-      _zone(p, '備戰席', 2),
+      Column(key: kField, crossAxisAlignment: CrossAxisAlignment.start, children: [_zone(p, '場上', 0), _zone(p, '後台', 1), _zone(p, '備戰席', 2)]),
       if (r.bag.isNotEmpty) ...[
-        const SizedBox(height: 8),
+        SizedBox(key: kGear, height: 8),
         const Text('背包（點裝備，再選角色）', style: TextStyle(fontWeight: FontWeight.bold)),
         Wrap(spacing: 8, children: [for (var i = 0; i < r.bag.length; i++) ActionChip(label: Text(WWItem.name(r.bag[i])), onPressed: () => _equipDialog(r.bag[i]))]),
       ],
       const SizedBox(height: 16),
-      FilledButton(onPressed: r.team(rl).isEmpty && nodeKind != 'encounter' ? null : _go, child: Text(nodeKind == 'encounter' ? '繼續' : '出發')),
+      FilledButton(key: kGo, onPressed: r.team(rl).isEmpty && nodeKind != 'encounter' ? null : _go, child: Text(nodeKind == 'encounter' ? '繼續' : '出發')),
     ]);
   }
 
@@ -490,7 +546,7 @@ class _WordWarPageState extends State<WordWarPage> {
     setState(() => res = r.advance(rl));
     _save();
     final cleared = r.cleared;
-    if (cleared == true) {
+    if (cleared == true && r.lesson != true) {
       final i = r.stage ?? 0;
       final g = WWStage.grade(r.health, true);
       final next = WWStage.unlockedAfter(i, g.$2);
@@ -533,10 +589,10 @@ class _WordWarPageState extends State<WordWarPage> {
     final g = WWStage.grade(r.health, r.cleared == true);
     return Center(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(r.cleared == true ? '通關！' : '挑戰失敗', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+        Text(r.lesson == true ? '教學完成' : r.cleared == true ? '通關！' : '挑戰失敗', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
         Text('評級 ${g.$1}　剩餘生命 ${r.health}'),
         const SizedBox(height: 16),
-        FilledButton(onPressed: () { setState(() => run = null); _save(); prefs?.remove('wordwar.run'); }, child: const Text('回關卡')),
+        FilledButton(onPressed: () { if (r.lesson == true) { lessonDone = true; prefs?.setBool('wordwar.lessonDone', true); } setState(() => run = null); _save(); prefs?.remove('wordwar.run'); }, child: const Text('回關卡')),
       ]),
     );
   }
