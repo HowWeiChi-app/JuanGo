@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import 'battle.dart';
+import 'wordwar/ww_page.dart';
 import 'dictionary.dart';
 import 'exam.dart';
 import 'models.dart';
@@ -113,6 +114,15 @@ class HomeTab extends StatelessWidget {
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 26),
               sliver: SliverToBoxAdapter(child: _battleCard(context, p)),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 26),
+              sliver: SliverToBoxAdapter(
+                child: FilledButton.tonal(
+                  onPressed: () => presentFull(context, const WordWarPage()),
+                  child: const Text('字庫戰爭'),
+                ),
+              ),
             ),
             Sec(
               children: [
