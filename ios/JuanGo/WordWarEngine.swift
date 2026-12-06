@@ -34,6 +34,11 @@ struct WWRandom: RandomNumberGenerator, Codable {   // SplitMix64，存檔後接
 struct WWWord: Codable { var term, pos: String; var level: Int }
 
 /// 上陣限制：每個字固定一種（用拼字算，不隨開局改變）。約場上 40%、後台 20%、都可 40%
+/// 每五個字有一個拉條手（照字固定）
+func WWPuller(_ term: String) -> Bool {
+    term.utf8.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 } >> 17 % 5 == 0
+}
+
 enum WWPost: String {
     case field = "場上", back = "後台", any = "場上/後台"
     init(_ term: String) {
@@ -51,6 +56,8 @@ struct WWUnit: Codable {
     var level: Int?          // 單字級數＝費；敵人沒有
     var wave = 0
     var crit = 0.0, combo = 0.0, shield = 0.0   // 裝備加的
+    var weak: String?, eager: String?   // 敵人屬性：被前者打到行動延後，被後者打到行動提前
+    var puller: Bool?                   // 拉條手：出手後讓隊友提前行動
 
     init(name: String = "", pos: String = "", star: Int = 1, atk: Double, spd: Double, hp: Double) {
         (self.name, self.pos, self.star, self.atk, self.spd, self.hp) = (name, pos, star, atk, spd, hp)
@@ -106,8 +113,8 @@ enum WWBattle {
     }
 
     /// 一次攻擊；src、dst 是「我方在前、敵方在後」的索引
-    struct Hit { var src, dst, amount: Int; var srcHP, dstHP: Double; var turn = 0; var clock = 0.0; var limit = 0.0; var av: [Int: Double] = [:]; var shields: [Int: Double] = [:]; var note: String? = nil; var energy: [Int: Double] = [:]; var reflected = 0; var queued: Int? = nil; var queuedNote: String? = nil }
-    struct Result { var win: Bool; var survivors: Int; var actions: Int; var hits: [Hit]; var start: [Int: Double] = [:]; var limit = 0.0; var speed: [Int: Double] = [:]; var shields: [Int: Double] = [:]; var traits: [(name: String, pos: String)] = [] }
+    struct Hit { var src, dst, amount: Int; var srcHP, dstHP: Double; var turn = 0; var clock = 0.0; var limit = 0.0; var av: [Int: Double] = [:]; var shields: [Int: Double] = [:]; var note: String? = nil; var energy: [Int: Double] = [:]; var reflected = 0; var queued: Int? = nil; var queuedNote: String? = nil; var shift: String? = nil; var crit = false }
+    struct Result { var win: Bool; var survivors: Int; var actions: Int; var hits: [Hit]; var start: [Int: Double] = [:]; var limit = 0.0; var speed: [Int: Double] = [:]; var shields: [Int: Double] = [:]; var traits: [(name: String, pos: String)] = []; var income: [(name: String, gold: Int)] = []; var health = 0; var healthChange = 0; var level = 1 }
     /// 獎勵關不倒數：打到一方倒光（或行動次數上限）
     static let noLimit = 1_000_000.0
     /// 各位面倒數；時間到還有敵人算戰敗
@@ -265,6 +272,7 @@ enum WWBattle {
             if !mine { all[s].own += 1 }
             let aoe = mine ? all[s].u.pos == "a" : all[s].u.name == "魔王" && all[s].own % WWBalance.i("bossAoeEvery") == 0
             let first = hits.count
+            var shifted: Set<Int> = []   // 每次出手對同一個敵人只推一次
             for _ in 0..<1 {
                 let targets = alive(1 - all[s].side)
                 if targets.isEmpty || all[s].hp <= 0 || bossDown() { continue }
@@ -276,7 +284,9 @@ enum WWBattle {
                     let swing = aoe && pick ? 1 + WWBalance.v("aoeSpread") * (Double.random(in: -1..<1, using: &rng)) : 1
                     for part in parts where all[t].hp > 0 && all[s].hp > 0 {
                         var amount = all[s].u.atk * (1 + all[s].bonus + all[s].buff) * (ult ? WWBalance.v("ultPower") : 1) * (aoe ? 0.5 : 1) * swing * part * (mine && all[s].u.pos == resist ? 1 - WWBalance.v("picky") : 1)
+                        var critical = false
                         if mine && chance(crit + all[s].u.crit) {
+                            critical = true
                             amount *= critDmg
                             if a >= 3, let low = a0.min(by: { all[$0].hp / all[$0].max < all[$1].hp / all[$1].max }), all[low].hp > 0 {
                                 all[low].hp = min(all[low].max, all[low].hp + 50 * scale)
@@ -295,9 +305,23 @@ enum WWBattle {
                         if all[t].side == 0 { all[t].energy = min(100, all[t].energy + WWBalance.v("ultHit")) }
                         let back = reflect > 0 && all[t].side == 0 ? (amount + blocked) * reflect : 0
                         all[s].hp -= back
-                        hits.append(Hit(src: s, dst: t, amount: Int(amount + blocked), srcHP: max(0, all[s].hp), dstHP: max(0, all[t].hp), turn: acts, clock: clock, limit: deadline(), reflected: Int(back)))
+                        hits.append(Hit(src: s, dst: t, amount: Int(amount + blocked), srcHP: max(0, all[s].hp), dstHP: max(0, all[t].hp), turn: acts, clock: clock, limit: deadline(), reflected: Int(back), crit: critical))
+                        let pos = all[s].u.pos
+                        if mine && all[t].hp > 0 && !pos.isEmpty && (pos == all[t].u.weak || pos == all[t].u.eager) && shifted.insert(t).inserted {
+                            let late = pos == all[t].u.weak
+                            let step = 10000 / all[t].spd * WWBalance.shiftEnemy
+                            all[t].av = max(0, all[t].av + (late ? step : -step))
+                            hits[hits.count - 1].shift = late ? "延後" : "提前"
+                        }
                     }
                 }
+            }
+            // 拉條手：一般出手後，攻擊最高的另一位隊友提前行動
+            if mine && !ult && !extra && !all[s].back && all[s].u.puller == true && all[s].hp > 0,
+               let ally = alive(0).filter({ $0 != s }).max(by: { (all[$0].u.atk, -$0) < (all[$1].u.atk, -$1) }) {
+                let x = WWBalance.pullAlly[all[s].u.star - 1]
+                all[ally].av *= 1 - x
+                hits.append(Hit(src: s, dst: ally, amount: 0, srcHP: all[s].hp, dstHP: all[ally].hp, turn: acts, clock: clock, limit: deadline(), shift: "拉條 \(Int((x * 100).rounded()))%"))
             }
             checkDeaths()
             // 連擊出來的那次，照星級機率還能再連
@@ -433,6 +457,7 @@ struct WordWarRun: Codable {
             u.atk *= boost; u.hp *= boost
             if has(.longWord) && t.count >= WWBalance.i("longLetters") { u.spd *= 1 - WWBalance.v("longSlow") }
             for i in gear(t) { i.apply(to: &u) }
+            u.puller = WWPuller(t) ? true : nil
             return u
         }
     }
@@ -577,8 +602,11 @@ struct WordWarRun: Codable {
     mutating func advance(_ r: WWRules) -> WWBattle.Result? {
         guard cleared == nil else { return nil }
         let isFinal = node == r.nodes.count - 1
+        let oldHealth = health
         var result: WWBattle.Result?
-        var gain = r.nodeGold + (took(.gold) ? min(WWBalance.i("goldCap"), gold / r.interest.per * r.interest.gain) : r.interest(on: gold))
+        let interest = took(.gold) ? min(WWBalance.i("goldCap"), gold / r.interest.per * r.interest.gain) : r.interest(on: gold)
+        var streakPay = 0, winPay = 0
+        var gain = r.nodeGold + interest
             + (took(.scholar) ? WWBalance.i("scholarGold") : 0) + allGear.filter { $0 == .piggy }.count * Int(WWBalance.current.item("piggy"))
         if r.nodes[node] == "battle" {
             let mult = WWBattle.multiplier(difficulty: enemyDifficulty)
@@ -587,7 +615,8 @@ struct WordWarRun: Codable {
             result = f
             streak = f.win == lastWin ? streak + 1 : 1
             lastWin = f.win
-            gain += r.streakGold(streak)
+            streakPay = r.streakGold(streak)
+            gain += streakPay
             if !f.win {
                 do {
                     health -= (WWBattle.damage[node] ?? 0) + 3 * f.survivors
@@ -606,8 +635,14 @@ struct WordWarRun: Codable {
             let f = WWBattle.fight(team(r), foes(), rng: &rng,
                                    support: units(1, r), limit: WWBattle.noLimit, resist: resist, gale: has(.gale))
             result = f
-            if f.win { gain += WWBattle.rewardGold; health = min(maxHealth, health + WWBalance.i("winHeal")) }
+            if f.win { winPay = WWBattle.rewardGold; gain += winPay; health = min(maxHealth, health + WWBalance.i("winHeal")) }
         }
+        // 結算畫面用
+        let other = gain - r.nodeGold - interest - streakPay - winPay
+        result?.income = [("基礎獎勵", r.nodeGold), ("利息", interest), ("連勝／連敗", streakPay), ("獎勵關", winPay), ("其他", other)].filter { $0.1 > 0 }
+        result?.health = health
+        result?.healthChange = health - oldHealth
+        result?.level = level
         guard cleared == nil else { return result }
         // 魔王勝利送一件裝備；1-4、2-3、3-3 開裝備箱
         if r.nodes[node] == "battle" && result?.win == true && (node == 4 || node == 8), let i = WWItem.normal.randomElement(using: &rng) { self.gain(i) }

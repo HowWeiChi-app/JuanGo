@@ -76,3 +76,10 @@ struct WWBalance: Codable {
     static func reload() { pack = read() }
     static var current: WWBalance { pack?.balance ?? builtIn }
 }
+
+extension WWBalance {
+    /// 打到敵人弱點／脾氣時，行動值推遲或提前的比例（相對一次完整行動）
+    static var shiftEnemy: Double { 0.15 }
+    /// 拉條手各星級拉的比例
+    static var pullAlly: [Double] { [0.2, 0.25, 0.35, 0.5] }
+}

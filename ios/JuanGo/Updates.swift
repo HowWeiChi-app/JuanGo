@@ -6,6 +6,14 @@ import StoreKit
 enum WhatsNew {
     struct Item { let build: Int; var version = "1.0.0"; let icon: String; let title: String; let body: String }
     static let items: [Item] = [
+        Item(build: 2, version: "1.1.0", icon: "arrow.left.arrow.right", title: "敵人屬性與拉條手",
+             body: "打中弱點讓敵人延後，有些單字能拉隊友提前行動。"),
+        Item(build: 2, version: "1.1.0", icon: "list.bullet.clipboard", title: "戰鬥詳情與結算",
+             body: "戰鬥中可看陣容和傷害分布，打完看金幣明細。"),
+        Item(build: 2, version: "1.1.0", icon: "exclamationmark.triangle", title: "詞條提示與裝備綁定",
+             body: "開局列出詞條；J5 起裝備綁定角色。"),
+        Item(build: 2, version: "1.1.0", icon: "calendar", title: "換季改成退階",
+             body: "換季退三個大階，不再歸零。"),
         Item(build: 1, version: "1.1.0", icon: "gamecontroller", title: "字庫戰爭",
              body: "招募單字組隊闖關，回合制，免費版每天 1 場。"),
         Item(build: 1, version: "1.1.0", icon: "list.number", title: "字庫戰爭排行",

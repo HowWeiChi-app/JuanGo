@@ -61,6 +61,8 @@ struct WWGear: View {
     var run: WordWarRun
     var rules: WWRules
     var act: ((inout WordWarRun) -> Void) -> Void
+    /// J5 起裝上就綁定，只有賣掉角色才退回背包
+    private var bound: Bool { run.stage.map { WWStage.at($0).tier >= WWBalance.i("lateTier") } ?? false }
 
     var body: some View {
         NavigationStack {
@@ -77,16 +79,16 @@ struct WWGear: View {
                         } label: { Text("\(item.name)　\(item.effect)") }
                     }
                 }
-                Section("角色（1★ 一格、3★ 兩格）") {
+                Section {
                     ForEach(run.recruited, id: \.self) { t in
                         HStack {
                             Text(t)
                             Spacer()
                             Text(run.gear(t).map(\.name).joined(separator: "、")).foregroundStyle(.secondary)
-                            if !run.gear(t).isEmpty { Button("卸下") { act { $0.unequip(t) } }.buttonStyle(.bordered) }
+                            if !bound && !run.gear(t).isEmpty { Button("卸下") { act { $0.unequip(t) } }.buttonStyle(.bordered) }
                         }
                     }
-                }
+                } header: { Text("角色（1★ 一格、3★ 兩格）") } footer: { if bound { Text("J5 起裝備綁定角色，賣掉角色才會退回。") } }
             }
             .font(.app(.subheadline))
             .navigationTitle("裝備")

@@ -80,6 +80,11 @@ extension WordWarRun {
             for i in out.indices { out[i].hp *= p; out[i].atk *= p }
         }
         if promotion && node == 12 { for i in out.indices where out[i].name == "魔王" { out[i].hp *= WWBalance.v("promoBoss") } }
+        let kinds = ["v", "n", "a", "d"]
+        for i in out.indices {   // 屬性照位置和節點固定，開打前看得到
+            out[i].weak = kinds[(i + node) % 4]
+            out[i].eager = kinds[(i + node + 2) % 4]
+        }
         return out
     }
 
