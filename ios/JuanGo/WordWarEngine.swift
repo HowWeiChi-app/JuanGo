@@ -302,8 +302,8 @@ enum WWBattle {
             for _ in 0..<1 {
                 let targets = alive(1 - all[s].side)
                 if targets.isEmpty || all[s].hp <= 0 || bossDown() { continue }
-                // 真的分段打（不是連擊）：動詞三段、名詞兩段、形容詞兩段、副詞四段、魔王兩段，每段各自算暴擊和護盾
-                let parts = all[s].u.pos == "v" ? WWBalance.list("verbParts") : all[s].u.name == "魔王" ? WWBalance.list("bossParts") : (mine && pick ? WWBalance.posParts[all[s].u.pos] : nil) ?? [1.0]
+                // 真的分段打（不是連擊）：動詞七段、名詞六段、形容詞六段、副詞八段、魔王兩段，每段各自算暴擊和護盾
+                let parts = (mine && pick ? WWBalance.posParts[all[s].u.pos] : nil) ?? (all[s].u.pos == "v" ? WWBalance.list("verbParts") : all[s].u.name == "魔王" ? WWBalance.list("bossParts") : [1.0])
                 // 目標隨機；群攻每個人吃到的傷害上下浮動（pick＝false 只給固定案例比對用）
                 let boss = mine ? targets.first { all[$0].u.name == "魔王" } : nil
                 for t in aoe ? targets : [boss ?? (pick ? targets.randomElement(using: &rng)! : targets[0])] {

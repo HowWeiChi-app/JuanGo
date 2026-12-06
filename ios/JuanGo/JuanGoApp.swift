@@ -117,6 +117,7 @@ struct RootView: View {
         }
         .task { ContentPatch.updateSaved(ctx) }
         .modifier(ContentPatchPrompt())
+        .modifier(WWUpdatePrompt())
         .task { DevLog.add("app", "launch · \(DevLog.deviceSummary) · \(cloud.signedIn ? "signed in" : "signed out")") }
         .onChange(of: phase) { _, p in
             if p != .inactive { DevLog.add("app", p == .active ? "foreground" : "background") }

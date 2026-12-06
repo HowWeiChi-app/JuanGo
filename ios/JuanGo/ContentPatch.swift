@@ -178,7 +178,7 @@ struct ContentPatchPrompt: ViewModifier {
     @State private var ok = false
     @State private var finished = false
 
-    private static var somethingPresented: Bool {
+    static var somethingPresented: Bool {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
             .contains { ($0 is AppOverlayWindow && !$0.isHidden) || $0.isKeyWindow && $0.rootViewController?.presentedViewController != nil }
     }

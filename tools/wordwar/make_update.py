@@ -12,12 +12,18 @@ enemies = {**{k: [[(4, 5000, a, 0)]] for k, a in reward.items()}, **battle.ENEMI
 pack = dict(version=version, rules=economy.RULES, balance=dict(
     power=battle.POWER, rewardGold=5,
     enemies={str(k): [[dict(n=n, hp=h, atk=a, boss=bool(b)) for n, h, a, b in wave] for wave in v] for k, v in enemies.items()},
-    itemValues=dict(blade=.2, scope=.15, boots=.15, gloves=.15, shield=.25, charm=100, piggy=1, coupon=1, myth=.35, fit=1.5),
+    itemValues=dict(blade=.2, scope=.15, boots=.15, gloves=.15, shield=.25, charm=100, piggy=1, coupon=1, myth=.35, notebook=.06, mistakes=.05, fit=1.5),
     itemPrices=dict(blade=5, scope=5, boots=5, gloves=5, shield=5, charm=5, piggy=4, coupon=4, myth=5),
     enemyGrowth=.1, allyGrowth=.04, planes=[1, 1.05, 1.1],
     floors=[5, 8, 10, 12, 15, 20], starts=[1, 10, 22, 36, 52, 71],
-    extra={'earlyHeal': 40, 'goldCap': 10, 'compoundOff': 0.3, 'bountySeconds': 5, 'bountyRefund': 0.5, 'scholarShift': 5, 'scholarGold': 5, 'hellShift': 8, 'hellLevel': 4, 'steadyShift': -3, 'steadyHealth': 1.5, 'strategyGold': 3, 'inflation': 1, 'strictFine': 2, 'forgetting': 0.3, 'longLetters': 8, 'longSlow': 0.2, 'picky': 0.35, 'gale': 0.4, 'winHeal': 2, 'maxHealth': 100, 'lateHealth': 80, 'lateTier': 5, 'promoHealth': 0.7, 'promoBoss': 1.25, 'boxHeal': 0.2, 'insuranceGold': 4, 'betCost': 3, 'betPrize': 9, 'bloodHealth': 10, 'bloodGold': 6, 'altarGold': 3, 'gambleLoss': 15, 'scale': 10.37, 'enemyAtk': 0.275, 'aoeSpread': 0.25, 'damagePieces': 4, 'nodeXP': 2, 'ultGain': 25, 'ultHit': 10, 'ultPower': 2.5, 'traitSpd': 80, 'traitDamage': 0.3, 'bossAoeEvery': 3, 'playTotalMs': 55000, 'playMinMs': 450, 'playMaxMs': 1200, 'playExtraMs': 110, 'playFast': 2},
-    lists={'backSlots': [3, 3, 4, 4, 5, 6], 'comboAgain': [0.05, 0.1, 0.15, 0.15], 'hellStars': [1, 2, 3, 5], 'affixCount': [0, 0, 0, 1, 2, 3], 'costPower': [0.8, 1, 1.2, 1.45, 1.7, 2], 'starAtk': [1, 1.6, 2.5, 4.2], 'starHp': [1, 1.8, 3.2, 5.5], 'starSpd': [1, 1.1, 1.2, 1.3], 'timeLimit': [450, 375, 300], 'verbParts': [0.27, 0.32, 0.41], 'bossParts': [0.43, 0.57], 'traitBuff': [0.2, 0.3, 0.45], 'traitHaste': [0.1, 0.15, 0.25], 'traitPull': [0.25, 0.4, 1.0], 'gradeHealth': [40, 70, 85, 100], 'gradeSteps': [1, 2, 3, 3, 3]},
+    extra={'earlyHeal': 40, 'goldCap': 10, 'compoundOff': 0.3, 'bountySeconds': 5, 'bountyRefund': 0.5, 'scholarShift': 5, 'scholarGold': 5, 'hellShift': 8, 'hellLevel': 4, 'steadyShift': -3, 'steadyHealth': 1.25, 'strategyGold': 3, 'inflation': 1, 'strictFine': 2, 'forgetting': 0.3, 'longLetters': 8, 'longSlow': 0.2, 'picky': 0.35, 'gale': 0.4, 'winHeal': 2, 'maxHealth': 100, 'lateHealth': 80, 'lateTier': 5, 'promoHealth': 0.7, 'promoBoss': 1.25, 'boxHeal': 0.2, 'insuranceGold': 4, 'betCost': 3, 'betPrize': 9, 'bloodHealth': 10, 'bloodGold': 6, 'altarGold': 3, 'gambleLoss': 15, 'scale': 10.37, 'enemyAtk': 0.275, 'aoeSpread': 0.25, 'damagePieces': 4, 'nodeXP': 2, 'ultGain': 25, 'ultHit': 10, 'ultPower': 2.5, 'traitSpd': 80, 'traitDamage': 0.3, 'bossAoeEvery': 3, 'playTotalMs': 55000, 'playMinMs': 450, 'playMaxMs': 1200, 'playExtraMs': 110, 'playFast': 2},
+    lists={'backSlots': [3, 3, 4, 4, 5, 6], 'comboAgain': [0.05, 0.1, 0.15, 0.15], 'hellStars': [1, 2, 3, 5], 'affixCount': [1, 1, 1, 2, 3, 4], 'costPower': [0.8, 1, 1.2, 1.45, 1.7, 2], 'starAtk': [1, 1.6, 2.5, 4.2], 'starHp': [1, 1.8, 3.2, 5.5], 'starSpd': [1, 1.1, 1.2, 1.3], 'timeLimit': [450, 375, 300], 'verbParts': [0.27, 0.32, 0.41], 'bossParts': [0.43, 0.57], 'traitBuff': [0.2, 0.3, 0.45], 'traitHaste': [0.1, 0.15, 0.25], 'traitPull': [0.25, 0.4, 1.0], 'gradeHealth': [40, 70, 85, 100], 'gradeSteps': [1, 2, 3, 3, 3]},
     shields={str(k): v for k, v in battle.SHIELDED.items()}, damage={str(k): v for k, v in battle.DAMAGE.items()}))
+# 只放大數字、難度不變：攻擊／我方血量／護盾走 scale，敵人血量另外乘
+BIG = 1.5
+pack['balance']['extra']['scale'] = round(10.37 * BIG, 3)
+for waves in pack['balance']['enemies'].values():
+    for wave in waves:
+        for g in wave: g['hp'] *= BIG
 out.write_text(json.dumps(pack, ensure_ascii=False))
 print(out, out.stat().st_size)

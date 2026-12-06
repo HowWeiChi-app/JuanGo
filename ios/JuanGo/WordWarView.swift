@@ -175,6 +175,8 @@ struct WordWarView: View {
         ZStack {
             if clock == nil {
                 clockCheck
+            } else if let update, replay == nil {
+                WWUpdateGate(offer: update) { self.update = nil }
             } else if let replay {
                 WWReplayView(team: replay.team, foes: replay.foes, back: replay.back, result: replay.result, run: replay.run, title: replay.title, affixes: replay.affixes, rules: r) { self.replay = nil }
                     .transition(page)
@@ -190,7 +192,12 @@ struct WordWarView: View {
             }
         }
         .animation(.smooth(duration: 0.35), value: screen)
-        .task { if clock == nil { await verifyClock() } }
+        .task {
+            // 先查更新再放行（查不到就照現有數值玩）
+            guard clock == nil else { return }
+            update = await WWUpdate.check()
+            await verifyClock()
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .themedBackground(insetsScrollContent: false)
         .navigationTitle("字庫戰爭")
@@ -249,7 +256,6 @@ struct WordWarView: View {
                         }
                     } icon: { Image(systemName: "rectangle.stack.fill") }
                 }
-                WWUpdateRow()
             }
             WWStagePicker { i in allowStart { newRun(i) } }
                 .disabled(starting)
@@ -300,6 +306,7 @@ struct WordWarView: View {
     }
 
     @State private var gearDrag: (index: Int, item: WWItem, at: CGPoint)?
+    @State private var update: ContentPatch.Offer?   // 有新版：下載完才能玩
     @State private var briefing = false   // 開局詞條視窗
     @State private var banner: String?
     private struct Quiz: Identifiable { var id = UUID(); var term: String; var finish: (Bool) -> Void }
@@ -484,7 +491,13 @@ struct WordWarView: View {
                         .frame(height: 44)
                 } else {
                     if r.nodes[x.node] == "reward" {
-                        Text("獎勵關・打完 +\(WWBattle.rewardGold) 金幣，打不完不扣生命").font(.app(.caption, .bold)).foregroundStyle(.secondary)
+                        AppPopMenu {
+                            AppMenuHeader("獎勵關")
+                            WWMenuLine("打完 +\(WWBattle.rewardGold) 金幣", on: true)
+                            WWMenuLine("打不完不扣生命", on: true)
+                        } label: {
+                            Label("獎勵關", systemImage: "info.circle").font(.app(.subheadline, .bold)).frame(minHeight: 32)
+                        }
                     }
                     HStack(spacing: 6) {
                         ForEach(Array(foes.filter { $0.wave == 0 }.enumerated()), id: \.offset) { _, f in WWFoeToken(foe: f).frame(maxWidth: 64) }
@@ -664,9 +677,6 @@ struct WordWarView: View {
                     act { $0.upgrade(r) }
                 }
             }
-            if let i = x.shopItem {
-                tool("bag.fill", "\(i.name)　\(i.effect)　$\(i.price)", off: x.gold < i.price) { act { $0.buyItem(rules: r) } }
-            }
             }
             gearRow(x)
             let empty = x.count(0) == 0
@@ -676,8 +686,8 @@ struct WordWarView: View {
     }
 
     /// 背包裝備排在商店後面：拖到角色上裝備；點一下看效果
-    @ViewBuilder private func gearRow(_ x: WordWarRun) -> some View {
-        if !x.bag.isEmpty {
+    private func gearRow(_ x: WordWarRun) -> some View {
+        HStack(spacing: 8) {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
                     ForEach(Array(x.bag.enumerated()), id: \.offset) { k, item in
@@ -700,11 +710,33 @@ struct WordWarView: View {
                             }
                         }
                     }
+                    // 空格：至少看得到三格
+                    ForEach(0..<max(0, 3 - x.bag.count), id: \.self) { _ in
+                        Capsule().strokeBorder(.secondary.opacity(0.3), style: .init(dash: [5])).frame(width: 76, height: 36)
+                    }
                 }
             }
+            .scrollIndicators(.hidden)
             // 拖動時不能裁掉，也不讓橫向捲動搶手勢
             .scrollClipDisabled()
-            .scrollDisabled(x.bag.count <= 4)
+            .scrollDisabled(x.bag.count <= 3)
+            Divider().frame(height: 36)
+            AppPopMenu(width: 220) {
+                if let i = x.shopItem {
+                    AppMenuHeader(i.name)
+                    WWMenuLine(i.effect, on: true)
+                    if x.gold >= i.price { AppMenuRow(title: "購買　$\(i.price)", icon: "bag", bare: true) { act { $0.buyItem(rules: r) } } }
+                    else { WWMenuLine("金幣不足，要 $\(i.price)", on: false) }
+                } else {
+                    AppMenuHeader("這次已經買過了")
+                }
+            } label: {
+                Label("購買裝備", systemImage: "bag.fill").font(.app(.subheadline, .bold))
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
+            }
+            .buttonStyle(.plain)
+            .opacity(x.shopItem == nil ? 0.4 : 1)
         }
     }
 
@@ -1061,7 +1093,8 @@ private struct WWReplayView: View {
             }
             HStack {
                 if showResult {
-                    Button("繼續挑戰", action: done).buttonStyle(.borderedProminent).controlSize(.large)
+                    Button("繼續挑戰", action: done)
+                        .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 50, glass: true))
                 } else if !over {
                     Button(fast ? "2×" : "1×") { fast.toggle() }.buttonStyle(.bordered)
                     Button("跳過") { finish() }.buttonStyle(.bordered)
@@ -1086,7 +1119,7 @@ private struct WWReplayView: View {
             let each = WWBalance.i("playExtraMs")
             while step < result.hits.count {
                 // 段數多的回合停久一點，讓最後一段看得到
-                let extra = min(6, current.count)   // 段數多的要播完
+                let extra = min(8, current.count)   // 段數多的要播完
                 try? await Task.sleep(for: .milliseconds(fast ? Int(Double(base + extra * each) / WWBalance.v("playFast")) : base + extra * each))
                 while paused && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
                 if Task.isCancelled || step >= result.hits.count { return }
@@ -1400,7 +1433,7 @@ private struct WWReplayView: View {
             ? (hits.isEmpty ? [] : [(hits.reduce(0) { $0 + $1.amount }, Color.red, false, false)])
             : hits.map { ($0.amount, color(of: $0.src), $0.crit, $0.lucky) }
         return Mark(attacking: current.first?.src == i, note: note,
-                    numbers: parts.filter { $0.damage > 0 }.enumerated().map { .init(id: $0.offset, damage: $0.element.damage, color: $0.element.color, crit: $0.element.crit, lucky: $0.element.lucky, delay: Double($0.offset) * 0.12) }, tick: step)
+                    numbers: parts.filter { $0.damage > 0 }.enumerated().map { .init(id: $0.offset, damage: $0.element.damage, color: $0.element.color, crit: $0.element.crit, lucky: $0.element.lucky, delay: Double($0.offset) * 0.09) }, tick: step)
     }
     private struct Mark: ViewModifier {
         struct Number: Identifiable { var id, damage: Int; var color: Color; var crit: Bool; var lucky: Bool; var delay: Double }

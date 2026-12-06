@@ -6,6 +6,12 @@ import StoreKit
 enum WhatsNew {
     struct Item { let build: Int; var version = "1.0.0"; let icon: String; let title: String; let body: String }
     static let items: [Item] = [
+        Item(build: 4, version: "1.1.0", icon: "arrow.down.circle", title: "遊戲更新下載",
+             body: "字庫戰爭有新數值時會詢問，下載完才能玩。"),
+        Item(build: 4, version: "1.1.0", icon: "hand.tap", title: "備戰畫面調整",
+             body: "裝備列可左右捲動，旁邊直接購買裝備。"),
+        Item(build: 4, version: "1.1.0", icon: "burst", title: "更多段攻擊",
+             body: "一次出手打 6 到 8 段。"),
         Item(build: 3, version: "1.1.0", icon: "backpack", title: "裝備改版",
              body: "每個角色三件，拖到角色上裝備；新增疊層裝備和詞性徽章。"),
         Item(build: 3, version: "1.1.0", icon: "burst", title: "傷害改版",
