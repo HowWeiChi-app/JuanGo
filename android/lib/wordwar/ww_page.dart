@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../dictionary.dart';
 import '../models.dart';
+import '../questions.dart';
 import '../theme.dart';
 import 'ww_board.dart';
 import 'ww_data.dart';
@@ -510,22 +511,35 @@ class _WordWarPageState extends State<WordWarPage> {
     ]));
   }
 
-  // ───── 答題：四選一（英文選中文） ─────
+  // ───── 答題：英翻中、中翻英、克漏字（有備用例句就輪流用），已有的角色混進選項 ─────
   Future<bool> _quiz(String term) async {
     final e = Dict.lookup(term);
     if (e == null) return true;
-    final lv = run!.word(term)?.level.toString() ?? '1';
-    final pool = Dict.entriesOfLevel(lv).where((x) => x.w != term && x.zh.isNotEmpty).toList()..shuffle();
-    String z(DictEntry x) => x.zh.first;
-    final opts = [z(e), ...pool.take(3).map(z)]..shuffle();
+    final r = run!;
+    final types = [QType.enToZh, QType.zhToEn, if (e.ex.isNotEmpty) QType.cloze];
+    final type = types[r.pickType(term, List.generate(types.length, (i) => i))];
+    final w = Word.fromEntry(e, meanings: e.zh);
+    // 克漏字：第一句和另一句（ex2）輪流
+    final used = r.askLog?[term]?.length ?? 0;
+    if (e.ex2.isNotEmpty && used.isEven) {
+      w.example = e.ex2;
+      w.exampleZh = e.ex2Zh;
+    }
     final ok = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (c) => AlertDialog(
-        title: Text(term),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final o in opts) Padding(padding: const EdgeInsets.only(bottom: 6), child: SizedBox(width: double.infinity, child: FilledButton.tonal(onPressed: () => Navigator.pop(c, o == z(e)), child: Text(o)))),
-        ]),
+      builder: (c) => Dialog.fullscreen(
+        child: SafeArea(
+          child: ChoiceQuestion(
+            word: w,
+            type: type,
+            team: r.recruited,
+            maxMeanings: 2,
+            canUndo: false,
+            onUndo: () {},
+            onGrade: (g) => Navigator.pop(c, g == Grade.good),
+          ),
+        ),
       ),
     );
     return ok ?? false;

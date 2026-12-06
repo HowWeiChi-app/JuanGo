@@ -481,9 +481,15 @@ class ChoiceQuestion extends StatefulWidget {
     required this.canUndo,
     required this.onUndo,
     required this.onGrade,
+    this.team = const [],
+    this.maxMeanings = 1 << 30,
   });
   final Word word;
   final QType type;
+  /// 字庫戰爭：已有的角色，會混進選項讓人認不出是哪個字
+  final List<String> team;
+  /// 題目最多顯示幾個中文意思（字庫戰爭用 2）
+  final int maxMeanings;
   final bool canUndo;
   final VoidCallback onUndo;
   final ValueChanged<Grade> onGrade;
@@ -623,12 +629,30 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
             ].where((c) => c.term.contains(' ') && c.term != w.term).toList()
             ..shuffle(rng))
         : <_Cand>[];
+    // 場上的角色：同詞性優先，選 1～2 個混進選項（句子填空不混，沒有線索排除它）
+    final mates = (type == QType.cloze ? <String>[] : widget.team)
+        .map(Dict.lookup)
+        .whereType<DictEntry>()
+        .map((e) => (term: e.w, zh: e.zh.isEmpty ? '' : e.zh.first, pos: e.pos))
+        .where((c) =>
+            c.term != w.term &&
+            c.zh.isNotEmpty &&
+            c.zh != w.primaryMeaning &&
+            !mine.contains(c.zh) &&
+            !spellingVariants(c.term.toLowerCase(), w.term.toLowerCase()))
+        .toList()
+      ..shuffle(rng);
+    mates.sort((a, b) => (a.pos == w.pos ? 0 : 1).compareTo(b.pos == w.pos ? 0 : 1));
+    var teamLeft = mates.isEmpty ? 0 : 1 + rng.nextInt(2);
     final picks = <String>[];
     for (final c in [
+      ...mates,
       ...phrases,
       ...samePos,
       ...(List.of(others)..shuffle(rng)),
     ]) {
+      final isMate = mates.any((m) => m.term == c.term);
+      if (teamLeft == 0 && isMate) continue;
       if (!_answersInZh && !isPhrase && c.term.contains(' ')) continue;
       // 英文選項如果也有被問的意思，就等於第二個正確答案
       if (!_answersInZh &&
@@ -638,6 +662,7 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
       if (!picks.contains(v) && v != correct) {
         picks.add(v);
         _otherSide[v] = _answersInZh ? c.term : c.zh;
+        if (isMate) teamLeft -= 1;
       }
       if (picks.length == 3) break;
     }
@@ -691,7 +716,7 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
-              w.meaningLine,
+              w.meanings.take(widget.maxMeanings).join(' · '),
               textAlign: TextAlign.center,
               style: ts(32, w: w7),
             ),
@@ -1001,8 +1026,10 @@ class SpellingQuestion extends StatefulWidget {
     required this.canUndo,
     required this.onUndo,
     required this.onGrade,
+    this.maxMeanings = 1 << 30,
   });
   final Word word;
+  final int maxMeanings;
   final bool listen, canUndo;
   final VoidCallback onUndo;
   final ValueChanged<Grade> onGrade;
@@ -1249,7 +1276,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                         _SlowReplay(w.term),
                       ] else ...[
                         Text(
-                          w.meaningLine,
+                          w.meanings.take(widget.maxMeanings).join(' · '),
                           textAlign: TextAlign.center,
                           style: ts(F.title, w: w7),
                         ),
