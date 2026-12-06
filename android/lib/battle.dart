@@ -1381,6 +1381,26 @@ class _BattlePageState extends State<BattlePage> {
     ],
   );
 
+  // 出錯或讀不到資料：整頁只有「重試」，跟 iOS 一致
+  Widget _retryCover(String msg) => Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(msg, textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () {
+                  _m.error = null;
+                  unawaited(_m.load());
+                },
+                child: const Text('重試'),
+              ),
+            ]),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => _placing
       ? _placement()
@@ -1388,20 +1408,15 @@ class _BattlePageState extends State<BattlePage> {
           listenable: _m,
           builder: (context, _) {
             final err = _m.error;
-            if (err != null) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!mounted || _m.error == null) return;
-                _m.error = null;
-                showAlert(context, '無法對戰', message: err);
-              });
-            }
             final playing = _m.phase == BattlePhase.playing;
             return PopScope(
               canPop: !playing,
               onPopInvokedWithResult: (popped, _) {
                 if (!popped && playing) _askLeave();
               },
-              child: switch (_m.phase) {
+              child: (err != null || (_m.me == null && _m.meFailed))
+                  ? _retryCover(err ?? '連不上伺服器，請重試')
+                  : switch (_m.phase) {
                 BattlePhase.home => _Home(model: _m),
                 BattlePhase.searching => _Searching(model: _m),
                 BattlePhase.room => _Room(model: _m),
