@@ -1058,7 +1058,7 @@ class _WordWarPageState extends State<WordWarPage> {
     final types = const [[0, 1], [1, 2, 0], [2, 3], [3, 2]][o.difficulty].where((t) => cloze || t != 2).toList();
     final t = r.pickType(o.term, types);
     final asked = DateTime.now();
-    final ok = await _quizTerm(o.term, t);
+    final ok = await _quizTerm(o.term, t, strict: o.difficulty == 3);
     final quick = DateTime.now().difference(asked).inMilliseconds / 1000 <= WWBalance.v('bountySeconds');
     _act((r) {
       r.answer(o, ok, rl);
@@ -1073,7 +1073,7 @@ class _WordWarPageState extends State<WordWarPage> {
   Future<bool> _spell(String term) => _quizTerm(term, 3);
 
   /// 0 看英選中、1 看中選英、2 挖空、3 拼字
-  Future<bool> _quizTerm(String term, int t) async {
+  Future<bool> _quizTerm(String term, int t, {bool strict = false}) async {
     final e = Dict.lookup(term);
     if (e == null) return true;
     final r = run!;
@@ -1093,7 +1093,7 @@ class _WordWarPageState extends State<WordWarPage> {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: t == 3
-              ? SpellingQuestion(word: w, listen: false, maxMeanings: 2, canUndo: false, onUndo: () {}, onGrade: (g) => Navigator.pop(c, g != Grade.again))
+              ? SpellingQuestion(word: w, listen: false, maxMeanings: 2, canUndo: false, onUndo: () {}, onGrade: (g) => Navigator.pop(c, strict ? g == Grade.good : g != Grade.again))
               : ChoiceQuestion(
                   word: w,
                   type: const [QType.enToZh, QType.zhToEn, QType.cloze][t],
@@ -1116,8 +1116,6 @@ class _WordWarPageState extends State<WordWarPage> {
   Future<void> _go() async {
     final r = run!;
     final tm = r.team(rl), fo = r.foes(), sp = r.units(1, rl);
-    final names = <String>[...tm.map((u) => u.name), ...fo.map((u) => u.name), ...sp.map((u) => u.name)];
-    final maxes = <double>[...tm.map((u) => u.hp), ...fo.map((u) => u.hp), ...sp.map((u) => u.hp)];
     final shape = [tm.length, fo.length];
     WWResult? res;
     for (final u in tm) {
@@ -1140,7 +1138,7 @@ class _WordWarPageState extends State<WordWarPage> {
         context,
         MaterialPageRoute(
             fullscreenDialog: true,
-            builder: (c) => _ReplayPage(result: out, names: names, maxHp: maxes, shape: shape, title: _nodeTitle(r))));
+            builder: (c) => _ReplayPage(result: out, units: [...tm, ...fo, ...sp], shape: shape, title: _nodeTitle(r))));
     if (mounted) setState(() {});
   }
 
@@ -1185,11 +1183,10 @@ class _WordWarPageState extends State<WordWarPage> {
 
 class _ReplayPage extends StatelessWidget {
   final WWResult result;
-  final List<String> names;
-  final List<double> maxHp;
+  final List<WWUnit> units;
   final List<int> shape;
   final String title;
-  const _ReplayPage({required this.result, required this.names, required this.maxHp, required this.shape, required this.title});
+  const _ReplayPage({required this.result, required this.units, required this.shape, required this.title});
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
@@ -1200,7 +1197,7 @@ class _ReplayPage extends StatelessWidget {
         Text(result.win ? '勝利' : '戰敗', style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: result.win ? p.accent : Colors.red)),
         Text('出手 ${result.actions} 次　敵人剩 ${result.survivors}${result.progress == null ? '' : '　進度 ${(result.progress! * 100).round()}%'}', style: TextStyle(color: p.sec)),
         const SizedBox(height: 12),
-        WWReplay(result: result, names: names, maxHp: maxHp, teamCount: shape[0], foeCount: shape[1]),
+        WWReplay(result: result, units: units, teamCount: shape[0], foeCount: shape[1]),
         const Divider(height: 28),
         Text('生命 ${result.health}（${result.healthChange >= 0 ? '+' : ''}${result.healthChange}）', style: const TextStyle(fontWeight: FontWeight.bold)),
         for (final i in result.income) Text('${i.$1} +${i.$2}'),
