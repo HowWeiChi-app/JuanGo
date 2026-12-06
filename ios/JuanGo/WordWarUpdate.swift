@@ -1,10 +1,10 @@
 import CloudKit
 import SwiftUI
 
-/// 跟例句修正檔放同一個 record type（ContentPatch），record name 是 "wordwar"
+/// 跟例句修正檔放同一個 record type（ContentPatch），record name 是 "word-war"（build 5 起；舊版讀的 "wordwar" 不再更新）
 enum WWUpdate {
     private static var latest: (CKDatabase, CKRecord.ID) {
-        (CKContainer(identifier: "iCloud.me.howweichi.juango").publicCloudDatabase, CKRecord.ID(recordName: "wordwar"))
+        (CKContainer(identifier: "iCloud.me.howweichi.juango").publicCloudDatabase, CKRecord.ID(recordName: "word-war"))
     }
 
     static func check() async -> ContentPatch.Offer? {

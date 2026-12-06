@@ -513,7 +513,7 @@ final class Cloud {
         do { (data, resp) = try await URLSession.shared.data(for: req) }
         catch {
             DevLog.add("cloud", "\(method) \(url.path) → no reply: \(error.localizedDescription)")
-            throw Failure(message: "連不上伺服器，請檢查網路")
+            throw Failure(message: "連不上伺服器，請重試")
         }
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {

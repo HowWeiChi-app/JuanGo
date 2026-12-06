@@ -211,7 +211,7 @@ final class ExampleStore {
     /// (Taking the dictionary entry instead went wrong two ways: a lookup of "exhausted" or "famed" lands on
     /// "exhaust" / "fame", whose sentence then never reached the saved word; and an entry that already has an
     /// example was skipped, though the word had dropped it for teaching another sense.)
-    private static func entry(for w: Word) -> DictEntry {
+    static func entry(for w: Word) -> DictEntry {
         let d = Dictionary_.lookup(w.term).flatMap { $0.w == w.term ? $0 : nil }
         return DictEntry(w: w.term, ipa: w.ipa, pos: w.pos.isEmpty ? d?.pos ?? "" : w.pos,
                          zh: w.meanings.isEmpty ? d?.zh ?? [] : w.meanings,
@@ -247,12 +247,36 @@ final class ExampleStore {
     /// 換一句: write a new sentence for a saved word.
     func rewrite(_ w: Word) {
         let key = Self.key(term: w.term, meanings: w.meanings)
+        // 先用事先備好的另一句；沒有再請雲端 AI 或 Apple 寫
+        if let alt = WWSentences.shared.take(key, notEqual: w.example) {
+            w.example = alt.en; w.exampleZh = alt.zh
+            cache[key] = alt; save()
+            try? w.modelContext?.save()
+            Task { await WWSentences.shared.prefetch(Self.entry(for: w), key: key, base: alt.en) }
+            return
+        }
         guard Self.isAvailable, !replacing.contains(key) else { return }
         replacing.insert(key)
         avoid[key] = w.example
         cache[key] = nil; failed.remove(key)
         request(Self.entry(for: w), urgent: true, key: key)
         if !queue.contains(where: { $0.key == key }) && inFlight != key { replacing.remove(key) }   // refused (e.g. a junk term)
+    }
+
+    /// 字庫戰爭挖空題與換一句用的另一句，不動存起來的例句。
+    /// 句子要含這個字，而且中文翻譯要有這個字的某個中文意思，意思對不上就不用。
+    func alternate(for e: DictEntry, avoid: String, device: Bool = true) async -> Example? {
+        // 先用雲端 AI（API），不行再用裝置上的 Apple Intelligence
+        var made = await Self.cloudExample(e, avoid: avoid)
+        #if canImport(FoundationModels)
+        if made == nil, device, Self.onDevice { made = await Self.generate(e, avoid: avoid, session: Self.makeSession(), onPartial: { _ in }) }
+        #endif
+        guard let r = made, r.en != avoid, WordMatch.found(e.w, in: r.en), !r.zh.isEmpty else { return nil }
+        let ok = e.zh.contains { m in
+            let k = String(m.filter { !"的地得之（）() ~".contains($0) }.prefix(2))
+            return !k.isEmpty && r.zh.contains(k)
+        }
+        return ok ? r : nil
     }
 
     /// Give saved words without an example one (runs quietly in the background, a few at a time).

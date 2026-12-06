@@ -48,7 +48,7 @@ enum WWAffix: String, Codable, CaseIterable {
 }
 
 extension WordWarRun {
-    var maxHealth: Int { Int(WWBalance.v("maxHealth") * (took(.steady) ? WWBalance.v("steadyHealth") : 1)) }
+    var maxHealth: Int { Int(WWBalance.v("maxHealth") * healthMult) }
     /// J5、J6 開局只有 80
     var startHealth: Int { stage.map { WWStage.at($0).tier >= WWBalance.i("lateTier") ? WWBalance.i("lateHealth") : maxHealth } ?? maxHealth }
     var promotion: Bool { stage.map { WWStage.at($0).promotion } ?? false }
@@ -71,15 +71,19 @@ extension WordWarRun {
         undrawn = Set(pool.map(\.term))
     }
 
-    /// 本關敵人；晉升賽最後的魔王血量 +25%
+    /// 本關敵人；晉升賽最後的頭目血量 +25%
     func foes() -> [WWUnit] {
         var out = WWBattle.foes(node: node, mult: WWBattle.multiplier(difficulty: enemyDifficulty),
                                 atk: WWBattle.atkMultiplier(difficulty: enemyDifficulty))
-        if !WWBattle.rewardNodes.contains(node) {
+        if !WWBattle.rewardNodes.contains(WWBattle.source(node)) {
             let p = WWBattle.plane(node)
             for i in out.indices { out[i].hp *= p; out[i].atk *= p }
         }
-        if promotion && node == 12 { for i in out.indices where out[i].name == "魔王" { out[i].hp *= WWBalance.v("promoBoss") } }
+        // 遭遇戰（借獎勵關的敵人表）：血量和攻擊大幅提高
+        if WWBattle.source(node) != node {
+            for i in out.indices { out[i].hp *= WWBalance.v("encounterHp"); out[i].atk *= WWBalance.v("encounterAtk") }
+        }
+        if promotion && node == 12 { for i in out.indices where out[i].name == "頭目" { out[i].hp *= WWBalance.v("promoBoss") } }
         let kinds = ["v", "n", "a", "d"]
         for i in out.indices {   // 屬性照位置和節點固定，開打前看得到
             out[i].weak = kinds[(i + node) % 4]

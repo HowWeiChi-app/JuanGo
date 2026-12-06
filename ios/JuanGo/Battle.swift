@@ -898,9 +898,21 @@ private struct BattleHome: View {
             .navigationDestination(item: Binding(get: { model.pendingFriend }, set: { model.pendingFriend = $0 })) { c in
                 FriendsView(model: model, myPid: model.me?.pid, addCode: c)
             }
-            .appAlert("無法對戰", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
-                Button("好") {}
-            } message: { Text(model.error ?? "") }
+            // 出錯或讀不到資料：整頁蓋上遮罩，只有「重試」，不能進到畫面（跟字庫戰爭連不上伺服器的遮罩同一種）
+            .overlay {
+                if model.error != nil || (cloud.signedIn && model.me == nil && model.meFailed) {
+                    VStack(spacing: 16) {
+                        Text(model.error ?? "連不上伺服器，請重試").font(.app(.headline)).multilineTextAlignment(.center)
+                        Button("重試") { model.error = nil; Task { await model.load() } }
+                            .buttonStyle(.borderedProminent).font(.app(.headline))
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .themedBackground(insetsScrollContent: false)
+                    .transition(.opacity)
+                }
+            }
+            .animation(.smooth(duration: 0.25), value: model.error)
         }
     }
 

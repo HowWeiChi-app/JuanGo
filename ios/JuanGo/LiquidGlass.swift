@@ -13,6 +13,7 @@ import SwiftUI
 // 導覽列和 sheet 裡的按鈕也蓋得過去。座標一律是視窗座標。
 
 @MainActor @Observable final class LiquidMenuModel {
+    var side = 0                        // 1 選單在 source 下方、-1 在上方、0 蓋住 source 往下長
     var source: CGRect = .zero          // 按鈕在視窗上的位置
     var open = false
     var highlight: UUID?
@@ -92,6 +93,10 @@ struct LiquidMenuPanel<Content: View>: View {
     private func frame(in safe: CGRect) -> CGRect {
         let source = model.source
         let width = min(maxWidth, safe.width), h = min(height, safe.height)
+        if model.side != 0 {
+            let y = model.side > 0 ? min(source.maxY + 10, safe.maxY - h) : max(safe.minY, source.minY - 10 - h)
+            return CGRect(x: min(max(source.midX - width / 2, safe.minX), safe.maxX - width), y: y, width: width, height: h)
+        }
         if model.preview != nil {
             // 固定位置：項目下方、左緣對齊；下面放不下就在上方
             let below = source.maxY + 10 + h <= safe.maxY

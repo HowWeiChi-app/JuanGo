@@ -1,0 +1,11 @@
+{
+  "items": [
+    {"id": "sunblade", "name": "曜日劍", "symbol": "sun.max.fill", "price": 6, "atk": 0.3, "spd": 0.05, "text": "攻擊 +30%，速度 +5%"}
+  ],
+  "strategies": [
+    {"id": "tycoon", "title": "富豪投資：利息上限 15、每關 +2 金幣、難度 +3", "goldCap": 15, "stageGold": 2, "shift": 3}
+  ],
+  "tactics": [
+    {"id": "sunTraining", "text": "日光特訓：到 {at} 時獲得曜日劍", "grant": "sunblade", "grantAt": 1}
+  ]
+}

@@ -84,7 +84,7 @@ struct WWUnit: Codable {
 enum WWBattle {
     /// 攻擊、血量、護盾一起放大（刻意不取整數）
     static var scale: Double { WWBalance.v("scale") }
-    /// 一波一波的 (數量, 血量, 攻擊, 是否魔王)；清完一波下一波才進場，魔王倒下就結束
+    /// 一波一波的 (數量, 血量, 攻擊, 是否頭目)；清完一波下一波才進場，頭目倒下就結束
     /// 數值可線上更新（WordWarBalance.swift）。0、3、7、11 是獎勵關：打不完也不扣生命
     static var power: Double { WWBalance.current.power }
     static let rewardNodes: Set<Int> = [0, 3, 7, 11]
@@ -103,11 +103,14 @@ enum WWBattle {
     /// 攻擊倍率和血量分開：攻擊太低的話名詞護盾打不穿，角色等於無敵
     static func atkMultiplier(difficulty d: Int) -> Double { WWBalance.v("enemyAtk") * multiplier(difficulty: d) }
 
+    /// 遭遇事件沒有自己的敵人表：借前一個一般對局（戰鬥節點）的，難度和位面加成照那一關算
+    static func source(_ node: Int) -> Int { WordWarRun.eventNodes.contains(node) && WWBalance.current.enemies[String(node - 1)] != nil ? node - 1 : node }
+
     static func foes(node: Int, mult: Double, atk: Double? = nil) -> [WWUnit] {
-        (WWBalance.current.enemies[String(node)] ?? []).enumerated().flatMap { k, wave in
+        (WWBalance.current.enemies[String(source(node))] ?? []).enumerated().flatMap { k, wave in
             wave.flatMap { g in
                 (0..<g.n).map { _ in
-                    var u = WWUnit(name: g.boss ? "魔王" : "小怪", atk: g.atk * (atk ?? mult) * scale, spd: 100, hp: g.hp * (rewardNodes.contains(node) ? 1 : mult))
+                    var u = WWUnit(name: g.boss ? "頭目" : "小怪", atk: g.atk * (atk ?? mult) * scale, spd: 100, hp: g.hp * (rewardNodes.contains(source(node)) ? 1 : mult))
                     u.wave = k
                     return u
                 }
@@ -117,7 +120,7 @@ enum WWBattle {
 
     /// 一次攻擊；src、dst 是「我方在前、敵方在後」的索引
     struct Hit { var src, dst, amount: Int; var srcHP, dstHP: Double; var turn = 0; var clock = 0.0; var limit = 0.0; var av: [Int: Double] = [:]; var shields: [Int: Double] = [:]; var note: String? = nil; var energy: [Int: Double] = [:]; var reflected = 0; var queued: Int? = nil; var queuedNote: String? = nil; var shift: String? = nil; var crit = false; var lucky = false }
-    struct Result { var win: Bool; var survivors: Int; var actions: Int; var hits: [Hit]; var start: [Int: Double] = [:]; var limit = 0.0; var speed: [Int: Double] = [:]; var shields: [Int: Double] = [:]; var traits: [(name: String, pos: String)] = []; var income: [(name: String, gold: Int)] = []; var health = 0; var healthChange = 0; var level = 1 }
+    struct Result { var progress: Double? = nil; var win: Bool; var survivors: Int; var actions: Int; var hits: [Hit]; var start: [Int: Double] = [:]; var limit = 0.0; var speed: [Int: Double] = [:]; var shields: [Int: Double] = [:]; var traits: [(name: String, pos: String)] = []; var income: [(name: String, gold: Int)] = []; var health = 0; var healthChange = 0; var level = 1 }
     /// 獎勵關不倒數：打到一方倒光（或行動次數上限）
     static let noLimit = 1_000_000.0
     /// 各位面倒數；時間到還有敵人算戰敗
@@ -172,7 +175,7 @@ enum WWBattle {
         var wave = 0
         func alive(_ side: Int) -> [Int] { all.indices.filter { all[$0].side == side && all[$0].hp > 0 && !all[$0].back && (side == 0 || all[$0].u.wave == wave) } }
         let waves = foes.map(\.wave).max() ?? 0
-        func bossDown() -> Bool { all.contains { $0.side == 1 && $0.u.name == "魔王" && $0.hp <= 0 } }
+        func bossDown() -> Bool { all.contains { $0.side == 1 && $0.u.name == "頭目" && $0.hp <= 0 } }
         // 在場上（沒倒、後台要蓄滿、敵人要輪到那一波）
         func present(_ k: Int) -> Bool {
             all[k].hp > 0 && (!all[k].back || all[k].ready) && (all[k].side == 0 || all[k].u.wave == wave)
@@ -296,16 +299,16 @@ enum WWBattle {
             if ult { all[s].energy = 0 }
             let extra = comboTurn != nil
             if !mine { all[s].own += 1 }
-            let aoe = mine ? all[s].u.pos == "a" : all[s].u.name == "魔王" && all[s].own % WWBalance.i("bossAoeEvery") == 0
+            let aoe = mine ? all[s].u.pos == "a" : all[s].u.name == "頭目" && all[s].own % WWBalance.i("bossAoeEvery") == 0
             let first = hits.count
             var shifted: Set<Int> = []   // 每次出手對同一個敵人只推一次
             for _ in 0..<1 {
                 let targets = alive(1 - all[s].side)
                 if targets.isEmpty || all[s].hp <= 0 || bossDown() { continue }
-                // 真的分段打（不是連擊）：動詞七段、名詞六段、形容詞六段、副詞八段、魔王兩段，每段各自算暴擊和護盾
-                let parts = (mine && pick ? WWBalance.posParts[all[s].u.pos] : nil) ?? (all[s].u.pos == "v" ? WWBalance.list("verbParts") : all[s].u.name == "魔王" ? WWBalance.list("bossParts") : [1.0])
+                // 真的分段打（不是連擊）：動詞七段、名詞六段、形容詞六段、副詞八段、頭目兩段，每段各自算暴擊和護盾
+                let parts = (mine && pick ? WWBalance.posParts[all[s].u.pos] : nil) ?? (all[s].u.pos == "v" ? WWBalance.list("verbParts") : all[s].u.name == "頭目" ? WWBalance.list("bossParts") : [1.0])
                 // 目標隨機；群攻每個人吃到的傷害上下浮動（pick＝false 只給固定案例比對用）
-                let boss = mine ? targets.first { all[$0].u.name == "魔王" } : nil
+                let boss = mine ? targets.first { all[$0].u.name == "頭目" } : nil
                 for t in aoe ? targets : [boss ?? (pick ? targets.randomElement(using: &rng)! : targets[0])] {
                     let swing = aoe && pick ? 1 + WWBalance.v("aoeSpread") * (Double.random(in: -1..<1, using: &rng)) : 1
                     // 分段傷害照傷害算：目標中途倒下，後面幾段一樣算進傷害
@@ -324,8 +327,8 @@ enum WWBattle {
                                 all[low].hp = min(all[low].max, all[low].hp + 50 * scale)
                             }
                         }
-                        // 魔王把一小部分傷害分給還站著的小怪
-                        let minions = mine && pick && all[t].u.name == "魔王" ? alive(1).filter { $0 != t } : []
+                        // 頭目把一小部分傷害分給還站著的小怪
+                        let minions = mine && pick && all[t].u.name == "頭目" ? alive(1).filter { $0 != t } : []
                         let shared = minions.isEmpty ? 0 : amount * WWBalance.bossShare
                         amount -= shared
                         for m in minions {
@@ -444,6 +447,7 @@ struct WordWarRun: Codable {
     var cleared: Bool?               // nil＝進行中
     var asked: [String: Int]?        // 每個字上次出的題型
     var stage: Int?                  // WWStage.all 的索引
+    var lesson: Bool?                // 教學關：不記進度
     var affixes: [WWAffix]?
     var resist: String?              // 詞性偏食抽到的詞性
     var insured: Bool?               // 名刀保險用過了
@@ -454,6 +458,12 @@ struct WordWarRun: Codable {
     var items: [WWItem]?             // 背包
     var equipped: [String: [WWItem]]?
     var shopItem: WWItem?
+    var tacticOffer: [WWTactic]?     // 投資策略三選一
+    var tacticDone: [Int]?
+    var plans: [WWPlan]?             // 還沒到的策略
+    var supplyOffer: [WWSupply]?     // 補給三選一
+    var askLog: [String: [Int]]?     // 每個字問過的題型
+    var lastType: Int?
     var box: [WWItem]?               // 待領的裝備箱
     var spots: [String: Int] = [:]   // 區 * 10 + 格；0 場上、1 後台、2 備戰席
 
@@ -474,7 +484,7 @@ struct WordWarRun: Codable {
     func capacity(_ z: Int, _ r: WWRules) -> Int { z == 0 ? r.population[level - 1] : z == 1 ? Int(WWBalance.list("backSlots")[level - 1]) : Self.benchSlots }
     func count(_ z: Int) -> Int { recruited.filter { zone($0) == z }.count }
     func occupant(_ z: Int, _ slot: Int) -> String? { recruited.first { spots[$0] == z * 10 + slot } }
-    private func freeSpot(_ r: WWRules) -> Int? {
+    func freeSpot(_ r: WWRules) -> Int? {
         (0..<Self.benchSlots).first { occupant(2, $0) == nil }.map { 20 + $0 }
     }
     /// 三區都滿就不能再買新角色
@@ -535,10 +545,10 @@ struct WordWarRun: Codable {
         xpNeed(r).map { max(0, $0 - (xp ?? 0)) }
     }
 
-    func refreshPrice(_ r: WWRules) -> Int { freeRefresh ? 0 : max(0, r.refreshCost + r.refreshStep * refreshes + (has(.inflation) ? WWBalance.i("inflation") : 0) - (allGear.contains(.coupon) ? Int(WWBalance.current.item("coupon")) : 0)) }
+    func refreshPrice(_ r: WWRules) -> Int { freeRefresh ? 0 : max(0, r.refreshCost + r.refreshStep * refreshes + (has(.inflation) ? WWBalance.i("inflation") : 0) - (allGear.contains(.coupon) ? Int(WWBalance.current.item("coupon")) : 0) - customRefreshOff) }
 
     func xpNeed(_ r: WWRules) -> Int? {
-        level > r.levelCost.count ? nil : r.levelCost[level - 1] * (took(.compound) ? Int(((1 - WWBalance.v("compoundOff")) * 100).rounded()) : 100) / 100
+        level > r.levelCost.count ? nil : r.levelCost[level - 1] * Int(((1 - upgradeOff) * 100).rounded()) / 100
     }
 
     mutating func gainXP(_ n: Int, _ r: WWRules) {
@@ -622,15 +632,21 @@ struct WordWarRun: Codable {
 
     /// 同一個字不連續出同一種題型
     mutating func pickType(_ term: String, from types: [Int]) -> Int {
-        let t = types.first { $0 != asked?[term] } ?? types[0]
+        // 這個字用得最少的題型優先，不連續同型，也盡量不跟上一題（任何字）同型
+        let used = askLog?[term] ?? []
+        let t = types.min { a, b in
+            (a == asked?[term] ? 1 : 0, used.filter { $0 == a }.count, a == lastType ? 1 : 0) < (b == asked?[term] ? 1 : 0, used.filter { $0 == b }.count, b == lastType ? 1 : 0)
+        } ?? types[0]
         asked = (asked ?? [:]).merging([term: t]) { $1 }
+        askLog = (askLog ?? [:]).merging([term: used + [t]]) { $1 }
+        lastType = t
         return t
     }
 
     mutating func answer(_ o: WWOffer, right: Bool, rules r: WWRules) {
         guard right else {
             gold += r.cards[o.cost - 1].refund
-            if has(.strict) && !took(.steady) { gold = max(0, gold - WWBalance.i("strictFine")) }
+            if has(.strict) && !noFine { gold = max(0, gold - WWBalance.i("strictFine")) }
             suspended.insert(o.term)
             for k in shelf.indices where shelf[k].term == o.term { shelf[k].sold = true }
             return
@@ -648,13 +664,16 @@ struct WordWarRun: Codable {
         let isFinal = node == r.nodes.count - 1
         let oldHealth = health
         var result: WWBattle.Result?
-        let interest = took(.gold) ? min(WWBalance.i("goldCap"), gold / r.interest.per * r.interest.gain) : r.interest(on: gold)
+        let interest = interestCap.map { min($0, gold / r.interest.per * r.interest.gain) } ?? r.interest(on: gold)
         var streakPay = 0, winPay = 0
         var gain = r.nodeGold + interest
-            + (took(.scholar) ? WWBalance.i("scholarGold") : 0) + allGear.filter { $0 == .piggy }.count * Int(WWBalance.current.item("piggy"))
+            + (took(.scholar) ? WWBalance.i("scholarGold") : 0) + customStageGold + allGear.reduce(0) { $0 + ($1 == .piggy || $1 == .vault ? Int(WWBalance.current.item($1.rawValue)) : 0) }
         if r.nodes[node] == "battle" {
             let mult = WWBattle.multiplier(difficulty: enemyDifficulty)
-            let f = WWBattle.fight(team(r), foes(), rng: &rng,
+            var squad = team(r)
+            if hasPlan(.bossAtk) { for i in squad.indices { squad[i].atk *= 1 + WWBalance.v("tacticBoss") } }
+            if planAtk != 0 { for i in squad.indices { squad[i].atk *= 1 + planAtk } }
+            let f = WWBattle.fight(squad, foes(), rng: &rng,
                                    foeShield: (WWBattle.shields[node] ?? 0) * 0.2 * mult * WWBattle.plane(node) * WWBattle.scale * WWBattle.power, support: units(1, r), limit: WWBattle.timeLimit(node: node), resist: resist, gale: has(.gale))
             result = f
             streak = f.win == lastWin ? streak + 1 : 1
@@ -672,14 +691,35 @@ struct WordWarRun: Codable {
                 }
             }
             if f.win { health = min(maxHealth, health + WWBalance.i("winHeal")) }   // 戰鬥勝利回血
-            // 最終魔王倒數還剩一輪（100）以上就打完：先回血再評級
+            // 最終頭目倒數還剩一輪（100）以上就打完：先回血再評級
             if isFinal && f.win, let h = f.hits.last, h.limit - h.clock >= 100 { health = min(maxHealth, health + WWBalance.i("earlyHeal")) }
-            if isFinal && cleared == nil { cleared = true }   // 最終魔王輸了只扣血，還活著就算通關
+            if isFinal && cleared == nil { cleared = true }   // 最終頭目輸了只扣血，還活著就算通關
+        } else if r.nodes[node] == "encounter" && !team(r).isEmpty && !foes().isEmpty {
+            // 遭遇事件選完後的一場小戰：敵人比獎勵關強很多，沒有額外獎勵，金幣在結算時發。
+            // 進度（打掉敵人總血量的比例）沒到標準就多扣生命
+            let squad = team(r), foeList = foes()
+            var f = WWBattle.fight(squad, foeList, rng: &rng,
+                                   support: units(1, r), limit: WWBattle.noLimit, resist: resist, gale: has(.gale))
+            // 進度＝打倒的敵人佔幾成（不看傷害）
+            let dead = foeList.indices.filter { k in (f.hits.last { $0.dst == squad.count + k }?.dstHP ?? foeList[k].hp) <= 0 }.count
+            let progress = f.win ? 1 : Double(dead) / Double(max(1, foeList.count))
+            f.progress = progress
+            result = f
+            // 打輸要扣生命（比照前一場戰鬥的扣血加存活者），進度沒到標準再多扣
+            var loss = f.win ? 0 : (WWBattle.damage[node - 1] ?? 0) + 3 * f.survivors
+            if progress < WWBalance.v("encounterNeed") { loss += WWBalance.i("encounterLoss") }
+            if loss > 0 {
+                health -= loss
+                if health <= 0 {
+                    if (stage.map { WWStage.at($0).tier >= WWBalance.i("lateTier") } ?? false) && insured != true { insured = true; health = 1; gain += WWBalance.i("insuranceGold"); freeRefresh = true }
+                    else { health = 0; cleared = false }
+                }
+            }
         } else if r.nodes[node] == "reward" && !team(r).isEmpty {
             let f = WWBattle.fight(team(r), foes(), rng: &rng,
                                    support: units(1, r), limit: WWBattle.noLimit, resist: resist, gale: has(.gale))
             result = f
-            if f.win { winPay = WWBattle.rewardGold; gain += winPay; health = min(maxHealth, health + WWBalance.i("winHeal")) }
+            if f.win { winPay = WWBattle.rewardGold * (hasPlan(.rewardGold) ? 2 : 1); gain += winPay; health = min(maxHealth, health + WWBalance.i("winHeal")) }
         }
         // 結算畫面用
         let other = gain - r.nodeGold - interest - streakPay - winPay
@@ -688,11 +728,10 @@ struct WordWarRun: Codable {
         result?.healthChange = health - oldHealth
         result?.level = level
         guard cleared == nil else { return result }
-        // 魔王勝利送一件裝備；1-4、2-3、3-3 開裝備箱
-        if r.nodes[node] == "battle" && result?.win == true && (node == 4 || node == 8), let i = WWItem.normal.randomElement(using: &rng) { self.gain(i) }
-        if r.nodes[node] == "reward" && node > 0 { offerBox(from: WWItem.normal) }
+        // 裝備改由補給節點和商店提供，不再開裝備箱
         gold += gain
         node += 1
+        arrive(r)
         gainXP(WWBalance.i("nodeXP"), r)
         refreshes = 0
         freeRefresh = freeRefresh && insured == true && result?.win == false || node == r.freeRefreshAtShop

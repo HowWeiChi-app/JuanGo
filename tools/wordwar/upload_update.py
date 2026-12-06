@@ -1,4 +1,4 @@
-"""把字庫戰爭更新包寫到 CloudKit 正式環境（紀錄 ContentPatch / wordwar，只動這一筆）。
+"""把字庫戰爭更新包寫到 CloudKit 正式環境（紀錄 ContentPatch / word-war，只動這一筆）。
 用法：python3 upload_update.py 檔案 版本 "說明" [--yes]；沒加 --yes 只讀現況。
 需要 ~/.config/juango/cloudkit_key.pem（私鑰）和 cloudkit_key_id（Console 給的 Key ID）。"""
 import base64, datetime, hashlib, json, subprocess, sys, tempfile
@@ -7,7 +7,7 @@ from pathlib import Path
 CONF = Path.home() / ".config/juango"
 BASE = "/database/1/iCloud.me.howweichi.juango/production/public"
 HOST = "https://api.apple-cloudkit.com"
-NAME, TYPE = "wordwar", "ContentPatch"
+NAME, TYPE = "word-war", "ContentPatch"   # build 5 起讀這一筆；舊的 "wordwar" 留給 build 1～4，不動
 
 
 def call(path, payload):
@@ -36,11 +36,24 @@ def curl(url, body, headers=()):
 
 
 def current():
-    r = call("/records/lookup", {"records": [{"recordName": NAME}]})["records"][0]
+    try:
+        r = call("/records/lookup", {"records": [{"recordName": NAME}]})["records"][0]
+    except SystemExit as e:
+        if "NOT_FOUND" not in str(e): raise
+        return {"version": 0}   # 還沒有這一筆：第一次上傳會建立
     return {k: v["value"] for k, v in r["fields"].items() if k != "data"}
 
 
+def delete(name):
+    """刪掉一筆紀錄（刪除要帶 recordChangeTag，所以先查）"""
+    tag = call("/records/lookup", {"records": [{"recordName": name}]})["records"][0]["recordChangeTag"]
+    return call("/records/modify", {"operations": [{"operationType": "delete", "record": {"recordName": name, "recordChangeTag": tag}}]})
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "--delete":   # python3 upload_update.py --delete 紀錄名 --yes
+        if "--yes" not in sys.argv: sys.exit("（加 --yes 才刪除）")
+        sys.exit(print("已刪除：", delete(sys.argv[2])["records"][0]))
     path, version, summary = Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
     data = path.read_bytes()
     json.loads(data)
@@ -50,7 +63,7 @@ if __name__ == "__main__":
     if version <= old["version"]: sys.exit("版本沒有比雲端大，已下載的人收不到")
     if "--yes" not in sys.argv: sys.exit("（只讀，加 --yes 才寫入）")
     token = call("/assets/upload", {"tokens": [{"recordName": NAME, "recordType": TYPE, "fieldName": "data"}]})["tokens"][0]
-    receipt = curl(token["url"], data)["singleFile"]
+    receipt = curl(token["url"], data, ["Content-Type: application/octet-stream"])["singleFile"]   # 沒指定會被 400
     fields = {"version": {"value": version}, "size": {"value": len(data)}, "summary": {"value": summary}, "data": {"value": receipt}}
     call("/records/modify", {"operations": [{"operationType": "forceUpdate", "record": {"recordName": NAME, "recordType": TYPE, "fields": fields}}]})
     print("寫入後：", current())

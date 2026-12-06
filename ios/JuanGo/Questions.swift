@@ -170,12 +170,16 @@ struct FlashcardQuestion: View {
 extension EnvironmentValues {
     /// 答對不唸出單字（字庫戰爭）
     @Entry var quietWhenRight = false
+    /// 題目最多顯示幾個中文意思（字庫戰爭用 2）
+    @Entry var maxMeanings = Int.max
 }
 
 struct ChoiceQuestion: View {
     @Environment(\.quietWhenRight) private var quietWhenRight
+    @Environment(\.maxMeanings) private var maxMeanings
     let word: Word
     let type: QType
+    var team: [String] = []   // 字庫戰爭：已有的角色，會混進選項讓人認不出是哪個字
     var canUndo = false
     var onUndo: () -> Void = {}
     var onGrade: (Grade) -> Void
@@ -276,7 +280,7 @@ struct ChoiceQuestion: View {
                 SpeakButton(text: word.term).font(.app(.footnote))
             }
         case .zhToEn:
-            Text(word.meaningLine).font(.app(size: 32, .bold)).multilineTextAlignment(.center)
+            Text(word.meanings.prefix(maxMeanings).joined(separator: " · ")).font(.app(size: 32, .bold)).multilineTextAlignment(.center)
             if !word.pos.isEmpty { Text(word.pos).font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
         case .cloze:
             Text("選出填入空格的字").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
@@ -360,10 +364,15 @@ struct ChoiceQuestion: View {
         let pool: [(term: String, zh: String, pos: String)] = dictSame + own.shuffled() + dictAny
         // nothing that would also be right: one of this word's other meanings, or its British / American twin
         let mine = Set(word.meanings)
-        let others = pool.filter {
+        let fits: ((term: String, zh: String, pos: String)) -> Bool = {
             $0.term != word.term && !$0.zh.isEmpty && $0.zh != word.primaryMeaning && !mine.contains($0.zh)
                 && !SpellingQuestion.variants($0.term.lowercased(), word.term.lowercased())
         }
+        let others = pool.filter(fits)
+        // 場上的角色：同詞性優先，選 1～2 個混進選項
+        // 句子填空不混隊伍單字：句子沒有線索排除它，常常剛好也能填
+        let mates = (type == .cloze ? [] : team).compactMap { Dictionary_.lookup($0) }.map { ($0.w, $0.zh.first ?? "", $0.pos) }.filter(fits)
+            .shuffled().sorted { ($0.pos == word.pos ? 0 : 1) < ($1.pos == word.pos ? 0 : 1) }
         let samePos = others.filter { $0.pos == word.pos }   // kept in examLike's order, closest first
         // a phrase among single words gives itself away, so English options for a phrase are phrases first
         let phrases = !answersInZh && word.term.contains(" ")
@@ -371,12 +380,17 @@ struct ChoiceQuestion: View {
                 .filter { $0.term.contains(" ") && $0.term != word.term && GlossaryParser.cleanTerm($0.term) == $0.term }.shuffled()
             : []
         var picks: [String] = []
-        for c in (phrases + samePos + others.shuffled()) {
+        var teamLeft = mates.isEmpty ? 0 : Int.random(in: 1...2)
+        for c in (mates + phrases + samePos + others.shuffled()) {
+            if teamLeft == 0, mates.contains(where: { $0.term == c.term }) { continue }
             if !answersInZh, !word.term.contains(" "), c.term.contains(" ") { continue }   // and the other way round
             // an English option that also means one of the asked meanings (glad for 快樂的、高興的) is a second answer
             if !answersInZh, let z = Dictionary_.lookup(c.term)?.zh, !mine.isDisjoint(with: z) { continue }
             let v = answersInZh ? c.zh : c.term
-            if !picks.contains(v) && v != correct { picks.append(v); otherSide[v] = answersInZh ? c.term : c.zh }
+            if !picks.contains(v) && v != correct {
+                picks.append(v); otherSide[v] = answersInZh ? c.term : c.zh
+                if mates.contains(where: { $0.term == c.term }) { teamLeft -= 1 }
+            }
             if picks.count == 3 { break }
         }
         return (picks + [correct]).shuffled()
@@ -396,6 +410,7 @@ struct SlowReplay: View {
 
 struct SpellingQuestion: View {
     @Environment(\.quietWhenRight) private var quietWhenRight
+    @Environment(\.maxMeanings) private var maxMeanings
     let word: Word
     let listen: Bool
     var canUndo = false
@@ -428,7 +443,7 @@ struct SpellingQuestion: View {
                     .accessibilityLabel("再聽一次")
                     SlowReplay(term: word.term)
                 } else {
-                    Text(word.meaningLine).font(.app(size: 28, .bold)).multilineTextAlignment(.center)
+                    Text(word.meanings.prefix(maxMeanings).joined(separator: " · ")).font(.app(size: 28, .bold)).multilineTextAlignment(.center)
                     if !word.pos.isEmpty { Text(word.pos).font(.app(.subheadline, .semibold)).foregroundStyle(.secondary) }
                 }
             }

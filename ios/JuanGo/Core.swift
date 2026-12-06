@@ -83,6 +83,9 @@ struct DictEntry: Codable, Hashable, Identifiable {
     var def: String
     var ex: String
     var exZh: String
+    /// 另一句例句（tools/examples/claude另一句.py）：字庫戰爭挖空題輪流用，換一句優先換成它
+    var ex2: String? = nil
+    var ex2Zh: String? = nil
     /// 大考中心 level "1"..."6"
     var lv: String
     /// spelling variants / short forms (e.g. phone for telephone)
@@ -625,6 +628,8 @@ extension Color {
     static let hsnuSky = dyn(light: 0x0D659F, dark: 0x9DD4F7)
     static let hsnuSkyFill = dyn(light: 0xDDEFFB, dark: 0x173F5B)
     static let hsnuNavy = dyn(light: 0x1E3460, dark: 0xC9D6EE)
+    /// 金幣：淺色模式用深一點的琥珀色才看得到，深色模式用亮金
+    static let coinGold = dyn(light: 0xB86E00, dark: 0xFFC94D)
     private static func dyn(light: UInt32, dark: UInt32) -> Color {
         func ui(_ h: UInt32) -> UIColor { UIColor(red: CGFloat((h >> 16) & 0xFF) / 255, green: CGFloat((h >> 8) & 0xFF) / 255, blue: CGFloat(h & 0xFF) / 255, alpha: 1) }
         return Color(UIColor { $0.userInterfaceStyle == .dark ? ui(dark) : ui(light) })

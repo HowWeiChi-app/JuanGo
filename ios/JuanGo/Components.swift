@@ -559,13 +559,18 @@ struct ScoreRing: View {
 /// A button whose pop-up is a list of `AppMenuRow`s: the app's replacement for `Menu`.
 struct AppPopMenu<Items: View, Label: View>: View {
     var width: CGFloat = 260
+    /// true closes the menu and keeps it shut (a drag that started on the button took over)
+    var suppress = false
+    /// the panel's middle sits on the button's middle instead of at its edge
+    var centered = false
     @ViewBuilder let items: () -> Items
     @ViewBuilder let label: () -> Label
     @State private var open = false
 
     var body: some View {
-        Button { open = true } label: { label() }
-            .modifier(AppMenu(open: $open, width: width, items: items))
+        Button { if !suppress { open = true } } label: { label() }
+            .modifier(AppMenu(open: $open, width: width, centered: centered, items: items))
+            .onChange(of: suppress) { _, now in if now { open = false } }
     }
 }
 
@@ -660,7 +665,7 @@ private final class AppLastTouch: UIGestureRecognizer, UIGestureRecognizerDelega
     let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     var view = window?.hitTest(point, with: nil)
     while let v = view {
-        if v is UINavigationBar || v is UIToolbar || String(describing: type(of: v)).contains("GlassInteractionView") { return true }
+        if v is UINavigationBar || v is UIToolbar || (String(describing: type(of: v)).contains("GlassInteractionView") && v.bounds.height < 80) { return true }
         view = v.superview
     }
     return false
@@ -693,11 +698,29 @@ private struct AppMenuProbe: UIViewRepresentable {
 }
 
 /// Shows the menu's panel over everything, growing out of the view this is on (or out of the finger).
+private struct OptionalGesture<G: UIGestureRecognizerRepresentable>: ViewModifier {
+    var on: Bool
+    var g: G
+    @ViewBuilder func body(content: Content) -> some View {
+        if on { content.gesture(g) } else { content }
+    }
+}
+
+extension View {
+    /// 不用長按，由程式開關的選單（教學用）
+    func appMenuOpen<Items: View>(_ open: Binding<Bool>, width: CGFloat = 260, side: Int = 1, @ViewBuilder items: @escaping () -> Items) -> some View {
+        modifier(AppMenu(open: open, gesture: false, side: side, width: width, items: items))
+    }
+}
+
 private struct AppMenu<Items: View>: ViewModifier {
     @Binding var open: Bool
+    var gesture = true
+    var side = 0
     var anchor: AppMenuAnchor? = nil
     var atTouch = false
     var width: CGFloat = 260
+    var centered = false
     var onOpen: () -> Void = {}
     let items: () -> Items
     @State private var own = AppMenuAnchor()
@@ -714,7 +737,7 @@ private struct AppMenu<Items: View>: ViewModifier {
         content
             .background(AppMenuProbe(anchor: place))
             .onAppear { AppLastTouch.install() }
-            .gesture(AppLongPress(duration: atTouch ? 0.5 : 0.25) { p in
+            .modifier(OptionalGesture(on: gesture, g: AppLongPress(duration: atTouch ? 0.5 : 0.25) { p in
                 start = p
                 moved = false
                 place.touch = p
@@ -726,7 +749,7 @@ private struct AppMenu<Items: View>: ViewModifier {
                 if moved { model.track(p) }
             } ended: { p in
                 model.release(at: p, commit: moved)
-            })
+            }))
             .onChange(of: open) { _, now in now ? show() : hide() }
             .popover(isPresented: $system) {
                 let list = VStack(alignment: .leading, spacing: 0, content: items).padding(.vertical, 8).frame(width: width)
@@ -781,6 +804,11 @@ private struct AppMenu<Items: View>: ViewModifier {
             let p = atTouch ? place.touch ?? place.frame.map { CGPoint(x: $0.midX, y: $0.midY) } ?? AppLastTouch.point
                             : AppLastTouch.point
             model.source = CGRect(x: p.x - 22, y: p.y - 22, width: 44, height: 44)
+        }
+        model.side = side
+        if centered, !atTouch {
+            // 面板的中線對著按鈕的中線
+            model.source = CGRect(x: model.source.midX - width / 2, y: model.source.minY, width: width, height: model.source.height)
         }
         withoutAnimation { cover = true }
     }

@@ -6,6 +6,12 @@ import StoreKit
 enum WhatsNew {
     struct Item { let build: Int; var version = "1.0.0"; let icon: String; let title: String; let body: String }
     static let items: [Item] = [
+        Item(build: 5, version: "1.1.0", icon: "graduationcap", title: "教學關",
+             body: "第一次玩字庫戰爭會先走一場教學，每樣新東西第一次遇到都有說明；對局裡也能隨時看玩法。"),
+        Item(build: 5, version: "1.1.0", icon: "arrow.triangle.2.circlepath", title: "補給與遭遇",
+             body: "補給三選一同時拿角色和裝備；遭遇事件新增野外休息、路邊拾荒，戰鬥敵人可點擊看各波屬性。"),
+        Item(build: 5, version: "1.1.0", icon: "square.and.arrow.down", title: "更多內容可下載",
+             body: "裝備、投資策略與戰鬥數值日後可直接線上更新。"),
         Item(build: 4, version: "1.1.0", icon: "arrow.down.circle", title: "遊戲更新下載",
              body: "字庫戰爭有新數值時會詢問，下載完才能玩。"),
         Item(build: 4, version: "1.1.0", icon: "hand.tap", title: "備戰畫面調整",
