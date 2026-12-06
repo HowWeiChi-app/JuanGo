@@ -19,13 +19,13 @@ struct WWBalance: Codable {
     var lists: [String: [Double]]?       // 其他整組數值，鍵見 defaultLists
 
     static let defaults: [String: Double] = ["earlyHeal": 40, "goldCap": 10, "compoundOff": 0.3, "bountySeconds": 5, "bountyRefund": 0.5, "scholarShift": 5, "scholarGold": 5, "hellShift": 8, "hellLevel": 4, "steadyShift": -3, "steadyHealth": 1.5, "strategyGold": 3, "inflation": 1, "strictFine": 2, "forgetting": 0.3, "longLetters": 8, "longSlow": 0.2, "picky": 0.35, "gale": 0.4, "winHeal": 2, "maxHealth": 100, "lateHealth": 80, "lateTier": 5, "promoHealth": 0.7, "promoBoss": 1.25, "boxHeal": 0.2, "insuranceGold": 4, "betCost": 3, "betPrize": 9, "bloodHealth": 10, "bloodGold": 6, "altarGold": 3, "gambleLoss": 15, "scale": 10.37, "enemyAtk": 0.275, "aoeSpread": 0.25, "damagePieces": 4, "nodeXP": 2, "ultGain": 25, "ultHit": 10, "ultPower": 2.5, "traitSpd": 80, "traitDamage": 0.3, "bossAoeEvery": 3, "playTotalMs": 55000, "playMinMs": 450, "playMaxMs": 1200, "playExtraMs": 110, "playFast": 2]
-    static let defaultLists: [String: [Double]] = ["comboAgain": [0.05, 0.1, 0.15, 0.15], "backSlots": [3, 3, 4, 4, 5, 6], "hellStars": [1, 2, 3, 5], "affixCount": [0, 0, 0, 1, 2, 3], "costPower": [0.8, 1, 1.2, 1.45, 1.7, 2], "starAtk": [1, 1.6, 2.5, 4.2], "starHp": [1, 1.8, 3.2, 5.5], "starSpd": [1, 1.1, 1.2, 1.3], "timeLimit": [450, 375, 300], "verbParts": [0.27, 0.32, 0.41], "bossParts": [0.43, 0.57], "traitBuff": [0.2, 0.3, 0.45], "traitHaste": [0.1, 0.15, 0.25], "traitPull": [0.25, 0.4, 1.0], "gradeHealth": [40, 70, 85, 100], "gradeSteps": [1, 2, 3, 3, 3]]
+    static let defaultLists: [String: [Double]] = ["comboAgain": [0.05, 0.1, 0.15, 0.15], "backSlots": [3, 3, 4, 4, 5, 6], "hellStars": [1, 2, 3, 5], "affixCount": [1, 1, 1, 2, 3, 4], "costPower": [0.8, 1, 1.2, 1.45, 1.7, 2], "starAtk": [1, 1.6, 2.5, 4.2], "starHp": [1, 1.8, 3.2, 5.5], "starSpd": [1, 1.1, 1.2, 1.3], "timeLimit": [450, 375, 300], "verbParts": [0.27, 0.32, 0.41], "bossParts": [0.43, 0.57], "traitBuff": [0.2, 0.3, 0.45], "traitHaste": [0.1, 0.15, 0.25], "traitPull": [0.25, 0.4, 1.0], "gradeHealth": [40, 70, 85, 100], "gradeSteps": [1, 2, 3, 3, 3]]
     static func v(_ k: String) -> Double { current.extra?[k] ?? defaults[k]! }
     static func i(_ k: String) -> Int { Int(v(k)) }
     static func list(_ k: String) -> [Double] { current.lists?[k] ?? defaultLists[k]! }
 
     static let defaultItems: [String: Double] = ["blade": 0.2, "scope": 0.15, "boots": 0.15, "gloves": 0.15, "shield": 0.25,
-                                                 "charm": 100, "piggy": 1, "coupon": 1, "myth": 0.35, "fit": 1.5]
+                                                 "charm": 100, "piggy": 1, "coupon": 1, "myth": 0.35, "notebook": 0.06, "mistakes": 0.05, "fit": 1.5]
     func item(_ k: String) -> Double { itemValues?[k] ?? Self.defaultItems[k] ?? 0 }
 
     static let builtIn: WWBalance = {
@@ -80,6 +80,14 @@ struct WWBalance: Codable {
 extension WWBalance {
     /// 打到敵人弱點／脾氣時，行動值推遲或提前的比例（相對一次完整行動）
     static var shiftEnemy: Double { 0.15 }
+    /// 我方傷害浮動、基礎暴擊、幸運機率與倍率、魔王分給小怪的比例
+    static var damageSpread: Double { 0.1 }
+    static var baseCrit: Double { 0.05 }
+    static var luckyChance: Double { 0.1 }
+    static var luckyPower: Double { 1.3 }
+    static var bossShare: Double { 0.15 }
+    /// 名、形、副詞一次出手的分段（動詞和魔王在 verbParts／bossParts）
+    static var posParts: [String: [Double]] { ["n": [0.45, 0.55], "a": [0.4, 0.6], "d": [0.2, 0.23, 0.26, 0.31]] }
     /// 拉條手各星級拉的比例
     static var pullAlly: [Double] { [0.2, 0.25, 0.35, 0.5] }
 }

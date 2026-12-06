@@ -2,11 +2,12 @@ import Foundation
 
 /// 裝備：單件單一主要效果；詞性適合的話效果 1.5 倍
 enum WWItem: String, Codable, CaseIterable {
-    case blade, scope, boots, gloves, shield, charm, piggy, coupon, myth
+    case blade, scope, boots, gloves, shield, charm, piggy, coupon, notebook, mistakes, badgeV, badgeN, badgeA, badgeD, myth
     static var normal: [WWItem] { allCases.filter { $0 != .myth } }
     var name: String {
         ["blade": "利刃", "scope": "準星", "boots": "疾風靴", "gloves": "連擊手套", "shield": "鐵盾",
-         "charm": "護符", "piggy": "存錢筒", "coupon": "折價券", "myth": "神話之書"][rawValue]!
+         "charm": "護符", "piggy": "存錢筒", "coupon": "折價券", "myth": "神話之書",
+         "notebook": "熟能生巧", "mistakes": "錯題本", "badgeV": "動詞徽章", "badgeN": "名詞徽章", "badgeA": "形容徽章", "badgeD": "副詞徽章"][rawValue]!
     }
     private var value: Double { WWBalance.current.item(rawValue) }
     var effect: String {
@@ -18,6 +19,9 @@ enum WWItem: String, Codable, CaseIterable {
         case .gloves: "連擊率 +\(p)，動詞 \(f)"
         case .shield: "生命 +\(p)"
         case .charm: "自帶護盾，名詞 \(f)"
+        case .notebook: "疊層：每次出手攻擊 +\(p)，最多 8 層"
+        case .mistakes: "疊層：每次挨打攻擊 +\(p)，最多 10 層"
+        case .badgeV, .badgeN, .badgeA, .badgeD: "羈絆人數也算一個\(["badgeV": "動詞", "badgeN": "名詞", "badgeA": "形容詞", "badgeD": "副詞"][rawValue]!)"
         case .piggy: "每過一關金幣 +\(Int(value))"
         case .coupon: "刷新費 -\(Int(value))"
         case .myth: "攻擊、生命 +\(p)"
@@ -36,6 +40,10 @@ enum WWItem: String, Codable, CaseIterable {
         case .shield: u.hp *= 1 + v
         case .charm: u.shield += v * WWBattle.scale * fit("n")
         case .myth: u.atk *= 1 + v; u.hp *= 1 + v
+        case .notebook: u.stackAtk += v
+        case .mistakes: u.stackHit += v
+        case .badgeV, .badgeN, .badgeA, .badgeD:
+            u.extra = (u.extra ?? []) + [["badgeV": "v", "badgeN": "n", "badgeA": "a", "badgeD": "d"][rawValue]!]
         case .piggy, .coupon: break
         }
     }
@@ -85,7 +93,7 @@ extension WordWarRun {
 
     var bag: [WWItem] { items ?? [] }
     func gear(_ t: String) -> [WWItem] { equipped?[t] ?? [] }
-    func slots(_ t: String, _ r: WWRules) -> Int { stars(copies[t] ?? 0, r) >= 3 ? 2 : 1 }
+    func slots(_ t: String, _ r: WWRules) -> Int { 3 }
     var allGear: [WWItem] { (equipped ?? [:]).values.flatMap { $0 } }
 
     mutating func gain(_ i: WWItem) { items = bag + [i] }

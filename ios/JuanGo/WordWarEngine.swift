@@ -58,6 +58,9 @@ struct WWUnit: Codable {
     var crit = 0.0, combo = 0.0, shield = 0.0   // 裝備加的
     var weak: String?, eager: String?   // 敵人屬性：被前者打到行動延後，被後者打到行動提前
     var puller: Bool?                   // 拉條手：出手後讓隊友提前行動
+    var stackAtk = 0.0, stackHit = 0.0  // 疊層裝備：每層加多少攻擊
+    var extra: [String]?                // 徽章：額外算進的詞性羈絆
+    func counts(_ p: String) -> Bool { pos == p || extra?.contains(p) == true }
 
     init(name: String = "", pos: String = "", star: Int = 1, atk: Double, spd: Double, hp: Double) {
         (self.name, self.pos, self.star, self.atk, self.spd, self.hp) = (name, pos, star, atk, spd, hp)
@@ -113,7 +116,7 @@ enum WWBattle {
     }
 
     /// 一次攻擊；src、dst 是「我方在前、敵方在後」的索引
-    struct Hit { var src, dst, amount: Int; var srcHP, dstHP: Double; var turn = 0; var clock = 0.0; var limit = 0.0; var av: [Int: Double] = [:]; var shields: [Int: Double] = [:]; var note: String? = nil; var energy: [Int: Double] = [:]; var reflected = 0; var queued: Int? = nil; var queuedNote: String? = nil; var shift: String? = nil; var crit = false }
+    struct Hit { var src, dst, amount: Int; var srcHP, dstHP: Double; var turn = 0; var clock = 0.0; var limit = 0.0; var av: [Int: Double] = [:]; var shields: [Int: Double] = [:]; var note: String? = nil; var energy: [Int: Double] = [:]; var reflected = 0; var queued: Int? = nil; var queuedNote: String? = nil; var shift: String? = nil; var crit = false; var lucky = false }
     struct Result { var win: Bool; var survivors: Int; var actions: Int; var hits: [Hit]; var start: [Int: Double] = [:]; var limit = 0.0; var speed: [Int: Double] = [:]; var shields: [Int: Double] = [:]; var traits: [(name: String, pos: String)] = []; var income: [(name: String, gold: Int)] = []; var health = 0; var healthChange = 0; var level = 1 }
     /// 獎勵關不倒數：打到一方倒光（或行動次數上限）
     static let noLimit = 1_000_000.0
@@ -127,11 +130,12 @@ enum WWBattle {
         var trait = 0          // 羈絆行動的等級；0＝一般單位
         var buff = 0.0, energy = 0.0, dealt = 0.0
         var charge = 0.0
+        var acted = 0, struck = 0   // 疊層
         var hp, max, shield, spd, bonus, av: Double
     }
 
     static func fight(_ team: [WWUnit], _ foes: [WWUnit], rng: inout WWRandom, foeShield: Double = 0, support: [WWUnit] = [], limit: Double = 150, resist: String? = nil, gale: Bool = false, pick: Bool = true) -> Result {
-        func tier(_ p: String) -> Int { min(3, (team + support).filter { $0.pos == p }.count / 2) }
+        func tier(_ p: String) -> Int { min(3, (team + support).filter { $0.counts(p) }.count / 2) }
         let v = tier("v"), n = tier("n"), a = tier("a"), d = tier("d")
         let atkB = [0, 0.15, 0.35, 0.60][v], combo = [0, 0, 0.30, 0.60][v]
         let shieldV: Double = [0, 40, 100, 160][n] * scale
@@ -152,7 +156,7 @@ enum WWBattle {
         // 啟動的羈絆各有一個自己的行動條位置（不會被打）
         var traits: [(name: String, pos: String)] = []
         for (pos, level, name) in [("v", v, "動詞羈絆"), ("n", n, "名詞羈絆"), ("a", a, "形容羈絆"), ("d", d, "副詞羈絆")] where level > 0 {
-            let members = (team + support).filter { $0.pos == pos }
+            let members = (team + support).filter { $0.counts(pos) }
             let power = members.map(\.atk).reduce(0, +) / Double(max(1, members.count))
             var f = Fighter(u: WWUnit(name: name, pos: "", atk: power, spd: WWBalance.v("traitSpd"), hp: 1), side: 0,
                             i: team.count + foes.count + support.count + traits.count, back: true, hp: 1, max: 1, shield: 0,
@@ -229,6 +233,28 @@ enum WWBattle {
                 func record(_ t: Int, _ amount: Int, _ note: String?) {
                     hits.append(Hit(src: s, dst: t, amount: amount, srcHP: all[s].hp, dstHP: max(0, all[t].hp), turn: acts, clock: clock, limit: deadline(), note: note))
                 }
+                // 名詞破盾、形容暴擊重擊、副詞三段追擊（動詞是下面的全體傷害）
+                if pick && kind != "v" {
+                    let base = all[s].u.atk * WWBalance.v("traitDamage") * Double(level)
+                    func strike(_ t: Int, _ damage: Double, _ label: String, crit: Bool = false) {
+                        let blocked = min(all[t].shield, damage)
+                        all[t].shield -= blocked
+                        all[t].hp -= damage - blocked
+                        all[s].dealt += damage
+                        hits.append(Hit(src: s, dst: t, amount: Int(damage), srcHP: all[s].hp, dstHP: max(0, all[t].hp), turn: acts, clock: clock, limit: deadline(), shift: label, crit: crit))
+                    }
+                    switch kind {
+                    case "n":
+                        if let t = alive(1).max(by: { all[$0].shield < all[$1].shield }) {
+                            all[t].shield = 0
+                            strike(t, base, "破盾")
+                        }
+                    case "a":
+                        if let t = alive(1).max(by: { all[$0].hp < all[$1].hp }) { strike(t, base * 1.5, "重擊", crit: true) }
+                    default:
+                        for _ in 0..<3 { if let t = alive(1).randomElement(using: &rng) { strike(t, base * 0.4, "追擊") } }
+                    }
+                }
                 switch kind {
                 case "v":   // 羈絆傷害：打全部敵人
                     for t in alive(1) {
@@ -276,21 +302,37 @@ enum WWBattle {
             for _ in 0..<1 {
                 let targets = alive(1 - all[s].side)
                 if targets.isEmpty || all[s].hp <= 0 || bossDown() { continue }
-                // 真的分段打：動詞三段、魔王兩段，每段各自算暴擊和護盾
-                let parts = all[s].u.pos == "v" ? WWBalance.list("verbParts") : all[s].u.name == "魔王" ? WWBalance.list("bossParts") : [1.0]
+                // 真的分段打（不是連擊）：動詞三段、名詞兩段、形容詞兩段、副詞四段、魔王兩段，每段各自算暴擊和護盾
+                let parts = all[s].u.pos == "v" ? WWBalance.list("verbParts") : all[s].u.name == "魔王" ? WWBalance.list("bossParts") : (mine && pick ? WWBalance.posParts[all[s].u.pos] : nil) ?? [1.0]
                 // 目標隨機；群攻每個人吃到的傷害上下浮動（pick＝false 只給固定案例比對用）
                 let boss = mine ? targets.first { all[$0].u.name == "魔王" } : nil
                 for t in aoe ? targets : [boss ?? (pick ? targets.randomElement(using: &rng)! : targets[0])] {
                     let swing = aoe && pick ? 1 + WWBalance.v("aoeSpread") * (Double.random(in: -1..<1, using: &rng)) : 1
-                    for part in parts where all[t].hp > 0 && all[s].hp > 0 {
-                        var amount = all[s].u.atk * (1 + all[s].bonus + all[s].buff) * (ult ? WWBalance.v("ultPower") : 1) * (aoe ? 0.5 : 1) * swing * part * (mine && all[s].u.pos == resist ? 1 - WWBalance.v("picky") : 1)
-                        var critical = false
-                        if mine && chance(crit + all[s].u.crit) {
+                    // 分段傷害照傷害算：目標中途倒下，後面幾段一樣算進傷害
+                    for part in parts where (pick || all[t].hp > 0) && all[s].hp > 0 {
+                        var amount = all[s].u.atk * (1 + all[s].bonus + all[s].buff + all[s].u.stackAtk * Double(min(8, all[s].acted)) + all[s].u.stackHit * Double(min(10, all[s].struck))) * (ult ? WWBalance.v("ultPower") : 1) * (aoe ? 0.5 : 1) * swing * part * (mine && all[s].u.pos == resist ? 1 - WWBalance.v("picky") : 1)
+                        var critical = false, lucky = false
+                        // 我方傷害：基礎＋羈絆之後在範圍內抽，再看幸運和暴擊（兩個都中＝幸運暴擊）
+                        if mine && pick {
+                            amount *= 1 + WWBalance.damageSpread * Double.random(in: -1..<1, using: &rng)
+                            if chance(WWBalance.luckyChance) { lucky = true; amount *= WWBalance.luckyPower }
+                        }
+                        if mine && chance(crit + all[s].u.crit + (pick ? WWBalance.baseCrit : 0)) {
                             critical = true
-                            amount *= critDmg
+                            amount *= max(1.5, critDmg)
                             if a >= 3, let low = a0.min(by: { all[$0].hp / all[$0].max < all[$1].hp / all[$1].max }), all[low].hp > 0 {
                                 all[low].hp = min(all[low].max, all[low].hp + 50 * scale)
                             }
+                        }
+                        // 魔王把一小部分傷害分給還站著的小怪
+                        let minions = mine && pick && all[t].u.name == "魔王" ? alive(1).filter { $0 != t } : []
+                        let shared = minions.isEmpty ? 0 : amount * WWBalance.bossShare
+                        amount -= shared
+                        for m in minions {
+                            let each = shared / Double(minions.count)
+                            all[m].hp -= each
+                            all[s].dealt += each
+                            hits.append(Hit(src: s, dst: m, amount: Int(each), srcHP: max(0, all[s].hp), dstHP: max(0, all[m].hp), turn: acts, clock: clock, limit: deadline()))
                         }
                         var blocked = 0.0
                         if all[t].shield > 0 {
@@ -301,11 +343,12 @@ enum WWBattle {
                             amount -= blocked / brk
                         }
                         all[t].hp -= max(blocked > 0 ? 0 : 1, amount)
+                        all[t].struck += 1
                         all[s].dealt += amount + blocked
                         if all[t].side == 0 { all[t].energy = min(100, all[t].energy + WWBalance.v("ultHit")) }
                         let back = reflect > 0 && all[t].side == 0 ? (amount + blocked) * reflect : 0
                         all[s].hp -= back
-                        hits.append(Hit(src: s, dst: t, amount: Int(amount + blocked), srcHP: max(0, all[s].hp), dstHP: max(0, all[t].hp), turn: acts, clock: clock, limit: deadline(), reflected: Int(back), crit: critical))
+                        hits.append(Hit(src: s, dst: t, amount: Int(amount + blocked), srcHP: max(0, all[s].hp), dstHP: max(0, all[t].hp), turn: acts, clock: clock, limit: deadline(), reflected: Int(back), crit: critical, lucky: lucky))
                         let pos = all[s].u.pos
                         if mine && all[t].hp > 0 && !pos.isEmpty && (pos == all[t].u.weak || pos == all[t].u.eager) && shifted.insert(t).inserted {
                             let late = pos == all[t].u.weak
@@ -323,6 +366,7 @@ enum WWBattle {
                 all[ally].av *= 1 - x
                 hits.append(Hit(src: s, dst: ally, amount: 0, srcHP: all[s].hp, dstHP: all[ally].hp, turn: acts, clock: clock, limit: deadline(), shift: "拉條 \(Int((x * 100).rounded()))%"))
             }
+            all[s].acted += 1
             checkDeaths()
             // 連擊出來的那次，照星級機率還能再連
             if mine && !ult && all[s].hp > 0 && chance(extra ? WWBalance.list("comboAgain")[all[s].u.star - 1] : combo + all[s].u.combo) { again = s }
@@ -347,7 +391,7 @@ enum WWBattle {
             }
             if mine {
                 // 同詞性的場上角色每出手一次，後台蓄 1／後台人數
-                for k in all.indices where all[k].back && !all[k].ready && all[k].u.pos == all[s].u.pos && !all[s].u.pos.isEmpty {
+                for k in all.indices where all[k].back && !all[k].ready && all[s].u.counts(all[k].u.pos) && !all[k].u.pos.isEmpty {
                     all[k].charge += 1 / Double(support.count)
                     if all[k].charge > 0.999 { all[k].ready = true; all[k].av = 10000 / all[k].spd }
                 }

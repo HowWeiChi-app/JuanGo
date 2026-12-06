@@ -17,7 +17,6 @@ struct WordWarView: View {
     @State private var drag: (name: String, at: CGPoint)?
     @State private var replay: Replay?
     @State private var quiz: Quiz?
-    @State private var gearOpen = false
     @State private var asked = Date.now
     @AppStorage("wordwar.review") private var reviewDeck = false
     @Environment(\.modelContext) private var ctx
@@ -205,7 +204,6 @@ struct WordWarView: View {
             Button("取消", role: .cancel) {}
         }
         .sheet(item: $asking) { question($0).interactiveDismissDisabled() }
-        .sheet(isPresented: $gearOpen) { if let run { WWGear(run: run, rules: r, act: act) } }
         .sheet(item: $quiz) { q in
             if let e = Dictionary_.lookup(q.term) {
                 SpellingQuestion(word: Word(entry: e), listen: false) { q.finish($0 != .again); quiz = nil }
@@ -301,6 +299,7 @@ struct WordWarView: View {
         briefing = !(new.affixes ?? []).isEmpty
     }
 
+    @State private var gearDrag: (index: Int, item: WWItem, at: CGPoint)?
     @State private var briefing = false   // 開局詞條視窗
     @State private var banner: String?
     private struct Quiz: Identifiable { var id = UUID(); var term: String; var finish: (Bool) -> Void }
@@ -403,15 +402,20 @@ struct WordWarView: View {
             }
         }
         .padding(.horizontal, 12).padding(.bottom, 8)
-        // 進到新節點時中間跳一下提示
+        // 拖著走的裝備
         .overlay {
-            if let banner {
-                Text(banner).font(.app(.title2, .bold)).multilineTextAlignment(.center)
-                    .padding(.horizontal, 24).padding(.vertical, 14)
-                    .foregroundStyle(Color.onAccent).background(Color.themeAccent, in: .capsule)
-                    .transition(.scale.combined(with: .opacity)).allowsHitTesting(false)
+            GeometryReader { g in
+                if let d = gearDrag {
+                    let o = g.frame(in: .global).origin
+                    Text(d.item.name).font(.app(.subheadline, .bold)).foregroundStyle(Color.onAccent)
+                        .padding(.horizontal, 12).padding(.vertical, 8).background(Color.themeAccent, in: .capsule)
+                        .position(x: d.at.x - o.x, y: d.at.y - o.y - 30)
+                }
             }
+            .allowsHitTesting(false)
         }
+        // 進到新節點時全螢幕過場
+        .overlay { if let banner { WWNodeSplash(title: banner).transition(.opacity) } }
         .task(id: x.node) {
             guard x.cleared == nil, !briefing else { return }
             await announce(x)
@@ -424,8 +428,8 @@ struct WordWarView: View {
 
     private func announce(_ x: WordWarRun) async {
         withAnimation(.snappy) { banner = nodeTitle(x) }
-        try? await Task.sleep(for: .seconds(1.6))
-        withAnimation { banner = nil }
+        try? await Task.sleep(for: .seconds(1.8))
+        withAnimation(.easeOut(duration: 0.3)) { banner = nil }
     }
 
     /// 「J1-3・位面一 第 2／5 節點・戰鬥」
@@ -569,7 +573,7 @@ struct WordWarView: View {
                     }
                     .frame(height: height)
                     .overlay {
-                        if let at = drag?.at, target(at) == .slot(z, s) {
+                        if (drag.map { target($0.at) == .slot(z, s) } ?? false) || (gearDrag != nil && x.occupant(z, s) != nil && unitName(at: gearDrag!.at) == x.occupant(z, s)) {
                             RoundedRectangle(cornerRadius: Radius.section).strokeBorder(.white, lineWidth: 3)
                         }
                     }
@@ -590,7 +594,13 @@ struct WordWarView: View {
         WWMenuField("目標", u.pos == "a" ? "群攻" : "單體")
         WWMenuField("張數", "\(x.copies[u.name] ?? 0)")
         WWMenuField("站位", WWPost(u.name).rawValue)
-        if !x.gear(u.name).isEmpty { WWMenuField("裝備", x.gear(u.name).map(\.name).joined(separator: "、")) }
+        WWMenuField("裝備", "\(x.gear(u.name).count)／\(x.slots(u.name, r))")
+        ForEach(Array(x.gear(u.name).enumerated()), id: \.offset) { _, i in WWMenuLine("\(i.name)：\(i.effect)", on: true) }
+        if !x.gear(u.name).isEmpty {
+            // J5 起裝備綁定，只有賣掉才退回
+            if x.stage.map({ WWStage.at($0).tier >= WWBalance.i("lateTier") }) ?? false { WWMenuLine("J5 起裝備綁定角色", on: false) }
+            else { AppMenuRow(title: "卸下裝備（全部）", icon: "arrow.uturn.backward", bare: true) { act { $0.unequip(u.name) } } }
+        }
         AppMenuRow(title: "賣出　+\(x.sellPrice(u.name, r)) 金幣", icon: "trash", destructive: true, bare: true) { act { $0.sell(u.name, rules: r) } }
     }
 
@@ -611,7 +621,7 @@ struct WordWarView: View {
     private func traits(_ team: [WWUnit]) -> some View {
         VStack(spacing: 8) {
             ForEach(["v", "n", "a", "d"], id: \.self) { p in
-                let n = team.filter { $0.pos == p }.count
+                let n = team.filter { $0.counts(p) }.count
                 AppPopMenu {
                     AppMenuHeader("\(WWStyle.name(p))詞羈絆　目前 \(n) 人")
                     ForEach(Array(WWStyle.effects(p).enumerated()), id: \.offset) { k, text in
@@ -650,7 +660,6 @@ struct WordWarView: View {
                     act { $0.refresh(r) }
                 }
                 tool(x.locked ? "lock.fill" : "lock.open", x.locked ? "已鎖" : "鎖定", off: false) { act { $0.locked.toggle() } }
-                tool("backpack.fill", "\(x.bag.count)", off: false) { gearOpen = true }
                 tool("arrow.up.circle", x.upgradeCost(r).map { "\(x.xp ?? 0)/\(x.xpNeed(r) ?? 0) $\($0)" } ?? "滿級", off: x.upgradeCost(r).map { x.gold < $0 } ?? true) {
                     act { $0.upgrade(r) }
                 }
@@ -659,10 +668,56 @@ struct WordWarView: View {
                 tool("bag.fill", "\(i.name)　\(i.effect)　$\(i.price)", off: x.gold < i.price) { act { $0.buyItem(rules: r) } }
             }
             }
+            gearRow(x)
             let empty = x.count(0) == 0
             bigButton(empty ? "場上要有角色才能前進" : r.nodes[x.node] == "encounter" ? "前往下一關" : "開戰") { advance(x) }
                 .disabled(empty)
         }
+    }
+
+    /// 背包裝備排在商店後面：拖到角色上裝備；點一下看效果
+    @ViewBuilder private func gearRow(_ x: WordWarRun) -> some View {
+        if !x.bag.isEmpty {
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(Array(x.bag.enumerated()), id: \.offset) { k, item in
+                        AppPopMenu(width: 190) {
+                            AppMenuHeader(item.name)
+                            WWMenuLine(item.effect, on: true)
+                        } label: {
+                            Label(item.name, systemImage: "backpack.fill").font(.app(.caption, .bold))
+                                .padding(.horizontal, 10).frame(minHeight: 36)
+                                .background(Color.cardFill, in: .capsule)
+                        }
+                        .buttonStyle(.plain)
+                        .opacity(gearDrag?.index == k ? 0.3 : 1)
+                        .highPriorityGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                            .onChanged { gearDrag = (k, item, $0.location) }
+                            .onEnded { equip(item, at: $0.location) })
+                        .accessibilityActions {
+                            ForEach(x.recruited.filter { x.gear($0).count < x.slots($0, r) }, id: \.self) { t in
+                                Button("裝給 \(t)") { act { $0.equip(item, to: t, rules: r) } }
+                            }
+                        }
+                    }
+                }
+            }
+            // 拖動時不能裁掉，也不讓橫向捲動搶手勢
+            .scrollClipDisabled()
+            .scrollDisabled(x.bag.count <= 4)
+        }
+    }
+
+    private func unitName(at p: CGPoint) -> String? {
+        guard let x = run else { return nil }
+        for (key, rect) in frames { if case let .slot(z, s) = key, rect.contains(p), s < x.capacity(z, r), let name = x.occupant(z, s) { return name } }
+        return nil
+    }
+
+    private func equip(_ item: WWItem, at p: CGPoint) {
+        let name = unitName(at: p)
+        gearDrag = nil
+        if let name { act { $0.equip(item, to: name, rules: r) } }
     }
 
     private func offerCard(_ o: WWOffer, gold: Int) -> some View {
@@ -830,12 +885,37 @@ enum WWStyle {
         let p = { (k: String, i: Int) in "\(Int((WWBalance.list(k)[i] * 100).rounded()))%" }
         return switch pos {
         case "v": ["攻擊 +15%；行動打全部敵人", "攻擊 +35%、連擊 30%；羈絆傷害加倍", "攻擊 +60%、連擊 60%、破盾 1.5 倍；羈絆傷害三倍"]
-        case "n": ["護盾；行動給傷害最高者攻擊 +\(p("traitBuff", 0))", "護盾加厚、減傷 20%；攻擊 +\(p("traitBuff", 1))", "護盾更厚、反傷 30%；攻擊 +\(p("traitBuff", 2))"]
-        case "a": ["暴擊 20%；行動給傷害最高者速度 +\(p("traitHaste", 0))", "暴擊 40%；速度 +\(p("traitHaste", 1))", "暴擊 65%、暴擊回血；速度 +\(p("traitHaste", 2))"]
-        default: ["速度 +15%；行動拉條傷害最高者 \(p("traitPull", 0))", "速度 +30%、行動後拉條 10%；拉條 \(p("traitPull", 1))", "速度 +50%、定期推敵人；行動讓全員立刻行動"]
+        case "n": ["護盾；行動破盾並給傷害最高者攻擊 +\(p("traitBuff", 0))", "護盾加厚、減傷 20%；攻擊 +\(p("traitBuff", 1))", "護盾更厚、反傷 30%；攻擊 +\(p("traitBuff", 2))"]
+        case "a": ["暴擊 20%；行動重擊並給傷害最高者速度 +\(p("traitHaste", 0))", "暴擊 40%；速度 +\(p("traitHaste", 1))", "暴擊 65%、暴擊回血；速度 +\(p("traitHaste", 2))"]
+        default: ["速度 +15%；行動追擊三下並拉條傷害最高者 \(p("traitPull", 0))", "速度 +30%、行動後拉條 10%；拉條 \(p("traitPull", 1))", "速度 +50%、定期推敵人；行動讓全員立刻行動"]
         }
     }
     static func name(_ pos: String) -> String { ["v": "動", "n": "名", "a": "形", "d": "副"][pos] ?? "他" }
+}
+
+private struct WWNodeSplash: View {
+    var title: String
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let parts = title.split(separator: "・").map(String.init)
+        ZStack {
+            Color.themeAccent.ignoresSafeArea()
+            VStack(spacing: 16) {
+                Rectangle().frame(width: shown ? 260 : 0, height: 3)
+                Text(parts.last ?? title).font(.app(size: 52, .bold))
+                Text(parts.dropLast().joined(separator: "・")).font(.app(.headline))
+                Rectangle().frame(width: shown ? 260 : 0, height: 3)
+            }
+            .multilineTextAlignment(.center)
+            .foregroundStyle(Color.onAccent)
+            .scaleEffect(shown || reduceMotion ? 1 : 1.6)
+            .opacity(shown ? 1 : 0)
+        }
+        .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { shown = true } }
+        .accessibilityElement(children: .combine)
+    }
 }
 
 /// 護盾：卡外多一圈藍框，下緣標剩多少
@@ -1006,7 +1086,7 @@ private struct WWReplayView: View {
             let each = WWBalance.i("playExtraMs")
             while step < result.hits.count {
                 // 段數多的回合停久一點，讓最後一段看得到
-                let extra = current.isEmpty ? 0 : WWBalance.i("damagePieces") / 2   // 拆開的數字要播完
+                let extra = min(6, current.count)   // 段數多的要播完
                 try? await Task.sleep(for: .milliseconds(fast ? Int(Double(base + extra * each) / WWBalance.v("playFast")) : base + extra * each))
                 while paused && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
                 if Task.isCancelled || step >= result.hits.count { return }
@@ -1086,7 +1166,7 @@ private struct WWReplayView: View {
                 if !result.traits.isEmpty {
                     Section("羈絆") {
                         ForEach(result.traits, id: \.pos) { t in
-                            let n = (team + back).filter { $0.pos == t.pos }.count
+                            let n = (team + back).filter { $0.counts(t.pos) }.count
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(t.name) \(n)").foregroundStyle(WWStyle.color(t.pos)).font(.app(.headline))
                                 Text(WWStyle.effects(t.pos)[min(3, max(1, n / 2)) - 1]).font(.app(.caption)).foregroundStyle(.secondary)
@@ -1122,7 +1202,7 @@ private struct WWReplayView: View {
                         Text(u.name).font(.app(.headline))
                         Text(String(repeating: "★", count: u.star)).font(.caption).foregroundStyle(.orange)
                         Spacer()
-                        Text("\(WWStyle.name(u.pos))詞" + (u.puller == true ? "・拉條手" : "")).foregroundStyle(WWStyle.color(u.pos))
+                        Text("\(WWStyle.name(u.pos))詞" + (u.extra ?? []).map { "＋\(WWStyle.name($0))" }.joined() + (u.puller == true ? "・拉條手" : "")).foregroundStyle(WWStyle.color(u.pos))
                     }
                     Text("攻 \(Int(u.atk))　血 \(Int(u.hp))　速 \(Int(u.spd))").font(.app(.caption)).foregroundStyle(.secondary).monospacedDigit()
                     let gear = run.gear(u.name)
@@ -1224,6 +1304,9 @@ private struct WWReplayView: View {
 
     private func chip(_ item: (id: String, unit: Int, av: Double), first: Bool) -> some View {
         let f = fighter(item.unit)
+        // 這一下被延後（紅、往後）或提前（綠、往前）
+        let moves = current.filter { $0.dst == item.unit }.compactMap { $0.shift ?? $0.note }
+        let late = moves.contains("延後"), early = moves.contains { $0 == "提前" || $0 == "立刻行動" || $0.hasPrefix("拉條") }
         return VStack(spacing: 0) {
             Text(f.name).font(.app(.caption2, .bold)).lineLimit(1).minimumScaleFactor(0.5)
             Text(item.id.hasPrefix("x") ? (step > 0 ? result.hits[step - 1].queuedNote ?? "" : "") : "\(Int(item.av.rounded(.up)))")
@@ -1232,6 +1315,17 @@ private struct WWReplayView: View {
         .padding(.horizontal, 2)
         .frame(maxWidth: .infinity).frame(height: 40)
         .background(f.color.opacity(first ? 0.6 : 0.2), in: .rect(cornerRadius: 6))
+        .overlay {
+            if late || early { RoundedRectangle(cornerRadius: 6).strokeBorder(late ? Color.red : .green, lineWidth: 2) }
+        }
+        .overlay(alignment: .topTrailing) {
+            if late || early {
+                Image(systemName: late ? "chevron.right.2" : "chevron.left.2")
+                    .font(.system(size: 10, weight: .heavy)).foregroundStyle(late ? Color.red : .green)
+                    .padding(1).transition(.move(edge: late ? .leading : .trailing).combined(with: .opacity))
+                    .accessibilityLabel(late ? "行動延後" : "行動提前")
+            }
+        }
         .geometryGroup()   // 名字、行動值和底框一起移動
         .transition(.asymmetric(insertion: item.id.hasPrefix("x") ? .move(edge: .top).combined(with: .opacity) : .opacity, removal: .move(edge: .leading).combined(with: .opacity)))
     }
@@ -1293,31 +1387,23 @@ private struct WWReplayView: View {
         for h in result.hits.dropFirst(step) { apply(h) }
         step = result.hits.count
     }
-    /// 一下的傷害拆成好幾個數字砸出來，加起來等於原本的值（只是顯示，戰鬥結果不變）
-    private func split(_ total: Int, into n: Int) -> [Int] {
-        let weights = [9, 13, 8, 11, 14, 10, 12, 9, 13, 11]
-        let count = max(1, min(n, total, weights.count)), sum = weights.prefix(count).reduce(0, +)
-        var out = weights.prefix(count - 1).map { total * $0 / sum }
-        out.append(total - out.reduce(0, +))
-        return out
-    }
     /// 出手的放大、挨打的跳傷害數字
     private func mark(_ i: Int) -> Mark {
         let hits = current.filter { $0.dst == i }
-        // 敵人打我們只顯示一個；我們打敵人拆幾個
+        // 敵人打我們只顯示一個；我們打敵人每一段一個
         let ours = i < team.count || i >= team.count + foes.count
-        let n = WWBalance.i("damagePieces") + step % 3   // 每次 4～6 個
         // 「大招」「連擊」標在出手的人身上，羈絆給的效果標在受益的人身上
         let own = current.first.flatMap { $0.src == i && ($0.note == "大招" || $0.note == "連擊") ? $0.note : nil }
-        let note = own ?? hits.compactMap(\.note).first { $0 != "大招" && $0 != "連擊" } ?? hits.compactMap(\.shift).first
-        let parts: [(damage: Int, color: Color, crit: Bool)] = ours
-            ? (hits.isEmpty ? [] : [(hits.reduce(0) { $0 + $1.amount }, Color.red, false)])
-            : hits.enumerated().flatMap { k, h in split(h.amount, into: max(1, n / hits.count + (k < n % hits.count ? 1 : 0))).map { ($0, color(of: h.src), h.crit) } }
+        let note = own ?? hits.compactMap(\.note).first { $0 != "大招" && $0 != "連擊" && $0 != "立刻行動" && !$0.hasPrefix("拉條") } ?? hits.compactMap(\.shift).first { !["延後", "提前"].contains($0) && !$0.hasPrefix("拉條") }
+        // 挨打顯示完整傷害（護盾擋掉的也算在內，另外標出擋了多少）
+        let parts: [(damage: Int, color: Color, crit: Bool, lucky: Bool)] = ours
+            ? (hits.isEmpty ? [] : [(hits.reduce(0) { $0 + $1.amount }, Color.red, false, false)])
+            : hits.map { ($0.amount, color(of: $0.src), $0.crit, $0.lucky) }
         return Mark(attacking: current.first?.src == i, note: note,
-                    numbers: parts.filter { $0.damage > 0 }.enumerated().map { .init(id: $0.offset, damage: $0.element.damage, color: $0.element.color, crit: $0.element.crit, delay: Double($0.offset) * 0.06) }, tick: step)
+                    numbers: parts.filter { $0.damage > 0 }.enumerated().map { .init(id: $0.offset, damage: $0.element.damage, color: $0.element.color, crit: $0.element.crit, lucky: $0.element.lucky, delay: Double($0.offset) * 0.12) }, tick: step)
     }
     private struct Mark: ViewModifier {
-        struct Number: Identifiable { var id, damage: Int; var color: Color; var crit: Bool; var delay: Double }
+        struct Number: Identifiable { var id, damage: Int; var color: Color; var crit: Bool; var lucky: Bool; var delay: Double }
         var attacking: Bool
         var note: String?
         var numbers: [Number]
@@ -1328,7 +1414,7 @@ private struct WWReplayView: View {
                     ZStack {
                         // 一個接一個砸下來，位置錯開疊在一起
                         ForEach(numbers) { n in
-                            WWDamageNumber(damage: n.damage, color: n.color, crit: n.crit, delay: n.delay)
+                            WWDamageNumber(damage: n.damage, color: n.color, crit: n.crit, lucky: n.lucky, delay: n.delay)
                                 // 像貨幣戰爭那樣互相疊住、散在目標周圍；後面的蓋在上面
                                 .offset(x: numbers.count == 1 ? 0 : [-22, 18, -4, 30, -30, 6, 22, -14][n.id % 8],
                                         y: numbers.count == 1 ? 0 : [-6, 8, 18, -16, 12, -24, 26, 0][n.id % 8])
@@ -1355,14 +1441,15 @@ private struct WWDamageNumber: View {
     var damage: Int
     var color: Color
     var crit: Bool
+    var lucky: Bool
     var delay: Double
     @State private var landed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: -4) {
-            if crit { Text("暴擊").font(.app(size: 13, .bold)) }
-            Text("\(damage)").font(.app(size: crit ? 32 : 23, .bold)).monospacedDigit()
+            if crit || lucky { Text(crit && lucky ? "幸運暴擊" : crit ? "暴擊" : "幸運").font(.app(size: 13, .bold)) }
+            Text("\(damage)").font(.app(size: crit && lucky ? 36 : crit ? 32 : lucky ? 27 : 23, .bold)).monospacedDigit()
         }
             .fixedSize()   // 照自己的長度排，可以超出卡片
             .foregroundStyle(color)
