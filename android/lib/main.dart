@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'add_tab.dart';
 import 'app_update.dart';
+import 'whats_new.dart';
 import 'battle.dart';
 import 'dev_update.dart';
 import 'cloud.dart';
@@ -257,6 +258,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // ignore: use_build_context_synchronously
       BuildContext ctx() => appNavigator.currentContext ?? context;
+      await WhatsNew.check(ctx);
       await AppUpdate.check(ctx);
       await ContentPatch.offer(ctx);
       await DevUpdate.check(ctx);

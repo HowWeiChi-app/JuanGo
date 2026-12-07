@@ -8,6 +8,7 @@ import 'package:juango/dictionary.dart';
 import 'package:juango/exam.dart';
 import 'package:juango/models.dart';
 import 'package:juango/settings.dart';
+import 'package:juango/word_report.dart';
 import 'package:juango/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -29,7 +30,7 @@ Future<void> setUpData() async {
 }
 
 Future<void> resetState({bool onboarded = false}) async {
-  SharedPreferences.setMockInitialValues({'onboarded': onboarded});
+  SharedPreferences.setMockInitialValues({'onboarded': onboarded, 'whatsNewBuild': '$appVersion $appBuild'});
   await AppSettings.shared.load();
   AppSettings.shared.onboarded = onboarded;
   AppStore.resetForTest();
