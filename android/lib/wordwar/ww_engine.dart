@@ -109,18 +109,18 @@ class WWBattle {
   }
 
   static WWResult fight(List<WWUnit> team, List<WWUnit> foes, WWRandom rng,
-      {double foeShield = 0, List<WWUnit> support = const [], double limit = 150, String? resist, bool gale = false, bool pick = true}) {
+      {double foeShield = 0, List<WWUnit> support = const [], double limit = 150, String? resist, bool gale = false, bool foeCrit = false, bool pick = true}) {
     int tier(String p) => ((team + support).where((u) => u.counts(p)).length ~/ 2).clamp(0, 3);
     final v = tier('v'), n = tier('n'), a = tier('a'), d = tier('d');
-    final atkB = [0.0, 0.15, 0.35, 0.60][v], combo = [0.0, 0, 0.30, 0.60][v];
-    final shieldV = [0.0, 40, 100, 160][n] * scale;
-    final dr = n >= 2 ? 0.2 : 0.0, reflect = n >= 3 ? 0.3 : 0.0;
-    final crit = [0.0, 0.2, 0.4, 0.65][a], critDmg = 1.5 + [0.0, 0.3, 0.7, 1.2][a];
-    final spdB = [0.0, 0.15, 0.30, 0.50][d], pull = [0.0, 0, 0.10, 0.10][d];
+    final atkB = WWBalance.list('bondAtk')[v], combo = WWBalance.list('bondCombo')[v];
+    final shieldV = WWBalance.list('bondShield')[n] * scale;
+    final dr = WWBalance.list('bondDr')[n], reflect = WWBalance.list('bondReflect')[n];
+    final crit = WWBalance.list('bondCrit')[a], critDmg = WWBalance.v('critBase') + WWBalance.list('bondCritDmg')[a];
+    final spdB = WWBalance.list('bondSpd')[d], pull = WWBalance.list('bondPull')[d];
     final auras = team.where((u) => u.star == 4 && u.pos.isNotEmpty).map((u) => u.pos).toSet();
     final all = <_F>[
       for (var i = 0; i < team.length; i++)
-        _F(team[i], 0, i, hp: team[i].hp, max: team[i].hp, shield: shieldV + team[i].shield, spd: team[i].spd * (1 + spdB), bonus: atkB + (auras.contains(team[i].pos) ? 0.1 : 0)),
+        _F(team[i], 0, i, hp: team[i].hp, max: team[i].hp, shield: shieldV + team[i].shield, spd: team[i].spd * (1 + spdB), bonus: atkB + (auras.contains(team[i].pos) ? WWBalance.v('auraBonus') : 0)),
       for (var i = 0; i < foes.length; i++)
         _F(foes[i], 1, i, hp: foes[i].hp, max: foes[i].hp, shield: foes[i].wave == 0 ? foeShield : 0, spd: foes[i].spd, bonus: 0),
       for (var i = 0; i < support.length; i++)
@@ -260,12 +260,12 @@ class WWBattle {
               for (final k in l.skip(1)) {
                 if (all[t].hp < all[k].hp) t = k;
               }
-              strike(t, base * 1.5, '重擊', crit: true);
+              strike(t, base * WWBalance.v('strikeA'), '重擊', crit: true);
             }
           } else {
             for (var x = 0; x < 3; x++) {
               final l = alive(1);
-              if (l.isNotEmpty) strike(rng.pick(l), base * 0.4, '追擊');
+              if (l.isNotEmpty) strike(rng.pick(l), base * WWBalance.v('strikeD'), '追擊');
             }
           }
         }
@@ -355,15 +355,23 @@ class WWBattle {
                   amount *= WWBalance.luckyPower;
                 }
               }
+              // 敵人的傷害一樣在範圍內抽；有「致命突襲」詞條時敵人也可能暴擊
+              if (!mine && pick) {
+                amount *= 1 + WWBalance.damageSpread * rng.range(-1, 1);
+                if (foeCrit && chance(WWBalance.v('foeCrit'))) {
+                  critical = true;
+                  amount *= WWBalance.v('foeCritPower');
+                }
+              }
               if (mine && chance(crit + fs.u.crit + (pick ? WWBalance.baseCrit : 0))) {
                 critical = true;
-                amount *= critDmg > 1.5 ? critDmg : 1.5;
+                amount *= critDmg > WWBalance.v('critBase') ? critDmg : WWBalance.v('critBase');
                 if (a >= 3) {
                   int? low;
                   for (final k in a0) {
                     if (low == null || all[k].hp / all[k].max < all[low].hp / all[low].max) low = k;
                   }
-                  if (low != null && all[low].hp > 0) all[low].hp = [all[low].max, all[low].hp + 50 * scale].reduce((x, y) => x < y ? x : y);
+                  if (low != null && all[low].hp > 0) all[low].hp = [all[low].max, all[low].hp + WWBalance.v('aHeal') * scale].reduce((x, y) => x < y ? x : y);
                 }
               }
               final minions = mine && pick && all[t].u.name == '頭目' ? alive(1).where((k) => k != t).toList() : <int>[];
@@ -378,7 +386,7 @@ class WWBattle {
               var blocked = 0.0;
               if (all[t].shield > 0) {
                 if (all[t].side == 0) amount *= 1 - dr;
-                final brk = mine && v >= 3 ? 1.5 : 1.0;
+                final brk = mine && v >= 3 ? WWBalance.v('shieldBreak') : 1.0;
                 blocked = all[t].shield < amount * brk ? all[t].shield : amount * brk;
                 all[t].shield -= blocked;
                 amount -= blocked / brk;
@@ -446,12 +454,13 @@ class WWBattle {
           }
         }
         if (mine && !extra) {
-          final cut = pull + (all[s].u.star == 4 ? 0.3 : 0);
-          all[s].av *= 1 - (cut < 0.4 ? cut : 0.4);
+          final cut = pull + (all[s].u.star == 4 ? WWBalance.v('auraPull') : 0);
+          final cap = WWBalance.v('pullCap');
+          all[s].av *= 1 - (cut < cap ? cut : cap);
           ours += 1;
-          if (d >= 3 && ours % 6 == 0) {
+          if (d >= 3 && ours % WWBalance.i('dEvery') == 0) {
             for (final k in alive(1)) {
-              all[k].av += 10000 / all[k].spd * 0.2;
+              all[k].av += 10000 / all[k].spd * WWBalance.v('dDelay');
             }
           }
         }

@@ -266,7 +266,8 @@ class WWBalance {
   static const defaults = <String, double>{
     'earlyHeal': 40, 'goldCap': 10, 'compoundOff': 0.3, 'bountySeconds': 5, 'bountyRefund': 0.5, 'scholarShift': 5, 'scholarGold': 5, 'hellShift': 8,
     'hellLevel': 4, 'steadyShift': -3, 'steadyHealth': 1.25, 'strategyGold': 3, 'inflation': 1, 'strictFine': 2, 'forgetting': 0.3, 'longLetters': 8,
-    'longSlow': 0.2, 'picky': 0.35, 'gale': 0.4, 'winHeal': 2, 'maxHealth': 100, 'lateHealth': 80, 'lateTier': 5, 'promoHealth': 0.7, 'promoBoss': 1.25,
+    'longSlow': 0.2, 'picky': 0.35, 'gale': 0.4, 'foeCrit': 0.25, 'critBase': 1.5, 'survivorLoss': 3, 'foeCritPower': 1.5, 'auraBonus': 0.1,
+    'auraPull': 0.3, 'pullCap': 0.4, 'aHeal': 50, 'strikeA': 1.5, 'strikeD': 0.4, 'shieldBreak': 1.5, 'dEvery': 6, 'dDelay': 0.2, 'winHeal': 2, 'maxHealth': 100, 'lateHealth': 80, 'lateTier': 5, 'promoHealth': 0.7, 'promoBoss': 1.25,
     'boxHeal': 0.2, 'insuranceGold': 4, 'betCost': 3, 'betPrize': 9, 'bloodHealth': 10, 'bloodGold': 6, 'restHeal': 20, 'scrapGold': 5, 'altarGold': 3,
     'gambleLoss': 15, 'scale': 10.37, 'tacticCash': 10, 'encounterNeed': 0.25, 'encounterLoss': 15, 'encounterHp': 1.25, 'encounterAtk': 1.5,
     'tacticHeal': 0.25, 'tacticBoss': 0.25, 'supplyOwned': 0.2, 'enemyAtk': 0.275, 'aoeSpread': 0.25, 'damagePieces': 4, 'nodeXP': 2, 'ultGain': 25,
@@ -274,7 +275,9 @@ class WWBalance {
     'playExtraMs': 110, 'playFast': 2, 'shiftEnemy': 0.15, 'damageSpread': 0.1, 'baseCrit': 0.05, 'luckyChance': 0.1, 'luckyPower': 1.3, 'bossShare': 0.15,
   };
   static const defaultLists = <String, List<double>>{
-    'comboAgain': [0.05, 0.1, 0.15, 0.15], 'backSlots': [3, 3, 4, 4, 5, 6], 'hellStars': [1, 2, 3, 5], 'affixCount': [1, 1, 1, 2, 3, 4],
+    'comboAgain': [0.05, 0.1, 0.15, 0.15], 'bondAtk': [0, 0.15, 0.35, 0.6], 'bondCombo': [0, 0, 0.3, 0.6], 'bondShield': [0, 40, 100, 160],
+    'bondDr': [0, 0, 0.2, 0.2], 'bondReflect': [0, 0, 0, 0.3], 'bondCrit': [0, 0.2, 0.4, 0.65], 'bondCritDmg': [0, 0.3, 0.7, 1.2],
+    'bondSpd': [0, 0.15, 0.3, 0.5], 'bondPull': [0, 0, 0.1, 0.1], 'backSlots': [3, 3, 4, 4, 5, 6], 'hellStars': [1, 2, 3, 5], 'affixCount': [1, 1, 1, 2, 3, 4],
     'costPower': [0.8, 1, 1.2, 1.45, 1.7, 2], 'starAtk': [1, 1.6, 2.5, 4.2], 'starHp': [1, 1.8, 3.2, 5.5], 'starSpd': [1, 1.1, 1.2, 1.3],
     'timeLimit': [450, 375, 300], 'verbParts': [0.27, 0.32, 0.41], 'bossParts': [0.43, 0.57], 'traitBuff': [0.2, 0.3, 0.45],
     'traitHaste': [0.1, 0.15, 0.25], 'traitPull': [0.25, 0.4, 1.0], 'gradeHealth': [40, 70, 85, 100], 'gradeSteps': [1, 2, 3, 3, 3],
@@ -394,7 +397,7 @@ class WWPack {
         if (!(okLen && x.every((y) => y.isFinite && y >= 0 && y <= 100000))) return false;
       }
       final ex = b.extra ?? {};
-      if ((ex['bossAoeEvery'] ?? 1) < 1 || (ex['traitSpd'] ?? 1) <= 0 || (ex['playFast'] ?? 1) < 1 || (ex['maxHealth'] ?? 1) < 1 || (ex['scale'] ?? 1) <= 0 || (ex['hellLevel'] ?? 1) > 6) return false;
+      if ((ex['bossAoeEvery'] ?? 1) < 1 || (ex['dEvery'] ?? 1) < 1 || (ex['traitSpd'] ?? 1) <= 0 || (ex['playFast'] ?? 1) < 1 || (ex['maxHealth'] ?? 1) < 1 || (ex['scale'] ?? 1) <= 0 || (ex['hellLevel'] ?? 1) > 6) return false;
       if ((b.enemyGrowth ?? 0) < 0 || (b.allyGrowth ?? 0) < 0) return false;
     }
     return true;
@@ -557,7 +560,7 @@ class WWStage {
   int get affixCount => WWBalance.list('affixCount')[tier - 1].toInt();
 }
 
-const wwAffixes = ['inflation', 'strict', 'forgetting', 'longWord', 'picky', 'gale'];
+const wwAffixes = ['inflation', 'strict', 'forgetting', 'longWord', 'picky', 'gale', 'foeCrit'];
 String wwAffixTitle(String a) {
   int n(String k) => WWBalance.i(k);
   String p(String k) => '${(WWBalance.v(k) * 100).round()}%';
@@ -567,6 +570,7 @@ String wwAffixTitle(String a) {
     case 'forgetting': return '記憶衰退：升星題變少';
     case 'longWord': return '長字重壓：${n('longLetters')} 字母以上速度 -${p('longSlow')}';
     case 'picky': return '詞性偏食：一種詞性傷害 -${p('picky')}';
-    default: return '疾風突襲：敵人開局提前 ${p('gale')}';
+    case 'gale': return '疾風突襲：敵人開局提前 ${p('gale')}';
+    default: return '致命突襲：敵人有 ${p('foeCrit')} 機率暴擊';
   }
 }

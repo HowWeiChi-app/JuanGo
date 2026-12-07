@@ -673,14 +673,14 @@ class WordWarRun {
       }
       final f = WWBattle.fight(squad, foes(), rng,
           foeShield: (WWBattle.shields[node] ?? 0) * 0.2 * mult * WWBattle.plane(node) * WWBattle.scale * WWBattle.power,
-          support: units(1, r), limit: WWBattle.timeLimit(node), resist: resist, gale: has('gale'));
+          support: units(1, r), limit: WWBattle.timeLimit(node), resist: resist, gale: has('gale'), foeCrit: has('foeCrit'));
       result = f;
       streak = f.win == lastWin ? streak + 1 : 1;
       lastWin = f.win;
       streakPay = r.streakGold(streak);
       gain += streakPay;
       if (!f.win) {
-        health -= (WWBattle.damage[node] ?? 0) + 3 * f.survivors;
+        health -= (WWBattle.damage[node] ?? 0) + WWBalance.i('survivorLoss') * f.survivors;
         if (health <= 0 && !insure()) {
           health = 0;
           cleared = false;
@@ -693,7 +693,7 @@ class WordWarRun {
       if (isFinal && cleared == null) cleared = true;
     } else if (r.nodes[node] == 'encounter' && team(r).isNotEmpty && foes().isNotEmpty) {
       final squad = team(r), foeList = foes();
-      final f = WWBattle.fight(squad, foeList, rng, support: units(1, r), limit: WWBattle.noLimit, resist: resist, gale: has('gale'));
+      final f = WWBattle.fight(squad, foeList, rng, support: units(1, r), limit: WWBattle.noLimit, resist: resist, gale: has('gale'), foeCrit: has('foeCrit'));
       final dead = [for (var k = 0; k < foeList.length; k++) k].where((k) {
         WWHit? h;
         for (final x in f.hits) {
@@ -704,7 +704,7 @@ class WordWarRun {
       final progress = f.win ? 1.0 : dead / (foeList.isEmpty ? 1 : foeList.length);
       f.progress = progress;
       result = f;
-      var loss = f.win ? 0 : (WWBattle.damage[node - 1] ?? 0) + 3 * f.survivors;
+      var loss = f.win ? 0 : (WWBattle.damage[node - 1] ?? 0) + WWBalance.i('survivorLoss') * f.survivors;
       if (progress < WWBalance.v('encounterNeed')) loss += WWBalance.i('encounterLoss');
       if (loss > 0) {
         health -= loss;
@@ -714,7 +714,7 @@ class WordWarRun {
         }
       }
     } else if (r.nodes[node] == 'reward' && team(r).isNotEmpty) {
-      final f = WWBattle.fight(team(r), foes(), rng, support: units(1, r), limit: WWBattle.noLimit, resist: resist, gale: has('gale'));
+      final f = WWBattle.fight(team(r), foes(), rng, support: units(1, r), limit: WWBattle.noLimit, resist: resist, gale: has('gale'), foeCrit: has('foeCrit'));
       result = f;
       if (f.win) {
         winPay = WWBattle.rewardGold * (hasPlan('rewardGold') ? 2 : 1);
