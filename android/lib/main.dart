@@ -450,6 +450,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
                   Expanded(child: content),
                   if (bar)
                     NavigationBar(
+                      height: 64,
                       selectedIndex: _tab,
                       onDestinationSelected: _select,
                       destinations: [

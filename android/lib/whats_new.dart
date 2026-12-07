@@ -85,6 +85,13 @@ class WhatsNew {
     }
   }
 
+  /// debug 用：不管看過沒有，把雲端的項目全部顯示一次
+  static Future<void> preview(BuildContext c) async {
+    await refresh();
+    if (items.isEmpty || !c.mounted) return;
+    await presentSheet(c, (_) => WhatsNewTour(items: items), height: 440);
+  }
+
   static String _key(WhatsNewItem i) => '${i.version} ${i.build}';
 
   /// 最新的那一項（版號、build 最大）

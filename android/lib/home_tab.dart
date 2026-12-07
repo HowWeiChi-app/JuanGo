@@ -1,6 +1,9 @@
 // 主頁：今天的進度、開始學習、清單、考古題和字庫。排版照 iOS 版 StudyTab。
 
+import 'dart:async';
 import 'dart:math';
+
+import 'package:flutter/foundation.dart' show kDebugMode;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -15,6 +18,7 @@ import 'store.dart';
 import 'study_flow.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'whats_new.dart';
 import 'word_quota.dart';
 
 class HomeTab extends StatelessWidget {
@@ -85,7 +89,14 @@ class HomeTab extends StatelessWidget {
                 sliver: SliverToBoxAdapter(child: QuotaBanner()),
               ),
             Sec(
-              header: monthDayWeekFull(DateTime.now()),
+              // debug 版長按日期：重看「本次更新內容」導覽（驗證用）
+              headerWidget: GestureDetector(
+                onLongPress: kDebugMode ? () => unawaited(WhatsNew.preview(context)) : null,
+                child: Text(
+                  monthDayWeekFull(DateTime.now()),
+                  style: ts(F.foot, w: w5, c: Palette.of(context).sec),
+                ),
+              ),
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
