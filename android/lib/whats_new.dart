@@ -120,12 +120,13 @@ class WhatsNew {
   /// 打開 App 時呼叫：全新安裝只記下目前最新一項，不跳；有沒看過的項目才跳一次
   static Future<void> check(BuildContext Function() context) async {
     final p = await SharedPreferences.getInstance();
+    await refresh();
     if (!AppSettings.shared.onboarded) {
+      // 全新安裝沒有「新」的東西：記下目前最新一項（讀不到就記這一版全部看過），之後只跳之後新增的
       final n = _newest(items);
-      if (n != null) await p.setString('whatsNewSeen', _key(n));
+      await p.setString('whatsNewSeen', n != null ? _key(n) : '$appVersion 1000');
       return;
     }
-    await refresh();
     final list = since(p.getString('whatsNewSeen') ?? '');
     if (list.isEmpty) return;
     final c = context();
