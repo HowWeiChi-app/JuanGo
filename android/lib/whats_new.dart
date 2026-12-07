@@ -78,7 +78,7 @@ class WhatsNew {
     if (list.isNotEmpty) {
       final c = context();
       if (c.mounted) {
-        await presentSheet(c, (_) => WhatsNewTour(items: list));
+        await presentSheet(c, (_) => WhatsNewTour(items: list), height: 440);
       }
     }
     await p.setString('whatsNewBuild', stamp);
