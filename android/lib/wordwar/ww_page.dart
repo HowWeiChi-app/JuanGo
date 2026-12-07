@@ -1103,12 +1103,13 @@ class _WordWarPageState extends State<WordWarPage> {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: t == 3
-              ? SpellingQuestion(word: w, listen: false, maxMeanings: 2, canUndo: false, onUndo: () {}, onGrade: (g) => Navigator.pop(c, strict ? g == Grade.good : g != Grade.again))
+              ? SpellingQuestion(word: w, listen: false, maxMeanings: 2, hideUndo: true, canUndo: false, onUndo: () {}, onGrade: (g) => Navigator.pop(c, strict ? g == Grade.good : g != Grade.again))
               : ChoiceQuestion(
                   word: w,
                   type: const [QType.enToZh, QType.zhToEn, QType.cloze][t],
                   team: r.recruited,
                   maxMeanings: 2,
+                  hideUndo: true,
                   canUndo: false,
                   onUndo: () {},
                   onGrade: (g) => Navigator.pop(c, g == Grade.good),

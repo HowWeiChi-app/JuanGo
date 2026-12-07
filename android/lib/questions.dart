@@ -30,14 +30,18 @@ class FillScroll extends StatelessWidget {
   );
 }
 
+Widget _fillIf(bool on, Widget w) => on ? Expanded(child: w) : w;
+
 /// 下方的復原與愛心
 class _UndoHeart extends StatefulWidget {
   const _UndoHeart({
     required this.word,
     required this.canUndo,
     required this.onUndo,
+    this.showUndo = true,
   });
   final Word word;
+  final bool showUndo;
   final bool canUndo;
   final VoidCallback onUndo;
   @override
@@ -52,21 +56,23 @@ class _UndoHeartState extends State<_UndoHeart> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Tap(
-          label: '復原',
-          onTap: widget.canUndo ? widget.onUndo : null,
-          child: Row(
-            children: [
-              Icon(Icons.undo_rounded, size: 18, color: p.sec),
-              const SizedBox(width: 4),
-              Text(
-                '復原',
-                style: ts(F.sub, w: w6, c: p.sec),
-              ),
-            ],
+        if (widget.showUndo) ...[
+          Tap(
+            label: '復原',
+            onTap: widget.canUndo ? widget.onUndo : null,
+            child: Row(
+              children: [
+                Icon(Icons.undo_rounded, size: 18, color: p.sec),
+                const SizedBox(width: 4),
+                Text(
+                  '復原',
+                  style: ts(F.sub, w: w6, c: p.sec),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: 18),
+          const SizedBox(width: 18),
+        ],
         Tap(
           label: fav ? '取消喜歡' : '喜歡',
           onTap: () =>
@@ -483,6 +489,7 @@ class ChoiceQuestion extends StatefulWidget {
     required this.onGrade,
     this.team = const [],
     this.maxMeanings = 1 << 30,
+    this.hideUndo = false,
   });
   final Word word;
   final QType type;
@@ -490,6 +497,8 @@ class ChoiceQuestion extends StatefulWidget {
   final List<String> team;
   /// 題目最多顯示幾個中文意思（字庫戰爭用 2）
   final int maxMeanings;
+  /// 字庫戰爭：答了就算數，不給復原；按鈕佔滿寬度
+  final bool hideUndo;
   final bool canUndo;
   final VoidCallback onUndo;
   final ValueChanged<Grade> onGrade;
@@ -873,32 +882,34 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
               height: 46,
               child: Row(
                 children: [
-                  _UndoHeart(
-                    word: w,
-                    canUndo: widget.canUndo,
-                    onUndo: widget.onUndo,
-                  ),
-                  const Spacer(),
+                  if (!widget.hideUndo) ...[
+                    _UndoHeart(
+                      word: w,
+                      canUndo: widget.canUndo,
+                      onUndo: widget.onUndo,
+                    ),
+                    const Spacer(),
+                  ],
                   if (picked == null)
                     // 不知道就直接看答案：猜對會被當成「會」，字就要好幾天後才出現
-                    PillButton(
+                    _fillIf(widget.hideUndo, PillButton(
                       label: '不知道',
                       height: 46,
-                      width: 110,
+                      width: widget.hideUndo ? double.infinity : 110,
                       onTap: () {
                         setState(() => _picked = '');
                         Speech.say(w.term);
                       },
-                    )
+                    ))
                   else if (picked != _correct)
-                    PillButton(
+                    _fillIf(widget.hideUndo, PillButton(
                       label: '下一題',
                       height: 46,
-                      width: 120,
+                      width: widget.hideUndo ? double.infinity : 120,
                       fill: p.accent,
                       fg: p.onAccent,
                       onTap: () => widget.onGrade(Grade.again),
-                    ),
+                    )),
                 ],
               ),
             ),
@@ -1027,9 +1038,11 @@ class SpellingQuestion extends StatefulWidget {
     required this.onUndo,
     required this.onGrade,
     this.maxMeanings = 1 << 30,
+    this.hideUndo = false,
   });
   final Word word;
   final int maxMeanings;
+  final bool hideUndo;
   final bool listen, canUndo;
   final VoidCallback onUndo;
   final ValueChanged<Grade> onGrade;
@@ -1389,6 +1402,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                   children: [
                     _UndoHeart(
                       word: w,
+                      showUndo: !widget.hideUndo,
                       canUndo: widget.canUndo,
                       onUndo: widget.onUndo,
                     ),
