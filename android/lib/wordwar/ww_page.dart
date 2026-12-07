@@ -17,6 +17,7 @@ import 'ww_board.dart';
 import 'ww_data.dart';
 import 'ww_widgets.dart';
 import 'ww_dex.dart';
+import 'ww_merge.dart';
 import 'ww_engine.dart';
 import 'ww_replay.dart';
 import 'ww_run.dart';
@@ -311,7 +312,7 @@ class _WordWarPageState extends State<WordWarPage> {
         title: GestureDetector(onLongPress: kDebugMode && r != null ? _debugCloze : null, child: Text(title, style: TextStyle(fontSize: r == null ? 20 : 17, fontWeight: FontWeight.bold))),
         actions: [
           if (r != null && rules != null) TextButton(onPressed: _confirmQuit, child: const Text('放棄')),
-          if (r != null && rules != null) IconButton(icon: const Icon(Icons.help_outline), onPressed: _help),
+          if (r != null && rules != null) GestureDetector(onLongPress: kDebugMode ? () => _playMerge('project', 1, 2) : null, child: IconButton(icon: const Icon(Icons.help_outline), onPressed: _help)),
         ],
       ),
       body: Stack(children: [
@@ -326,6 +327,7 @@ class _WordWarPageState extends State<WordWarPage> {
                           ? _choicePage(p, r)
                           : _game(p, r),
         ),
+        if (fx != null) Positioned.fill(child: fx!),
         if (banner != null) Positioned.fill(child: Container(color: p.bg, alignment: Alignment.center, padding: const EdgeInsets.all(24), child: Text(banner!, textAlign: TextAlign.center, style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: p.accent)))),
       ]),
     );
@@ -1048,8 +1050,14 @@ class _WordWarPageState extends State<WordWarPage> {
   }
 
   // ───── 答題 ─────
+  Widget? fx;
+  void _playMerge(String term, int from, int to) {
+    setState(() => fx = WWMergeFx(key: UniqueKey(), term: term, from: from, to: to, onDone: () { if (mounted) setState(() => fx = null); }));
+  }
+
   Future<void> _ask(WWOffer o) async {
     final r = run!;
+    final before = r.stars(r.copies[o.term] ?? 0, rl);
     final e = Dict.lookup(o.term);
     if (e == null) {
       _act((r) => r.answer(o, true, rl));
@@ -1068,6 +1076,7 @@ class _WordWarPageState extends State<WordWarPage> {
     if (ok) {
       final st = r.stars(r.copies[o.term] ?? 0, rl);
       WWRecord.update(o.term, (x) { if (st > x.star) x.star = st; });
+      if (before > 0 && st > before) _playMerge(o.term, before, st);
     }
   }
 
