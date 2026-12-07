@@ -27,16 +27,6 @@ import 'ww_update.dart';
 const _posName = {'v': '動', 'n': '名', 'a': '形', 'd': '副', '': '他'};
 const _coin = Color(0xFFE0A100);
 
-List<String> _effects(String pos) {
-  String p(String k, int i) => '${(WWBalance.list(k)[i] * 100).round()}%';
-  switch (pos) {
-    case 'v': return ['攻擊 +15%；行動打全部敵人', '攻擊 +35%、連擊 30%；羈絆傷害加倍', '攻擊 +60%、連擊 60%、破盾 1.5 倍；羈絆傷害三倍'];
-    case 'n': return ['護盾；行動破盾並給傷害最高者攻擊 +${p('traitBuff', 0)}', '護盾加厚、減傷 20%；攻擊 +${p('traitBuff', 1)}', '護盾更厚、反傷 30%；攻擊 +${p('traitBuff', 2)}'];
-    case 'a': return ['暴擊 20%；行動重擊並給傷害最高者速度 +${p('traitHaste', 0)}', '暴擊 40%；速度 +${p('traitHaste', 1)}', '暴擊 65%、暴擊回血；速度 +${p('traitHaste', 2)}'];
-    default: return ['速度 +15%；行動追擊三下並拉條傷害最高者 ${p('traitPull', 0)}', '速度 +30%、行動後拉條 10%；拉條 ${p('traitPull', 1)}', '速度 +50%、定期推敵人；行動讓全員立刻行動'];
-  }
-}
-
 class _Drag {
   final String? unit, gear;
   final int gearIdx;
@@ -111,6 +101,13 @@ class _WordWarPageState extends State<WordWarPage> {
   }
 
   /// 賽季收尾、每日免費場次與 Pro
+  ({String name, String lastDay}) _season() {
+    final t = DateTime.now().toUtc().add(const Duration(hours: 8));
+    final q = (t.month - 1) ~/ 4;
+    final end = DateTime.utc(t.year, q * 4 + 5, 1).subtract(const Duration(days: 1));
+    return (name: '${t.year} S${q + 1}', lastDay: '${end.month}/${end.day}');
+  }
+
   Future<bool> _allowStart() async {
     final now = await _serverNow();
     if (now == null) {
@@ -328,7 +325,7 @@ class _WordWarPageState extends State<WordWarPage> {
                           : _game(p, r),
         ),
         if (fx != null) Positioned.fill(child: fx!),
-        if (banner != null) Positioned.fill(child: Container(color: p.bg, alignment: Alignment.center, padding: const EdgeInsets.all(24), child: Text(banner!, textAlign: TextAlign.center, style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: p.accent)))),
+        Positioned.fill(child: AnimatedSwitcher(duration: const Duration(milliseconds: 300), child: banner == null ? const SizedBox.shrink() : WWNodeSplash(key: ValueKey(banner), title: banner!))),
       ]),
     );
   }
@@ -446,12 +443,12 @@ class _WordWarPageState extends State<WordWarPage> {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WWBoardPage())),
         ),
-      ], header: '闖關', footer: '換季後退三個大階。${ProStore.shared.isPro ? 'GOs PRO 不限場次。' : '免費版每天 1 場，升級 Pro 不限。'}'),
+      ], header: '${_season().name} 闖關', footer: '本季到 ${_season().lastDay}，換季後退三個大階。${ProStore.shared.isPro ? 'GOs PRO 不限場次。' : '免費版每天 1 場，升級 Pro 不限。'}'),
       _section(p, [
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('個人複習牌庫'),
-          subtitle: const Text('到期與答錯過的字會先出現'),
+          subtitle: const Text('待複習、答錯過的字優先'),
           value: prefs?.getBool('wordwar.review') == true,
           onChanged: (v) => setState(() => prefs?.setBool('wordwar.review', v)),
         ),
@@ -907,7 +904,7 @@ class _WordWarPageState extends State<WordWarPage> {
               onTap: () => showDialog(
                   context: context,
                   builder: (c) => AlertDialog(title: Text('${_posName[pos]}詞羈絆　目前 $n 人'), content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        for (final (k, t) in _effects(pos).indexed)
+                        for (final (k, t) in wwEffects(pos).indexed)
                           Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text('${(k + 1) * 2} 人：$t', style: TextStyle(fontWeight: (n ~/ 2).clamp(0, 3) == k + 1 ? FontWeight.bold : null, color: (n ~/ 2).clamp(0, 3) == k + 1 ? p.accent : null))),
                       ]))),
               child: Container(
@@ -987,7 +984,7 @@ class _WordWarPageState extends State<WordWarPage> {
         onTap: blocked ? null : () { if (x.buy(o, rl)) { setState(() {}); _save(); _ask(o); } },
         child: Container(
           height: 84,
-          decoration: BoxDecoration(color: wwCost(p, o.cost), borderRadius: BorderRadius.circular(Radii.section)),
+          decoration: BoxDecoration(color: wwCost(p, o.cost), borderRadius: BorderRadius.circular(Radii.section), border: Border.all(color: wwEdge(p), width: 1.2)),
           child: Stack(alignment: Alignment.center, children: [
             Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               Icon(o.isNew ? Icons.person_search : Icons.arrow_circle_up, size: 22),
@@ -1158,7 +1155,7 @@ class _WordWarPageState extends State<WordWarPage> {
         context,
         MaterialPageRoute(
             fullscreenDialog: true,
-            builder: (c) => WWReplayPage(result: out, units: [...tm, ...fo, ...sp], teamCount: shape[0], foeCount: shape[1], title: _nodeTitle(r))));
+            builder: (c) => WWReplayPage(result: out, units: [...tm, ...fo, ...sp], teamCount: shape[0], foeCount: shape[1], title: _nodeTitle(r), info: WWReplayInfo(health: r.health, gold: r.gold, level: r.level, affixes: [for (final a in r.affixes ?? <String>[]) wwAffixTitle(a)], strategies: [for (final s in r.strategies ?? <String>[]) WWStrategy.title(s)], gear: {for (final u in tm) u.name: [for (final g in r.gear(u.name)) WWItem.name(g)]}))));
     if (mounted) setState(() {});
   }
 

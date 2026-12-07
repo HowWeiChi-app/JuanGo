@@ -9,12 +9,20 @@ import 'ww_widgets.dart';
 const _heart = Color(0xFFFF2D55);
 const _lv = Color(0xFF16B9E6);
 
+class WWReplayInfo {
+  final int health, gold, level;
+  final List<String> affixes, strategies;
+  final Map<String, List<String>> gear;
+  const WWReplayInfo({required this.health, required this.gold, required this.level, required this.affixes, required this.strategies, required this.gear});
+}
+
 class WWReplayPage extends StatefulWidget {
   final WWResult result;
   final List<WWUnit> units;
   final int teamCount, foeCount;
   final String title;
-  const WWReplayPage({super.key, required this.result, required this.units, required this.teamCount, required this.foeCount, required this.title});
+  final WWReplayInfo info;
+  const WWReplayPage({super.key, required this.result, required this.units, required this.teamCount, required this.foeCount, required this.title, required this.info});
   @override
   State<WWReplayPage> createState() => _WWReplayPageState();
 }
@@ -95,7 +103,7 @@ class _WWReplayPageState extends State<WWReplayPage> {
     return (hp: hp, dmg: dmg, total: total);
   }
 
-  Widget _rank(Palette p, Map<int, int> dmg, int total) {
+  Widget _rank(Palette p, Map<int, int> dmg, int total, {bool title = true}) {
     final rank = dmg.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     final names = [for (final i in team) i];
     final rows = <MapEntry<int, int>>[
@@ -104,8 +112,7 @@ class _WWReplayPageState extends State<WWReplayPage> {
     ];
     final top = rows.isEmpty || rows.first.value == 0 ? 1 : rows.first.value;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('傷害排行', style: TextStyle(fontSize: 13, color: p.sec)),
-      const SizedBox(height: 6),
+      if (title) ...[Text('傷害排行', style: TextStyle(fontSize: 13, color: p.sec)), const SizedBox(height: 6)],
       for (final e in rows.take(10))
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
@@ -240,6 +247,7 @@ class _WWReplayPageState extends State<WWReplayPage> {
     final st = _state(step);
     final cur = current;
     final shields = step > 0 ? hits[step - 1].shields : res.shields;
+    final en = step > 0 ? hits[step - 1].energy : const <int, double>{};
     final bossMax = [for (final i in foes) u[i].hp].fold(0.0, (a, b) => a + b);
     final bossHp = [for (final i in foes) st.hp[i] ?? 0].fold(0.0, (a, b) => a + b);
     final prog = bossMax == 0 ? 0 : ((1 - bossHp / bossMax) * 100).round();
@@ -268,7 +276,14 @@ class _WWReplayPageState extends State<WWReplayPage> {
       return SizedBox(
         width: cell,
         height: 82,
-        child: AnimatedScale(scale: cur.isNotEmpty && cur.first.src == i ? 1.12 : 1, duration: const Duration(milliseconds: 150), child: Padding(padding: const EdgeInsets.only(bottom: 8), child: wwShield(p, shields[i] ?? 0, w))),
+        child: AnimatedScale(
+          scale: cur.isNotEmpty && cur.first.src == i ? 1.12 : 1,
+          duration: const Duration(milliseconds: 150),
+          child: Stack(alignment: Alignment.bottomCenter, children: [
+            Padding(padding: const EdgeInsets.only(bottom: 8), child: wwShield(p, shields[i] ?? 0, w)),
+            if (!foe && (en[i] ?? 0) > 0) Positioned(left: 14, right: 14, bottom: 10, child: ClipRRect(borderRadius: BorderRadius.circular(2), child: LinearProgressIndicator(value: (en[i] ?? 0).clamp(0.0, 1.0), minHeight: 3, color: (en[i] ?? 0) >= 1 ? Colors.orange : p.hsnuSky, backgroundColor: p.fill))),
+          ]),
+        ),
       );
     }
 
@@ -374,22 +389,78 @@ class _WWReplayPageState extends State<WWReplayPage> {
     ]);
   }
 
-  void _detail(Palette p) => showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) => ListView(padding: const EdgeInsets.all(16), children: [
-          Text(widget.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          const Text('我方', style: TextStyle(fontWeight: FontWeight.bold)),
-          for (final x in u.take(widget.teamCount)) Text('${x.name}${'★' * x.star}　HP ${x.hp.round()}　ATK ${x.atk.round()}'),
-          const SizedBox(height: 8),
-          const Text('敵人', style: TextStyle(fontWeight: FontWeight.bold)),
-          for (final x in u.skip(widget.teamCount).take(widget.foeCount)) Text('第 ${x.wave + 1} 波　HP ${x.hp.round()}　ATK ${x.atk.round()}${x.weak != null ? '　弱 ${x.weak}／強 ${x.eager}' : ''}'),
-          if (widget.result.traits.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            const Text('羈絆', style: TextStyle(fontWeight: FontWeight.bold)),
-            for (final t in widget.result.traits) Text('${t.$1}　${t.$2}'),
-          ],
+  void _detail(Palette p) {
+    final st = _state(step);
+    String posLine(WWUnit x) => '${wwPosName[x.pos] ?? '他'}詞${(x.extra ?? []).map((e) => '＋${wwPosName[e] ?? ''}').join()}${x.puller == true ? '・拉條手' : ''}';
+    Widget head(String t) => Padding(padding: const EdgeInsets.only(top: 16, bottom: 6), child: Text(t, style: TextStyle(fontSize: 13, color: p.sec)));
+    Widget lineup(String name, List<int> ids) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          head(name),
+          for (final i in ids)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Text(u[i].name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                  const SizedBox(width: 6),
+                  Text('★' * u[i].star, style: const TextStyle(fontSize: 12, color: Colors.orange)),
+                  const Spacer(),
+                  Text(posLine(u[i]), style: TextStyle(color: wwPosColor(p, u[i].pos))),
+                ]),
+                Text('攻 ${u[i].atk.round()}　血 ${u[i].hp.round()}　速 ${u[i].spd.round()}', style: TextStyle(fontSize: 12, color: p.sec)),
+                if ((widget.info.gear[u[i].name] ?? []).isNotEmpty) Text('裝備：${widget.info.gear[u[i].name]!.join('、')}', style: const TextStyle(fontSize: 12)),
+              ]),
+            ),
+        ]);
+    final inf = widget.info;
+    final wave = foes.where((i) => (st.hp[i] ?? 0) > 0).map((i) => u[i].wave).fold(1 << 30, (a, b) => a < b ? a : b);
+    final curWave = wave == 1 << 30 ? 0 : wave;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (c) => SizedBox(
+        height: MediaQuery.of(c).size.height * .86,
+        child: Column(children: [
+          Padding(padding: const EdgeInsets.fromLTRB(16, 8, 8, 0), child: Row(children: [const Expanded(child: Text('戰鬥詳情', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))), TextButton(onPressed: () => Navigator.pop(c), child: const Text('繼續'))])),
+          Expanded(
+            child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
+              head(widget.title),
+              for (final r in [('生命', '${inf.health}'), ('金幣', '${inf.gold}'), ('商店等級', 'Lv.${inf.level}')]) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [Text(r.$1), const Spacer(), Text(r.$2)])),
+              for (final a in inf.affixes) Text(a, style: const TextStyle(color: Colors.orange)),
+              lineup('場上', team),
+              if (back.isNotEmpty) lineup('後台', back),
+              if (traits.isNotEmpty) ...[
+                head('羈絆'),
+                for (final t in traits)
+                  Builder(builder: (_) {
+                    final cnt = [...team, ...back].where((i) => u[i].counts(t.$2)).length;
+                    final fx = wwEffects(t.$2);
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${t.$1} $cnt', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: wwPosColor(p, t.$2))),
+                        Text(fx[((cnt ~/ 2).clamp(1, 3)) - 1], style: TextStyle(fontSize: 12, color: p.sec)),
+                      ]),
+                    );
+                  }),
+              ],
+              head('傷害分布'),
+              _rank(p, st.dmg, st.total, title: false),
+              head('敵人'),
+              for (final i in foes.where((i) => u[i].wave == curWave))
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(children: [
+                    Text('${u[i].name}　${(st.hp[i] ?? 0).clamp(0, 1e12).round()}／${u[i].hp.round()}'),
+                    const Spacer(),
+                    if (u[i].weak != null) Text('怕${wwPosName[u[i].weak] ?? ''}詞・${wwPosName[u[i].eager ?? ''] ?? ''}詞提前', style: TextStyle(fontSize: 12, color: p.sec)),
+                  ]),
+                ),
+              if (inf.strategies.isNotEmpty) ...[head('投資策略'), for (final s in inf.strategies) Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Text(s))],
+              const SizedBox(height: 24),
+            ]),
+          ),
         ]),
-      );
+      ),
+    );
+  }
 }

@@ -8,6 +8,8 @@ import 'ww_engine.dart';
 const wwPosName = {'v': '動', 'n': '名', 'a': '形', 'd': '副', '': '他'};
 
 Color wwCost(Palette p, int c) => [p.card, p.knowGreen, p.hsnuSkyFill, p.hsnuMagentaFill, p.unsureYellow, p.againPink][c.clamp(1, 6) - 1];
+/// 角色卡的細邊：和區塊底色同色的 1 費卡也看得出輪廓
+Color wwEdge(Palette p) => p.ink.withValues(alpha: .22);
 Color wwPosColor(Palette p, String pos) => {'v': p.hsnuMagenta, 'n': p.hsnuNavy, 'a': p.accent, 'd': p.hsnuSky}[pos] ?? Colors.grey;
 
 Widget wwBadge(Palette p, String pos) => pos.isEmpty
@@ -65,7 +67,7 @@ class _BottomClip extends CustomClipper<Rect> {
 Widget wwToken(Palette p, WWUnit u, double h, {double? hp}) {
   final tok = Container(
     height: h,
-    decoration: BoxDecoration(color: wwCost(p, u.level ?? 1), borderRadius: BorderRadius.circular(Radii.section)),
+    decoration: BoxDecoration(color: wwCost(p, u.level ?? 1), borderRadius: BorderRadius.circular(Radii.section), border: Border.all(color: wwEdge(p), width: 1.2)),
     child: Stack(alignment: Alignment.center, children: [
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 17),
@@ -105,7 +107,7 @@ Widget wwFoeToken(Palette p, WWUnit f, {double? hp, double h = 56}) => Opacity(
 Widget wwShield(Palette p, double value, Widget child) {
   if (value <= .5) return child;
   return Stack(clipBehavior: Clip.none, children: [
-    Positioned.fill(child: Container(margin: const EdgeInsets.all(-3), decoration: BoxDecoration(borderRadius: BorderRadius.circular(Radii.section + 3), border: Border.all(color: p.hsnuSky, width: 2)))),
+    Positioned(left: -3, right: -3, top: -3, bottom: -3, child: Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(Radii.section + 3), border: Border.all(color: p.hsnuSky, width: 2)))),
     child,
     Positioned(
       bottom: -8,
@@ -172,6 +174,57 @@ class _WWDamageNumberState extends State<WWDamageNumber> with SingleTickerProvid
           ),
         );
       },
+    );
+  }
+}
+
+List<String> wwEffects(String pos) {
+  String p(String k, int i) => '${(WWBalance.list(k)[i] * 100).round()}%';
+  switch (pos) {
+    case 'v': return ['攻擊 +15%；行動打全部敵人', '攻擊 +35%、連擊 30%；羈絆傷害加倍', '攻擊 +60%、連擊 60%、破盾 1.5 倍；羈絆傷害三倍'];
+    case 'n': return ['護盾；行動破盾並給傷害最高者攻擊 +${p('traitBuff', 0)}', '護盾加厚、減傷 20%；攻擊 +${p('traitBuff', 1)}', '護盾更厚、反傷 30%；攻擊 +${p('traitBuff', 2)}'];
+    case 'a': return ['暴擊 20%；行動重擊並給傷害最高者速度 +${p('traitHaste', 0)}', '暴擊 40%；速度 +${p('traitHaste', 1)}', '暴擊 65%、暴擊回血；速度 +${p('traitHaste', 2)}'];
+    default: return ['速度 +15%；行動追擊三下並拉條傷害最高者 ${p('traitPull', 0)}', '速度 +30%、行動後拉條 10%；拉條 ${p('traitPull', 1)}', '速度 +50%、定期推敵人；行動讓全員立刻行動'];
+  }
+}
+
+
+
+/// 節點過場：主色滿版，兩條橫線展開、大字從放大縮回
+class WWNodeSplash extends StatelessWidget {
+  final String title;
+  const WWNodeSplash({super.key, required this.title});
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final parts = title.split('・');
+    return Container(
+      color: p.accent,
+      alignment: Alignment.center,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 520),
+        curve: Curves.easeOutBack,
+        builder: (_, v, __) {
+          final o = Curves.easeOut.transform(v.clamp(0.0, 1.0));
+          Widget line() => Container(width: 260 * v.clamp(0.0, 1.0), height: 3, color: p.onAccent);
+          return Opacity(
+            opacity: o,
+            child: Transform.scale(
+              scale: 1.6 - .6 * v,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                line(),
+                const SizedBox(height: 16),
+                Text(parts.last, textAlign: TextAlign.center, style: TextStyle(fontSize: 52, fontWeight: FontWeight.bold, color: p.onAccent)),
+                const SizedBox(height: 16),
+                Text(parts.sublist(0, parts.length - 1).join('・'), textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: p.onAccent)),
+                const SizedBox(height: 16),
+                line(),
+              ]),
+            ),
+          );
+        },
+      ),
     );
   }
 }
