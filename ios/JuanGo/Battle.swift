@@ -411,6 +411,9 @@ final class BattleModel {
         }
     }
 
+    /// 本機電腦對手：每題作答花的時間
+    @ObservationIgnored private var pickMs: [Int: Double] = [:]
+
     func answer(_ i: Int) {
         guard let s = state, let q = current, q.n == s.round, picks[q.n] == nil, let starts = s.starts else { return }
         picks[q.n] = i
@@ -434,8 +437,6 @@ final class BattleModel {
     @ObservationIgnored private var reported = 0
     @ObservationIgnored private var games = 0
     @ObservationIgnored private var wins = 0
-    /// 本機電腦對手：每題作答花的時間
-    @ObservationIgnored private var pickMs: [Int: Double] = [:]
 
     static func log(_ line: String) {
         let t = Date.now.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
@@ -613,9 +614,7 @@ final class BattleModel {
         roomPublic = false; addingBot = false
         roomHost = true; roomGuest = false; guestReady = false; roomBusy = false; invited = []
         bestTrip = .infinity
-        #if DEBUG
         pickMs = [:]
-        #endif
     }
 
     private func fail(_ e: Error) {
