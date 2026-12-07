@@ -449,19 +449,51 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
                 children: [
                   Expanded(child: content),
                   if (bar)
-                    NavigationBar(
-                      height: 52,
-                      labelPadding: EdgeInsets.zero,
-                      selectedIndex: _tab,
-                      onDestinationSelected: _select,
-                      destinations: [
-                        for (final (icon, selected, label) in _tabs)
-                          NavigationDestination(
-                            icon: Icon(icon),
-                            selectedIcon: Icon(selected),
-                            label: label,
-                          ),
-                      ],
+                    // 自己畫的矮導航列：內容在上面置中，下面讓出手勢列
+                    Container(
+                      key: const ValueKey('tabbar'),
+                      color: p.bg,
+                      padding: EdgeInsets.only(
+                        top: 4,
+                        bottom: MediaQuery.of(context).padding.bottom > 8 ? MediaQuery.of(context).padding.bottom : 8,
+                      ),
+                      child: SizedBox(
+                        height: 48,
+                        child: Row(
+                          children: [
+                            for (final (i, (icon, selected, label)) in _tabs.indexed)
+                              Expanded(
+                                child: Semantics(
+                                  button: true,
+                                  selected: i == _tab,
+                                  label: '$label\nTab ${i + 1} of ${_tabs.length}',
+                                  excludeSemantics: true,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => _select(i),
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Container(
+                                          width: 56,
+                                          height: 28,
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color: i == _tab ? p.accent.withValues(alpha: .22) : Colors.transparent,
+                                            borderRadius: BorderRadius.circular(14),
+                                          ),
+                                          child: Icon(i == _tab ? selected : icon, size: 22, color: i == _tab ? p.ink : p.sec),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(label, style: ts(F.cap, w: i == _tab ? w6 : w5, c: i == _tab ? p.ink : p.sec)),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                 ],
               ),

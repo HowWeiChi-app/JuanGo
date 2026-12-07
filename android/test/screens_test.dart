@@ -80,7 +80,7 @@ extension on WidgetTester {
   // 窄螢幕是底部分頁列，寬螢幕是側邊欄
   Future<void> tapTab(String label) async {
     final bar = find.byWidgetPredicate(
-      (w) => w is NavigationBar || w is NavigationRail,
+      (w) => w.key == const ValueKey('tabbar') || w is NavigationRail,
     );
     await tap(find.descendant(of: bar, matching: find.text(label)));
     await settle();
