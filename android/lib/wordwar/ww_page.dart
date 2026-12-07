@@ -506,7 +506,7 @@ class _WordWarPageState extends State<WordWarPage> {
         key: kHud,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(children: [Icon(Icons.favorite, color: p.accent, size: 20), const SizedBox(width: 4), Text('${x.health}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))]),
+          Row(children: [const Icon(Icons.favorite, color: Color(0xFFFF2D55), size: 20), const SizedBox(width: 4), Text('${x.health}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))]),
           Row(children: [
             const Icon(Icons.monetization_on, color: _coin, size: 20),
             const SizedBox(width: 4),
