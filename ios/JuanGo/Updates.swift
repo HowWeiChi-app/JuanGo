@@ -2,10 +2,11 @@ import SwiftUI
 import StoreKit
 
 /// 更新提醒（App Store 或 TestFlight 有新版）和更新後的導覽。
-/// 出新版時在 `WhatsNew.items` 最前面加上該版的項目（舊的保留），跳版更新的人才看得到中間的重點；導覽只在版號或 build 號變了的時候出現一次，全新安裝不出現。
+/// 項目放在 Supabase 的 juango_whats_new（supabase/38_更新導覽.sql），出新版時加一列即可；`bundled` 是離線時用的內建一份，也要同步加上。導覽只在版號或 build 號變了的時候出現一次，全新安裝不出現。
 enum WhatsNew {
     struct Item { let build: Int; var version = "1.0.0"; let icon: String; let title: String; let body: String }
-    static let items: [Item] = [
+    /// App 內建的一份：雲端讀不到（離線）時用。平常用 `refresh()` 從 Supabase 的 juango_whats_new 讀（supabase/38_更新導覽.sql）
+    static let bundled: [Item] = [
         Item(build: 5, version: "1.1.0", icon: "graduationcap", title: "教學關",
              body: "第一次玩字庫戰爭會先走一場教學，每樣新東西第一次遇到都有說明；對局裡也能隨時看玩法。"),
         Item(build: 5, version: "1.1.0", icon: "arrow.triangle.2.circlepath", title: "補給與遭遇",
@@ -55,8 +56,20 @@ enum WhatsNew {
         Item(build: 13, icon: "iphone", title: "iPhone Duo 版面",
              body: "修正課文頁側邊露出下一頁的問題。"),
     ]
+    @MainActor static var items: [Item] = bundled
+    /// 從 Supabase 讀最新的項目（只取 all／ios）；讀不到就維持內建的
+    @MainActor static func refresh() async {
+        struct Row: Decodable { let version: String; let build: Int; let icon: String; let title: String; let body: String }
+        var c = URLComponents(url: CloudConfig.url.appendingPathComponent("rest/v1/juango_whats_new"), resolvingAgainstBaseURL: false)!
+        c.query = "select=version,build,icon,title,body&platform=in.(all,ios)&order=sort.desc&limit=200"
+        var req = URLRequest(url: c.url!, timeoutInterval: 8)
+        req.setValue(CloudConfig.key, forHTTPHeaderField: "apikey")
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let rows = try? JSONDecoder().decode([Row].self, from: data), !rows.isEmpty else { return }
+        items = rows.map { Item(build: $0.build, version: $0.version, icon: $0.icon, title: $0.title, body: $0.body) }
+    }
     /// 上次看過的版本之後的所有項目
-    static func items(since seen: String) -> [Item] {
+    @MainActor static func items(since seen: String) -> [Item] {
         // 1.0.0 的時候只記 build 號；之後記「版號 build」
         let parts = seen.split(separator: " ").map(String.init)
         let old = parts.count == 2 ? (parts[0], Int(parts[1]) ?? 0) : (seen.isEmpty ? "0" : "1.0.0", Int(seen) ?? 0)
@@ -145,6 +158,7 @@ struct UpdateNotices: ViewModifier {
             .task {
                 // a fresh install has nothing "new": remember this build and stay quiet
                 guard settings.onboarded else { seenBuild = WhatsNew.stamp; return }
+                await WhatsNew.refresh()
                 var force = false
                 #if DEBUG
                 let env = ProcessInfo.processInfo.environment
