@@ -307,11 +307,18 @@ class _WordWarPageState extends State<WordWarPage> {
       backgroundColor: p.bg,
       appBar: (rules != null && offer == null && r == null) ? null : AppBar(
         backgroundColor: p.bg,
-        leading: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
-        title: GestureDetector(onLongPress: kDebugMode && r != null ? _debugCloze : null, child: Text(title, style: TextStyle(fontSize: r == null ? 20 : 17, fontWeight: FontWeight.bold))),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        automaticallyImplyLeading: false,
+        centerTitle: true,
+        toolbarHeight: 56,
+        leadingWidth: 64,
+        leading: Padding(padding: const EdgeInsets.only(left: 16), child: Align(alignment: Alignment.centerLeft, child: CircleBtn(icon: Icons.close_rounded, size: 40, label: '關閉', onTap: () => Navigator.pop(context)))),
+        title: GestureDetector(onLongPress: kDebugMode && r != null ? _debugCloze : null, child: Text(title, style: ts(F.headline, w: w6, c: p.ink))),
         actions: [
-          if (r != null && rules != null) TextButton(onPressed: _confirmQuit, child: const Text('放棄')),
-          if (r != null && rules != null) GestureDetector(onLongPress: kDebugMode ? () => _playMerge('project', 1, 2) : null, child: IconButton(icon: const Icon(Icons.help_outline), onPressed: _help)),
+          if (r != null && rules != null) BarText('放棄', onTap: _confirmQuit),
+          if (r != null && rules != null) GestureDetector(onLongPress: kDebugMode ? () => _playMerge('project', 1, 2) : null, child: CircleBtn(icon: Icons.help_outline_rounded, size: 40, label: '說明', onTap: _help)),
+          const SizedBox(width: 16),
         ],
       ),
       body: Stack(children: [
