@@ -12,7 +12,7 @@ void main() {
   });
 
   test('本次更新內容：只列新版本的項目', () {
-    expect(WhatsNew.since('1.1.0 1'), isEmpty);
+    expect(WhatsNew.since('1.1.0 3'), isEmpty);
     expect(WhatsNew.since('1.0.0 14').every((i) => i.version == '1.1.0'), isTrue);
     expect(WhatsNew.since('1.0.0 14'), isNotEmpty);
   });
