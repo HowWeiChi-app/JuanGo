@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,6 +21,26 @@ class CloudConfig {
   static const url = 'https://zqvxfundqjegjveifqus.supabase.co';
   static const key = 'sb_publishable_gUOXTGlBLJQPrfEE1edEag_NAo5mI68';
   static const redirect = 'juango://login-callback';
+}
+
+/// 系統的通行密鑰視窗（tool/產生Android專案.sh 寫的 MainActivity.kt，用 Credential Manager）。
+/// method 是 create 或 get，進出都是 WebAuthn 的 JSON；使用者關掉視窗時回 null
+typedef PasskeyPrompt = Future<String?> Function(String method, String options);
+
+Future<String?> _systemPasskey(String method, String options) async {
+  try {
+    return await const MethodChannel(
+      'juango/passkey',
+    ).invokeMethod<String>(method, options);
+  } on PlatformException catch (e) {
+    if (e.code == 'cancel') return null;
+    DevLog.add('cloud', '通行密鑰：${e.code} ${e.message ?? ''}');
+    if (e.code == 'exists') throw const CloudFailure('這台裝置的通行密鑰已經加過了');
+    if (e.code == 'none') {
+      throw const CloudFailure('這台裝置沒有可用的通行密鑰，請改用 Email 登入');
+    }
+    throw const CloudFailure('無法使用通行密鑰。請確認手機已設定螢幕鎖定和密碼管理工具。');
+  }
 }
 
 class CloudFailure implements Exception {
@@ -213,6 +234,11 @@ class Cloud extends ChangeNotifier {
       }
       rethrow;
     }
+    return _adopt(body, email.trim());
+  }
+
+  /// 存下登入回應裡的 session，同步一次，回傳要顯示的話
+  Future<String> _adopt(String body, String email) async {
     final j = jsonDecode(body);
     final access = j is Map ? j['access_token'] : null;
     final refresh = j is Map ? j['refresh_token'] : null;
@@ -228,7 +254,7 @@ class Cloud extends ChangeNotifier {
         refreshToken: refresh,
         expiresAt: _expiry(j['expires_in'] as num? ?? 3600),
         userId: sub,
-        email: claims?['email'] as String? ?? email.trim(),
+        email: claims?['email'] as String? ?? email,
       ),
     );
     notifyListeners();
@@ -239,6 +265,100 @@ class Cloud extends ChangeNotifier {
       return '已登入 ${session?.email ?? ''}，但同步失敗：$e';
     }
   }
+
+  // MARK: 通行密鑰
+
+  PasskeyPrompt passkeyPrompt = _systemPasskey;
+
+  /// Supabase 開了通行密鑰才顯示按鈕
+  bool passkeysEnabled = false;
+
+  Future<void> loadPasskeysEnabled() async {
+    try {
+      final j = jsonDecode(
+        await _send(
+          _authUrl('settings'),
+          'GET',
+          auth: false,
+          timeout: const Duration(seconds: 10),
+        ),
+      );
+      final on = j is Map && j['passkeys_enabled'] == true;
+      if (on == passkeysEnabled) return;
+      passkeysEnabled = on;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('通行密鑰設定拿不到：$e');
+    }
+  }
+
+  /// 用通行密鑰登入，回傳要顯示的話；使用者取消回 null
+  Future<String?> signInWithPasskey() async {
+    final body = await _passkeyCeremony('authentication', 'get', auth: false);
+    return body == null ? null : _adopt(body, '');
+  }
+
+  /// 幫目前的帳號新增通行密鑰；使用者取消回 false
+  Future<bool> addPasskey() async =>
+      await _passkeyCeremony('registration', 'create', auth: true) != null;
+
+  /// 兩種 WebAuthn 流程都是：跟伺服器拿 challenge、手機簽名、送回去驗證
+  Future<String?> _passkeyCeremony(
+    String kind,
+    String method, {
+    required bool auth,
+  }) async {
+    final j = jsonDecode(
+      await _send(
+        _authUrl('passkeys/$kind/options'),
+        'POST',
+        json: {},
+        auth: auth,
+      ),
+    );
+    final id = j is Map ? j['challenge_id'] : null;
+    final options = j is Map ? j['options'] : null;
+    if (id is! String || options is! Map) {
+      throw const CloudFailure('看不懂伺服器的回應');
+    }
+    final answer = await passkeyPrompt(method, jsonEncode(options));
+    if (answer == null) return null;
+    return _send(
+      _authUrl('passkeys/$kind/verify'),
+      'POST',
+      json: {'challenge_id': id, 'credential': jsonDecode(answer)},
+      auth: auth,
+    );
+  }
+
+  Future<List<Passkey>> passkeys() async {
+    final j = jsonDecode(await _send(_authUrl('passkeys'), 'GET')) as List;
+    return [
+      for (final k in j.cast<Map<String, dynamic>>())
+        Passkey(
+          k['id'] as String,
+          (k['friendly_name'] as String?) ?? '',
+          DateTime.tryParse(k['created_at'] as String? ?? '')?.toLocal(),
+        ),
+    ];
+  }
+
+  Future<void> deletePasskey(String id) async {
+    await _send(_authUrl('passkeys/$id'), 'DELETE');
+  }
+
+  Uri _authUrl(String path) => Uri.parse('${CloudConfig.url}/auth/v1/$path');
+
+  static String? _passkeyMessage(Object? code) => switch (code) {
+    'passkey_disabled' => '通行密鑰尚未開放',
+    'too_many_passkeys' => '通行密鑰數量已達上限，請先刪除不用的',
+    'webauthn_credential_exists' => '這把通行密鑰已經加過了',
+    'webauthn_challenge_expired' ||
+    'webauthn_challenge_not_found' => '操作逾時，請再試一次',
+    'webauthn_credential_not_found' ||
+    'webauthn_verification_failed' => '通行密鑰驗證失敗，請再試一次或改用 Email 登入',
+    _ => null,
+  };
 
   /// 收到 juango://login-callback：登入成功就同步一次
   Future<void> open(Uri uri) async {
@@ -828,8 +948,10 @@ class Cloud extends ChangeNotifier {
     final text = utf8.decode(res.bodyBytes, allowMalformed: true);
     if (res.statusCode == 429) throw _HttpFailure(429, '太頻繁了，請稍後再試');
     String? message;
+    String? passkey;
     try {
       final o = jsonDecode(text) as Map<String, dynamic>;
+      passkey = _passkeyMessage(o['error_code']);
       message =
           (o['msg'] ?? o['message'] ?? o['error_description'] ?? o['error'])
               as String?;
@@ -838,11 +960,20 @@ class Cloud extends ChangeNotifier {
       'cloud',
       '$method ${url.path} → ${res.statusCode} ${message ?? ''}',
     );
+    if (passkey != null) throw _HttpFailure(res.statusCode, passkey);
     throw _HttpFailure(
       res.statusCode,
       '${message ?? '伺服器錯誤'}（${res.statusCode}）',
     );
   }
+}
+
+class Passkey {
+  const Passkey(this.id, this.friendlyName, this.createdAt);
+  final String id;
+  final String friendlyName;
+  final DateTime? createdAt;
+  String get name => friendlyName.isEmpty ? '通行密鑰' : friendlyName;
 }
 
 class _HttpFailure extends CloudFailure {

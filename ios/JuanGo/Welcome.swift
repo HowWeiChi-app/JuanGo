@@ -1,4 +1,5 @@
 import SwiftUI
+import AuthenticationServices
 
 /// What comes before onboarding on the first launch: the opening animation, then an optional sign-in.
 struct WelcomeGate: View {
@@ -94,6 +95,7 @@ private struct WelcomeLogin: View {
     @State private var code = ""
     @State private var busy = false
     @State private var message: String?
+    @Environment(\.authorizationController) private var authorization
     private var cloud: Cloud { .shared }
 
     var body: some View {
@@ -124,12 +126,18 @@ private struct WelcomeLogin: View {
                 Button(title) { Task { if sentTo == nil { await send() } else { await verify() } } }
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
                     .disabled(busy || (sentTo == nil ? !email.contains("@") || !email.contains(".") : code.count != 6))
+                if sentTo == nil, cloud.passkeysEnabled {
+                    Button("用通行密鑰登入") { Task { await usePasskey() } }
+                        .buttonStyle(PillButtonStyle())
+                        .disabled(busy)
+                }
                 Button("暫不登入") { settings.welcomed = true }
                     .buttonStyle(PillButtonStyle(foreground: .secondary))
                     .disabled(busy)
             }
             .padding(.horizontal, 20).padding(.bottom, 14)
         }
+        .task { await cloud.loadPasskeysEnabled() }
         .appAlert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("好") { message = nil }
         }
@@ -151,6 +159,18 @@ private struct WelcomeLogin: View {
         busy = true; defer { busy = false }
         do { try await cloud.verify(email: sentTo, code: code) }
         catch { code = ""; message = error.localizedDescription; return }
+        await finishSignIn()
+    }
+
+    private func usePasskey() async {
+        guard !busy else { return }
+        busy = true; defer { busy = false }
+        do { try await cloud.signInWithPasskey { try await PasskeyPrompt.signIn($0, using: authorization) } }
+        catch { message = PasskeyPrompt.message(error); return }
+        await finishSignIn()
+    }
+
+    private func finishSignIn() async {
         // "已同步" means the account had a backup, now restored here
         let result = (try? await cloud.sync(ctx)) ?? ""
         settings.welcomed = true

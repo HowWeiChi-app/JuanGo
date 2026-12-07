@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "me.howweichi.juango",
+      "sha256_cert_fingerprints": [
+        "BF:4F:B2:4D:75:FE:68:4F:5B:99:42:E9:FE:B0:33:10:ED:6C:A6:5A:13:BC:F1:19:65:40:AD:DB:A5:A5:9A:37"
+      ]
+    }
+  }
+]

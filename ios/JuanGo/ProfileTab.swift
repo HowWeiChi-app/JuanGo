@@ -1,4 +1,5 @@
 import SwiftUI
+import AuthenticationServices
 import SwiftData
 
 struct ProfileTab: View {
@@ -526,6 +527,10 @@ struct AccountView: View {
     @State private var confirmSignOut = false
     @State private var signingOut = false
     @State private var openList: Cloud.SharedList?
+    @State private var passkeys: [Cloud.PasskeyItem] = []
+    @State private var openPasskey: Cloud.PasskeyItem?
+    @State private var passkeyBusy = false
+    @Environment(\.authorizationController) private var authorization
     private var cloud: Cloud { .shared }
 
     var body: some View {
@@ -546,6 +551,18 @@ struct AccountView: View {
                     }.tint(.primary)
                 } footer: {
                     Text("同一個 Email 的裝置會自動同步。點使用者 ID 可拷貝。")
+                }
+                if cloud.passkeysEnabled {
+                    Section {
+                        ForEach(passkeys) { k in
+                            Button { openPasskey = k } label: {
+                                LabeledContent(k.name) { Text(PasskeyPrompt.day(k.created_at)) }
+                            }.tint(.primary)
+                        }
+                        Button(passkeyBusy ? "處理中…" : "新增通行密鑰") { Task { await addPasskey() } }.disabled(passkeyBusy)
+                    } header: { Text("通行密鑰") } footer: {
+                        Text("下次可用 Face ID 或 Touch ID 登入，不用收驗證碼。")
+                    }
                 }
                 Section {
                     if lists.allSatisfy({ $0.hoursLeft == 0 }) { Text("目前沒有分享中的清單").foregroundStyle(.secondary) }
@@ -590,6 +607,13 @@ struct AccountView: View {
                 } header: { Text("登入") } footer: {
                     Text("登入後可雲端同步和單字對戰。")
                 }
+                if sentTo == nil, cloud.passkeysEnabled {
+                    Section {
+                        Button(passkeyBusy ? "登入中…" : "用通行密鑰登入") { Task { await passkeySignIn() } }.disabled(passkeyBusy)
+                    } footer: {
+                        Text("已在帳號裡新增過通行密鑰才能使用。")
+                    }
+                }
                 if let sentTo {
                     Section {
                         CodeBoxes(code: $code).onChange(of: code) { _, c in if c.count == 6 { Task { await verify() } } }
@@ -612,6 +636,14 @@ struct AccountView: View {
         } message: { l in
             Text("代碼 \(Cloud.pretty(l.code))・\(l.word_count) 個字・剩 \(l.hoursLeft) 小時")
         }
+        .appAlert("刪除通行密鑰？", isPresented: Binding(get: { openPasskey != nil }, set: { if !$0 { openPasskey = nil } }),
+               presenting: openPasskey) { k in
+            Button("刪除", role: .destructive) { deletePasskey(k) }
+            Button("取消", role: .cancel) {}
+        } message: { k in
+            Text("刪除後無法再用「\(k.name)」登入。裝置「密碼」App 裡的紀錄要另外刪除。")
+        }
+        .task { await cloud.loadPasskeysEnabled(); await loadPasskeys() }
         .task { await loadLists(); if cloud.signedIn, cloud.account == nil { await cloud.loadAccount() } }
         .appAlert("登出？", isPresented: $confirmSignOut) {
             Button("登出", role: .destructive) {
@@ -625,7 +657,10 @@ struct AccountView: View {
         } message: {
             Text("系統會先將資料上傳至雲端，再自此裝置移除此帳號的單字、紀錄與設定。重新登入同一帳號即可復原。")
         }
-        .onChange(of: cloud.signedIn) { _, _ in Task { await loadLists() } }
+        .onChange(of: cloud.signedIn) { _, _ in
+            passkeys = []
+            Task { await loadLists(); await loadPasskeys() }
+        }
         .appAlert("刪除帳號？", isPresented: $confirmDelete) {
             Button("刪除帳號", role: .destructive) {
                 Task {
@@ -647,6 +682,36 @@ struct AccountView: View {
     private func loadLists() async {
         guard cloud.signedIn else { return }
         lists = (try? await cloud.myLists()) ?? []
+    }
+
+    private func loadPasskeys() async {
+        guard cloud.signedIn, cloud.passkeysEnabled else { return }
+        passkeys = (try? await cloud.passkeys()) ?? []
+    }
+
+    private func addPasskey() async {
+        passkeyBusy = true; defer { passkeyBusy = false }
+        do {
+            try await cloud.addPasskey { try await PasskeyPrompt.create($0, using: authorization) }
+            await loadPasskeys()
+            message = "已新增通行密鑰"
+        } catch { message = PasskeyPrompt.message(error) }
+    }
+
+    private func passkeySignIn() async {
+        passkeyBusy = true; defer { passkeyBusy = false }
+        do {
+            try await cloud.signInWithPasskey { try await PasskeyPrompt.signIn($0, using: authorization) }
+            let r = (try? await cloud.sync(ctx)) ?? ""
+            message = "已登入 \(cloud.session?.email ?? "")\(r.isEmpty ? "" : "，\(r)")"
+        } catch { message = PasskeyPrompt.message(error) }
+    }
+
+    private func deletePasskey(_ k: Cloud.PasskeyItem) {
+        Task {
+            do { try await cloud.deletePasskey(k.id) } catch { message = error.localizedDescription }
+            await loadPasskeys()
+        }
     }
 
     private func stopSharing(_ l: Cloud.SharedList) {

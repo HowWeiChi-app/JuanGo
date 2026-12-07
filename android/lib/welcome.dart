@@ -158,6 +158,8 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
     super.initState();
     _email.addListener(_refresh);
     _code.addListener(_refresh);
+    Cloud.shared.addListener(_refresh);
+    Cloud.shared.loadPasskeysEnabled();
   }
 
   void _refresh() {
@@ -166,6 +168,7 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
 
   @override
   void dispose() {
+    Cloud.shared.removeListener(_refresh);
     _email.dispose();
     _code.dispose();
     super.dispose();
@@ -199,16 +202,33 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _busy = true);
     try {
-      final message = await Cloud.shared.verify(email, _code.text);
-      // 「已同步」代表帳號本來就有備份，已經還原到這支手機
-      final returning = message.contains('已同步');
-      if (returning && mounted) showAlert(context, message);
-      AppSettings.shared.update((s) {
-        s.welcomed = true;
-        if (returning) s.onboarded = true;
-      });
+      _finish(await Cloud.shared.verify(email, _code.text));
     } catch (e) {
       _code.clear();
+      if (mounted) showAlert(context, '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _finish(String message) {
+    // 「已同步」代表帳號本來就有備份，已經還原到這支手機
+    final returning = message.contains('已同步');
+    if (returning && mounted) showAlert(context, message);
+    AppSettings.shared.update((s) {
+      s.welcomed = true;
+      if (returning) s.onboarded = true;
+    });
+  }
+
+  Future<void> _usePasskey() async {
+    if (_busy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _busy = true);
+    try {
+      final message = await Cloud.shared.signInWithPasskey();
+      if (message != null) _finish(message);
+    } catch (e) {
       if (mounted) showAlert(context, '$e');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -294,6 +314,11 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                   onTap: !_canGo ? null : (sent == null ? _send : _verify),
                 ),
                 const SizedBox(height: 6),
+                if (sent == null && Cloud.shared.passkeysEnabled)
+                  TextButton(
+                    onPressed: _busy ? null : _usePasskey,
+                    child: Text('用通行密鑰登入', style: ts(F.body, c: p.accent)),
+                  ),
                 TextButton(
                   onPressed: _busy
                       ? null

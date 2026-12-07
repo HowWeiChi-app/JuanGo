@@ -23,6 +23,9 @@ class _AccountPageState extends State<AccountPage> {
   String? _sentTo;
 
   Cloud get _cloud => Cloud.shared;
+  bool _passkeyBusy = false;
+  List<Passkey> _passkeys = const [];
+  String? _passkeysFor;
   List<SharedList>? _lists;
   String? _listsFor;
 
@@ -36,6 +39,77 @@ class _AccountPageState extends State<AccountPage> {
       if (mounted && _listsFor == id) setState(() => _lists = l);
     } catch (_) {}
   }
+
+  /// 目前帳號的通行密鑰；登入、換帳號或伺服器剛開放時讀一次
+  Future<void> _loadPasskeys() async {
+    final id = _passkeysFor;
+    if (id == null) return;
+    try {
+      final k = await _cloud.passkeys();
+      if (mounted && _passkeysFor == id) setState(() => _passkeys = k);
+    } catch (_) {}
+  }
+
+  Future<void> _passkey(Future<String?> Function() run) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _passkeyBusy = true);
+    try {
+      final msg = await run();
+      if (mounted && msg != null) showAlert(context, msg);
+    } catch (e) {
+      if (mounted) showAlert(context, '$e');
+    } finally {
+      if (mounted) setState(() => _passkeyBusy = false);
+    }
+  }
+
+  Future<String?> _addPasskey() async {
+    if (!await _cloud.addPasskey()) return null;
+    await _loadPasskeys();
+    return '已新增通行密鑰';
+  }
+
+  void _openPasskey(Passkey k) => showAlert(
+    context,
+    '刪除通行密鑰？',
+    message: '刪除後無法再用「${k.name}」登入。手機密碼管理工具裡的紀錄要另外刪除。',
+    actions: [
+      const AlertAction('取消'),
+      AlertAction(
+        '刪除',
+        destructive: true,
+        bold: true,
+        onTap: () async {
+          try {
+            await _cloud.deletePasskey(k.id);
+          } catch (e) {
+            if (mounted) showAlert(context, '$e');
+          }
+          await _loadPasskeys();
+        },
+      ),
+    ],
+  );
+
+  Widget _passkeySection(Palette p) => Sec(
+    header: '通行密鑰',
+    footer: '下次可用指紋、臉部或螢幕鎖定登入，不用收驗證碼。',
+    children: [
+      for (final k in _passkeys)
+        RowTile(
+          title: k.name,
+          value: k.createdAt == null
+              ? null
+              : '${k.createdAt!.year}/${k.createdAt!.month}/${k.createdAt!.day}',
+          onTap: () => _openPasskey(k),
+        ),
+      RowTile(
+        title: _passkeyBusy ? '處理中…' : '新增通行密鑰',
+        titleColor: _passkeyBusy ? p.sec : p.accent,
+        onTap: _passkeyBusy ? null : () => _passkey(_addPasskey),
+      ),
+    ],
+  );
 
   void _openList(SharedList l) {
     final code = Cloud.pretty(l.code);
@@ -72,6 +146,7 @@ class _AccountPageState extends State<AccountPage> {
       if (mounted) setState(() {});
     });
     if (_cloud.signedIn && _cloud.account == null) _cloud.loadAccount();
+    _cloud.loadPasskeysEnabled();
   }
 
   @override
@@ -204,6 +279,7 @@ class _AccountPageState extends State<AccountPage> {
         ),
       ],
     ),
+    if (_cloud.passkeysEnabled) _passkeySection(p),
     _sharedLists(p),
     Sec(
       footer: '登出會移除這台裝置上的帳號資料，再登入就回來。刪除帳號會刪掉雲端資料，這台裝置的單字會保留。',
@@ -285,6 +361,19 @@ class _AccountPageState extends State<AccountPage> {
             ),
         ],
       ),
+      if (sent == null && _cloud.passkeysEnabled)
+        Sec(
+          footer: '已在帳號裡新增過通行密鑰才能使用。',
+          children: [
+            RowTile(
+              title: _passkeyBusy ? '登入中…' : '用通行密鑰登入',
+              titleColor: _passkeyBusy ? p.sec : p.accent,
+              onTap: _passkeyBusy
+                  ? null
+                  : () => _passkey(_cloud.signInWithPasskey),
+            ),
+          ],
+        ),
       if (sent != null)
         Sec(
           header: '輸入驗證碼',
@@ -329,6 +418,12 @@ class _AccountPageState extends State<AccountPage> {
         if (s?.userId != _listsFor) {
           _lists = null;
           _loadLists();
+        }
+        final owner = _cloud.passkeysEnabled ? s?.userId : null;
+        if (owner != _passkeysFor) {
+          _passkeys = const [];
+          _passkeysFor = owner;
+          _loadPasskeys();
         }
         return NavPage(
           title: '帳號',

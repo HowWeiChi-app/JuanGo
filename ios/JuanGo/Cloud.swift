@@ -138,6 +138,11 @@ final class Cloud {
         catch let f as Failure where f.status == 400 || f.status == 401 || f.status == 403 {
             throw Failure(message: "驗證碼錯誤或已過期，請重新寄一次", status: f.status)
         }
+        try adopt(d, email: email)
+    }
+
+    /// Stores the session a sign-in answered with.
+    private func adopt(_ d: Data, email: String) throws {
         guard let o = try JSONSerialization.jsonObject(with: d) as? [String: Any],
               let access = o["access_token"] as? String, let refresh = o["refresh_token"] as? String,
               let claims = Self.claims(access), let sub = claims["sub"] as? String
@@ -145,6 +150,67 @@ final class Cloud {
         store(Session(accessToken: access, refreshToken: refresh,
                       expiresAt: .now.addingTimeInterval((o["expires_in"] as? Double ?? 3600) - 60),
                       userID: sub, email: claims["email"] as? String ?? email))
+    }
+
+    // MARK: Passkeys
+
+    struct PasskeyItem: Decodable, Identifiable {
+        var id: String
+        var friendly_name: String?
+        var created_at: String
+        var name: String { friendly_name.flatMap { $0.isEmpty ? nil : $0 } ?? "通行密鑰" }
+    }
+    /// Shows the system passkey sheet for the server's WebAuthn options and returns the credential to send back.
+    typealias PasskeyAnswer = @MainActor (_ options: [String: Any]) async throws -> [String: Any]
+
+    /// Whether Supabase has passkeys switched on; the buttons stay hidden until it does.
+    private(set) var passkeysEnabled = UserDefaults.standard.bool(forKey: "cloud.passkeys")
+
+    func loadPasskeysEnabled() async {
+        guard let d = try? await send(authURL("settings"), method: "GET", auth: false, timeout: 10),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
+        passkeysEnabled = o["passkeys_enabled"] as? Bool ?? false
+        UserDefaults.standard.set(passkeysEnabled, forKey: "cloud.passkeys")
+    }
+
+    func signInWithPasskey(_ answer: PasskeyAnswer) async throws {
+        try adopt(try await passkeyCeremony("authentication", auth: false, answer), email: "")
+    }
+
+    func addPasskey(_ answer: PasskeyAnswer) async throws {
+        _ = try await passkeyCeremony("registration", auth: true, answer)
+    }
+
+    /// Both WebAuthn flows: ask the server for a challenge, let the device sign it, send the result back.
+    private func passkeyCeremony(_ kind: String, auth: Bool, _ answer: PasskeyAnswer) async throws -> Data {
+        let d = try await send(authURL("passkeys/\(kind)/options"), method: "POST", json: [:], auth: auth)
+        guard let o = try JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let challenge = o["challenge_id"] as? String, let options = o["options"] as? [String: Any]
+        else { throw Failure(message: "看不懂伺服器的回應") }
+        let credential = try await answer(options)
+        return try await send(authURL("passkeys/\(kind)/verify"), method: "POST",
+                              json: ["challenge_id": challenge, "credential": credential], auth: auth)
+    }
+
+    func passkeys() async throws -> [PasskeyItem] {
+        try JSONDecoder().decode([PasskeyItem].self, from: try await send(authURL("passkeys"), method: "GET"))
+    }
+
+    func deletePasskey(_ id: String) async throws {
+        _ = try await send(authURL("passkeys/\(id)"), method: "DELETE")
+    }
+
+    private func authURL(_ path: String) -> URL { CloudConfig.url.appendingPathComponent("auth/v1/" + path) }
+
+    private static func passkeyMessage(_ code: String?) -> String? {
+        switch code {
+        case "passkey_disabled": "通行密鑰尚未開放"
+        case "too_many_passkeys": "通行密鑰數量已達上限，請先刪除不用的"
+        case "webauthn_credential_exists": "這把通行密鑰已經加過了"
+        case "webauthn_challenge_expired", "webauthn_challenge_not_found": "操作逾時，請再試一次"
+        case "webauthn_credential_not_found", "webauthn_verification_failed": "通行密鑰驗證失敗，請再試一次或改用 Email 登入"
+        default: nil
+        }
     }
 
     /// Links from older sign-in emails: juango://login-callback#access_token=…&refresh_token=…&expires_in=…
@@ -521,6 +587,7 @@ final class Cloud {
             let msg = (o?["msg"] ?? o?["message"] ?? o?["error_description"] ?? o?["error"]) as? String
             DevLog.add("cloud", "\(method) \(url.path) → \(status) \(msg ?? "")")
             if status == 429 { throw Failure(message: "操作過於頻繁，請稍後再試", status: status) }
+            if let m = Self.passkeyMessage(o?["error_code"] as? String) { throw Failure(message: m, status: status) }
             throw Failure(message: "\(msg ?? "伺服器錯誤")（\(status)）", status: status)
         }
         return data

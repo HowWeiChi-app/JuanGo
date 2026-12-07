@@ -30,6 +30,40 @@ Uri _link({int expiresIn = 3600, String user = 'user-1'}) => Uri.parse(
 http.Response _json(Object body) =>
     http.Response.bytes(utf8.encode(jsonEncode(body)), 200);
 
+/// 假的 Supabase Auth 通行密鑰端點
+Future<http.Response> _passkeyServer(
+  http.Request r,
+  List<String> calls,
+) async {
+  if (r.url.path.startsWith('/auth/v1/passkeys')) {
+    calls.add('${r.method} ${r.url.path}');
+  }
+  if (r.url.path.endsWith('/options')) {
+    return _json({
+      'challenge_id': 'c1',
+      'options': {'challenge': 'abc'},
+    });
+  }
+  if (r.url.path == '/auth/v1/passkeys/authentication/verify') {
+    expect(jsonDecode(r.body), {
+      'challenge_id': 'c1',
+      'credential': {'id': 'k1'},
+    });
+    return _json({
+      'access_token': _jwt({'sub': 'user-1', 'email': 'a@example.com'}),
+      'refresh_token': 'r1',
+      'expires_in': 3600,
+    });
+  }
+  if (r.url.path == '/auth/v1/passkeys/registration/verify') {
+    return http.Response.bytes(
+      utf8.encode(jsonEncode({'error_code': 'too_many_passkeys', 'msg': 'x'})),
+      422,
+    );
+  }
+  return _json(r.url.path.startsWith('/rest/v1/juango_user_backups') ? [] : {});
+}
+
 /// 假的 juango_user_backups：只有一個帳號的一列，PATCH 照 updated_at 比對
 class _Server {
   Map<String, dynamic>? row;
@@ -153,6 +187,37 @@ http.Response _rows(Map<String, dynamic> data) => http.Response.bytes(
 );
 
 void main() {
+  test('通行密鑰：拿 challenge、簽名、驗證後就是登入狀態', () async {
+    AppStore.resetForTest();
+    final calls = <String>[];
+    Cloud.resetForTest(
+      MockClient((r) => _passkeyServer(r, calls)),
+      _MemoryVault(),
+    );
+    final cloud = Cloud.shared;
+
+    // 使用者關掉系統視窗：不送驗證
+    cloud.passkeyPrompt = (_, _) async => null;
+    expect(await cloud.signInWithPasskey(), isNull);
+    expect(calls, ['POST /auth/v1/passkeys/authentication/options']);
+
+    cloud.passkeyPrompt = (method, options) async {
+      expect(method, 'get');
+      expect(jsonDecode(options), {'challenge': 'abc'});
+      return jsonEncode({'id': 'k1'});
+    };
+    expect(await cloud.signInWithPasskey(), startsWith('已登入 a@example.com'));
+    expect(cloud.session?.userId, 'user-1');
+
+    cloud.passkeyPrompt = (_, _) async => '{}';
+    await expectLater(
+      cloud.addPasskey(),
+      throwsA(
+        isA<CloudFailure>().having((e) => e.message, 'message', contains('上限')),
+      ),
+    );
+  });
+
   setUpAll(setUpData);
   setUp(resetState);
 

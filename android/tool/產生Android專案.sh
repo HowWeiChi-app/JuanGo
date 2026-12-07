@@ -121,6 +121,23 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.provider.Settings
+import androidx.core.content.ContextCompat
+import androidx.credentials.CreateCredentialResponse
+import androidx.credentials.CreatePublicKeyCredentialRequest
+import androidx.credentials.CreatePublicKeyCredentialResponse
+import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialManagerCallback
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.CreateCredentialCancellationException
+import androidx.credentials.exceptions.CreateCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import androidx.credentials.exceptions.domerrors.InvalidStateError
+import androidx.credentials.exceptions.publickeycredential.CreatePublicKeyCredentialDomException
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -146,6 +163,15 @@ class MainActivity : FlutterActivity() {
             } catch (e: Exception) {
                 result.error("settings", e.message, null)
             }
+        }
+        // 通行密鑰（Flutter 端在 lib/cloud.dart）：Credential Manager 收 WebAuthn 的 JSON、回 JSON
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "juango/passkey").setMethodCallHandler { call, result ->
+            val json = call.arguments as? String
+            if (json == null || (call.method != "create" && call.method != "get")) {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            if (call.method == "create") createPasskey(json, result) else getPasskey(json, result)
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "juango/instagram").setMethodCallHandler { call, result ->
             if (call.method != "shareStory") {
@@ -173,6 +199,48 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+    }
+
+    private fun createPasskey(json: String, result: MethodChannel.Result) {
+        CredentialManager.create(this).createCredentialAsync(
+            this, CreatePublicKeyCredentialRequest(json), null, ContextCompat.getMainExecutor(this),
+            object : CredentialManagerCallback<CreateCredentialResponse, CreateCredentialException> {
+                override fun onResult(response: CreateCredentialResponse) {
+                    if (response is CreatePublicKeyCredentialResponse) result.success(response.registrationResponseJson)
+                    else result.error("passkey", response.type, null)
+                }
+
+                override fun onError(e: CreateCredentialException) {
+                    val code = when {
+                        e is CreateCredentialCancellationException -> "cancel"
+                        e is CreatePublicKeyCredentialDomException && e.domError is InvalidStateError -> "exists"
+                        else -> "passkey"
+                    }
+                    result.error(code, "${e.type} ${e.errorMessage ?: ""}", null)
+                }
+            })
+    }
+
+    private fun getPasskey(json: String, result: MethodChannel.Result) {
+        CredentialManager.create(this).getCredentialAsync(
+            this, GetCredentialRequest(listOf(GetPublicKeyCredentialOption(json))), null,
+            ContextCompat.getMainExecutor(this),
+            object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
+                override fun onResult(response: GetCredentialResponse) {
+                    val c = response.credential
+                    if (c is PublicKeyCredential) result.success(c.authenticationResponseJson)
+                    else result.error("passkey", c.type, null)
+                }
+
+                override fun onError(e: GetCredentialException) {
+                    val code = when (e) {
+                        is GetCredentialCancellationException -> "cancel"
+                        is NoCredentialException -> "none"
+                        else -> "passkey"
+                    }
+                    result.error(code, "${e.type} ${e.errorMessage ?: ""}", null)
+                }
+            })
     }
 }
 
@@ -252,7 +320,26 @@ cat > android/app/proguard-rules.pro <<'TXT'
 -keep class com.google.android.gms.internal.mlkit_vision_common.** { *; }
 -keep class com.google_mlkit_text_recognition.** { *; }
 -keep class com.google_mlkit_document_scanner.** { *; }
+# 通行密鑰：Credential Manager 用反射找 Play services 的實作
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }
 TXT
+
+# 通行密鑰用 Credential Manager；play-services-auth 讓 Android 13 以下也能用
+python3 - android/app/build.gradle.kts <<'PY'
+import sys
+path = sys.argv[1]
+g = open(path, encoding="utf-8").read()
+if "androidx.credentials:credentials:" not in g:
+    g += '''
+dependencies {
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+}
+'''
+open(path, "w", encoding="utf-8").write(g)
+print("build.gradle.kts 已加 Credential Manager")
+PY
 
 # 9. 發版金鑰：release 用自己的金鑰（~/.juango/key.properties，由 tools/建立發版金鑰.sh 建立），不用 debug.keystore。
 #    沒有金鑰時：-Pdemo（官網截圖展示版）、-PdebugSigning=true（只測編譯）或 CI（GitHub 只檢查編譯）照舊用 debug 金鑰；
