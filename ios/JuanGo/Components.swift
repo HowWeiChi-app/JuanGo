@@ -129,6 +129,7 @@ struct WordConfirmSheet: View {
     var destination: WordList? = nil
     var onAdded: ((Word) -> Void)? = nil
 
+    @Environment(AppSettings.self) private var appSettings
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
     @State private var entry: DictEntry?
@@ -139,6 +140,7 @@ struct WordConfirmSheet: View {
     @State private var showLists = false
     @State private var showEdit = false
     @State private var saved: Word?
+    @State private var detent = PresentationDetent.height(500)   // 點太快時系統會把它撐成全螢幕：每次開都從半高開始
 
     var body: some View {
         NavigationStack {
@@ -149,8 +151,9 @@ struct WordConfirmSheet: View {
                 .containerBackground(.clear, for: .navigation)
         }
         // on the stack, not the page inside it: there the half height was ignored and the sheet filled the screen
-        .presentationDetents([.height(500), .large])
-        .presentationBackground(.regularMaterial)
+        .presentationDetents([.height(500), .large], selection: $detent)
+        .onAppear { detent = .height(500) }
+        .presentationBackground(appSettings.theme.background)
     }
 
     @ViewBuilder private var page: some View {

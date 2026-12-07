@@ -1,11 +1,12 @@
-#if DEBUG
 import Foundation
 import SwiftData
 
 /// 本機電腦對手（錄 demo 影片用，只在 Debug 版）。啟動參數 `-localBot YES`：不用登入、不連網，
 /// 建立房間 → 加入電腦 → 開始，題目、選項和電腦的作答都固定，每次跑出來一樣。流程見 tools/demo。
 enum LocalBattle {
-    static let on = UserDefaults.standard.bool(forKey: "localBot")
+    /// 離線模式：連不上伺服器時玩家選的；對手是電腦，題目來自內建字典
+    nonisolated(unsafe) static var offline = false
+    static var on: Bool { offline || UserDefaults.standard.bool(forKey: "localBot") }
     static let matchID = "local-bot"
     static let code = "K7Q3"
     private static let roundMs = 10_000.0
@@ -31,7 +32,7 @@ enum LocalBattle {
         let bot: Int, botMs: Double
     }
 
-    static let rounds: [Round] = [
+    static let demoRounds: [Round] = [
         .init(prompt: "persuade", zh: "說服", pos: "v.", toZh: true, options: ["猶豫", "說服", "承認", "避免"], answer: 1, bot: 1, botMs: 3600),
         .init(prompt: "scarce", zh: "稀少的", pos: "adj.", toZh: true, options: ["稀少的", "明顯的", "謹慎的", "巨大的"], answer: 0, bot: 2, botMs: 2800),
         .init(prompt: "放棄", zh: "abandon", pos: "v.", toZh: false, options: ["absorb", "admire", "abandon", "arrange"], answer: 2, bot: 2, botMs: 4200),
@@ -44,9 +45,37 @@ enum LocalBattle {
         .init(prompt: "generous", zh: "慷慨的", pos: "adj.", toZh: true, options: ["天才的", "慷慨的", "溫和的", "一般的"], answer: 1, bot: 1, botMs: 2900),
     ]
 
-    static let me = BattlePlayer(name: "勇敢的水獺08", rating: 1218, tier: 3, games: 12, wins: 7, losses: 4, draws: 1,
+    static let demoMe = BattlePlayer(name: "勇敢的水獺08", rating: 1218, tier: 3, games: 12, wins: 7, losses: 4, draws: 1,
                                  pid: "demo-me", tierName: "至尊星耀", tierFrom: 1200, tierNext: 1400, nextName: "無雙卷哥",
                                  season: "2026 S6", open: true)
+
+    /// 離線的自己：不是登入帳號，沒有段位
+    static var me: BattlePlayer {
+        offline ? BattlePlayer(name: "你", rating: 1000, tier: 1, games: 0, wins: 0, losses: 0, draws: 0, pid: "offline-me",
+                               tierName: "離線練習", tierFrom: 0, tierNext: 0, nextName: "", season: "", open: false) : demoMe
+    }
+    /// 這場用的題目：離線是從字典隨機抽（電腦約七成答對），錄影用的固定組只在 -localBot
+    nonisolated(unsafe) static var current: [Round] = demoRounds
+    static var rounds: [Round] { current }
+    static func makeRounds(count: Int = 10) -> [Round] {
+        guard offline else { return demoRounds }
+        func first(_ zh: [String]) -> String { zh.first ?? "" }
+        let pool = Dictionary_.all.filter { !$0.zh.isEmpty && !$0.w.contains(" ") && first($0.zh).count <= 8 }
+        guard pool.count > 20 else { return demoRounds }
+        return (0..<count).map { _ in
+            let e = pool.randomElement()!
+            let toZh = Bool.random()
+            let same = pool.filter { $0.w != e.w && $0.pos == e.pos }
+            let others = Array((same.count >= 3 ? same : pool.filter { $0.w != e.w }).shuffled().prefix(3))
+            let answerText = toZh ? first(e.zh) : e.w
+            var options = others.map { toZh ? first($0.zh) : $0.w } + [answerText]
+            options.shuffle()
+            let answer = options.firstIndex(of: answerText) ?? 0
+            let bot = Double.random(in: 0..<1) < 0.7 ? answer : (0..<4).filter { $0 != answer }.randomElement()!
+            return Round(prompt: toZh ? e.w : first(e.zh), zh: toZh ? first(e.zh) : e.w, pos: e.pos, toZh: toZh,
+                         options: options, answer: answer, bot: bot, botMs: Double.random(in: 2200...6500))
+        }
+    }
 
     static var nowMs: Double { Date.now.timeIntervalSince1970 * 1000 }
 
@@ -66,6 +95,7 @@ enum LocalBattle {
     /// Plays the whole match, handing every new state to `apply`. `pick` is the player's answer to a round so far.
     @MainActor
     static func play(pick: (Int) -> (option: Int, ms: Double)?, apply: (BattleState) -> Void) async throws {
+        current = makeRounds()
         var you = side(bot: false), bot = side(bot: true)
         var last: BattleState.Last?
         for (i, r) in rounds.enumerated() {
@@ -106,4 +136,3 @@ enum LocalBattle {
         }
     }
 }
-#endif

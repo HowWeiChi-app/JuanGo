@@ -2,19 +2,21 @@ import SwiftUI
 
 struct WWStagePicker: View {
     var start: (Int) -> Void
+    /// 離線練習：每一關都能選
+    var practice = false
     @AppStorage("wordwar.progress") private var progress = 0   // 已通過的關卡數
     @State private var tier = 1
 
     var body: some View {
-        Section("關卡") {
+        Section(practice ? "關卡（練習：自選難度）" : "關卡") {
             Picker("大階", selection: $tier) { ForEach(1...6, id: \.self) { Text("J\($0)").tag($0) } }.pickerStyle(.segmented)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
                 ForEach(WWStage.all.indices.filter { WWStage.at($0).tier == tier }, id: \.self) { i in
-                    let s = WWStage.at(i), open = i <= progress
+                    let s = WWStage.at(i), open = practice || i <= progress
                     Button { start(i) } label: {
                         VStack(spacing: 2) {
                             Text(s.promotion ? "晉升賽" : "\(s.tier)-\(s.floor)").font(.app(.headline))
-                            Image(systemName: i < progress ? "checkmark" : open ? "play.fill" : "lock.fill").font(.caption)
+                            Image(systemName: !practice && i < progress ? "checkmark" : open ? "play.fill" : "lock.fill").font(.caption)
                         }
                         .foregroundStyle(Color.primary)
                         .frame(maxWidth: .infinity, minHeight: 56)

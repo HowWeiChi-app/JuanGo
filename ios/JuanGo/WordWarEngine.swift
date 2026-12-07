@@ -453,6 +453,7 @@ struct WordWarRun: Codable {
     var asked: [String: Int]?        // 每個字上次出的題型
     var stage: Int?                  // WWStage.all 的索引
     var lesson: Bool?                // 教學關：不記進度
+    var practice: Bool?              // 離線模式開的局：只是練習，不記進度
     var affixes: [WWAffix]?
     var resist: String?              // 詞性偏食抽到的詞性
     var insured: Bool?               // 名刀保險用過了

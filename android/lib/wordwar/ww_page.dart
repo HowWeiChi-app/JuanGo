@@ -22,6 +22,7 @@ import 'ww_merge.dart';
 import 'ww_engine.dart';
 import 'ww_replay.dart';
 import 'ww_run.dart';
+import 'ww_sync.dart';
 import 'ww_spot.dart';
 import 'ww_update.dart';
 
@@ -67,6 +68,13 @@ class _WordWarPageState extends State<WordWarPage> {
   Future<void> _load() async {
     final raw = await DefaultAssetBundleX.rules(context);
     prefs = await SharedPreferences.getInstance();
+    // 進頁面先連一次伺服器：連不上就問要不要離線模式，在那之前不顯示進度
+    if (!await _serverReachable()) {
+      _askOffline(onRetry: _load, onOffline: () {
+        _load();
+      });
+      return;
+    }
     await WWUpdate.loadLocal();
     rules = WWBalance.pack?.rules ?? WWRules(jsonDecode(raw));
     offer = await WWUpdate.check();
@@ -74,21 +82,55 @@ class _WordWarPageState extends State<WordWarPage> {
     lessonDone = prefs!.getBool('wordwar.lessonDone') ?? false;
     seen = (prefs!.getStringList('wordwar.seenTips') ?? []).toSet();
     tier = WWStage.at(progress.clamp(0, WWStage.all.length - 1)).tier;
-    final s = prefs!.getString('wordwar.run');
+    final s = prefs!.getString(offline ? 'wordwar.practice' : 'wordwar.run');
     if (s != null) {
       try {
         run = WordWarRun.fromJson(jsonDecode(s))..purgeUnknown();
       } catch (_) {}
     }
+    await _syncNow(adoptRun: true);
     if (run == null && !lessonDone && progress == 0 && offer == null) _newRun(0, lesson: true);
     if (mounted) setState(() {});
   }
 
-  void _save() {
-    if (run == null) {
-      prefs?.remove('wordwar.run');
-    } else {
+  Timer? _syncTimer;
+  /// 打完一步 5 秒後同步到帳號（連續操作只送最後一次）
+  void _scheduleSync() {
+    _syncTimer?.cancel();
+    _syncTimer = Timer(const Duration(seconds: 5), () => _syncNow(adoptRun: false));
+  }
+
+  String _seasonKey() {
+    final t = DateTime.now().toUtc().add(const Duration(hours: 8));
+    return '${t.year}-T${(t.month - 1) ~/ 4 + 1}';
+  }
+
+  /// adoptRun：剛開頁面時，帳號上比較新的局直接接過來（iOS、安卓通用）
+  Future<void> _syncNow({required bool adoptRun}) async {
+    if (offline || run?.practice == true || run?.lesson == true) return;
+    final r = await WWSync.sync(season: _seasonKey(), progress: progress, run: run);
+    if (r == null) return;
+    if (r.season == _seasonKey() && r.progress > progress) {
+      progress = r.progress;
+      prefs?.setInt('wordwar.progress', progress);
+    }
+    await WWSync.saveDex(r.dex);
+    if (adoptRun && r.run != null && r.runAt > await WWSync.runAt()) {
+      run = r.run;
+      await WWSync.setRunAt(r.runAt);
       prefs?.setString('wordwar.run', jsonEncode(run!.toJson()));
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _save() {
+    WWSync.touch();
+    _scheduleSync();
+    final key = offline ? 'wordwar.practice' : 'wordwar.run';   // 離線練習的局另存，不碰連線的局
+    if (run == null) {
+      prefs?.remove(key);
+    } else {
+      prefs?.setString(key, jsonEncode(run!.toJson()));
     }
   }
 
@@ -110,15 +152,46 @@ class _WordWarPageState extends State<WordWarPage> {
     return (name: '${t.year} S${q + 1}', lastDay: '${end.month}/${end.day}');
   }
 
+  /// 離線模式：連線的局先收起來（存檔不動），只接自己的練習局
+  void _goOffline() {
+    final s = prefs?.getString('wordwar.practice');
+    WordWarRun? practice;
+    if (s != null) {
+      try {
+        practice = WordWarRun.fromJson(jsonDecode(s))..purgeUnknown();
+      } catch (_) {}
+    }
+    setState(() {
+      offline = true;
+      run = practice;
+    });
+  }
+
+  /// 連不上伺服器：問要不要離線模式（重試會再連一次，onRetry 之後接著做原本的事）
+  void _askOffline({VoidCallback? onRetry, VoidCallback? onOffline}) {
+    if (!mounted) return;
+    showAlert(context, '連不上伺服器', message: '要開始離線模式嗎？離線的局只是練習：不計通關進度、不耗每日場次、不上排行。', actions: [
+      AlertAction('重試', onTap: onRetry),
+      AlertAction('開始離線模式', bold: true, onTap: () {
+        _goOffline();
+        onOffline?.call();
+      }),
+    ]);
+  }
+
+  /// 開局、進對局前、打完一場都要連一次伺服器；離線模式不查
+  Future<bool> _ensureOnline({VoidCallback? onRetry}) async {
+    if (offline) return true;
+    if (await _serverNow() != null) return true;
+    _askOffline(onRetry: onRetry);
+    return false;
+  }
+
   Future<bool> _allowStart() async {
     if (offline) return true;
     final now = await _serverNow();
     if (now == null) {
-      if (!mounted) return false;
-      showAlert(context, '連不上伺服器', message: '要開始離線模式嗎？離線的局只是練習：不計通關進度、不耗每日場次、不上排行。', actions: [
-        const AlertAction('重試'),
-        AlertAction('開始離線模式', bold: true, onTap: () => setState(() => offline = true)),
-      ]);
+      _askOffline();
       return false;
     }
     final t = now.toUtc().add(const Duration(hours: 8));
@@ -151,6 +224,8 @@ class _WordWarPageState extends State<WordWarPage> {
     if (mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => const ProPaywall()));
     return false;
   }
+
+  Future<bool> _serverReachable() async => offline || await _serverNow() != null;
 
   Future<DateTime?> _serverNow() async {
     try {
@@ -208,7 +283,7 @@ class _WordWarPageState extends State<WordWarPage> {
       prefs?.setBool('wordwar.lessonDone', true);
     }
     setState(() => run = null);
-    prefs?.remove('wordwar.run');
+    prefs?.remove(offline ? 'wordwar.practice' : 'wordwar.run');
   }
 
   // ───── 還沒做的選擇（開局策略、投資策略、補給、遭遇事件）整頁蓋住對局 ─────
@@ -1092,6 +1167,7 @@ class _WordWarPageState extends State<WordWarPage> {
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      backgroundColor: Palette.of(context).bg,
       isDismissible: false,
       enableDrag: false,
       builder: (c) => SizedBox(
@@ -1121,6 +1197,7 @@ class _WordWarPageState extends State<WordWarPage> {
 
   // ───── 出發：戰鬥與結算 ─────
   Future<void> _go() async {
+    if (!await _ensureOnline(onRetry: _go)) return;
     final r = run!;
     final tm = r.team(rl), fo = r.foes(), sp = r.units(1, rl);
     final shape = [tm.length, fo.length];
@@ -1147,6 +1224,7 @@ class _WordWarPageState extends State<WordWarPage> {
             fullscreenDialog: true,
             builder: (c) => WWReplayPage(result: out, units: [...tm, ...fo, ...sp], teamCount: shape[0], foeCount: shape[1], title: _nodeTitle(r), info: WWReplayInfo(health: r.health, gold: r.gold, level: r.level, affixes: [for (final a in r.affixes ?? <String>[]) wwAffixTitle(a)], strategies: [for (final s in r.strategies ?? <String>[]) WWStrategy.title(s)], gear: {for (final u in tm) u.name: [for (final g in r.gear(u.name)) WWItem.name(g)]}))));
     if (mounted) setState(() {});
+    await _ensureOnline();   // 打完一場再連一次：連不上就問要不要離線
   }
 
   Widget _rankUp(Palette p, String from, String to, int steps, bool tierUp) => Semantics(
@@ -1222,7 +1300,7 @@ class _WordWarPageState extends State<WordWarPage> {
             prefs?.setBool('wordwar.lessonDone', true);
           }
           setState(() => run = null);
-          prefs?.remove('wordwar.run');
+          prefs?.remove(offline ? 'wordwar.practice' : 'wordwar.run');
         })),
       ]),
     );

@@ -175,8 +175,8 @@ final class BattleModel {
     func load() async {
         #if DEBUG
         if isDemo { return }
-        if LocalBattle.on { me = LocalBattle.me; return }
         #endif
+        if LocalBattle.on { me = LocalBattle.me; return }
         guard Cloud.shared.signedIn else { me = nil; return }
         do {
             me = try await call("battle_me", ["p_level": levelArg])
@@ -188,6 +188,7 @@ final class BattleModel {
     }
 
     func find() {
+        if LocalBattle.on { startOfflineMatch(); return }
         reset(.searching)
         loop = Task {
             var failures = 0
@@ -206,10 +207,26 @@ final class BattleModel {
         }
     }
 
+    /// 離線：直接配電腦對手開打
+    func startOfflineMatch() {
+        reset(.room(LocalBattle.code))
+        state = LocalBattle.waiting(withBot: true)
+        roomHost = true; roomGuest = true; guestReady = true
+        loop = Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            startRoom()
+        }
+    }
+
+    func goOffline() {
+        LocalBattle.offline = true
+        error = nil; meFailed = false
+        me = LocalBattle.me
+    }
+
     func createRoom() {
-        #if DEBUG
         if LocalBattle.on { reset(.room(LocalBattle.code)); state = LocalBattle.waiting(withBot: false); return }
-        #endif
         reset(.searching)
         loop = Task {
             do {
@@ -265,6 +282,7 @@ final class BattleModel {
         guard let id = roomID, roomHost, !roomBusy else { return }
         #if DEBUG
         if isDemo { return }
+        #endif
         if LocalBattle.on {
             loop = Task {
                 try? await LocalBattle.play(pick: { n in picks[n].map { ($0, pickMs[n] ?? 0) } },
@@ -272,7 +290,6 @@ final class BattleModel {
             }
             return
         }
-        #endif
         roomBusy = true
         Task {
             defer { if roomID == id { roomBusy = false } }
@@ -398,9 +415,7 @@ final class BattleModel {
         guard let s = state, let q = current, q.n == s.round, picks[q.n] == nil, let starts = s.starts else { return }
         picks[q.n] = i
         let ms = max(0, Int(serverNow - starts))
-        #if DEBUG
         if LocalBattle.on { pickMs[q.n] = Double(ms); return }
-        #endif
         Task {
             let sent = Date.now.timeIntervalSince1970 * 1000
             if let r: BattleState = try? await call("battle_answer", ["p_match": s.id, "p_round": q.n, "p_pick": i, "p_ms": ms]) {
@@ -526,9 +541,7 @@ final class BattleModel {
         let searching = phase == .searching
         loop?.cancel()
         reset(.home)
-        #if DEBUG
         if LocalBattle.on { return }
-        #endif
         Task {
             if let id { _ = try? await Cloud.shared.rpc("battle_quit", ["p_match": id]) }
             else if searching { _ = try? await Cloud.shared.rpc("battle_cancel_find") }
@@ -540,9 +553,7 @@ final class BattleModel {
         let id = roomID
         loop?.cancel()
         reset(.home)
-        #if DEBUG
         if LocalBattle.on { return }
-        #endif
         if let id { Task { _ = try? await Cloud.shared.rpc("battle_quit", ["p_match": id]) } }
     }
     var roomID: String? { state?.id }
@@ -565,7 +576,6 @@ final class BattleModel {
         #endif
         guard let id = roomID, !addingBot else { return }
         addingBot = true
-        #if DEBUG
         if LocalBattle.on {
             loop = Task {
                 try? await Task.sleep(for: .seconds(1))
@@ -575,7 +585,6 @@ final class BattleModel {
             }
             return
         }
-        #endif
         Task {
             do {
                 _ = try await Cloud.shared.rpc("battle_room_add_bot", ["p_match": id], timeout: 5)
@@ -900,11 +909,15 @@ private struct BattleHome: View {
             }
             // 出錯或讀不到資料：整頁蓋上遮罩，只有「重試」，不能進到畫面（跟字庫戰爭連不上伺服器的遮罩同一種）
             .overlay {
-                if model.error != nil || (cloud.signedIn && model.me == nil && model.meFailed) {
+                if !LocalBattle.offline && (model.error != nil || (cloud.signedIn && model.me == nil && model.meFailed)) {
                     VStack(spacing: 16) {
-                        Text(model.error ?? "連不上伺服器，請重試").font(.app(.headline)).multilineTextAlignment(.center)
-                        Button("重試") { model.error = nil; Task { await model.load() } }
+                        Text("連不上伺服器").font(.app(.headline)).multilineTextAlignment(.center)
+                        Text("要開始離線模式嗎？離線時對手是電腦、題目來自 App 內建字典，不計段位和排行。")
+                            .font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Button("開始離線模式") { model.goOffline() }
                             .buttonStyle(.borderedProminent).font(.app(.headline))
+                        Button("重試") { model.error = nil; Task { await model.load() } }
+                            .font(.app(.headline))
                     }
                     .padding(24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1224,12 +1237,13 @@ private struct BattleRoom: View {
     private func loadFriends() async {
         guard host else { return }
         #if DEBUG
-        if model.isDemo || LocalBattle.on {
+        if model.isDemo {
             friends = [Friend(name: "柚子", rating: 1342, tier: 3, pid: "d2", tierName: "至尊星耀"),
                        Friend(name: "單字狂人", rating: 1684, tier: 5, pid: "d1", tierName: "璀璨卷王")]
             return
         }
         #endif
+        if LocalBattle.on { friends = []; return }
         friends = (try? await Social.friends()) ?? []
     }
 }

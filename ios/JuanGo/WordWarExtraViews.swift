@@ -10,6 +10,10 @@ struct WWRecord: Codable {
     static var all: [String: WWRecord] {
         (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: WWRecord].self, from: $0) } ?? [:]
     }
+    static func replace(_ d: [String: WWRecord]) {
+        try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(d).write(to: file, options: .atomic)
+    }
     static func update(_ term: String, _ change: (inout WWRecord) -> Void) {
         var d = all
         change(&d[term, default: WWRecord()])

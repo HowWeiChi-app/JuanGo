@@ -172,11 +172,14 @@ extension EnvironmentValues {
     @Entry var quietWhenRight = false
     /// 題目最多顯示幾個中文意思（字庫戰爭用 2）
     @Entry var maxMeanings = Int.max
+    /// 不顯示復原和喜歡，答完的按鈕撐滿一整排（字庫戰爭，照安卓版）
+    @Entry var hideUndo = false
 }
 
 struct ChoiceQuestion: View {
     @Environment(\.quietWhenRight) private var quietWhenRight
     @Environment(\.maxMeanings) private var maxMeanings
+    @Environment(\.hideUndo) private var hideUndo
     let word: Word
     let type: QType
     var team: [String] = []   // 字庫戰爭：已有的角色，會混進選項讓人認不出是哪個字
@@ -239,21 +242,23 @@ struct ChoiceQuestion: View {
             }
             Spacer(minLength: 10)
             HStack(spacing: 18) {
-                Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }
-                    .disabled(!canUndo)
-                Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: {
-                    LIcon(word.favorite ? "heart.fill" : "heart")
+                if !hideUndo {
+                    Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }
+                        .disabled(!canUndo)
+                    Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: {
+                        LIcon(word.favorite ? "heart.fill" : "heart")
+                    }
+                    .foregroundStyle(word.favorite ? AnyShapeStyle(Color.themeAccent) : AnyShapeStyle(.secondary))
+                    .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
+                    Spacer()
                 }
-                .foregroundStyle(word.favorite ? AnyShapeStyle(Color.themeAccent) : AnyShapeStyle(.secondary))
-                .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
-                Spacer()
                 if picked == nil {
                     // rather than guessing: a lucky guess would count as 會 and push the word days away
                     Button("不知道") { picked = ""; Speech.say(word.term) }
-                        .buttonStyle(PillButtonStyle(height: 46)).frame(width: 110)
+                        .buttonStyle(PillButtonStyle(height: 46)).frame(maxWidth: hideUndo ? .infinity : 110)
                 } else if let picked, picked != correct {
                     Button("下一題") { onGrade(.again) }
-                        .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(width: 120)
+                        .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(maxWidth: hideUndo ? .infinity : 120)
                 }
             }
             .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
@@ -411,6 +416,7 @@ struct SlowReplay: View {
 struct SpellingQuestion: View {
     @Environment(\.quietWhenRight) private var quietWhenRight
     @Environment(\.maxMeanings) private var maxMeanings
+    @Environment(\.hideUndo) private var hideUndo
     let word: Word
     let listen: Bool
     var canUndo = false
@@ -483,13 +489,15 @@ struct SpellingQuestion: View {
             }
             Spacer()
             HStack(spacing: 18) {
-                Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }
-                    .disabled(!canUndo)
-                Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: {
-                    LIcon(word.favorite ? "heart.fill" : "heart")
+                if !hideUndo {
+                    Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }
+                        .disabled(!canUndo)
+                    Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: {
+                        LIcon(word.favorite ? "heart.fill" : "heart")
+                    }
+                    .foregroundStyle(word.favorite ? AnyShapeStyle(Color.themeAccent) : AnyShapeStyle(.secondary))
+                    .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
                 }
-                .foregroundStyle(word.favorite ? AnyShapeStyle(Color.themeAccent) : AnyShapeStyle(.secondary))
-                .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
                 if checked == nil {
                     Button(action: hint) { Label("提示", pulso: "lightbulb") }
                         .accessibilityHint("填入下一個字母")
@@ -502,10 +510,10 @@ struct SpellingQuestion: View {
                             retypeGrade = nearMiss ? .unsure : .again
                             text = ""; checked = nil; hints = 0; typing = true
                         }
-                        .buttonStyle(PillButtonStyle(height: 46)).frame(width: 110)
+                        .buttonStyle(PillButtonStyle(height: 46)).frame(maxWidth: hideUndo ? .infinity : 110)
                     }
                     Button("下一題") { onGrade(retypeGrade ?? (nearMiss ? .unsure : .again)) }
-                        .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(width: 110)
+                        .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(maxWidth: hideUndo ? .infinity : 110)
                 }
             }
             .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)

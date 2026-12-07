@@ -7,7 +7,9 @@ struct WordWarView: View {
     @State private var asking: Asking?
     @State private var frames: [WWDrop: CGRect] = [:]
     @State private var boardOrigin = CGPoint.zero
-    @State private var merge: Merge?
+    @Environment(AppSettings.self) private var settings
+    private struct MergeFx { var id: UUID; var term: String; var from, to: Int }
+    @State private var mergeFx: MergeFx?
     @State private var clock: ServerClock?
     @State private var clockFailed = false
     @State private var starting = false
@@ -24,6 +26,7 @@ struct WordWarView: View {
     @State private var quitting = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shopOpen = true
+    @State private var offline = false   // 連不上伺服器時選的離線模式：不驗時間、不耗場次、不記進度
     @AppStorage("wordwar.lessonDone") private var lessonDone = false   // 教學關打完就不再出現
     @AppStorage("wordwar.tutorialDone") private var tutorialDone = false
     @State private var helpAlert = false
@@ -43,6 +46,8 @@ struct WordWarView: View {
     }()
     private var r: WWRules { Self.rules }
     private static let file = URL.applicationSupportDirectory.appending(path: "wordwar_run3.json")
+    private static let practiceFile = URL.applicationSupportDirectory.appending(path: "wordwar_practice.json")   // 離線練習的局另存，不碰連線的局
+    private var runFile: URL { offline ? Self.practiceFile : Self.file }
     private static func load() -> WordWarRun? {
         (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(WordWarRun.self, from: $0) }.map { var r = $0; r.purgeUnknown(); return r }
     }
@@ -87,10 +92,19 @@ struct WordWarView: View {
     private func verifyClock() async {
         clockFailed = false
         clock = await ServerClock.fetch()
-        if clock == nil { clockFailed = true } else { rollSeason() }
+        if clock == nil { clockFailed = true } else { rollSeason(); await syncNow(adoptRun: true) }
+    }
+    /// 離線模式：用手機的時間先放行；這樣開的局只是練習
+    private func goOffline() {
+        offline = true; clockFailed = false
+        // 連線的局先收起來（檔案不動），離線只接自己的練習局
+        run = (try? Data(contentsOf: Self.practiceFile)).flatMap { try? JSONDecoder().decode(WordWarRun.self, from: $0) }
+        replay = nil; announced = nil; briefing = false
+        clock = ServerClock(server: .now)
     }
     /// 打完一場就再連一次伺服器：連不上就擋下來，跟開局一樣要重試
     private func recheckClock() async {
+        if offline { return }
         if let c = await ServerClock.fetch() { clock = c } else { clockFailed = true; clock = nil }
     }
     /// 驗證過才會用到
@@ -98,7 +112,7 @@ struct WordWarView: View {
 
     /// 連伺服器的遮罩：跟節點過場同一張全螢幕背景
     private var clockCheck: some View {
-        WWClockMask(failed: clockFailed) { Task { await verifyClock() } }
+        WWClockMask(failed: clockFailed, retry: { Task { await verifyClock() } }, offline: goOffline)
     }
 
     /// 換季：關卡進度歸零、進行中的局作廢（圖鑑和答題紀錄保留）。第一次只記下目前這季
@@ -115,47 +129,44 @@ struct WordWarView: View {
         }
     }
 
-    private func save() {
-        try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-        if let run { try? JSONEncoder().encode(run).write(to: Self.file, options: .atomic) }
-        else { try? FileManager.default.removeItem(at: Self.file) }
+    /// 打完一步 5 秒後把進度同步到帳號（連續操作只送最後一次）
+    @State private var advancing = false
+    @State private var syncTask: Task<Void, Never>?
+    private func scheduleSync() {
+        syncTask?.cancel()
+        syncTask = Task {
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { await syncNow(adoptRun: false) }
+        }
     }
-
-    /// 升星演出：新卡（和之前的重複卡）先在備戰席出現，再飛進本尊
-    private struct Merge {
-        var term: String, oldStar: Int
-        var from: [Int]            // 備戰席的格子
-        var flying = false, burst = false
-    }
-
-    private func playMerge(_ term: String, oldStar: Int, spares: Int) {
-        guard let x = run else { return }
-        let empty = (0..<WordWarRun.benchSlots).filter { x.occupant(2, $0) == nil }
-        let from = Array(empty.prefix(spares + 1))
-        merge = Merge(term: term, oldStar: oldStar, from: from)
-        Task {
-            try? await Task.sleep(for: .milliseconds(900))   // 等題目面板收掉、看得到備戰席
-            withAnimation(.easeIn(duration: 0.4)) { merge?.flying = true }
-            try? await Task.sleep(for: .milliseconds(400))
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.45)) { merge?.burst = true }
-            try? await Task.sleep(for: .milliseconds(600))
-            withAnimation(.snappy) { merge = nil }
+    /// adoptRun：剛開 App 時，帳號上比較新的局（同平台）直接接過來
+    private func syncNow(adoptRun: Bool) async {
+        guard !offline, clock != nil, Cloud.shared.signedIn, run?.practice != true, run?.lesson != true else { return }
+        guard let r = try? await WWSync.sync(season: season.key, progress: progress, run: run) else { return }
+        if r.season == season.key { progress = max(progress, r.progress) }
+        WWRecord.replace(r.dex)
+        if adoptRun, r.runAt > WWSync.runAt, let remote = r.run, run == nil || r.runAt > WWSync.runAt {
+            run = remote
+            WWSync.runAt = r.runAt
+            if let run { try? JSONEncoder().encode(run).write(to: runFile, options: .atomic) }
         }
     }
 
-    @ViewBuilder private func mergeGhosts(_ x: WordWarRun) -> some View {
-        if let m = merge, !m.burst, let w = x.word(m.term), let z = x.spots[m.term], let to = frames[.slot(z / 10, z % 10)] {
-            ForEach(m.from, id: \.self) { s in
-                if let start = frames[.slot(2, s)] {
-                    let at = m.flying ? to : start
-                    WWUnitToken(unit: WWUnit(word: w, star: m.oldStar), minHeight: start.height)
-                        .frame(width: start.width, height: start.height)
-                        .scaleEffect(m.flying ? 0.6 : 1)
-                        .position(x: at.midX - boardOrigin.x, y: at.midY - boardOrigin.y)
-                        .transition(.scale.combined(with: .opacity))
-                        .allowsHitTesting(false)
-                }
-            }
+    private func save() {
+        WWSync.touch()
+        scheduleSync()
+        try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+        if let run { try? JSONEncoder().encode(run).write(to: runFile, options: .atomic) }
+        else { try? FileManager.default.removeItem(at: runFile) }
+    }
+
+    /// 升星演出（照安卓版）：兩張字卡從兩側相撞，細環擴散、光掃過卡片、新的一顆星落下
+    private func playMerge(_ term: String, from: Int, to: Int) {
+        let id = UUID()
+        mergeFx = MergeFx(id: id, term: term, from: from, to: to)
+        Task {
+            try? await Task.sleep(for: .milliseconds(1900))
+            if mergeFx?.id == id { mergeFx = nil }
         }
     }
 
@@ -207,6 +218,7 @@ struct WordWarView: View {
                 if next < Self.tutorialSteps.count { tutorial = next } else { tutorial = nil; tutorialDone = true; seenTips.insert("intro") }
             } else { tutorial = nil; tutorialDone = true; seenTips.insert("intro") }
         })
+        .overlay { if let m = mergeFx { WWMergeFxView(term: m.term, from: m.from, to: m.to).id(m.id).ignoresSafeArea().allowsHitTesting(false) } }
         .overlay {
             if let i = tutorial, Self.tutorialSteps.indices.contains(i) {
                 WWDim(hole: spots[Self.tutorialSteps[i].id]).ignoresSafeArea().transition(.opacity)
@@ -267,11 +279,12 @@ struct WordWarView: View {
             Button("放棄", role: .destructive) { if run?.lesson == true { lessonDone = true }; run = nil; replay = nil; save() }
             Button("取消", role: .cancel) {}
         }
-        .sheet(item: $asking) { question($0).interactiveDismissDisabled() }
+        .sheet(item: $asking) { question($0).interactiveDismissDisabled().presentationBackground(settings.theme.background) }
         .sheet(item: $quiz) { q in
             if let e = Dictionary_.lookup(q.term) {
                 SpellingQuestion(word: Word(entry: e), listen: false) { q.finish($0 != .again); quiz = nil }
-                    .padding(.horizontal).environment(\.quietWhenRight, true).interactiveDismissDisabled()
+                    .padding(.horizontal).environment(\.quietWhenRight, true).environment(\.hideUndo, true).interactiveDismissDisabled()
+                    .presentationBackground(settings.theme.background)
             }
         }
     }
@@ -314,7 +327,7 @@ struct WordWarView: View {
                     } icon: { Image(systemName: "rectangle.stack.fill") }
                 }
             }
-            WWStagePicker { i in allowStart { newRun(i) } }
+            WWStagePicker(start: { i in allowStart { newRun(i) } }, practice: offline)
                 .disabled(starting)
         }.listRowBackground(Color.cardFill) }
         .font(.app(.body))
@@ -329,6 +342,7 @@ struct WordWarView: View {
 
     /// 免費版開新局要向伺服器拿今天的場次（supabase/35_字庫戰爭.sql）；接著玩舊的局不算
     private func allowStart(_ go: @escaping () -> Void) {
+        if offline { return go() }
         rollSeason()
         if season.closing { startError = "本季即將結算，00:00 後再開新局"; return }
         if ProStore.shared.isPro { return go() }
@@ -359,6 +373,7 @@ struct WordWarView: View {
             new.prefer(first, from: words, rules: r)
         }
         new.setUp(stage: i)
+        if offline && !lesson { new.practice = true }
         if lesson { new.lesson = true; new.affixes = nil; new.gold = max(new.gold, 20) }
         new.deal(r)
         run = new; save()
@@ -533,10 +548,10 @@ struct WordWarView: View {
                 Spacer()
                 // 結果整個包成一張 section 卡片
                 VStack(spacing: 24) {
-                    Text(x.lesson == true ? "教學完成" : cleared ? "通關！" : "挑戰失敗").font(.app(size: 40, .bold)).foregroundStyle(cleared ? Color.themeAccent : .red)
+                    Text(x.lesson == true ? "教學完成" : x.practice == true ? (cleared ? "練習完成" : "練習失敗") : cleared ? "通關！" : "挑戰失敗").font(.app(size: 40, .bold)).foregroundStyle(cleared ? Color.themeAccent : .red)
                     let grade = WWStage.grade(health: x.health, cleared: cleared)
                     Text("評級 \(grade.name)").font(.app(size: 56, .bold)).foregroundStyle(cleared ? Color.themeAccent : .red)
-                    if cleared, x.lesson != true, let i = x.stage {
+                    if cleared, x.lesson != true, x.practice != true, let i = x.stage {
                         let next = WWStage.unlocked(after: i, steps: grade.steps)
                         if next > i, next < WWStage.all.count {
                             WWRankUp(from: WWStage.at(i).title, to: WWStage.all[next].title, steps: next - i, tierUp: WWStage.all[next].tier > WWStage.at(i).tier)
@@ -550,7 +565,7 @@ struct WordWarView: View {
                 .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
                 Spacer()
                 bigButton("回開始畫面") {
-                    if cleared, x.lesson != true, let i = x.stage { progress = max(progress, WWStage.unlocked(after: i, steps: WWStage.grade(health: x.health, cleared: cleared).steps)) }
+                    if cleared, x.lesson != true, x.practice != true, let i = x.stage { progress = max(progress, WWStage.unlocked(after: i, steps: WWStage.grade(health: x.health, cleared: cleared).steps)) }
                     if x.lesson == true { lessonDone = true }
                     run = nil; save()
                 }
@@ -728,7 +743,6 @@ struct WordWarView: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .onChange(of: x.node) { foeWave = 0 }
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { boardOrigin = $0 }
-        .overlay(alignment: .topLeading) { ZStack(alignment: .topLeading) { mergeGhosts(x) } }
         .overlay(alignment: .topLeading) {
             if let drag, let u = (x.units(0, r) + x.units(1, r) + x.units(2, r)).first(where: { $0.name == drag.name }) {
                 WWUnitToken(unit: u, minHeight: dragSize.height).frame(width: dragSize.width, height: dragSize.height)
@@ -749,16 +763,13 @@ struct WordWarView: View {
                 ForEach(0..<slots, id: \.self) { s in
                     ZStack {
                         if let name = x.occupant(z, s), let u = x.unit(name, r) {
-                            let merging = merge?.term == name ? merge : nil
-                            // 合成完成前先顯示舊星級
-                            let shown = merging.map { m -> WWUnit in var old = u; if !m.burst { old.star = m.oldStar }; return old } ?? u
+                            // 合成演出期間先顯示舊星級
+                            let shown = mergeFx?.term == name ? { var old = u; old.star = mergeFx!.from; return old }() : u
                             AppPopMenu(width: 190) {
                                 unitMenu(u, x)
                             } label: {
                                 WWUnitToken(unit: shown, minHeight: height)
                             }
-                                .scaleEffect(merging?.burst == true ? 1.3 : 1)
-                                .shadow(color: .orange.opacity(merging?.burst == true ? 1 : 0), radius: 14)
                                 .buttonStyle(.plain)
                                 .opacity(drag?.name == name ? 0.3 : 1)
                                 .highPriorityGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
@@ -1024,7 +1035,18 @@ struct WordWarView: View {
         .opacity(off ? 0.4 : 1)
     }
 
+    /// 進對局前先連一次伺服器：連不上就換成連線遮罩（局還在，重試或選離線再繼續）
     private func advance(_ x: WordWarRun) {
+        if offline { return fight(x) }
+        guard !advancing else { return }
+        advancing = true
+        Task {
+            defer { advancing = false }
+            if let c = await ServerClock.fetch() { clock = c; fight(x) } else { clockFailed = true; clock = nil }
+        }
+    }
+
+    private func fight(_ x: WordWarRun) {
         let team = x.team(r), back = x.units(1, r)
         for t in x.recruited where !x.gear(t).isEmpty { WWRecord.update(t) { $0.gear.formUnion(x.gear(t).map(\.rawValue)) } }
         let foes = x.foes()
@@ -1072,7 +1094,7 @@ struct WordWarView: View {
                     if right && quick && $0.took(.bounty) { $0.gold += Int(Double(r.cards[a.offer.cost - 1].price) * WWBalance.v("bountyRefund")) }
                 }
                 if let before, before.star > 0, let x = run, x.stars(x.copies[a.offer.term] ?? 0, r) > before.star {
-                    playMerge(a.offer.term, oldStar: before.star, spares: before.spares)
+                    playMerge(a.offer.term, from: before.star, to: x.stars(x.copies[a.offer.term] ?? 0, r))
                 }
                 let star = run.map { $0.stars($0.copies[a.offer.term] ?? 0, r) } ?? 0
                 WWRecord.update(a.offer.term) { if right { $0.right += 1; $0.star = max($0.star, star) } else { $0.wrong += 1 } }
@@ -1089,7 +1111,7 @@ struct WordWarView: View {
                 }
             }
             .padding(.horizontal)
-            .environment(\.quietWhenRight, true)
+            .environment(\.quietWhenRight, true).environment(\.hideUndo, true)
             .environment(\.maxMeanings, 2)
         }
     }
@@ -1252,14 +1274,19 @@ private struct WWRankUp: View {
 private struct WWClockMask: View {
     var failed: Bool
     var retry: () -> Void
+    var offline: () -> Void
 
     var body: some View {
         VStack(spacing: 16) {
             if failed {
-                Text("連不上伺服器，請重試").font(.app(.headline))
-                Button("重試", action: retry).buttonStyle(.borderedProminent).font(.app(.headline))
+                Text("連不上伺服器").font(.app(.headline))
+                Text("要開始離線模式嗎？離線的局只是練習：不計通關進度、不耗每日場次、不上排行。")
+                    .font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button("開始離線模式", action: offline).buttonStyle(.borderedProminent).font(.app(.headline))
+                Button("重試", action: retry).font(.app(.headline))
             }
         }
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -1940,3 +1967,86 @@ struct WWDim: View {
 
 struct WWSpotStep { var id: String; var title: String; var text: String }
 
+
+
+/// 升星演出：兩張字卡從兩側滑向中間相撞，一圈細環擴散、卡片被光掃過，新的一顆星落下（照安卓版，1.8 秒）
+struct WWMergeFxView: View {
+    var term: String
+    var from: Int
+    var to: Int
+    @State private var start = Date()
+    @State private var hit = false
+    private let duration = 1.8
+
+    private func seg(_ t: Double, _ a: Double, _ b: Double, _ k: (Double) -> Double = { $0 }) -> Double { k(min(1, max(0, (t - a) / (b - a)))) }
+    private func easeIn(_ x: Double) -> Double { x * x * x }
+    private func easeOut(_ x: Double) -> Double { 1 - pow(1 - x, 3) }
+    private func inOut(_ x: Double) -> Double { x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2 }
+    private func back(_ x: Double) -> Double { let c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * pow(x - 1, 3) + c1 * pow(x - 1, 2) }
+    private func elastic(_ x: Double) -> Double { x == 0 || x == 1 ? x : pow(2, -10 * x) * sin((x * 10 - 0.75) * (2 * .pi / 3)) + 1 }
+    private let gold = Color(red: 0.88, green: 0.63, blue: 0)
+
+    private func star(_ s: Double) -> some View {
+        Image(systemName: "star.fill").font(.system(size: 19)).foregroundStyle(gold).scaleEffect(s)
+    }
+
+    private func card(stars: [Double], glow: Double = 0, shine: Double = -1) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.section, style: .continuous)
+        return VStack(spacing: 4) {
+            HStack(spacing: 3) { ForEach(stars.indices, id: \.self) { star(stars[$0]) } }.frame(height: 22)
+            Text(term).font(.app(size: 26, .bold)).minimumScaleFactor(0.5).lineLimit(1).padding(.horizontal, 12)
+        }
+        .frame(width: 150, height: 104)
+        .background(Color.cardFill, in: shape)
+        .overlay(shape.strokeBorder(Color.primary.opacity(0.12 * (1 - glow)).opacity(1).blendMode(.normal), lineWidth: 1))
+        .overlay(shape.strokeBorder(gold.opacity(glow), lineWidth: 1 + glow * 1.5))
+        .shadow(color: gold.opacity(0.35 * glow), radius: 14)
+        .overlay {
+            if shine >= 0 && shine <= 1 {
+                LinearGradient(colors: [.white.opacity(0), .white.opacity(0.45), .white.opacity(0)], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 46).transformEffect(CGAffineTransform(a: 1, b: 0, c: -0.45, d: 1, tx: 0, ty: 0))
+                    .offset(x: -150 + 300 * shine)
+                    .clipShape(shape)
+            }
+        }
+    }
+
+    var body: some View {
+        TimelineView(.animation) { ctx in
+            let t = min(1, ctx.date.timeIntervalSince(start) / duration)
+            let fade = 1 - seg(t, 0.82, 1), dim = seg(t, 0, 0.12)
+            let approach = seg(t, 0.08, 0.36, easeIn)
+            let impact = seg(t, 0.36, 0.62, easeOut)
+            let merged = t >= 0.36
+            let settle = seg(t, 0.36, 0.6, elastic)
+            let newStar = seg(t, 0.5, 0.72, back)
+            ZStack {
+                Color(.systemBackground).opacity(0.66 * dim)
+                if merged {
+                    ForEach(Array([0.0, 0.12].enumerated()), id: \.offset) { i, d in
+                        let r = seg(t, 0.36 + d, 0.78, easeOut)
+                        Circle().strokeBorder((i == 0 ? gold : Color.themeAccent).opacity(0.7 * (1 - r)), lineWidth: 2.2 - r * 1.6)
+                            .frame(width: 90 + 380 * r, height: 90 + 380 * r)
+                    }
+                    card(stars: (0..<to).map { $0 < from ? 1 : newStar * (1 + 0.35 * sin(newStar * .pi)) },
+                         glow: seg(t, 0.36, 0.55) * (1 - seg(t, 0.7, 0.85)) * 0.8 + 0.2 * seg(t, 0.55, 0.7),
+                         shine: seg(t, 0.46, 0.74, inOut))
+                        .scaleEffect(1.14 - 0.14 * settle)
+                    Text("升星").font(.app(size: 15, .bold)).tracking(6).foregroundStyle(gold)
+                        .opacity(seg(t, 0.56, 0.72)).offset(y: 80 + 8 * (1 - seg(t, 0.56, 0.72)))
+                } else {
+                    card(stars: Array(repeating: 1, count: from)).opacity(0.55 + 0.45 * approach)
+                        .rotationEffect(.radians(-0.05 * (1 - approach))).offset(x: -(1 - approach) * 190 - 8, y: -(1 - approach) * 8)
+                    card(stars: Array(repeating: 1, count: from)).opacity(0.55 + 0.45 * approach)
+                        .rotationEffect(.radians(0.05 * (1 - approach))).offset(x: (1 - approach) * 190 + 8, y: (1 - approach) * 8)
+                }
+                if impact > 0 && impact < 1 {
+                    RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(.white.opacity(0.28 * (1 - impact))).frame(width: 150, height: 104)
+                }
+            }
+            .opacity(fade)
+            .onChange(of: merged) { _, now in if now && !hit { hit = true; UIImpactFeedbackGenerator(style: .medium).impactOccurred() } }
+        }
+        .onAppear { start = Date() }
+    }
+}
