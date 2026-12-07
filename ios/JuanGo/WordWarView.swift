@@ -110,6 +110,18 @@ struct WordWarView: View {
     /// 驗證過才會用到
     private var season: Season { Season(clock?.now ?? .distantPast) }
 
+    /// 要登入才能玩；連不上伺服器時的離線練習除外
+    private var needsLogin: Bool { !offline && !Cloud.shared.signedIn }
+    @State private var signingIn = false
+    private var loginGate: some View {
+        VStack(spacing: 16) {
+            Text("登入後即可遊玩").font(.app(.headline))
+            Button("登入") { signingIn = true }.buttonStyle(.borderedProminent).font(.app(.headline))
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     /// 連伺服器的遮罩：跟節點過場同一張全螢幕背景
     private var clockCheck: some View {
         WWClockMask(failed: clockFailed, retry: { Task { await verifyClock() } }, offline: goOffline)
@@ -119,12 +131,16 @@ struct WordWarView: View {
     private func rollSeason() {
         guard clock != nil else { return }
         let now = season.key, old = UserDefaults.standard.string(forKey: "wordwar.season")
+        WWStage.season = now
+        WWStage.today = WWStage.day(clock!.now)
         guard old != now else { return }
         UserDefaults.standard.set(now, forKey: "wordwar.season")
         if old?.contains("-T") == true {
             // 換季退三個大階，從那一階第一關開始
-            let all = WWStage.all, tier = all[min(progress, all.count - 1)].tier
-            progress = all.firstIndex { $0.tier == max(1, tier - 3) } ?? 0
+            WWStage.season = old!   // 用上一季的大階算目前在哪一階
+            let tier = WWStage.at(progress).tier
+            WWStage.season = now
+            progress = WWStage.all.firstIndex { $0.tier == max(1, tier - 3) } ?? 0
             run = nil; replay = nil; save()
         }
     }
@@ -194,6 +210,8 @@ struct WordWarView: View {
                 clockCheck
             } else if let update, replay == nil {
                 WWUpdateGate(offer: update) { self.update = nil }
+            } else if needsLogin {
+                loginGate
             } else if let replay {
                 WWReplayView(team: replay.team, foes: replay.foes, back: replay.back, result: replay.result, run: replay.run, title: replay.title, affixes: replay.affixes, rules: r) { self.replay = nil; Task { await recheckClock() } }
                     .transition(page)
@@ -209,6 +227,9 @@ struct WordWarView: View {
             }
         }
         .animation(.smooth(duration: 0.35), value: screen)
+        // 目的地掛在外層：登入成功、遮罩消失時帳號頁才不會被一起收掉
+        .navigationDestination(isPresented: $signingIn) { AccountView() }
+        .onChange(of: Cloud.shared.signedIn) { _, on in if on { Task { await syncNow(adoptRun: true) } } }
         .onChange(of: screen) { chosen = nil }
         // 進到新節點時全螢幕過場：放在最外層，選策略、裝備箱、遭遇事件的頁面前也會先出現
         .overlay { if let banner { WWNodeSplash(title: banner).ignoresSafeArea().transition(.opacity) } }
@@ -272,8 +293,8 @@ struct WordWarView: View {
         .navigationBarTitleDisplayMode(run == nil && replay == nil && clock != nil ? .large : .inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { Button("離開", systemImage: "xmark") { dismiss() } }
-            if run != nil && clock != nil { ToolbarItem(placement: .topBarTrailing) { Button("放棄") { quitting = true } } }
-            if run != nil && clock != nil { ToolbarItem(placement: .topBarTrailing) { Button("教學", systemImage: "questionmark.circle") { helpPage = 0; helpAlert = true } } }
+            if run != nil && clock != nil && !needsLogin { ToolbarItem(placement: .topBarTrailing) { Button("放棄") { quitting = true } } }
+            if run != nil && clock != nil && !needsLogin { ToolbarItem(placement: .topBarTrailing) { Button("教學", systemImage: "questionmark.circle") { helpPage = 0; helpAlert = true } } }
         }
         .appAlert("放棄這一局？", isPresented: $quitting) {
             Button("放棄", role: .destructive) { if run?.lesson == true { lessonDone = true }; run = nil; replay = nil; save() }

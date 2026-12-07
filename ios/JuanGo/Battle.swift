@@ -710,7 +710,8 @@ struct BattleView: View {
         .themedBackground(insetsScrollContent: false)
         .onAppear {
             Social.battleOpen += 1
-            placing = !settings.levelTested
+            // 沒登入先看到登入限制，登入後才需要測程度
+            placing = !settings.levelTested && Cloud.shared.signedIn
             #if DEBUG
             if ProcessInfo.processInfo.environment["JUANGO_BATTLE"] != nil { placing = false }
             #endif
@@ -760,6 +761,15 @@ struct BattleView: View {
             .readableColumn().hingeCentered()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
             .containerBackground(.clear, for: .navigation)
+        }
+    }
+
+    /// 在這個畫面登入、回到首頁：帳號上也沒測過程度才補測
+    private func testAfterLogin() {
+        guard Cloud.shared.signedIn, !settings.levelTested, !placing else { return }
+        Task {
+            await Cloud.shared.loadAccount()
+            if Cloud.shared.signedIn, !settings.levelTested { model = nil; placing = true }
         }
     }
 
@@ -815,7 +825,7 @@ struct BattleView: View {
 
     @ViewBuilder private func content(_ m: BattleModel) -> some View {
         switch m.phase {
-        case .home: BattleHome(model: m) { dismiss() }
+        case .home: BattleHome(model: m, close: { dismiss() }, back: testAfterLogin)
         case .searching: BattleSearching(model: m).readableColumn().hingeCentered()
         case .room(let code): BattleRoom(code: code, model: m).readableColumn().hingeCentered()
         case .rematch: BattleRematchWait(model: m).readableColumn().hingeCentered()
@@ -833,6 +843,7 @@ struct BattleView: View {
 private struct BattleHome: View {
     let model: BattleModel
     let close: () -> Void
+    var back: () -> Void = {}
     @State private var code = ""
     @State private var renaming = false
     @State private var showTiers = false
@@ -900,6 +911,7 @@ private struct BattleHome: View {
             .navigationDestination(isPresented: $showTiers) { TierDetailView(model: model) }
             .navigationDestination(isPresented: $showBoard) { BattleBoardView(model: model) }
             .onAppear {
+                back()
                 if model.openTiers { model.openTiers = false; showTiers = true }
                 if model.openBoard { model.openBoard = false; showBoard = true }
             }

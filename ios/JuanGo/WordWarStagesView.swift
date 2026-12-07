@@ -9,7 +9,7 @@ struct WWStagePicker: View {
 
     var body: some View {
         Section(practice ? "關卡（練習：自選難度）" : "關卡") {
-            Picker("大階", selection: $tier) { ForEach(1...6, id: \.self) { Text("J\($0)").tag($0) } }.pickerStyle(.segmented)
+            Picker("大階", selection: $tier) { ForEach(WWStage.tiers, id: \.self) { Text("J\($0)").tag($0) } }.pickerStyle(.segmented)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
                 ForEach(WWStage.all.indices.filter { WWStage.at($0).tier == tier }, id: \.self) { i in
                     let s = WWStage.at(i), open = practice || i <= progress

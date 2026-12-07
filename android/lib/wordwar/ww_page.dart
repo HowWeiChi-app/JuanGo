@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
+import '../account_page.dart';
 import '../cloud.dart';
 import '../pro.dart';
 import 'package:material_ui/material_ui.dart';
@@ -59,10 +60,26 @@ class _WordWarPageState extends State<WordWarPage> {
 
   WWRules get rl => rules!;
 
+  /// 要登入才能玩；連不上伺服器時的離線練習除外
+  bool get needsLogin => !offline && !Cloud.shared.signedIn;
+  bool _wasSignedIn = Cloud.shared.signedIn;
+
   @override
   void initState() {
     super.initState();
+    Cloud.shared.addListener(_signedInChanged);
     _load();
+  }
+
+  Future<void> _signedInChanged() async {
+    final on = Cloud.shared.signedIn;
+    if (on == _wasSignedIn) return;
+    _wasSignedIn = on;
+    if (on && rules != null) {
+      await _syncNow(adoptRun: true);
+      if (run == null && !lessonDone && progress == 0 && offer == null) _newRun(0, lesson: true);
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _load() async {
@@ -89,8 +106,14 @@ class _WordWarPageState extends State<WordWarPage> {
       } catch (_) {}
     }
     await _syncNow(adoptRun: true);
-    if (run == null && !lessonDone && progress == 0 && offer == null) _newRun(0, lesson: true);
+    if (!needsLogin && run == null && !lessonDone && progress == 0 && offer == null) _newRun(0, lesson: true);
     if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    Cloud.shared.removeListener(_signedInChanged);
+    super.dispose();
   }
 
   Timer? _syncTimer;
@@ -203,8 +226,11 @@ class _WordWarPageState extends State<WordWarPage> {
     }
     final key = '${t.year}-T${q + 1}';
     final old = prefs?.getString('wordwar.season');
+    WWStage.season = key;
     if (old != null && old != key) {
-      final tier = progress >= WWStage.all.length ? 6 : WWStage.at(progress).tier;
+      WWStage.season = old; // 用上一季的大階算目前在哪一階
+      final tier = WWStage.at(progress).tier;
+      WWStage.season = key;
       final to = (tier - 3).clamp(1, 6);
       final f = WWStage.all.indexWhere((e) => e.tier == to);
       progress = f < 0 ? 0 : f;
@@ -376,9 +402,10 @@ class _WordWarPageState extends State<WordWarPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final k = _splashKey;
       if (k != null && k != announced && run != null && rules != null && !announcing) {
+        if (needsLogin) return;
         announced = k;
         _announce(run!);
-      } else {
+      } else if (!needsLogin) {
         _tips();
       }
     });
@@ -387,7 +414,7 @@ class _WordWarPageState extends State<WordWarPage> {
     return Stack(children: [
     Positioned.fill(child: Scaffold(
       backgroundColor: p.bg,
-      appBar: (rules != null && offer == null && r == null) ? null : AppBar(
+      appBar: (rules != null && offer == null && r == null && !needsLogin) ? null : AppBar(
         backgroundColor: p.bg,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -398,8 +425,8 @@ class _WordWarPageState extends State<WordWarPage> {
         leading: Padding(padding: const EdgeInsets.only(left: 16), child: Align(alignment: Alignment.centerLeft, child: CircleBtn(icon: Icons.close_rounded, size: 40, label: '關閉', onTap: () => Navigator.pop(context)))),
         title: GestureDetector(onLongPress: kDebugMode && r != null ? _debugCloze : null, child: Text(title, style: ts(F.headline, w: w6, c: p.ink))),
         actions: [
-          if (r != null && rules != null) BarText('放棄', onTap: _confirmQuit),
-          if (r != null && rules != null) GestureDetector(onLongPress: kDebugMode ? () => _playMerge('project', 1, 2) : null, child: CircleBtn(icon: Icons.help_outline_rounded, size: 40, label: '說明', onTap: _help)),
+          if (r != null && rules != null && !needsLogin) BarText('放棄', onTap: _confirmQuit),
+          if (r != null && rules != null && !needsLogin) GestureDetector(onLongPress: kDebugMode ? () => _playMerge('project', 1, 2) : null, child: CircleBtn(icon: Icons.help_outline_rounded, size: 40, label: '說明', onTap: _help)),
           const SizedBox(width: 16),
         ],
       ),
@@ -409,6 +436,8 @@ class _WordWarPageState extends State<WordWarPage> {
               ? const Center(child: CircularProgressIndicator())
               : offer != null
                   ? _gate(p)
+                  : needsLogin
+                      ? _loginGate(p)
                   : r == null
                       ? _start(p)
                       : _pending(r) != null
@@ -444,6 +473,14 @@ class _WordWarPageState extends State<WordWarPage> {
         ]);
     show();
   }
+
+  Widget _loginGate(Palette p) => Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('登入後即可遊玩', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 16),
+          _pill(p, '登入', () => pushPage(context, const AccountPage())),
+        ]),
+      );
 
   Widget _gate(Palette p) => Center(
         child: Padding(
@@ -536,7 +573,7 @@ class _WordWarPageState extends State<WordWarPage> {
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(children: [
-                for (var t = 1; t <= 6; t++)
+                for (var t = 1; t <= WWStage.tiers; t++)
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(label: Text('J$t'), selected: tier == t, onSelected: (_) => setState(() => tier = t)),

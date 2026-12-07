@@ -515,6 +515,7 @@ struct WordWarRun: Codable {
             // 每級我方 +4%，J1-5＝1
             let boost = (1 + WWBattle.allyGrowth * Double(difficulty - 1)) / (1 + WWBattle.allyGrowth * 4)
             u.atk *= boost; u.hp *= boost
+            if let stage { u.spd *= WWStage.at(stage).allySpd }
             if has(.longWord) && t.count >= WWBalance.i("longLetters") { u.spd *= 1 - WWBalance.v("longSlow") }
             for i in gear(t) { i.apply(to: &u) }
             u.puller = WWPuller(t) ? true : nil

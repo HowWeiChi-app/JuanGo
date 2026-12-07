@@ -1294,7 +1294,8 @@ class BattlePage extends StatefulWidget {
 
 class _BattlePageState extends State<BattlePage> {
   /// 第一次對戰前每個人都要做完 18 題程度測驗，積分才會從自己的程度開始
-  late bool _placing = widget.model == null && !AppSettings.shared.levelTested;
+  // 沒登入先看到登入限制，登入後才需要測程度
+  late bool _placing = widget.model == null && !AppSettings.shared.levelTested && Cloud.shared.signedIn;
   BattleModel? _model;
   BattleModel get _m => _model!;
 
@@ -1370,7 +1371,21 @@ class _BattlePageState extends State<BattlePage> {
   }
 
   void _signedInChanged() {
-    if (_model?.phase == BattlePhase.home) unawaited(_m.load());
+    if (_model?.phase != BattlePhase.home) return;
+    unawaited(_m.load());
+    if (widget.model != null || !Cloud.shared.signedIn || AppSettings.shared.levelTested) return;
+    // 剛登入、帳號上也沒測過程度：補測
+    unawaited(
+      Cloud.shared.loadAccount().then((_) {
+        final old = _model;
+        if (!mounted || old == null || old.phase != BattlePhase.home || AppSettings.shared.levelTested) return;
+        setState(() {
+          _model = null;
+          _placing = true;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+      }),
+    );
   }
 
   @override

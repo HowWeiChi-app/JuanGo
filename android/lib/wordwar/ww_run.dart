@@ -159,6 +159,7 @@ class WordWarRun {
     final boost = (1 + WWBattle.allyGrowth * (difficulty - 1)) / (1 + WWBattle.allyGrowth * 4);
     u.atk *= boost;
     u.hp *= boost;
+    if (stage != null) u.spd *= WWStage.at(stage!).allySpd;
     if (has('longWord') && t.runes.length >= WWBalance.i('longLetters')) u.spd *= 1 - WWBalance.v('longSlow');
     for (final i in gear(t)) {
       WWItem.apply(i, u);

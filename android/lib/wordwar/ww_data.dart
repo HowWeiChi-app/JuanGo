@@ -259,6 +259,8 @@ class WWBalance {
   double? enemyGrowth, allyGrowth;
   List<double>? planes;
   List<int>? floors, starts;
+  /// J7 之後的大階（floors、start、affixCount、allySpd）：更新包有帶才開放
+  List<Map<String, Object>>? extraTiers;
   Map<String, double>? extra;
   Map<String, List<double>>? lists;
   WWBalance(this.power, this.rewardGold, this.enemies, this.shields, this.damage);
@@ -278,7 +280,7 @@ class WWBalance {
     'comboAgain': [0.05, 0.1, 0.15, 0.15], 'bondAtk': [0, 0.15, 0.35, 0.6], 'bondCombo': [0, 0, 0.3, 0.6], 'bondShield': [0, 40, 100, 160],
     'bondDr': [0, 0, 0.2, 0.2], 'bondReflect': [0, 0, 0, 0.3], 'bondCrit': [0, 0.2, 0.4, 0.65], 'bondCritDmg': [0, 0.3, 0.7, 1.2],
     'bondSpd': [0, 0.15, 0.3, 0.5], 'bondPull': [0, 0, 0.1, 0.1], 'backSlots': [3, 3, 4, 4, 5, 6], 'hellStars': [1, 2, 3, 5], 'affixCount': [1, 1, 1, 2, 3, 4],
-    'costPower': [0.8, 1, 1.2, 1.45, 1.7, 2], 'starAtk': [1, 1.6, 2.5, 4.2], 'starHp': [1, 1.8, 3.2, 5.5], 'starSpd': [1, 1.1, 1.2, 1.3],
+    'costPower': [0.8, 1, 1.2, 1.45, 1.7, 2], 'starAtk': [1, 1.6, 2.5, 4.2], 'starHp': [1, 1.8, 3.2, 5.5], 'starSpd': [1, 1.15, 1.3, 1.5],
     'timeLimit': [450, 375, 300], 'verbParts': [0.27, 0.32, 0.41], 'bossParts': [0.43, 0.57], 'traitBuff': [0.2, 0.3, 0.45],
     'traitHaste': [0.1, 0.15, 0.25], 'traitPull': [0.25, 0.4, 1.0], 'gradeHealth': [40, 70, 85, 100], 'gradeSteps': [1, 2, 3, 3, 3],
     'pullAlly': [0.2, 0.25, 0.35, 0.5], 'posV': [0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.19], 'posN': [0.14, 0.15, 0.16, 0.17, 0.18, 0.2],
@@ -322,6 +324,7 @@ class WWBalance {
     b.planes = (j['planes'] as List?)?.map((e) => (e as num).toDouble()).toList();
     b.floors = (j['floors'] as List?)?.cast<int>();
     b.starts = (j['starts'] as List?)?.cast<int>();
+    b.extraTiers = (j['extraTiers'] as List?)?.map((e) => (e as Map).cast<String, Object>()).toList();
     if (j['extra'] != null) b.extra = dm(j['extra']);
     if (j['lists'] != null) {
       b.lists = {for (final e in (j['lists'] as Map).entries) e.key as String: [for (final x in e.value) (x as num).toDouble()]};
@@ -384,6 +387,15 @@ class WWPack {
       if (b.planes != null && !(b.planes!.length == 3 && b.planes!.every((x) => x > 0))) return false;
       if (b.floors != null && !(b.floors!.length == 6 && b.floors!.every((x) => x >= 1 && x <= 60))) return false;
       if (b.starts != null && !(b.starts!.length == 6 && b.starts!.every((x) => x > 0))) return false;
+      final t = b.extraTiers;
+      if (t != null &&
+          !(t.length <= 4 &&
+              t.every((x) {
+                final f = x['floors'] as num? ?? 0, s = x['start'] as num? ?? 0, a = x['affixCount'] as num? ?? -1, v = x['allySpd'] as num? ?? 1;
+                return f >= 1 && f <= 60 && s > 0 && a >= 0 && a <= 6 && v >= 0.5 && v <= 3;
+              }))) {
+        return false;
+      }
       for (final e in (b.extra ?? {}).entries) {
         if (!(e.value.isFinite && e.value.abs() <= 100000 && (e.value >= 0 || e.key == 'steadyShift'))) return false;
       }
@@ -533,12 +545,28 @@ class WWStage {
   WWStage(this.tier, this.floor, this.difficulty, [this.promotion = false]);
   static List<int> get floors => WWBalance.current.floors ?? [5, 8, 10, 12, 15, 20];
   static List<int> get starts => WWBalance.current.starts ?? [1, 10, 22, 36, 52, 71];
-  static List<WWStage> get all => [
-        for (var t = 1; t <= 6; t++) ...[
-          for (var f = 1; f <= floors[t - 1]; f++) WWStage(t, f, starts[t - 1] + f - 1),
-          WWStage(t, floors[t - 1], starts[t - 1] + floors[t - 1] - 1, true),
-        ]
-      ];
+  /// 目前賽季（"2027-T1"，台灣時間）
+  static String season = () {
+    final t = DateTime.now().toUtc().add(const Duration(hours: 8));
+    return '${t.year}-T${(t.month - 1) ~/ 4 + 1}';
+  }();
+  /// 今天（"2027-03-01"，台灣時間）
+  static String get today => DateTime.now().toUtc().add(const Duration(hours: 8)).toIso8601String().substring(0, 10);
+  /// 只在指定賽季開放（沒寫就一直開）；from 之前還不出現，讓 J7、J8 可以分段開
+  static List<Map<String, Object>> get _extra =>
+      [for (final x in WWBalance.current.extraTiers ?? const <Map<String, Object>>[]) if ((x['season'] == null || x['season'] == season) && ((x['from'] as String?) ?? '').compareTo(today) <= 0) x];
+  static int get tiers => 6 + _extra.length;
+  static List<WWStage> get all {
+    final extra = _extra;
+    final n = [...floors, for (final x in extra) (x['floors'] as num).toInt()];
+    final s = [...starts, for (final x in extra) (x['start'] as num).toInt()];
+    return [
+      for (var t = 1; t <= n.length; t++) ...[
+        for (var f = 1; f <= n[t - 1]; f++) WWStage(t, f, s[t - 1] + f - 1),
+        WWStage(t, n[t - 1], s[t - 1] + n[t - 1] - 1, true),
+      ]
+    ];
+  }
   static WWStage at(int i) {
     final a = all;
     return a[i.clamp(0, a.length - 1)];
@@ -557,7 +585,10 @@ class WWStage {
   }
 
   String get title => promotion ? 'J$tier 晉升賽' : 'J$tier-$floor';
-  int get affixCount => WWBalance.list('affixCount')[tier - 1].toInt();
+  Map<String, Object>? get _own => tier > 6 && tier - 7 < _extra.length ? _extra[tier - 7] : null;
+  int get affixCount => tier > 6 ? ((_own?['affixCount'] as num?)?.toInt() ?? 4) : WWBalance.list('affixCount')[tier - 1].toInt();
+  /// 新大階可以另外給我方速度倍率
+  double get allySpd => (_own?['allySpd'] as num?)?.toDouble() ?? 1;
 }
 
 const wwAffixes = ['inflation', 'strict', 'forgetting', 'longWord', 'picky', 'gale', 'foeCrit'];

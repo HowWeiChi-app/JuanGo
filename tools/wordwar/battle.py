@@ -7,7 +7,7 @@ import economy
 HERE = Path(__file__).parent
 WORDS = json.loads((HERE / "../../ios/JuanGo/words.json").read_text())
 POS = {"v.": "v", "n.": "n", "adj.": "a", "adv.": "d"}
-STAR_ATK, STAR_SPD, STAR_HP = [1, 1.6, 2.5, 4.2], [1, 1.1, 1.2, 1.3], [1, 1.8, 3.2, 5.5]
+STAR_ATK, STAR_SPD, STAR_HP = [1, 1.6, 2.5, 4.2], [1, 1.15, 1.3, 1.5], [1, 1.8, 3.2, 5.5]
 ROUND_AV = 100      # 速度 100 的單位行動一次；護盾每回合補一次
 MAX_ACTIONS = 200
 

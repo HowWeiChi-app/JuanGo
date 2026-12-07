@@ -7,10 +7,27 @@ struct WWStage {
 
     static var floors: [Int] { WWBalance.current.floors ?? [5, 8, 10, 12, 15, 20] }
     private static var starts: [Int] { WWBalance.current.starts ?? [1, 10, 22, 36, 52, 71] }
+    /// 目前賽季（"2027-T1"），遊戲畫面用伺服器時間更新
+    nonisolated(unsafe) static var season: String = {
+        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        let d = c.dateComponents([.year, .month], from: Date())
+        return "\(d.year!)-T\((d.month! - 1) / 4 + 1)"
+    }()
+    /// 今天（"2027-03-01"，台灣時間），和賽季一樣由伺服器時間更新
+    nonisolated(unsafe) static var today = day(Date())
+    static func day(_ d: Date) -> String {
+        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        let x = c.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", x.year!, x.month!, x.day!)
+    }
+    /// 只在指定賽季開放（沒寫就一直開）；from 之前還不出現，讓 J7、J8 可以分段開
+    private static var extra: [WWBalance.ExtraTier] { (WWBalance.current.extraTiers ?? []).filter { ($0.season == nil || $0.season == season) && ($0.from ?? "") <= today } }
+    /// J1～J6 固定；更新包帶 extraTiers 才開放 J7 之後
+    static var tiers: ClosedRange<Int> { 1...(6 + extra.count) }
     /// 層數被線上更新改少時，舊索引不能超出範圍
     static func at(_ i: Int) -> WWStage { let a = all; return a[max(0, min(i, a.count - 1))] }
-    static var all: [WWStage] { (1...6).flatMap { t -> [WWStage] in
-        let n = floors[t - 1], s = starts[t - 1]
+    static var all: [WWStage] { tiers.flatMap { t -> [WWStage] in
+        let n = t > 6 ? extra[t - 7].floors : floors[t - 1], s = t > 6 ? extra[t - 7].start : starts[t - 1]
         return (1...n).map { WWStage(tier: t, floor: $0, difficulty: s + $0 - 1) }
             + [WWStage(tier: t, floor: n, difficulty: s + n - 1, promotion: true)]
     } }
@@ -27,7 +44,9 @@ struct WWStage {
         return (["B", "A", "S", "SS", "SSS"][k], Int(WWBalance.list("gradeSteps")[k]))
     }
     var title: String { promotion ? "J\(tier) 晉升賽" : "J\(tier)-\(floor)" }
-    var affixCount: Int { Int(WWBalance.list("affixCount")[tier - 1]) }
+    var affixCount: Int { tier > 6 ? (Self.extra[safe: tier - 7]?.affixCount ?? 4) : Int(WWBalance.list("affixCount")[tier - 1]) }
+    /// 新大階可以另外給我方速度倍率
+    var allySpd: Double { tier > 6 ? Self.extra[safe: tier - 7]?.allySpd ?? 1 : 1 }
     var levels: [String] { ["1", "2", "3", "4", "5", "6"] }
 }
 
@@ -113,4 +132,8 @@ extension WordWarRun {
         else { health = max(1, health - WWBalance.i("gambleLoss")) }
         visited = node
     }
+}
+
+private extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
