@@ -2903,7 +2903,7 @@ class _ResultState extends State<_Result> {
                         ),
                       ),
                       if (o != null)
-                        _PlayerMenu(
+                        PlayerMenu(
                           model: widget.model,
                           pid: o.pid,
                           name: o.name,
@@ -3681,8 +3681,8 @@ class _TierProgress extends StatelessWidget {
 }
 
 /// 長按暱稱：檢舉暱稱（四種原因，送出後再問要不要封鎖）或封鎖這位玩家
-class _PlayerMenu extends StatelessWidget {
-  const _PlayerMenu({
+class PlayerMenu extends StatelessWidget {
+  const PlayerMenu({
     required this.model,
     required this.pid,
     required this.name,
@@ -4050,7 +4050,7 @@ class _BattleBoardPageState extends State<BattleBoardPage> {
         : (r['name'] as String? ?? '匿名玩家');
     final self = mine || r['me'] == true;
     final rate = ((r['win_rate'] as num) * 100).round();
-    return _PlayerMenu(
+    return PlayerMenu(
       model: widget.model,
       pid: pid,
       name: name,

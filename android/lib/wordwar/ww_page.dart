@@ -1161,13 +1161,54 @@ class _WordWarPageState extends State<WordWarPage> {
     if (mounted) setState(() {});
   }
 
+  Widget _rankUp(Palette p, String from, String to, int steps, bool tierUp) => Semantics(
+        label: '$from 晉升到 $to，$steps 段',
+        excludeSemantics: true,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 900),
+          curve: Curves.elasticOut,
+          builder: (_, v, _) {
+            final o = v.clamp(0.0, 1.0);
+            return Opacity(
+              opacity: o,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (tierUp) Transform.rotate(angle: -.52 * (1 - v), child: Transform.scale(scale: .2 + .8 * v, child: Icon(Icons.workspace_premium, size: 46, color: p.unsureYellow))),
+                const SizedBox(height: 12),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(from, style: ts(F.title, w: w7, c: p.sec)),
+                  Padding(padding: EdgeInsets.only(left: 14 - 12 * (1 - o), right: 14), child: Icon(Icons.keyboard_double_arrow_right, color: p.accent)),
+                  Transform.scale(scale: .4 + .6 * v, child: Text(to, style: ts(F.title, w: w7, c: p.accent))),
+                ]),
+                const SizedBox(height: 12),
+                Transform.scale(
+                  scale: .6 + .4 * v,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(99)),
+                    child: Text(tierUp ? '晉升 +$steps 段' : '+$steps 段', style: ts(F.headline, w: w7, c: p.onAccent)),
+                  ),
+                ),
+              ]),
+            );
+          },
+        ),
+      );
+
   Widget _end(Palette p, WordWarRun x) {
     final cleared = x.cleared == true;
     final g = WWStage.grade(x.health, cleared);
     final col = cleared ? p.accent : Colors.red;
-    String? line;
+    String? line, rankFrom, rankTo;
+    var rankSteps = 0, tierUp = false;
     if (cleared && x.lesson != true && x.stage != null) {
       final all = WWStage.all, next = WWStage.unlockedAfter(x.stage!, g.$2);
+      if (next > x.stage! && next < all.length) {
+        rankFrom = WWStage.at(x.stage!).title;
+        rankTo = all[next].title;
+        rankSteps = next - x.stage!;
+        tierUp = WWStage.at(x.stage!).tier != all[next].tier;
+      }
       line = next > x.stage! && next < all.length ? '${WWStage.at(x.stage!).title} → ${all[next].title}　+${next - x.stage!} 段' : next < all.length ? '留在 ${all[next].title}' : '全部通過';
     }
     return Padding(
@@ -1179,11 +1220,11 @@ class _WordWarPageState extends State<WordWarPage> {
           padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
           decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(Radii.section)),
           child: Column(children: [
-            if (cleared && line != null && line.contains('→') && WWStage.at(x.stage!).tier != WWStage.all[WWStage.unlockedAfter(x.stage!, g.$2)].tier) TweenAnimationBuilder<double>(tween: Tween(begin: 0, end: 1), duration: const Duration(milliseconds: 700), curve: Curves.elasticOut, builder: (_, v, c) => Transform.scale(scale: v, child: c), child: const Icon(Icons.workspace_premium, size: 56, color: Color(0xFFE0A100))),
             Text(x.lesson == true ? '教學完成' : cleared ? '通關！' : '挑戰失敗', style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: col)),
             const SizedBox(height: 24),
             Text('評級 ${g.$1}', style: TextStyle(fontSize: 56, fontWeight: FontWeight.bold, color: col)),
-            if (line != null) ...[const SizedBox(height: 24), Text(line, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: p.accent))],
+            if (line != null && rankFrom != null) ...[const SizedBox(height: 24), _rankUp(p, rankFrom, rankTo!, rankSteps, tierUp)]
+            else if (line != null) ...[const SizedBox(height: 24), Text(line, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: p.accent))],
           ]),
         ),
         const Spacer(),

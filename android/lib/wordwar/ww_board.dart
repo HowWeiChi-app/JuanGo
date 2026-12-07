@@ -1,6 +1,7 @@
 // 本季排行（supabase/36_字庫戰爭排行.sql）：版面照單字對戰的賽季排行
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../battle.dart';
 import '../cloud.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -13,6 +14,7 @@ class WWBoardPage extends StatefulWidget {
 }
 
 class _WWBoardPageState extends State<WWBoardPage> {
+  final _battle = BattleModel();
   Map? board;
   String? error;
 
@@ -48,7 +50,7 @@ class _WWBoardPageState extends State<WWBoardPage> {
 
   List<Widget> _rows(Palette p, List rows) => [
         for (final r in rows)
-          Padding(
+          PlayerMenu(model: _battle, pid: r['mine'] == true ? null : r['pid'] as String?, name: '${r['name']}', child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Row(children: [
               SizedBox(width: 30, child: Text('${r['rank']}', style: ts(F.headline, w: w7, c: (r['rank'] as int? ?? 9) <= 3 ? p.accent : p.ink))),
@@ -68,7 +70,7 @@ class _WWBoardPageState extends State<WWBoardPage> {
               ),
               Text('${r['passed']}', style: ts(F.headline, w: w7, c: p.ink)),
             ]),
-          ),
+          )),
       ];
 
   @override
@@ -89,7 +91,7 @@ class _WWBoardPageState extends State<WWBoardPage> {
     return NavPage(title: '賽季排行', slivers: [
       Sec(
         header: '${_season(b['season'])} 即時排名',
-        footer: rows.isEmpty ? '通過第一關就會上榜。' : null,
+        footer: rows.isEmpty ? '通過第一關就會上榜。長按暱稱可以檢舉或封鎖。' : '長按暱稱可以檢舉或封鎖。',
         children: rows.isEmpty ? [RowTile(title: '這一季還沒有人上榜', titleColor: p.sec)] : _rows(p, rows),
       ),
       if (b['last'] != null && b['previous'] != null && (b['last'] as List).isNotEmpty)
