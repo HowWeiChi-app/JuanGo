@@ -81,8 +81,11 @@ struct StoreRelease: Identifiable, Decodable {
 
     /// TestFlight installs (and Xcode runs) buy in the sandbox; the App Store's don't.
     static func latest() async -> StoreRelease? {
-        if case .verified(let t) = try? await AppTransaction.shared, t.environment != .production { return await newerBeta() }
-        return await newer()
+        // AppTransaction 驗證失敗時（離線、剛開機）改看收據：TestFlight 的收據檔名是 sandboxReceipt
+        let beta: Bool
+        if case .verified(let t) = try? await AppTransaction.shared { beta = t.environment != .production }
+        else { beta = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" }
+        return beta ? await newerBeta() : await newer()
     }
 
     static func newer() async -> StoreRelease? {
