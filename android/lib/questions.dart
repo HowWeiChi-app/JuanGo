@@ -489,6 +489,7 @@ class ChoiceQuestion extends StatefulWidget {
     required this.onGrade,
     this.team = const [],
     this.maxMeanings = 1 << 30,
+    this.quietWhenRight = false,
     this.hideUndo = false,
   });
   final Word word;
@@ -499,6 +500,9 @@ class ChoiceQuestion extends StatefulWidget {
   final int maxMeanings;
   /// 字庫戰爭：答了就算數，不給復原；按鈕佔滿寬度
   final bool hideUndo;
+
+  /// 答對不唸出單字（字庫戰爭）
+  final bool quietWhenRight;
   final bool canUndo;
   final VoidCallback onUndo;
   final ValueChanged<Grade> onGrade;
@@ -683,7 +687,7 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
     setState(() => _picked = o);
     if (o == _correct) {
       Feedback2.success();
-      Speech.say(w.term);
+      if (!widget.quietWhenRight) Speech.say(w.term);
       Future.delayed(const Duration(milliseconds: 700), () {
         if (mounted) widget.onGrade(Grade.good);
       });
@@ -1038,11 +1042,15 @@ class SpellingQuestion extends StatefulWidget {
     required this.onUndo,
     required this.onGrade,
     this.maxMeanings = 1 << 30,
+    this.quietWhenRight = false,
     this.hideUndo = false,
   });
   final Word word;
   final int maxMeanings;
   final bool hideUndo;
+
+  /// 答對不唸出單字（字庫戰爭）
+  final bool quietWhenRight;
   final bool listen, canUndo;
   final VoidCallback onUndo;
   final ValueChanged<Grade> onGrade;
@@ -1111,7 +1119,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
     ok
         ? Feedback2.success()
         : (_nearMiss ? Feedback2.light() : Feedback2.error());
-    Speech.say(w.term);
+    if (!(ok && widget.quietWhenRight)) Speech.say(w.term);
     final letters = _letter.allMatches(w.term).length;
     final grade =
         _retype ??

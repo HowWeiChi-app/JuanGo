@@ -22,6 +22,17 @@ class AppUpdate {
   /// 一次開啟只問一次
   static bool _asked = false;
 
+  /// 先比版號（逐段比數字），同版號才比 build：build 每個新版都從 1 開始（iOS 的 WhatsNew.isNewer 同一套）
+  static bool isNewer(String v, int b, String than, int thanBuild) {
+    final x = v.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    final y = than.split('.').map((e) => int.tryParse(e) ?? 0).toList();
+    for (var i = 0; i < (x.length > y.length ? x.length : y.length); i++) {
+      final a = i < x.length ? x[i] : 0, c = i < y.length ? y[i] : 0;
+      if (a != c) return a > c;
+    }
+    return b > thanBuild;
+  }
+
   static Future<void> check(BuildContext Function() context) async {
     if (fromPlay || _asked || !Platform.isAndroid) return;
     try {
@@ -33,7 +44,10 @@ class AppUpdate {
       final a = j['android'] is Map ? j['android'] as Map : j;
       final build = (a['build'] as num?)?.toInt() ?? 0;
       final url = '${a['apk'] ?? ''}';
-      if (build <= appBuild || !url.startsWith('https://')) return;
+      if (!isNewer('${a['version'] ?? '0'}', build, appVersion, appBuild) ||
+          !url.startsWith('https://')) {
+        return;
+      }
       final c = context();
       if (_asked || !c.mounted) return;
       _asked = true;

@@ -253,22 +253,14 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     WordReport.flush();
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkQuota());
     Cloud.shared.addListener(_cloudChanged);
-    // 有新版就提醒下載（開發版另外查內測版）
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(
-        AppUpdate.check(() => appNavigator.currentContext ?? context),
-      ),
-    );
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(
-        ContentPatch.offer(() => appNavigator.currentContext ?? context),
-      ),
-    );
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(
-        DevUpdate.check(() => appNavigator.currentContext ?? context),
-      ),
-    );
+    // 有新版就提醒下載（開發版另外查內測版）；三種視窗一個關掉才跳下一個，不疊在一起
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // ignore: use_build_context_synchronously
+      BuildContext ctx() => appNavigator.currentContext ?? context;
+      await AppUpdate.check(ctx);
+      await ContentPatch.offer(ctx);
+      await DevUpdate.check(ctx);
+    });
     // 自動對戰（開發版）：一打開就進單字對戰
     unawaited(
       BattleAutoplay.read().then((_) {

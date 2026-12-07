@@ -1,10 +1,12 @@
 // 字庫：全部單字、清單、內建字庫，以及單字頁。排版照 iOS 版 WordsTab。
 
+import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'cloud.dart';
+import 'cloud_ai.dart';
 import 'dictionary.dart';
 import 'exam.dart';
 import 'models.dart';
@@ -803,6 +805,34 @@ class WordDetailPage extends StatefulWidget {
 
 class _WordDetailPageState extends State<WordDetailPage> {
   bool _showTranslation = true;
+  bool _swapping = false;
+
+  /// 換一句：字典內建的另一句優先，沒有或跟現在一樣再問雲端 AI（依字級、避開舊句）
+  Future<void> _swapExample(Word w) async {
+    final d = Dict.lookup(w.term);
+    if (d != null && d.ex2.isNotEmpty && d.ex2 != w.example) {
+      w
+        ..example = d.ex2
+        ..exampleZh = d.ex2Zh;
+      _store.save();
+      setState(() {});
+      return;
+    }
+    if (d == null || !CloudAI.available) return;
+    setState(() => _swapping = true);
+    try {
+      final r = await CloudAI.rewrite(d, w.example);
+      if (r != null && mounted) {
+        w
+          ..example = r.en
+          ..exampleZh = r.zh;
+        _store.save();
+      }
+    } catch (e) {
+      if (mounted) unawaited(showAlert(context, '$e'));
+    }
+    if (mounted) setState(() => _swapping = false);
+  }
 
   /// 打開時選一次；每次重畫都換的話，字詞會在手指底下跳掉
   late final List<DictEntry> _related = () {
@@ -1146,6 +1176,38 @@ class _WordDetailPageState extends State<WordDetailPage> {
                           const SizedBox(width: 6),
                           SpeakButton(w.example, size: 16),
                           const Spacer(),
+                          if (_swapping)
+                            const Padding(
+                              padding: EdgeInsets.only(right: 12),
+                              child: SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                            )
+                          else if (CloudAI.available ||
+                              ((Dict.lookup(w.term)?.ex2 ?? '').isNotEmpty &&
+                                  Dict.lookup(w.term)!.ex2 != w.example))
+                            Padding(
+                              padding: const EdgeInsets.only(right: 12),
+                              child: Tap(
+                                onTap: () => unawaited(_swapExample(w)),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.autorenew_rounded,
+                                      size: 16,
+                                      color: p.sec,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      '換一句',
+                                      style: ts(F.cap, w: w7, c: p.sec),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           Tap(
                             onTap: () => setState(
                               () => _showTranslation = !_showTranslation,
