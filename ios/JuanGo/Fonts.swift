@@ -196,8 +196,15 @@ final class AppFont {
             .name: "HiraginoSans-W3",
             .init(rawValue: kCTFontCharacterSetAttribute as String): CharacterSet(charactersIn: "・"),
         ])
+        // The Chinese faces (and Chalkboard SE) draw IPA letters (ə ɪ ɔ ˈ ˌ ː …) wrongly or not at all, so
+        // phonetics came out unreadable. Send those characters to the system font, which has all of them.
+        var ipaSet = CharacterSet(charactersIn: UnicodeScalar(0x0250)!...UnicodeScalar(0x036F)!)   // IPA ext., modifiers, combining marks
+        ipaSet.formUnion(CharacterSet(charactersIn: UnicodeScalar(0x1D00)!...UnicodeScalar(0x1DBF)!))
+        ipaSet.insert(charactersIn: "ɡ")
+        let ipa = UIFont.systemFont(ofSize: base.pointSize).fontDescriptor.addingAttributes(
+            [.init(rawValue: kCTFontCharacterSetAttribute as String): ipaSet])
         let desc = base.fontDescriptor.addingAttributes(
-            [.cascadeList: [UIFontDescriptor(name: name, size: base.pointSize), dot]])
+            [.cascadeList: [ipa, UIFontDescriptor(name: name, size: base.pointSize), dot]])
         return UIFont(descriptor: desc, size: base.pointSize)
     }
 
