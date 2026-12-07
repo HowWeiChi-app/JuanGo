@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 import '../cloud.dart';
 import '../pro.dart';
@@ -307,7 +308,7 @@ class _WordWarPageState extends State<WordWarPage> {
       appBar: AppBar(
         backgroundColor: p.bg,
         leading: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
-        title: Text(title, style: TextStyle(fontSize: r == null ? 20 : 17, fontWeight: FontWeight.bold)),
+        title: GestureDetector(onLongPress: kDebugMode && r != null ? _debugCloze : null, child: Text(title, style: TextStyle(fontSize: r == null ? 20 : 17, fontWeight: FontWeight.bold))),
         actions: [
           if (r != null && rules != null) TextButton(onPressed: _confirmQuit, child: const Text('放棄')),
           if (r != null && rules != null) IconButton(icon: const Icon(Icons.help_outline), onPressed: _help),
@@ -1068,6 +1069,13 @@ class _WordWarPageState extends State<WordWarPage> {
       final st = r.stars(r.copies[o.term] ?? 0, rl);
       WWRecord.update(o.term, (x) { if (st > x.star) x.star = st; });
     }
+  }
+
+  /// 除錯用：長按標題，強制出一題挖空（只在 debug 版）
+  Future<void> _debugCloze() async {
+    final e = Dict.all.firstWhere((e) => e.ex.split(' ').length >= 8 && Word.fromEntry(e, meanings: e.zh).clozeSentence != null);
+    run!.askLog = {...?run!.askLog, e.w: [2, 2]};
+    await _quizTerm(e.w, 2);
   }
 
   Future<bool> _spell(String term) => _quizTerm(term, 3);
