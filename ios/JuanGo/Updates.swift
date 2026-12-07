@@ -2,64 +2,11 @@ import SwiftUI
 import StoreKit
 
 /// 更新提醒（App Store 或 TestFlight 有新版）和更新後的導覽。
-/// 項目放在 Supabase 的 juango_whats_new（supabase/38_更新導覽.sql），出新版時加一列即可；`bundled` 是離線時用的內建一份，也要同步加上。導覽只在版號或 build 號變了的時候出現一次，全新安裝不出現。
+/// 項目全放在 Supabase 的 juango_whats_new（supabase/38_更新導覽.sql），出新版時加一列即可，App 裡沒有內建；讀不到（離線）就不跳導覽。導覽只在版號或 build 號變了的時候出現一次，全新安裝不出現。
 enum WhatsNew {
     struct Item { let build: Int; var version = "1.0.0"; let icon: String; let title: String; let body: String }
-    /// App 內建的一份：雲端讀不到（離線）時用。平常用 `refresh()` 從 Supabase 的 juango_whats_new 讀（supabase/38_更新導覽.sql）
-    static let bundled: [Item] = [
-        Item(build: 6, version: "1.1.0", icon: "bolt.trianglebadge.exclamationmark", title: "敵人傷害浮動與致命突襲",
-             body: "敵人每一下傷害在範圍內抽取；新詞條「致命突襲」讓敵人可能暴擊。"),
-        Item(build: 5, version: "1.1.0", icon: "graduationcap", title: "教學關",
-             body: "第一次玩字庫戰爭會先走一場教學，每樣新東西第一次遇到都有說明；對局裡也能隨時看玩法。"),
-        Item(build: 5, version: "1.1.0", icon: "arrow.triangle.2.circlepath", title: "補給與遭遇",
-             body: "補給三選一同時拿角色和裝備；遭遇事件新增野外休息、路邊拾荒，戰鬥敵人可點擊看各波屬性。"),
-        Item(build: 5, version: "1.1.0", icon: "square.and.arrow.down", title: "更多內容可下載",
-             body: "裝備、投資策略與戰鬥數值日後可直接線上更新。"),
-        Item(build: 4, version: "1.1.0", icon: "arrow.down.circle", title: "遊戲更新下載",
-             body: "字庫戰爭有新數值時會詢問，下載完才能玩。"),
-        Item(build: 4, version: "1.1.0", icon: "hand.tap", title: "備戰畫面調整",
-             body: "裝備列可左右捲動，旁邊直接購買裝備。"),
-        Item(build: 4, version: "1.1.0", icon: "burst", title: "更多段攻擊",
-             body: "一次出手打 6 到 8 段。"),
-        Item(build: 3, version: "1.1.0", icon: "backpack", title: "裝備改版",
-             body: "每個角色三件，拖到角色上裝備；新增疊層裝備和詞性徽章。"),
-        Item(build: 3, version: "1.1.0", icon: "burst", title: "傷害改版",
-             body: "多段攻擊、幸運與暴擊，各羈絆打不同傷害，魔王分擔給小怪。"),
-        Item(build: 3, version: "1.1.0", icon: "forward", title: "行動條與詞條",
-             body: "延後和提前在行動條標示；每一階都有詞條。"),
-        Item(build: 2, version: "1.1.0", icon: "arrow.left.arrow.right", title: "敵人屬性與拉條手",
-             body: "打中弱點讓敵人延後，有些單字能拉隊友提前行動。"),
-        Item(build: 2, version: "1.1.0", icon: "list.bullet.clipboard", title: "戰鬥詳情與結算",
-             body: "戰鬥中可看陣容和傷害分布，打完看金幣明細。"),
-        Item(build: 2, version: "1.1.0", icon: "exclamationmark.triangle", title: "詞條提示與裝備綁定",
-             body: "開局列出詞條；J5 起裝備綁定角色。"),
-        Item(build: 2, version: "1.1.0", icon: "calendar", title: "換季改成退階",
-             body: "換季退三個大階，不再歸零。"),
-        Item(build: 1, version: "1.1.0", icon: "gamecontroller", title: "字庫戰爭",
-             body: "招募單字組隊闖關，回合制，免費版每天 1 場。"),
-        Item(build: 1, version: "1.1.0", icon: "list.number", title: "字庫戰爭排行",
-             body: "每四個月一季，可以看本季和上季排名。"),
-        Item(build: 1, version: "1.1.0", icon: "rectangle.stack", title: "單字遊戲",
-             body: "單字對戰和字庫戰爭放在首頁同一區。"),
-        Item(build: 14, icon: "text.quote", title: "例句重新編寫",
-             body: "依單字級別與大考程度調整難度。"),
-        Item(build: 14, icon: "arrow.triangle.2.circlepath", title: "換一句改善",
-             body: "換出的句子不再重複，難度符合字級。"),
-        Item(build: 14, icon: "arrow.down.circle", title: "線上內容更新",
-             body: "單字和考古題的修正可以直接下載。"),
-        Item(build: 14, icon: "flag.checkered", title: "對戰照段位出題",
-             body: "段位越高，單字級別越高。"),
-        Item(build: 13, icon: "hand.draw", title: "課文翻頁改版",
-             body: "改善左右滑動時的停頓。"),
-        Item(build: 13, icon: "list.bullet.rectangle", title: "單字表置中",
-             body: "修正單字表偏向一側的問題。"),
-        Item(build: 13, icon: "textformat", title: "頁數套用自訂字體",
-             body: "課名下方的小標題與內文字體一致。"),
-        Item(build: 13, icon: "iphone", title: "iPhone Duo 版面",
-             body: "修正課文頁側邊露出下一頁的問題。"),
-    ]
-    @MainActor static var items: [Item] = bundled
-    /// 從 Supabase 讀最新的項目（只取 all／ios）；讀不到就維持內建的
+    @MainActor static var items: [Item] = []
+    /// 從 Supabase 讀最新的項目（只取 all／ios）；讀不到就維持原樣
     @MainActor static func refresh() async {
         struct Row: Decodable { let version: String; let build: Int; let icon: String; let title: String; let body: String }
         var c = URLComponents(url: CloudConfig.url.appendingPathComponent("rest/v1/juango_whats_new"), resolvingAgainstBaseURL: false)!
