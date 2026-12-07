@@ -160,7 +160,7 @@ class _WordWarPageState extends State<WordWarPage> {
     }
   }
 
-  void _alert(String m) => showDialog(context: context, builder: (c) => AlertDialog(content: Text(m), actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('好'))]));
+  void _alert(String m) => showAlert(context, m);
 
   void _newRun(int i, {bool lesson = false}) {
     final stage = WWStage.at(i);
@@ -279,7 +279,7 @@ class _WordWarPageState extends State<WordWarPage> {
       for (final t in all) {
         if (t.$1.isEmpty || seen.contains(t.$1)) continue;
         _markSeen(t.$1);
-        await showDialog(context: context, builder: (c) => AlertDialog(title: Text(t.$2), content: Text(t.$3), actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('知道了'))]));
+        await showAlert(context, t.$2, message: t.$3, actions: const [AlertAction('知道了', bold: true)]);
         break;
       }
     } finally {
@@ -340,12 +340,10 @@ class _WordWarPageState extends State<WordWarPage> {
     ]);
   }
 
-  void _confirmQuit() => showDialog(
-      context: context,
-      builder: (c) => AlertDialog(title: const Text('放棄這一局？'), actions: [
-            TextButton(onPressed: () { Navigator.pop(c); _quit(); }, child: const Text('放棄', style: TextStyle(color: Colors.red))),
-            TextButton(onPressed: () => Navigator.pop(c), child: const Text('取消')),
-          ]));
+  void _confirmQuit() => showAlert(context, '放棄這一局？', actions: [
+        const AlertAction('取消'),
+        AlertAction('放棄', destructive: true, bold: true, onTap: _quit),
+      ]);
 
   void _help() {
     const steps = [
@@ -358,13 +356,11 @@ class _WordWarPageState extends State<WordWarPage> {
       ('開戰', '準備好就按開戰，打完會結算金幣和生命。'),
     ];
     var i = 0;
-    showDialog(
-        context: context,
-        builder: (c) => StatefulBuilder(
-            builder: (c, set) => AlertDialog(title: Text(steps[i].$1), content: Text(steps[i].$2), actions: [
-                  if (i < steps.length - 1) TextButton(onPressed: () => set(() => i++), child: Text('下一頁（${i + 1}/${steps.length}）')),
-                  TextButton(onPressed: () => Navigator.pop(c), child: Text(i < steps.length - 1 ? '關閉' : '好')),
-                ])));
+    void show() => showAlert(context, steps[i].$1, message: steps[i].$2, actions: [
+          AlertAction(i < steps.length - 1 ? '關閉' : '好'),
+          if (i < steps.length - 1) AlertAction('下一頁（${i + 1}/${steps.length}）', bold: true, onTap: () { i++; show(); }),
+        ]);
+    show();
   }
 
   Widget _gate(Palette p) => Center(
@@ -767,15 +763,13 @@ class _WordWarPageState extends State<WordWarPage> {
     final shown = foeWave < last ? foeWave : last;
     return Column(children: [
       GestureDetector(
-        onTap: () => showDialog(
-            context: context,
-            builder: (c) => AlertDialog(title: Text(name), content: Column(mainAxisSize: MainAxisSize.min, children: [
-                  _pair(p, '敵人難度', '${x.enemyDifficulty}'),
-                  _pair(p, '基礎獲利', '+${kind == 'battle' ? rl.nodeGold : WWBattle.rewardGold}'),
-                  _pair(p, '基礎傷害', reward ? '0' : '-${WWBattle.damage[kind == 'battle' ? x.node : x.node - 1] ?? 0}'),
-                  if (kind == 'encounter') _pair(p, '打倒標準', '${(WWBalance.v('encounterNeed') * 100).toInt()}%'),
-                  if (kind == 'encounter') _pair(p, '未達標額外', '-${WWBalance.i('encounterLoss')}'),
-                ]))),
+        onTap: () => showAlert(context, name, message: [
+          '敵人難度　${x.enemyDifficulty}',
+          '基礎獲利　+${kind == 'battle' ? rl.nodeGold : WWBattle.rewardGold}',
+          '基礎傷害　${reward ? '0' : '-${WWBattle.damage[kind == 'battle' ? x.node : x.node - 1] ?? 0}'}',
+          if (kind == 'encounter') '打倒標準　${(WWBalance.v('encounterNeed') * 100).toInt()}%',
+          if (kind == 'encounter') '未達標額外　-${WWBalance.i('encounterLoss')}',
+        ].join('\n')),
         child: SizedBox(height: 32, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [const Icon(Icons.info_outline, size: 16), const SizedBox(width: 6), Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold))])),
       ),
       GestureDetector(
@@ -790,8 +784,6 @@ class _WordWarPageState extends State<WordWarPage> {
       ),
     ]);
   }
-
-  Widget _pair(Palette p, String a, String b) => Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [Text(a, style: TextStyle(color: p.sec)), const Spacer(), Text(b, style: TextStyle(fontWeight: FontWeight.bold, color: p.accent))]));
 
   Widget _zone(Palette p, int z, String title, WordWarRun x, double h) {
     final slots = x.capacity(z, rl);
@@ -827,11 +819,10 @@ class _WordWarPageState extends State<WordWarPage> {
       body = Opacity(
         opacity: .45,
         child: GestureDetector(
-          onTap: () => showDialog(
-              context: context,
-              builder: (c) => AlertDialog(title: Text('$t 重複卡　${Dict.lookup(t)?.zh.firstOrNull ?? ''}'), content: Text('張數 ${x.copies[t] ?? 0}'), actions: [
-                    TextButton(onPressed: () { Navigator.pop(c); _act((r) => r.sellSpare(t, rl)); }, child: Text('賣出這張　+${x.sparePrice(t, rl)} 金幣', style: const TextStyle(color: Colors.red))),
-                  ])),
+          onTap: () => showAlert(context, '$t 重複卡　${Dict.lookup(t)?.zh.firstOrNull ?? ''}', message: '張數 ${x.copies[t] ?? 0}', actions: [
+                const AlertAction('取消'),
+                AlertAction('賣出這張　+${x.sparePrice(t, rl)} 金幣', destructive: true, onTap: () => _act((r) => r.sellSpare(t, rl))),
+              ]),
           child: wwToken(p, WWUnit.word(x.word(t)!, 1), h),
         ),
       );
@@ -897,12 +888,9 @@ class _WordWarPageState extends State<WordWarPage> {
           Builder(builder: (c) {
             final n = team.where((u) => u.counts(pos)).length;
             return GestureDetector(
-              onTap: () => showDialog(
-                  context: context,
-                  builder: (c) => AlertDialog(title: Text('${_posName[pos]}詞羈絆　目前 $n 人'), content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        for (final (k, t) in wwEffects(pos).indexed)
-                          Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text('${(k + 1) * 2} 人：$t', style: TextStyle(fontWeight: (n ~/ 2).clamp(0, 3) == k + 1 ? FontWeight.bold : null, color: (n ~/ 2).clamp(0, 3) == k + 1 ? p.accent : null))),
-                      ]))),
+              onTap: () => showAlert(context, '${_posName[pos]}詞羈絆　目前 $n 人', message: [
+                    for (final (k, t) in wwEffects(pos).indexed) '${(n ~/ 2).clamp(0, 3) == k + 1 ? '▶ ' : ''}${(k + 1) * 2} 人：$t',
+                  ].join('\n')),
               child: Container(
                 width: 36,
                 height: 52,
@@ -1007,16 +995,15 @@ class _WordWarPageState extends State<WordWarPage> {
       Opacity(
         opacity: i == null ? .4 : 1,
         child: GestureDetector(
-          onTap: () => showDialog(
-              context: context,
-              builder: (c) => AlertDialog(
-                    title: Text(i == null ? '這次已經買過了' : WWItem.name(i)),
-                    content: i == null ? null : Text(WWItem.effect(i)),
-                    actions: [
-                      if (i != null && x.gold >= WWItem.price(i)) TextButton(onPressed: () { Navigator.pop(c); _act((r) => r.buyItem(rl)); }, child: Text('購買　\$${WWItem.price(i)}'))
-                      else if (i != null) Padding(padding: const EdgeInsets.all(8), child: Text('金幣不足，要 \$${WWItem.price(i)}')),
-                    ],
-                  )),
+          onTap: () => showAlert(context, i == null ? '這次已經買過了' : WWItem.name(i),
+              message: i == null ? null : (x.gold >= WWItem.price(i) ? WWItem.effect(i) : '${WWItem.effect(i)}\n\n金幣不足，要 \$${WWItem.price(i)}'),
+              actions: [
+                if (i != null && x.gold >= WWItem.price(i)) ...[
+                  const AlertAction('取消'),
+                  AlertAction('購買　\$${WWItem.price(i)}', bold: true, onTap: () => _act((r) => r.buyItem(rl))),
+                ] else
+                  const AlertAction('好', bold: true),
+              ]),
           child: Padding(padding: const EdgeInsets.only(right: 6), child: Center(child: chip(Icons.shopping_bag, '購買裝備'))),
         ),
       ),
@@ -1031,7 +1018,7 @@ class _WordWarPageState extends State<WordWarPage> {
               feedback: Material(color: Colors.transparent, child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(20)), child: Text(WWItem.name(item), style: TextStyle(fontWeight: FontWeight.bold, color: p.onAccent)))),
               childWhenDragging: Opacity(opacity: .3, child: chip(Icons.backpack, WWItem.name(item))),
               child: GestureDetector(
-                onTap: () => showDialog(context: context, builder: (c) => AlertDialog(title: Text(WWItem.name(item)), content: Text(WWItem.effect(item)))),
+                onTap: () => showAlert(context, WWItem.name(item), message: WWItem.effect(item)),
                 child: chip(Icons.backpack, WWItem.name(item)),
               ),
             ),
