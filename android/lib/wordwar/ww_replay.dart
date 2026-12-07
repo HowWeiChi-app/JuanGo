@@ -96,10 +96,14 @@ class _WWReplayState extends State<WWReplay> {
           return Wrap(spacing: 6, runSpacing: 6, children: [for (final i in l) SizedBox(width: w, child: tok(i, foe))]);
         });
 
+    final ws = [for (final i in foes) u[i].wave];
+    final waves = ws.isEmpty ? 1 : ws.reduce((a, b) => a > b ? a : b) + 1;
+    final wave = [for (final i in foes) if ((hp[i] ?? 1) > 0) u[i].wave].fold(waves - 1, (a, b) => a < b ? a : b);
     final rank = dmg.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       Row(children: [
         Text('進度 ${(prog * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.bold)),
+        if (waves > 1) Padding(padding: const EdgeInsets.only(left: 8), child: Text('第 ${wave + 1}／$waves 波', style: TextStyle(fontSize: 12, color: p.sec))),
         const Spacer(),
         Text('本次傷害 $total', style: TextStyle(fontSize: 12, color: p.sec)),
       ]),

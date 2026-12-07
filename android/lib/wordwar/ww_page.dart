@@ -1194,18 +1194,44 @@ class _ReplayPage extends StatelessWidget {
       backgroundColor: p.bg,
       appBar: AppBar(backgroundColor: p.bg, title: Text(title, style: const TextStyle(fontSize: 14)), leading: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context))),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        Text(result.win ? '勝利' : '戰敗', style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: result.win ? p.accent : Colors.red)),
+        Row(children: [
+          Text(result.win ? '挑戰成功' : '挑戰失敗', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: result.win ? p.accent : Colors.red)),
+          const Spacer(),
+          TextButton(onPressed: () => _detail(context, p), child: const Text('詳情')),
+        ]),
         Text('出手 ${result.actions} 次　敵人剩 ${result.survivors}${result.progress == null ? '' : '　進度 ${(result.progress! * 100).round()}%'}', style: TextStyle(color: p.sec)),
         const SizedBox(height: 12),
         WWReplay(result: result, units: units, teamCount: shape[0], foeCount: shape[1]),
         const Divider(height: 28),
-        Text('生命 ${result.health}（${result.healthChange >= 0 ? '+' : ''}${result.healthChange}）', style: const TextStyle(fontWeight: FontWeight.bold)),
-        for (final i in result.income) Text('${i.$1} +${i.$2}'),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(Radii.section)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('生命 ${result.health}（${result.healthChange >= 0 ? '+' : ''}${result.healthChange}）', style: const TextStyle(fontWeight: FontWeight.bold)),
+            for (final i in result.income) Padding(padding: const EdgeInsets.only(top: 4), child: Row(children: [Text(i.$1), const Spacer(), Text('+${i.$2}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFE0A100)))])),
+          ]),
+        ),
         const SizedBox(height: 16),
         FilledButton(onPressed: () => Navigator.pop(context), child: const Text('繼續')),
       ]),
     );
   }
+}
+
+extension on _ReplayPage {
+  void _detail(BuildContext c, Palette p) => showModalBottomSheet(
+        context: c,
+        isScrollControlled: true,
+        builder: (_) => ListView(padding: const EdgeInsets.all(16), children: [
+          Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          const Text('我方', style: TextStyle(fontWeight: FontWeight.bold)),
+          for (final x in units.take(shape[0])) Text('${x.name}${'★' * x.star}　HP ${x.hp.round()}　ATK ${x.atk.round()}'),
+          const SizedBox(height: 8),
+          const Text('敵人', style: TextStyle(fontWeight: FontWeight.bold)),
+          for (final x in units.skip(shape[0]).take(shape[1])) Text('第 ${x.wave + 1} 波　HP ${x.hp.round()}　ATK ${x.atk.round()}${x.weak != null ? '　弱 ${x.weak}／強 ${x.eager}' : ''}'),
+        ]),
+      );
 }
 
 class DefaultAssetBundleX {
