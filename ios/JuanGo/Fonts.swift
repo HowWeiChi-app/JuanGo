@@ -200,7 +200,7 @@ final class AppFont {
         // phonetics came out unreadable. Send those characters to the system font, which has all of them.
         var ipaSet = CharacterSet(charactersIn: UnicodeScalar(0x0250)!...UnicodeScalar(0x036F)!)   // IPA ext., modifiers, combining marks
         ipaSet.formUnion(CharacterSet(charactersIn: UnicodeScalar(0x1D00)!...UnicodeScalar(0x1DBF)!))
-        ipaSet.insert(charactersIn: "ɡ")
+        ipaSet.insert(charactersIn: "ɡæðŋθ")   // also used by the phonetics, but outside the ranges above
         let ipa = UIFont.systemFont(ofSize: base.pointSize).fontDescriptor.addingAttributes(
             [.init(rawValue: kCTFontCharacterSetAttribute as String): ipaSet])
         let desc = base.fontDescriptor.addingAttributes(
