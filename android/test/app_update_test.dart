@@ -12,9 +12,14 @@ void main() {
   });
 
   test('本次更新內容：只列沒看過、而且已發的項目', () {
-    expect(WhatsNew.since('1.1.0 1'), isEmpty);
-    expect(WhatsNew.since('1.0.0 14').every((i) => i.version == '1.1.0'), isTrue);
-    expect(WhatsNew.since('1.0.0 14'), isNotEmpty);
-    expect(WhatsNew.since(''), isNotEmpty);
+    WhatsNew.items = const [
+      WhatsNewItem(1, '1.1.0', 'sparkles', '甲', ''),
+      WhatsNewItem(6, '1.1.0', 'sparkles', '乙', ''),
+      WhatsNewItem(14, '1.0.0', 'sparkles', '丙', ''),
+      WhatsNewItem(1, '9.0.0', 'sparkles', '還沒發', ''),
+    ];
+    expect(WhatsNew.since('1.1.0 6'), isEmpty);
+    expect(WhatsNew.since('1.0.0 14').map((i) => i.title), ['甲', '乙']);
+    expect(WhatsNew.since('').length, 3);
   });
 }

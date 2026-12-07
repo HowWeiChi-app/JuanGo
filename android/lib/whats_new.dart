@@ -53,34 +53,9 @@ const _icons = <String, IconData>{
 
 class WhatsNew {
   // Android 的 build 號要跟著 versionCode 一路加上去（不能退），所以 1.1.0 的項目都記成 build 1：版號一樣就一起算。
-  /// App 內建的一份：雲端讀不到（離線）時用。平常從 Supabase 的 juango_whats_new 讀（supabase/38_更新導覽.sql）
-  static const bundled = <WhatsNewItem>[
-    WhatsNewItem(1, '1.1.0', 'bolt.trianglebadge.exclamationmark', '敵人傷害浮動與致命突襲', '敵人每一下傷害在範圍內抽取；新詞條「致命突襲」讓敵人可能暴擊。'),
-    WhatsNewItem(1, '1.1.0', 'graduationcap', '教學關', '第一次玩字庫戰爭會先走一場教學，每樣新東西第一次遇到都有說明；對局裡也能隨時看玩法。'),
-    WhatsNewItem(1, '1.1.0', 'arrow.triangle.2.circlepath', '補給與遭遇', '補給三選一同時拿角色和裝備；遭遇事件新增野外休息、路邊拾荒，戰鬥敵人可點擊看各波屬性。'),
-    WhatsNewItem(1, '1.1.0', 'square.and.arrow.down', '更多內容可下載', '裝備、投資策略與戰鬥數值日後可直接線上更新。'),
-    WhatsNewItem(1, '1.1.0', 'arrow.down.circle', '遊戲更新下載', '字庫戰爭有新數值時會詢問，下載完才能玩。'),
-    WhatsNewItem(1, '1.1.0', 'hand.tap', '備戰畫面調整', '裝備列可左右捲動，旁邊直接購買裝備。'),
-    WhatsNewItem(1, '1.1.0', 'burst', '更多段攻擊', '一次出手打 6 到 8 段。'),
-    WhatsNewItem(1, '1.1.0', 'backpack', '裝備改版', '每個角色三件，拖到角色上裝備；新增疊層裝備和詞性徽章。'),
-    WhatsNewItem(1, '1.1.0', 'burst', '傷害改版', '多段攻擊、幸運與暴擊，各羈絆打不同傷害，魔王分擔給小怪。'),
-    WhatsNewItem(1, '1.1.0', 'forward', '行動條與詞條', '延後和提前在行動條標示；每一階都有詞條。'),
-    WhatsNewItem(1, '1.1.0', 'arrow.left.arrow.right', '敵人屬性與拉條手', '打中弱點讓敵人延後，有些單字能拉隊友提前行動。'),
-    WhatsNewItem(1, '1.1.0', 'list.bullet.clipboard', '戰鬥詳情與結算', '戰鬥中可看陣容和傷害分布，打完看金幣明細。'),
-    WhatsNewItem(1, '1.1.0', 'exclamationmark.triangle', '詞條提示與裝備綁定', '開局列出詞條；J5 起裝備綁定角色。'),
-    WhatsNewItem(1, '1.1.0', 'calendar', '換季改成退階', '換季退三個大階，不再歸零。'),
-    WhatsNewItem(1, '1.1.0', 'gamecontroller', '字庫戰爭', '招募單字組隊闖關，回合制，免費版每天 1 場。'),
-    WhatsNewItem(1, '1.1.0', 'list.number', '字庫戰爭排行', '每四個月一季，可以看本季和上季排名。'),
-    WhatsNewItem(1, '1.1.0', 'rectangle.stack', '單字遊戲', '單字對戰和字庫戰爭放在首頁同一區。'),
-    WhatsNewItem(14, '1.0.0', 'text.quote', '例句重新編寫', '依單字級別與大考程度調整難度。'),
-    WhatsNewItem(14, '1.0.0', 'arrow.triangle.2.circlepath', '換一句改善', '換出的句子不再重複，難度符合字級。'),
-    WhatsNewItem(14, '1.0.0', 'arrow.down.circle', '線上內容更新', '單字和考古題的修正可以直接下載。'),
-    WhatsNewItem(14, '1.0.0', 'flag.checkered', '對戰照段位出題', '段位越高，單字級別越高。'),
-  ];
+  static List<WhatsNewItem> items = [];  // 全部從 Supabase 的 juango_whats_new 讀（supabase/38_更新導覽.sql），App 裡沒有內建
 
-  static List<WhatsNewItem> items = bundled;
-
-  /// 從 Supabase 讀最新的項目（只取 all／android）；讀不到就用內建的
+  /// 從 Supabase 讀最新的項目（只取 all／android）；讀不到就維持原樣（不跳導覽）
   static Future<void> refresh() async {
     try {
       final r = await http
@@ -106,7 +81,7 @@ class WhatsNew {
           ),
       ];
     } catch (e) {
-      debugPrint('更新內容讀不到，用內建的：$e');
+      debugPrint('更新內容讀不到，不跳導覽：$e');
     }
   }
 
