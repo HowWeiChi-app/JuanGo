@@ -97,6 +97,7 @@ class WordWarRun {
   Map<String, int>? asked;
   int? stage;
   bool? lesson;
+  bool? practice; // 離線模式開的局：只是練習，不記進度
   List<String>? affixes;
   String? resist;
   bool? insured;
@@ -752,7 +753,7 @@ class WordWarRun {
         'node': node, 'gold': gold, 'health': health, 'level': level, 'sinceUpgrade': sinceUpgrade, 'streak': streak,
         if (lastWin != null) 'lastWin': lastWin, 'refreshes': refreshes, 'freeRefresh': freeRefresh, 'nextID': nextID,
         if (cleared != null) 'cleared': cleared, if (asked != null) 'asked': asked, if (stage != null) 'stage': stage,
-        if (lesson != null) 'lesson': lesson, if (affixes != null) 'affixes': affixes, if (resist != null) 'resist': resist,
+        if (lesson != null) 'lesson': lesson, if (practice != null) 'practice': practice, if (affixes != null) 'affixes': affixes, if (resist != null) 'resist': resist,
         if (insured != null) 'insured': insured, if (visited != null) 'visited': visited, if (xp != null) 'xp': xp,
         if (rerolled != null) 'rerolled': rerolled, if (strategies != null) 'strategies': strategies, if (items != null) 'items': items,
         if (equipped != null) 'equipped': equipped, if (shopItem != null) 'shopItem': shopItem, if (tacticOffer != null) 'tacticOffer': tacticOffer,
@@ -787,6 +788,7 @@ class WordWarRun {
     asked = (j['asked'] as Map?)?.cast<String, int>();
     stage = j['stage'];
     lesson = j['lesson'];
+    practice = j['practice'];
     affixes = (j['affixes'] as List?)?.cast<String>();
     resist = j['resist'];
     insured = j['insured'];

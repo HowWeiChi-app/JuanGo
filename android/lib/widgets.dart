@@ -1294,64 +1294,30 @@ class _AlertBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return Dialog(
-      backgroundColor: menuSurface(p),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 44),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(Radii.section),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: ts(F.headline, w: w6),
-            ),
-            if (message != null) ...[
-              const SizedBox(height: 6),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Text(
-                    message!,
-                    textAlign: TextAlign.center,
-                    style: ts(F.foot + 1, c: p.sec),
-                  ),
-                ),
+    return AlertDialog(
+      title: Text(title),
+      content: message == null ? null : Text(message!),
+      actions: [
+        for (final a in actions)
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              a.onTap?.call();
+            },
+            child: Text(
+              a.label,
+              style: TextStyle(
+                fontWeight: a.bold ? FontWeight.bold : null,
+                color: a.destructive ? p.destructive : null,
               ),
-            ],
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                for (final (i, a) in actions.indexed) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  Expanded(
-                    child: PillButton(
-                      label: a.label,
-                      height: 44,
-                      fill: a.bold ? p.accent : null,
-                      fg: a.destructive
-                          ? p.destructive
-                          : (a.bold ? p.onAccent : p.ink),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        a.onTap?.call();
-                      },
-                    ),
-                  ),
-                ],
-              ],
             ),
-          ],
-        ),
-      ),
+          ),
+      ],
     );
   }
 }
 
-/// 確認動作：置中的確認 alert（和 iPhone 版的 .alert 相同），左邊「取消」、右邊確認
+/// 確認動作：左邊「取消」、右邊確認
 Future<void> confirmAction(
   BuildContext c,
   String title, {

@@ -1,6 +1,8 @@
 // 單字對戰：十題即時對戰，有段位和賽季。答案、時間和分數都由 supabase/05_對戰基礎.sql 決定，App 只顯示狀態和送出點選。
 // 排版照 iOS 版 Battle.swift。
 
+import 'local_battle.dart';
+
 import 'dart:async';
 import 'dart:io' show Platform, Process;
 import 'dart:math' as math;
@@ -380,8 +382,40 @@ class BattleModel extends ChangeNotifier {
     }
   }
 
+  final Map<int, double> _pickMs = {};
+
+  /// 離線：連不上伺服器時直接配電腦對手
+  void goOffline() {
+    LocalBattle.offline = true;
+    _set(() {
+      error = null;
+      meFailed = false;
+      me = BattlePlayer(LocalBattle.me());
+    });
+  }
+
+  void _startOfflineMatch() {
+    _reset(BattlePhase.room);
+    _set(() {
+      code = LocalBattle.code;
+      roomMatch = LocalBattle.matchID;
+      roomHost = roomGuest = guestReady = true;
+      state = BattleState(LocalBattle.waiting(withBot: true));
+    });
+    final run = _run;
+    unawaited(
+      _wait(const Duration(milliseconds: 600)).then((_) {
+        if (run == _run) unawaited(startRoom());
+      }),
+    );
+  }
+
   Future<void> load() async {
     if (_demo) return;
+    if (LocalBattle.offline) {
+      _set(() => me = BattlePlayer(LocalBattle.me()));
+      return;
+    }
     if (!_cloud.signedIn) {
       _set(() => me = null);
       return;
@@ -402,6 +436,7 @@ class BattleModel extends ChangeNotifier {
   }
 
   Future<void> find() async {
+    if (LocalBattle.offline) return _startOfflineMatch();
     _reset(BattlePhase.searching);
     final run = _run;
     var failures = 0;
@@ -425,6 +460,15 @@ class BattleModel extends ChangeNotifier {
   }
 
   Future<void> createRoom() async {
+    if (LocalBattle.offline) {
+      _reset(BattlePhase.room);
+      _set(() {
+        code = LocalBattle.code;
+        roomMatch = LocalBattle.matchID;
+        state = BattleState(LocalBattle.waiting(withBot: false));
+      });
+      return;
+    }
     _reset(BattlePhase.searching);
     final run = _run;
     try {
@@ -449,6 +493,17 @@ class BattleModel extends ChangeNotifier {
     final id = roomMatch;
     if (id == null || addingBot || _demo) return;
     _set(() => addingBot = true);
+    if (LocalBattle.offline) {
+      await _wait(const Duration(seconds: 1));
+      if (roomMatch == id) {
+        _set(() {
+          addingBot = false;
+          roomGuest = guestReady = true;
+          state = BattleState(LocalBattle.waiting(withBot: true));
+        });
+      }
+      return;
+    }
     try {
       await _rpc('battle_room_add_bot', {'p_match': id});
       // 電腦已經坐進房間：馬上顯示在座位上，不用等下一次輪詢
@@ -528,6 +583,18 @@ class BattleModel extends ChangeNotifier {
   Future<void> startRoom() async {
     final id = roomMatch;
     if (id == null || !roomHost || roomBusy || _demo) return;
+    if (LocalBattle.offline) {
+      final run = _run;
+      _pickMs.clear();
+      unawaited(
+        LocalBattle.play(
+          pick: (n) => picks[n] == null ? null : (picks[n]!, _pickMs[n] ?? 0),
+          apply: (m) => _apply(BattleState(m), _local, run),
+          alive: () => run == _run && !_closed,
+        ),
+      );
+      return;
+    }
     _set(() => roomBusy = true);
     try {
       await _rpc('battle_room_start', {'p_match': id});
@@ -708,6 +775,10 @@ class BattleModel extends ChangeNotifier {
     _set(() => picks[q.n] = i);
     final run = _run, sent = _local;
     final ms = (serverNow - starts).round().clamp(0, 10000);
+    if (LocalBattle.offline) {
+      _pickMs[q.n] = ms.toDouble();
+      return;
+    }
     unawaited(
       _cloud
           .rpc('battle_answer', {
@@ -806,6 +877,7 @@ class BattleModel extends ChangeNotifier {
     final id = state?.status == 'finished' ? null : state?.id;
     final searching = phase == BattlePhase.searching;
     _reset(BattlePhase.home);
+    if (LocalBattle.offline) return;
     try {
       if (id != null) {
         await _rpc('battle_quit', {'p_match': id});
@@ -1383,23 +1455,37 @@ class _BattlePageState extends State<BattlePage> {
 
   // 出錯或讀不到資料：整頁只有「重試」，跟 iOS 一致
   Widget _retryCover(String msg) => Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(msg, textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: () {
-                  _m.error = null;
-                  unawaited(_m.load());
-                },
-                child: const Text('重試'),
-              ),
-            ]),
-          ),
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              '連不上伺服器',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              '要開始離線模式嗎？離線時對手是電腦、題目來自 App 內建字典，不計段位和排行。',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: _m.goOffline, child: const Text('開始離線模式')),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () {
+                _m.error = null;
+                unawaited(_m.load());
+              },
+              child: const Text('重試'),
+            ),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => _placing
@@ -1414,16 +1500,21 @@ class _BattlePageState extends State<BattlePage> {
               onPopInvokedWithResult: (popped, _) {
                 if (!popped && playing) _askLeave();
               },
-              child: (err != null || (_m.me == null && _m.meFailed))
+              child:
+                  (!LocalBattle.offline &&
+                      (err != null || (_m.me == null && _m.meFailed)))
                   ? _retryCover(err ?? '連不上伺服器，請重試')
                   : switch (_m.phase) {
-                BattlePhase.home => _Home(model: _m),
-                BattlePhase.searching => _Searching(model: _m),
-                BattlePhase.room => _Room(model: _m),
-                BattlePhase.rematch => _RematchWait(model: _m),
-                BattlePhase.playing => _Game(model: _m, onLeave: _askLeave),
-                BattlePhase.finished => _Result(model: _m),
-              },
+                      BattlePhase.home => _Home(model: _m),
+                      BattlePhase.searching => _Searching(model: _m),
+                      BattlePhase.room => _Room(model: _m),
+                      BattlePhase.rematch => _RematchWait(model: _m),
+                      BattlePhase.playing => _Game(
+                        model: _m,
+                        onLeave: _askLeave,
+                      ),
+                      BattlePhase.finished => _Result(model: _m),
+                    },
             );
           },
         );
@@ -2031,6 +2122,10 @@ class _RoomState extends State<_Room> {
   }
 
   Future<void> _loadFriends() async {
+    if (LocalBattle.offline) {
+      setState(() => _friends = const []);
+      return;
+    }
     if (widget.model._demo) {
       setState(
         () => _friends = [

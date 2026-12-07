@@ -54,6 +54,7 @@ class _WordWarPageState extends State<WordWarPage> {
   final kHud = GlobalKey(), kField = GlobalKey(), kShop = GlobalKey(), kGear = GlobalKey(), kGo = GlobalKey(), kTraits = GlobalKey(), kTrack = GlobalKey();
   WWOffer2? offer;
   bool loading = false, failed = false;
+  bool offline = false; // 連不上伺服器時選的離線模式：不驗時間、不耗場次、不記進度
 
   WWRules get rl => rules!;
 
@@ -110,9 +111,14 @@ class _WordWarPageState extends State<WordWarPage> {
   }
 
   Future<bool> _allowStart() async {
+    if (offline) return true;
     final now = await _serverNow();
     if (now == null) {
-      _alert('連不上伺服器，請重試');
+      if (!mounted) return false;
+      showAlert(context, '連不上伺服器', message: '要開始離線模式嗎？離線的局只是練習：不計通關進度、不耗每日場次、不上排行。', actions: [
+        const AlertAction('重試'),
+        AlertAction('開始離線模式', bold: true, onTap: () => setState(() => offline = true)),
+      ]);
       return false;
     }
     final t = now.toUtc().add(const Duration(hours: 8));
@@ -172,6 +178,7 @@ class _WordWarPageState extends State<WordWarPage> {
     final r = WordWarRun(rules!, stage.difficulty, words, DateTime.now().microsecondsSinceEpoch);
     r.setUp(i);
     if (!lesson && prefs?.getBool('wordwar.review') == true) _reviewFirst(r, words);
+    if (offline && !lesson) r.practice = true;
     if (lesson) {
       r.lesson = true;
       r.affixes = null;
@@ -447,7 +454,7 @@ class _WordWarPageState extends State<WordWarPage> {
         ),
         RowTile(leading: Icon(Icons.collections_bookmark_rounded, size: 21, color: p.accent), title: '單字圖鑑', chevron: true, onTap: () => pushPage(context, const WWDexPage())),
       ]),
-      Sec(header: '關卡', children: [
+      Sec(header: offline ? '關卡（練習：自選難度）' : '關卡', children: [
         Padding(
           padding: const EdgeInsets.all(16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -468,16 +475,16 @@ class _WordWarPageState extends State<WordWarPage> {
                 for (var i = 0; i < all.length; i++)
                   if (all[i].tier == tier)
                     Opacity(
-                      opacity: i <= progress ? 1 : .4,
+                      opacity: offline || i <= progress ? 1 : .4,
                       child: GestureDetector(
-                        onTap: i <= progress ? () => _begin(i) : null,
+                        onTap: offline || i <= progress ? () => _begin(i) : null,
                         child: Container(
                           width: w,
                           height: 56,
                           decoration: BoxDecoration(color: p.accent.withValues(alpha: all[i].promotion ? .35 : .12), borderRadius: BorderRadius.circular(18)),
                           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                             Text(all[i].promotion ? '晉升賽' : '${all[i].tier}-${all[i].floor}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                            Icon(i < progress ? Icons.check : i <= progress ? Icons.play_arrow : Icons.lock, size: 14),
+                            Icon(!offline && i < progress ? Icons.check : offline || i <= progress ? Icons.play_arrow : Icons.lock, size: 14),
                           ]),
                         ),
                       ),
@@ -1123,7 +1130,7 @@ class _WordWarPageState extends State<WordWarPage> {
     }
     setState(() => res = r.advance(rl));
     _save();
-    if (r.cleared == true && r.lesson != true) {
+    if (r.cleared == true && r.lesson != true && r.practice != true) {
       final g = WWStage.grade(r.health, true);
       final next = WWStage.unlockedAfter(r.stage ?? 0, g.$2);
       if (next > progress) {
@@ -1182,7 +1189,7 @@ class _WordWarPageState extends State<WordWarPage> {
     final col = cleared ? p.accent : Colors.red;
     String? line, rankFrom, rankTo;
     var rankSteps = 0, tierUp = false;
-    if (cleared && x.lesson != true && x.stage != null) {
+    if (cleared && x.lesson != true && x.practice != true && x.stage != null) {
       final all = WWStage.all, next = WWStage.unlockedAfter(x.stage!, g.$2);
       if (next > x.stage! && next < all.length) {
         rankFrom = WWStage.at(x.stage!).title;
@@ -1201,7 +1208,7 @@ class _WordWarPageState extends State<WordWarPage> {
           padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
           decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(Radii.section)),
           child: Column(children: [
-            Text(x.lesson == true ? '教學完成' : cleared ? '通關！' : '挑戰失敗', style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: col)),
+            Text(x.lesson == true ? '教學完成' : x.practice == true ? (cleared ? '練習完成' : '練習失敗') : cleared ? '通關！' : '挑戰失敗', style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: col)),
             const SizedBox(height: 24),
             Text('評級 ${g.$1}', style: TextStyle(fontSize: 56, fontWeight: FontWeight.bold, color: col)),
             if (line != null && rankFrom != null) ...[const SizedBox(height: 24), _rankUp(p, rankFrom, rankTo!, rankSteps, tierUp)]
