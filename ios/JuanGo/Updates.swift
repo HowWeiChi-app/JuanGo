@@ -70,10 +70,16 @@ enum WhatsNew {
     }
     /// 上次看過的版本之後的所有項目
     @MainActor static func items(since seen: String) -> [Item] {
-        // 1.0.0 的時候只記 build 號；之後記「版號 build」
+        // 舊版只記 build 號（1.0.0）或「版號 build」的 App 版本；現在記看過的最新一項，格式同樣是「版號 build」
         let parts = seen.split(separator: " ").map(String.init)
         let old = parts.count == 2 ? (parts[0], Int(parts[1]) ?? 0) : (seen.isEmpty ? "0" : "1.0.0", Int(seen) ?? 0)
-        return items.filter { isNewer($0.version, $0.build, than: old.0, old.1) }
+        // 還沒發的版本不顯示
+        return items.filter { isNewer($0.version, $0.build, than: old.0, old.1) && !isNewer($0.version, $0.build, than: version, Int(build) ?? 0) }
+    }
+    /// 最新的一項（版號、build 最大）：看過導覽就記它，之後雲端補了新項目才會再跳
+    @MainActor static var newestKey: String {
+        guard let n = items.max(by: { isNewer($1.version, $1.build, than: $0.version, $0.build) }) else { return "" }
+        return "\(n.version) \(n.build)"
     }
     /// 先比版號，同版號才比 build：build 每個新版都從 1 開始
     static func isNewer(_ v: String, _ b: Int, than other: String, _ otherBuild: Int) -> Bool {
@@ -145,7 +151,8 @@ struct StoreRelease: Identifiable, Decodable {
 
 struct UpdateNotices: ViewModifier {
     @Environment(AppSettings.self) private var settings
-    @AppStorage("whatsNewBuild") private var seenBuild = ""
+    @AppStorage("whatsNewBuild") private var seenBuild = ""   // 舊版記的 App 版本，只用來接續
+    @AppStorage("whatsNewSeen") private var seenItem = ""
     /// 同一個新版一天最多提醒一次：上次跳出的日期和版號。
     @AppStorage("updateShownDay") private var shownDay = ""
     @Environment(\.scenePhase) private var phase
@@ -157,7 +164,7 @@ struct UpdateNotices: ViewModifier {
         content
             .task {
                 // a fresh install has nothing "new": remember this build and stay quiet
-                guard settings.onboarded else { seenBuild = WhatsNew.stamp; return }
+                guard settings.onboarded else { seenItem = WhatsNew.newestKey; seenBuild = WhatsNew.stamp; return }
                 await WhatsNew.refresh()
                 var force = false
                 #if DEBUG
@@ -169,16 +176,14 @@ struct UpdateNotices: ViewModifier {
                     return
                 }
                 #endif
-                if force || seenBuild != WhatsNew.stamp {
-                    items = force ? WhatsNew.items : WhatsNew.items(since: seenBuild)
-                    if !items.isEmpty { tour = true; return }
-                    seenBuild = WhatsNew.stamp
-                }
+                items = force ? WhatsNew.items : WhatsNew.items(since: seenItem.isEmpty ? seenBuild : seenItem)
+                if !items.isEmpty { tour = true; return }
+                seenItem = WhatsNew.newestKey
                 await remind()
             }
             // 隔天從背景回來也要提醒
-            .onChange(of: phase) { if phase == .active, settings.onboarded, !tour, seenBuild == WhatsNew.stamp { Task { await remind() } } }
-            .sheet(isPresented: $tour, onDismiss: { seenBuild = WhatsNew.stamp }) { WhatsNewTour(items: items) }
+            .onChange(of: phase) { if phase == .active, settings.onboarded, !tour { Task { await remind() } } }
+            .sheet(isPresented: $tour, onDismiss: { seenItem = WhatsNew.newestKey }) { WhatsNewTour(items: items) }
             .sheet(item: $release) { r in UpdateSheet(release: r) }
     }
 
