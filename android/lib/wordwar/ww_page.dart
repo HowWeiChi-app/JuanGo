@@ -301,7 +301,8 @@ class _WordWarPageState extends State<WordWarPage> {
     });
     final r = run;
     final title = r == null ? '字庫戰爭' : '字庫戰爭';
-    return Scaffold(
+    return Stack(children: [
+    Positioned.fill(child: Scaffold(
       backgroundColor: p.bg,
       appBar: AppBar(
         backgroundColor: p.bg,
@@ -325,9 +326,10 @@ class _WordWarPageState extends State<WordWarPage> {
                           : _game(p, r),
         ),
         if (fx != null) Positioned.fill(child: fx!),
-        Positioned.fill(child: AnimatedSwitcher(duration: const Duration(milliseconds: 300), child: banner == null ? const SizedBox.shrink() : WWNodeSplash(key: ValueKey(banner), title: banner!))),
       ]),
-    );
+    )),
+    Positioned.fill(child: IgnorePointer(child: Material(type: MaterialType.transparency, child: AnimatedSwitcher(duration: const Duration(milliseconds: 300), child: banner == null ? const SizedBox.shrink() : WWNodeSplash(key: ValueKey(banner), title: banner!))))),
+    ]);
   }
 
   void _confirmQuit() => showDialog(
