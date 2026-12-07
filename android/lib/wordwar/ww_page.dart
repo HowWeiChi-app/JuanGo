@@ -1054,7 +1054,7 @@ class _WordWarPageState extends State<WordWarPage> {
       _act((r) => r.answer(o, true, rl));
       return;
     }
-    final cloze = e.ex.split(' ').length >= 8;
+    final cloze = e.ex.split(' ').length >= 8 && Word.fromEntry(e, meanings: e.zh).clozeSentence != null;
     final types = const [[0, 1], [1, 2, 0], [2, 3], [3, 2]][o.difficulty].where((t) => cloze || t != 2).toList();
     final t = r.pickType(o.term, types);
     final asked = DateTime.now();
@@ -1078,10 +1078,12 @@ class _WordWarPageState extends State<WordWarPage> {
     if (e == null) return true;
     final r = run!;
     final w = Word.fromEntry(e, meanings: e.zh);
-    final used = r.askLog?[term]?.length ?? 0;
-    if (e.ex2.isNotEmpty && used.isEven && t == 2) {
-      w.example = e.ex2;
-      w.exampleZh = e.ex2Zh;
+    final n = (r.askLog?[term] ?? []).where((x) => x == 2).length - 1;
+    if (t == 2 && n > 0) {
+      final list = [(w.example, w.exampleZh), if (e.ex2.isNotEmpty) (e.ex2, e.ex2Zh)];
+      final pick = list[n % list.length];
+      w.example = pick.$1;
+      w.exampleZh = pick.$2;
     }
     final ok = await showModalBottomSheet<bool>(
       context: context,
