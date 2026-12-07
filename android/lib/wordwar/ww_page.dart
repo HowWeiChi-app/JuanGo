@@ -13,6 +13,7 @@ import '../models.dart';
 import '../store.dart';
 import '../questions.dart';
 import '../theme.dart';
+import '../widgets.dart';
 import 'ww_board.dart';
 import 'ww_data.dart';
 import 'ww_widgets.dart';
@@ -304,7 +305,7 @@ class _WordWarPageState extends State<WordWarPage> {
     return Stack(children: [
     Positioned.fill(child: Scaffold(
       backgroundColor: p.bg,
-      appBar: AppBar(
+      appBar: (rules != null && offer == null && r == null) ? null : AppBar(
         backgroundColor: p.bg,
         leading: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
         title: GestureDetector(onLongPress: kDebugMode && r != null ? _debugCloze : null, child: Text(title, style: TextStyle(fontSize: r == null ? 20 : 17, fontWeight: FontWeight.bold))),
@@ -409,94 +410,80 @@ class _WordWarPageState extends State<WordWarPage> {
         ),
       );
 
-  Widget _section(Palette p, List<Widget> kids, {String? header, String? footer}) => Padding(
-        padding: const EdgeInsets.only(bottom: 20),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (header != null) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 6), child: Text(header, style: TextStyle(fontSize: 13, color: p.sec))),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(Radii.section)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: kids),
-          ),
-          if (footer != null) Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 0), child: Text(footer, style: TextStyle(fontSize: 12, color: p.sec))),
-        ]),
-      );
+
 
   // ───── 開始畫面 ─────
   Widget _start(Palette p) {
     final all = WWStage.all, idx = progress.clamp(0, all.length - 1), next = all[idx];
     final tierIdx = [for (var i = 0; i < all.length; i++) if (all[i].tier == next.tier) i];
     final done = tierIdx.where((i) => i < progress).length;
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      _section(p, [
-        Text(progress < all.length ? next.title : '全部通過', style: const TextStyle(fontSize: 44, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 10),
-        ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: done / tierIdx.length, minHeight: 6, color: p.accent, backgroundColor: p.fill)),
-        const SizedBox(height: 8),
-        Text('J${next.tier} 還剩 ${tierIdx.length - done} 關・已通過 $progress 關', style: TextStyle(fontSize: 12, color: p.sec)),
-        const SizedBox(height: 14),
-        SizedBox(width: double.infinity, child: _pill(p, '開始闖關', () => _begin(idx), icon: Icons.bolt)),
-        const SizedBox(height: 6),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(Icons.format_list_numbered, color: p.accent),
-          title: const Text('賽季排行'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WWBoardPage())),
+    return NavPage(title: '字庫戰爭', close: true, slivers: [
+      Sec(
+        header: '${_season().name} 闖關',
+        footer: '本季到 ${_season().lastDay}，換季後退三個大階。${ProStore.shared.isPro ? 'GOs PRO 不限場次。' : '免費版每天 1 場，升級 Pro 不限。'}',
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(progress < all.length ? next.title : '全部通過', style: ts(F.largeTitle, w: w7)),
+              const SizedBox(height: 10),
+              ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: done / tierIdx.length, minHeight: 6, color: p.accent, backgroundColor: p.fill)),
+              const SizedBox(height: 8),
+              Text('J${next.tier} 還剩 ${tierIdx.length - done} 關・已通過 $progress 關', style: ts(F.cap, c: p.sec)),
+            ]),
+          ),
+          Padding(padding: const EdgeInsets.all(12), child: PrimaryButton(label: '開始闖關', icon: Icons.bolt_rounded, onTap: () => _begin(idx))),
+          RowTile(leading: Icon(Icons.format_list_numbered_rounded, size: 21, color: p.accent), title: '賽季排行', chevron: true, onTap: () => pushPage(context, const WWBoardPage())),
+        ],
+      ),
+      Sec(header: '牌庫', children: [
+        RowTile(
+          title: '個人複習牌庫',
+          subtitle: '待複習、答錯過的字優先',
+          trailing: Switch(value: prefs?.getBool('wordwar.review') == true, onChanged: (v) => setState(() => prefs?.setBool('wordwar.review', v))),
         ),
-      ], header: '${_season().name} 闖關', footer: '本季到 ${_season().lastDay}，換季後退三個大階。${ProStore.shared.isPro ? 'GOs PRO 不限場次。' : '免費版每天 1 場，升級 Pro 不限。'}'),
-      _section(p, [
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('個人複習牌庫'),
-          subtitle: const Text('待複習、答錯過的字優先'),
-          value: prefs?.getBool('wordwar.review') == true,
-          onChanged: (v) => setState(() => prefs?.setBool('wordwar.review', v)),
-        ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(Icons.collections_bookmark, color: p.accent),
-          title: const Text('單字圖鑑'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WWDexPage())),
-        ),
-      ], header: '牌庫'),
-      _section(p, [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(children: [
-            for (var t = 1; t <= 6; t++)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(label: Text('J$t'), selected: tier == t, onSelected: (_) => setState(() => tier = t)),
-              ),
+        RowTile(leading: Icon(Icons.collections_bookmark_rounded, size: 21, color: p.accent), title: '單字圖鑑', chevron: true, onTap: () => pushPage(context, const WWDexPage())),
+      ]),
+      Sec(header: '關卡', children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                for (var t = 1; t <= 6; t++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(label: Text('J$t'), selected: tier == t, onSelected: (_) => setState(() => tier = t)),
+                  ),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            LayoutBuilder(builder: (c, cs) {
+              final w = (cs.maxWidth - 30) / 4;
+              return Wrap(spacing: 10, runSpacing: 10, children: [
+                for (var i = 0; i < all.length; i++)
+                  if (all[i].tier == tier)
+                    Opacity(
+                      opacity: i <= progress ? 1 : .4,
+                      child: GestureDetector(
+                        onTap: i <= progress ? () => _begin(i) : null,
+                        child: Container(
+                          width: w,
+                          height: 56,
+                          decoration: BoxDecoration(color: p.accent.withValues(alpha: all[i].promotion ? .35 : .12), borderRadius: BorderRadius.circular(18)),
+                          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                            Text(all[i].promotion ? '晉升賽' : '${all[i].tier}-${all[i].floor}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                            Icon(i < progress ? Icons.check : i <= progress ? Icons.play_arrow : Icons.lock, size: 14),
+                          ]),
+                        ),
+                      ),
+                    ),
+              ]);
+            }),
           ]),
         ),
-        const SizedBox(height: 12),
-        LayoutBuilder(builder: (c, cs) {
-          final w = (cs.maxWidth - 30) / 4;
-          return Wrap(spacing: 10, runSpacing: 10, children: [
-            for (var i = 0; i < all.length; i++)
-              if (all[i].tier == tier)
-                Opacity(
-                  opacity: i <= progress ? 1 : .4,
-                  child: GestureDetector(
-                    onTap: i <= progress ? () => _begin(i) : null,
-                    child: Container(
-                      width: w,
-                      height: 56,
-                      decoration: BoxDecoration(color: p.accent.withValues(alpha: all[i].promotion ? .35 : .12), borderRadius: BorderRadius.circular(18)),
-                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        Text(all[i].promotion ? '晉升賽' : '${all[i].tier}-${all[i].floor}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                        Icon(i < progress ? Icons.check : i <= progress ? Icons.play_arrow : Icons.lock, size: 14),
-                      ]),
-                    ),
-                  ),
-                ),
-          ]);
-        }),
-      ], header: '關卡'),
+      ]),
     ]);
   }
 
