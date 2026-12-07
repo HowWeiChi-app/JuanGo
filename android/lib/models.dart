@@ -54,6 +54,8 @@ class DictEntry {
     this.def = '',
     this.ex = '',
     this.exZh = '',
+    this.ex2 = '',
+    this.ex2Zh = '',
     this.lv = '—',
     this.alt = const [],
     this.tags = const [],
@@ -68,6 +70,8 @@ class DictEntry {
     def: j['def'] as String? ?? '',
     ex: j['ex'] as String? ?? '',
     exZh: j['exZh'] as String? ?? '',
+    ex2: j['ex2'] as String? ?? '',
+    ex2Zh: j['ex2Zh'] as String? ?? '',
     lv: j['lv'] as String? ?? '—',
     alt: (j['alt'] as List?)?.cast<String>() ?? const [],
     tags: (j['tags'] as List?)?.cast<String>() ?? const [],
@@ -79,7 +83,7 @@ class DictEntry {
     zh: meaning.isEmpty ? const [] : [meaning],
   );
 
-  String w, ipa, pos, def, ex, exZh, lv;
+  String w, ipa, pos, def, ex, exZh, ex2, ex2Zh, lv;
   List<String> zh;
   final List<String> alt, tags, sim;
 

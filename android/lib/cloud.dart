@@ -822,7 +822,7 @@ class Cloud extends ChangeNotifier {
       );
     } catch (_) {
       DevLog.add('cloud', '$method ${url.path} → 沒有回應');
-      throw const CloudFailure('連不上伺服器，請檢查網路');
+      throw const CloudFailure('連不上伺服器，請重試');
     }
     if (res.statusCode >= 200 && res.statusCode < 300) return res.bodyBytes;
     final text = utf8.decode(res.bodyBytes, allowMalformed: true);

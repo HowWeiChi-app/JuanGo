@@ -30,14 +30,18 @@ class FillScroll extends StatelessWidget {
   );
 }
 
+Widget _fillIf(bool on, Widget w) => on ? Expanded(child: w) : w;
+
 /// 下方的復原與愛心
 class _UndoHeart extends StatefulWidget {
   const _UndoHeart({
     required this.word,
     required this.canUndo,
     required this.onUndo,
+    this.showUndo = true,
   });
   final Word word;
+  final bool showUndo;
   final bool canUndo;
   final VoidCallback onUndo;
   @override
@@ -52,21 +56,23 @@ class _UndoHeartState extends State<_UndoHeart> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Tap(
-          label: '復原',
-          onTap: widget.canUndo ? widget.onUndo : null,
-          child: Row(
-            children: [
-              Icon(Icons.undo_rounded, size: 18, color: p.sec),
-              const SizedBox(width: 4),
-              Text(
-                '復原',
-                style: ts(F.sub, w: w6, c: p.sec),
-              ),
-            ],
+        if (widget.showUndo) ...[
+          Tap(
+            label: '復原',
+            onTap: widget.canUndo ? widget.onUndo : null,
+            child: Row(
+              children: [
+                Icon(Icons.undo_rounded, size: 18, color: p.sec),
+                const SizedBox(width: 4),
+                Text(
+                  '復原',
+                  style: ts(F.sub, w: w6, c: p.sec),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: 18),
+          const SizedBox(width: 18),
+        ],
         Tap(
           label: fav ? '取消喜歡' : '喜歡',
           onTap: () =>
@@ -481,9 +487,22 @@ class ChoiceQuestion extends StatefulWidget {
     required this.canUndo,
     required this.onUndo,
     required this.onGrade,
+    this.team = const [],
+    this.maxMeanings = 1 << 30,
+    this.quietWhenRight = false,
+    this.hideUndo = false,
   });
   final Word word;
   final QType type;
+  /// 字庫戰爭：已有的角色，會混進選項讓人認不出是哪個字
+  final List<String> team;
+  /// 題目最多顯示幾個中文意思（字庫戰爭用 2）
+  final int maxMeanings;
+  /// 字庫戰爭：答了就算數，不給復原；按鈕佔滿寬度
+  final bool hideUndo;
+
+  /// 答對不唸出單字（字庫戰爭）
+  final bool quietWhenRight;
   final bool canUndo;
   final VoidCallback onUndo;
   final ValueChanged<Grade> onGrade;
@@ -623,12 +642,30 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
             ].where((c) => c.term.contains(' ') && c.term != w.term).toList()
             ..shuffle(rng))
         : <_Cand>[];
+    // 場上的角色：同詞性優先，選 1～2 個混進選項（句子填空不混，沒有線索排除它）
+    final mates = (type == QType.cloze ? <String>[] : widget.team)
+        .map(Dict.lookup)
+        .whereType<DictEntry>()
+        .map((e) => (term: e.w, zh: e.zh.isEmpty ? '' : e.zh.first, pos: e.pos))
+        .where((c) =>
+            c.term != w.term &&
+            c.zh.isNotEmpty &&
+            c.zh != w.primaryMeaning &&
+            !mine.contains(c.zh) &&
+            !spellingVariants(c.term.toLowerCase(), w.term.toLowerCase()))
+        .toList()
+      ..shuffle(rng);
+    mates.sort((a, b) => (a.pos == w.pos ? 0 : 1).compareTo(b.pos == w.pos ? 0 : 1));
+    var teamLeft = mates.isEmpty ? 0 : 1 + rng.nextInt(2);
     final picks = <String>[];
     for (final c in [
+      ...mates,
       ...phrases,
       ...samePos,
       ...(List.of(others)..shuffle(rng)),
     ]) {
+      final isMate = mates.any((m) => m.term == c.term);
+      if (teamLeft == 0 && isMate) continue;
       if (!_answersInZh && !isPhrase && c.term.contains(' ')) continue;
       // 英文選項如果也有被問的意思，就等於第二個正確答案
       if (!_answersInZh &&
@@ -638,6 +675,7 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
       if (!picks.contains(v) && v != correct) {
         picks.add(v);
         _otherSide[v] = _answersInZh ? c.term : c.zh;
+        if (isMate) teamLeft -= 1;
       }
       if (picks.length == 3) break;
     }
@@ -649,7 +687,7 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
     setState(() => _picked = o);
     if (o == _correct) {
       Feedback2.success();
-      Speech.say(w.term);
+      if (!widget.quietWhenRight) Speech.say(w.term);
       Future.delayed(const Duration(milliseconds: 700), () {
         if (mounted) widget.onGrade(Grade.good);
       });
@@ -691,7 +729,7 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
-              w.meaningLine,
+              w.meanings.take(widget.maxMeanings).join(' · '),
               textAlign: TextAlign.center,
               style: ts(32, w: w7),
             ),
@@ -848,32 +886,34 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
               height: 46,
               child: Row(
                 children: [
-                  _UndoHeart(
-                    word: w,
-                    canUndo: widget.canUndo,
-                    onUndo: widget.onUndo,
-                  ),
-                  const Spacer(),
+                  if (!widget.hideUndo) ...[
+                    _UndoHeart(
+                      word: w,
+                      canUndo: widget.canUndo,
+                      onUndo: widget.onUndo,
+                    ),
+                    const Spacer(),
+                  ],
                   if (picked == null)
                     // 不知道就直接看答案：猜對會被當成「會」，字就要好幾天後才出現
-                    PillButton(
+                    _fillIf(widget.hideUndo, PillButton(
                       label: '不知道',
                       height: 46,
-                      width: 110,
+                      width: widget.hideUndo ? double.infinity : 110,
                       onTap: () {
                         setState(() => _picked = '');
                         Speech.say(w.term);
                       },
-                    )
+                    ))
                   else if (picked != _correct)
-                    PillButton(
+                    _fillIf(widget.hideUndo, PillButton(
                       label: '下一題',
                       height: 46,
-                      width: 120,
+                      width: widget.hideUndo ? double.infinity : 120,
                       fill: p.accent,
                       fg: p.onAccent,
                       onTap: () => widget.onGrade(Grade.again),
-                    ),
+                    )),
                 ],
               ),
             ),
@@ -1001,8 +1041,16 @@ class SpellingQuestion extends StatefulWidget {
     required this.canUndo,
     required this.onUndo,
     required this.onGrade,
+    this.maxMeanings = 1 << 30,
+    this.quietWhenRight = false,
+    this.hideUndo = false,
   });
   final Word word;
+  final int maxMeanings;
+  final bool hideUndo;
+
+  /// 答對不唸出單字（字庫戰爭）
+  final bool quietWhenRight;
   final bool listen, canUndo;
   final VoidCallback onUndo;
   final ValueChanged<Grade> onGrade;
@@ -1071,7 +1119,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
     ok
         ? Feedback2.success()
         : (_nearMiss ? Feedback2.light() : Feedback2.error());
-    Speech.say(w.term);
+    if (!(ok && widget.quietWhenRight)) Speech.say(w.term);
     final letters = _letter.allMatches(w.term).length;
     final grade =
         _retype ??
@@ -1249,7 +1297,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                         _SlowReplay(w.term),
                       ] else ...[
                         Text(
-                          w.meaningLine,
+                          w.meanings.take(widget.maxMeanings).join(' · '),
                           textAlign: TextAlign.center,
                           style: ts(F.title, w: w7),
                         ),
@@ -1362,6 +1410,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                   children: [
                     _UndoHeart(
                       word: w,
+                      showUndo: !widget.hideUndo,
                       canUndo: widget.canUndo,
                       onUndo: widget.onUndo,
                     ),

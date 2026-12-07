@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import 'battle.dart';
+import 'wordwar/ww_page.dart';
 import 'dictionary.dart';
 import 'exam.dart';
 import 'models.dart';
@@ -415,6 +416,7 @@ class HomeTab extends StatelessWidget {
   }
 
   /// 進入單字對戰：主題色的卡片，一眼看出一場對戰是什麼樣子
+  /// 「單字遊戲」：一張主色卡片放兩列，中間一條細線
   Widget _battleCard(BuildContext context, Palette p) {
     final fg = p.onAccent;
     Widget chip(String t) => Container(
@@ -423,62 +425,64 @@ class HomeTab extends StatelessWidget {
         color: fg.withValues(alpha: .18),
         borderRadius: BorderRadius.circular(20),
       ),
-      child: Text(
-        t,
-        style: ts(F.cap, w: w6, c: fg),
-      ),
+      child: Text(t, style: ts(F.cap, w: w6, c: fg)),
     );
-    return Tap(
-      label: '單字對戰，十回合即時對戰，比準也比快',
-      onTap: () => presentFull(context, const BattlePage()),
-      child: Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          // 圓角和其他 section 相同
-          borderRadius: BorderRadius.circular(Radii.section),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [p.accent, p.accent.withValues(alpha: .82)],
-          ),
-        ),
+    Widget gameRow(String title, String sub, List<String> tags, IconData icon, VoidCallback onTap) => Tap(
+      label: '$title，$sub',
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(
           children: [
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '單字對戰',
-                    style: ts(F.title2, w: w7, c: fg),
-                  ),
+                  Text(title, style: ts(F.title2, w: w7, c: fg)),
                   const SizedBox(height: 8),
-                  Text(
-                    '即時配對，比準也比快',
-                    style: ts(F.sub, c: fg.withValues(alpha: .85)),
-                  ),
+                  Text(sub, maxLines: 1, style: ts(F.sub, c: fg.withValues(alpha: .85))),
                   const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [chip('10 回合'), chip('每題 10 秒'), chip('積分配對')],
-                  ),
+                  Wrap(spacing: 6, runSpacing: 6, children: [for (final t in tags) chip(t)]),
                 ],
               ),
             ),
             const SizedBox(width: 14),
             Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: fg.withValues(alpha: .18),
-              ),
-              child: Icon(Icons.bolt_rounded, size: 36, color: fg),
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: fg.withValues(alpha: .18)),
+              child: Icon(icon, size: 28, color: fg),
             ),
           ],
         ),
       ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text('單字遊戲', style: ts(F.sub, w: w6, c: p.sec)),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(Radii.section),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [p.accent, p.accent.withValues(alpha: .82)],
+            ),
+          ),
+          child: Column(
+            children: [
+              gameRow('單字對戰', '即時配對，比準也比快', const ['10 回合', '每題 10 秒', '積分配對'], Icons.bolt_rounded, () => presentFull(context, const BattlePage())),
+              Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 8), color: fg.withValues(alpha: .3)),
+              gameRow('字庫戰爭', '招募單字，組隊闖關', const ['J1～J6', '70 層', '回合制'], Icons.sports_esports_rounded, () => presentFull(context, const WordWarPage())),
+            ],
+          ),
+        ),
+      ],
     );
   }
 

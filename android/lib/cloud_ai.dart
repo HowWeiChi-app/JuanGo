@@ -70,6 +70,49 @@ class CloudAI {
     }
   }
 
+  /// 字級決定句子難度（supabase/functions/ai/handler.ts 和 iOS 的 ExampleLevel 同一張表）
+  static String difficulty(String level) {
+    if (const ['1', '2', '國中小'].contains(level)) {
+      return 'Write 6 to 10 words, one simple clause, using only very common words.';
+    }
+    if (const ['3', '4', '', '—'].contains(level)) {
+      return "Write 10 to 14 words, never more than 16, in the style of Taiwan's GSAT (學測) English exam, with just enough context to show the meaning.";
+    }
+    if (level == '多益') {
+      return 'Write 10 to 16 words, never more than 18, set in a workplace or business situation, with context that shows the meaning.';
+    }
+    return 'Write 14 to 22 words (never more than 22) in the formal style of a Taiwan university entrance exam vocabulary question: the context should let a reader infer the target word.';
+  }
+
+  /// 換一句：依字級寫一句跟 [avoid] 不同的新句子（不讀快取；寫不出來回 null）
+  static Future<({String en, String zh})?> rewrite(
+    DictEntry e,
+    String avoid,
+  ) async {
+    final text = await complete(
+      'Word: ${e.w}\nPart of speech: ${e.pos}\nMeaning: ${e.zh.take(3).join('、')}'
+      '${e.def.isEmpty ? '' : ' (${e.def})'}\n'
+      'Use the word "${e.w}" itself in the sentence (an ending like -s, -ed or -ing is fine, a different word of the same family is not).\n'
+      '${difficulty(e.lv)}\n'
+      'Write about the world itself, never about words, meanings, context or exams.'
+      '${avoid.isEmpty ? '' : '\nWrite a clearly different sentence, with a different situation, from this one: "$avoid"'}\n'
+      'Give the sentence and its fluent Traditional Chinese (Taiwan) translation.\nJSON only: {"en": "…", "zh": "…"}',
+      temperature: 0.9,
+    );
+    final o = jsonObject(text);
+    final en = (o?['en'] as String?)?.trim() ?? '';
+    final zh = (o?['zh'] as String?)?.trim() ?? '';
+    if (en.isEmpty ||
+        zh.isEmpty ||
+        en == avoid ||
+        zh.length > 80 ||
+        en.split(' ').length > 28 ||
+        !WordMatch.found(e.w, en)) {
+      return null;
+    }
+    return (en: en, zh: zh);
+  }
+
   static final Map<String, ({String en, String zh})> _examples = {};
 
   /// 字典沒有例句的字：寫一句例句和中文翻譯（同一個字只問一次）

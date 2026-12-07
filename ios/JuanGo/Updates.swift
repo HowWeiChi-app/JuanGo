@@ -2,10 +2,11 @@ import SwiftUI
 import StoreKit
 
 /// 更新提醒（App Store 或 TestFlight 有新版）和更新後的導覽。
-/// 出新版時在 `WhatsNew.items` 最前面加上該版的項目（舊的保留），跳版更新的人才看得到中間的重點；導覽只在版號或 build 號變了的時候出現一次，全新安裝不出現。
+/// 項目放在 Supabase 的 juango_whats_new（supabase/38_更新導覽.sql），出新版時加一列即可；`bundled` 是離線時用的內建一份，也要同步加上。導覽只在版號或 build 號變了的時候出現一次，全新安裝不出現。
 enum WhatsNew {
     struct Item { let build: Int; var version = "1.0.0"; let icon: String; let title: String; let body: String }
-    static let items: [Item] = [
+    /// App 內建的一份：雲端讀不到（離線）時用。平常用 `refresh()` 從 Supabase 的 juango_whats_new 讀（supabase/38_更新導覽.sql）
+    static let bundled: [Item] = [
         Item(build: 6, version: "1.1.0", icon: "bolt.trianglebadge.exclamationmark", title: "敵人傷害浮動與致命突襲",
              body: "敵人每一下傷害在範圍內抽取；新詞條「致命突襲」讓敵人可能暴擊。"),
         Item(build: 5, version: "1.1.0", icon: "graduationcap", title: "教學關",
@@ -57,12 +58,30 @@ enum WhatsNew {
         Item(build: 13, icon: "iphone", title: "iPhone Duo 版面",
              body: "修正課文頁側邊露出下一頁的問題。"),
     ]
+    @MainActor static var items: [Item] = bundled
+    /// 從 Supabase 讀最新的項目（只取 all／ios）；讀不到就維持內建的
+    @MainActor static func refresh() async {
+        struct Row: Decodable { let version: String; let build: Int; let icon: String; let title: String; let body: String }
+        var c = URLComponents(url: CloudConfig.url.appendingPathComponent("rest/v1/juango_whats_new"), resolvingAgainstBaseURL: false)!
+        c.query = "select=version,build,icon,title,body&platform=in.(all,ios)&order=sort.desc&limit=200"
+        var req = URLRequest(url: c.url!, timeoutInterval: 8)
+        req.setValue(CloudConfig.key, forHTTPHeaderField: "apikey")
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let rows = try? JSONDecoder().decode([Row].self, from: data), !rows.isEmpty else { return }
+        items = rows.map { Item(build: $0.build, version: $0.version, icon: $0.icon, title: $0.title, body: $0.body) }
+    }
     /// 上次看過的版本之後的所有項目
-    static func items(since seen: String) -> [Item] {
-        // 1.0.0 的時候只記 build 號；之後記「版號 build」
+    @MainActor static func items(since seen: String) -> [Item] {
+        // 舊版只記 build 號（1.0.0）或「版號 build」的 App 版本；現在記看過的最新一項，格式同樣是「版號 build」
         let parts = seen.split(separator: " ").map(String.init)
         let old = parts.count == 2 ? (parts[0], Int(parts[1]) ?? 0) : (seen.isEmpty ? "0" : "1.0.0", Int(seen) ?? 0)
-        return items.filter { isNewer($0.version, $0.build, than: old.0, old.1) }
+        // 還沒發的版本不顯示
+        return items.filter { isNewer($0.version, $0.build, than: old.0, old.1) && !isNewer($0.version, $0.build, than: version, Int(build) ?? 0) }
+    }
+    /// 最新的一項（版號、build 最大）：看過導覽就記它，之後雲端補了新項目才會再跳
+    @MainActor static var newestKey: String {
+        guard let n = items.max(by: { isNewer($1.version, $1.build, than: $0.version, $0.build) }) else { return "" }
+        return "\(n.version) \(n.build)"
     }
     /// 先比版號，同版號才比 build：build 每個新版都從 1 開始
     static func isNewer(_ v: String, _ b: Int, than other: String, _ otherBuild: Int) -> Bool {
@@ -134,7 +153,8 @@ struct StoreRelease: Identifiable, Decodable {
 
 struct UpdateNotices: ViewModifier {
     @Environment(AppSettings.self) private var settings
-    @AppStorage("whatsNewBuild") private var seenBuild = ""
+    @AppStorage("whatsNewBuild") private var seenBuild = ""   // 舊版記的 App 版本，只用來接續
+    @AppStorage("whatsNewSeen") private var seenItem = ""
     /// 同一個新版一天最多提醒一次：上次跳出的日期和版號。
     @AppStorage("updateShownDay") private var shownDay = ""
     @Environment(\.scenePhase) private var phase
@@ -146,7 +166,8 @@ struct UpdateNotices: ViewModifier {
         content
             .task {
                 // a fresh install has nothing "new": remember this build and stay quiet
-                guard settings.onboarded else { seenBuild = WhatsNew.stamp; return }
+                guard settings.onboarded else { seenItem = WhatsNew.newestKey; seenBuild = WhatsNew.stamp; return }
+                await WhatsNew.refresh()
                 var force = false
                 #if DEBUG
                 let env = ProcessInfo.processInfo.environment
@@ -157,16 +178,14 @@ struct UpdateNotices: ViewModifier {
                     return
                 }
                 #endif
-                if force || seenBuild != WhatsNew.stamp {
-                    items = force ? WhatsNew.items : WhatsNew.items(since: seenBuild)
-                    if !items.isEmpty { tour = true; return }
-                    seenBuild = WhatsNew.stamp
-                }
+                items = force ? WhatsNew.items : WhatsNew.items(since: seenItem.isEmpty ? seenBuild : seenItem)
+                if !items.isEmpty { tour = true; return }
+                seenItem = WhatsNew.newestKey
                 await remind()
             }
             // 隔天從背景回來也要提醒
-            .onChange(of: phase) { if phase == .active, settings.onboarded, !tour, seenBuild == WhatsNew.stamp { Task { await remind() } } }
-            .sheet(isPresented: $tour, onDismiss: { seenBuild = WhatsNew.stamp }) { WhatsNewTour(items: items) }
+            .onChange(of: phase) { if phase == .active, settings.onboarded, !tour { Task { await remind() } } }
+            .sheet(isPresented: $tour, onDismiss: { seenItem = WhatsNew.newestKey }) { WhatsNewTour(items: items) }
             .sheet(item: $release) { r in UpdateSheet(release: r) }
     }
 
