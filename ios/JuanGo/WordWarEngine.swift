@@ -137,18 +137,18 @@ enum WWBattle {
         var hp, max, shield, spd, bonus, av: Double
     }
 
-    static func fight(_ team: [WWUnit], _ foes: [WWUnit], rng: inout WWRandom, foeShield: Double = 0, support: [WWUnit] = [], limit: Double = 150, resist: String? = nil, gale: Bool = false, pick: Bool = true) -> Result {
+    static func fight(_ team: [WWUnit], _ foes: [WWUnit], rng: inout WWRandom, foeShield: Double = 0, support: [WWUnit] = [], limit: Double = 150, resist: String? = nil, gale: Bool = false, foeCrit: Bool = false, pick: Bool = true) -> Result {
         func tier(_ p: String) -> Int { min(3, (team + support).filter { $0.counts(p) }.count / 2) }
         let v = tier("v"), n = tier("n"), a = tier("a"), d = tier("d")
-        let atkB = [0, 0.15, 0.35, 0.60][v], combo = [0, 0, 0.30, 0.60][v]
-        let shieldV: Double = [0, 40, 100, 160][n] * scale
-        let dr = n >= 2 ? 0.2 : 0, reflect = n >= 3 ? 0.3 : 0
-        let crit = [0, 0.2, 0.4, 0.65][a], critDmg = 1.5 + [0, 0.3, 0.7, 1.2][a]
-        let spdB = [0, 0.15, 0.30, 0.50][d], pull = [0, 0, 0.10, 0.10][d]
+        let atkB = WWBalance.list("bondAtk")[v], combo = WWBalance.list("bondCombo")[v]
+        let shieldV: Double = WWBalance.list("bondShield")[n] * scale
+        let dr = WWBalance.list("bondDr")[n], reflect = WWBalance.list("bondReflect")[n]
+        let crit = WWBalance.list("bondCrit")[a], critDmg = WWBalance.v("critBase") + WWBalance.list("bondCritDmg")[a]
+        let spdB = WWBalance.list("bondSpd")[d], pull = WWBalance.list("bondPull")[d]
         let auras = Set(team.filter { $0.star == 4 && !$0.pos.isEmpty }.map(\.pos))
         var all: [Fighter] = team.enumerated().map { i, u in
             Fighter(u: u, side: 0, i: i, hp: u.hp, max: u.hp, shield: shieldV + u.shield, spd: u.spd * (1 + spdB),
-                    bonus: atkB + (auras.contains(u.pos) ? 0.1 : 0), av: 0)
+                    bonus: atkB + (auras.contains(u.pos) ? WWBalance.v("auraBonus") : 0), av: 0)
         } + foes.enumerated().map { i, u in
             Fighter(u: u, side: 1, i: i, hp: u.hp, max: u.hp, shield: u.wave == 0 ? foeShield : 0, spd: u.spd, bonus: 0, av: 0)
         }
@@ -253,9 +253,9 @@ enum WWBattle {
                             strike(t, base, "破盾")
                         }
                     case "a":
-                        if let t = alive(1).max(by: { all[$0].hp < all[$1].hp }) { strike(t, base * 1.5, "重擊", crit: true) }
+                        if let t = alive(1).max(by: { all[$0].hp < all[$1].hp }) { strike(t, base * WWBalance.v("strikeA"), "重擊", crit: true) }
                     default:
-                        for _ in 0..<3 { if let t = alive(1).randomElement(using: &rng) { strike(t, base * 0.4, "追擊") } }
+                        for _ in 0..<3 { if let t = alive(1).randomElement(using: &rng) { strike(t, base * WWBalance.v("strikeD"), "追擊") } }
                     }
                 }
                 switch kind {
@@ -320,11 +320,16 @@ enum WWBattle {
                             amount *= 1 + WWBalance.damageSpread * Double.random(in: -1..<1, using: &rng)
                             if chance(WWBalance.luckyChance) { lucky = true; amount *= WWBalance.luckyPower }
                         }
+                        // 敵人的傷害一樣在範圍內抽；有「致命突襲」詞條時敵人也可能暴擊
+                        if !mine && pick {
+                            amount *= 1 + WWBalance.damageSpread * Double.random(in: -1..<1, using: &rng)
+                            if foeCrit && chance(WWBalance.v("foeCrit")) { critical = true; amount *= WWBalance.v("foeCritPower") }
+                        }
                         if mine && chance(crit + all[s].u.crit + (pick ? WWBalance.baseCrit : 0)) {
                             critical = true
-                            amount *= max(1.5, critDmg)
+                            amount *= max(WWBalance.v("critBase"), critDmg)
                             if a >= 3, let low = a0.min(by: { all[$0].hp / all[$0].max < all[$1].hp / all[$1].max }), all[low].hp > 0 {
-                                all[low].hp = min(all[low].max, all[low].hp + 50 * scale)
+                                all[low].hp = min(all[low].max, all[low].hp + WWBalance.v("aHeal") * scale)
                             }
                         }
                         // 頭目把一小部分傷害分給還站著的小怪
@@ -340,7 +345,7 @@ enum WWBattle {
                         var blocked = 0.0
                         if all[t].shield > 0 {
                             if all[t].side == 0 { amount *= 1 - dr }
-                            let brk = mine && v >= 3 ? 1.5 : 1.0
+                            let brk = mine && v >= 3 ? WWBalance.v("shieldBreak") : 1.0
                             blocked = min(all[t].shield, amount * brk)
                             all[t].shield -= blocked
                             amount -= blocked / brk
@@ -400,10 +405,10 @@ enum WWBattle {
                 }
             }
             if mine && !extra {
-                all[s].av *= 1 - min(0.4, pull + (all[s].u.star == 4 ? 0.3 : 0))
+                all[s].av *= 1 - min(WWBalance.v("pullCap"), pull + (all[s].u.star == 4 ? WWBalance.v("auraPull") : 0))
                 ours += 1
-                if d >= 3 && ours % 6 == 0 {
-                    for k in alive(1) { all[k].av += 10000 / all[k].spd * 0.2 }
+                if d >= 3 && ours % WWBalance.i("dEvery") == 0 {
+                    for k in alive(1) { all[k].av += 10000 / all[k].spd * WWBalance.v("dDelay") }
                 }
             }
         }
@@ -674,7 +679,7 @@ struct WordWarRun: Codable {
             if hasPlan(.bossAtk) { for i in squad.indices { squad[i].atk *= 1 + WWBalance.v("tacticBoss") } }
             if planAtk != 0 { for i in squad.indices { squad[i].atk *= 1 + planAtk } }
             let f = WWBattle.fight(squad, foes(), rng: &rng,
-                                   foeShield: (WWBattle.shields[node] ?? 0) * 0.2 * mult * WWBattle.plane(node) * WWBattle.scale * WWBattle.power, support: units(1, r), limit: WWBattle.timeLimit(node: node), resist: resist, gale: has(.gale))
+                                   foeShield: (WWBattle.shields[node] ?? 0) * 0.2 * mult * WWBattle.plane(node) * WWBattle.scale * WWBattle.power, support: units(1, r), limit: WWBattle.timeLimit(node: node), resist: resist, gale: has(.gale), foeCrit: has(.foeCrit))
             result = f
             streak = f.win == lastWin ? streak + 1 : 1
             lastWin = f.win
@@ -682,7 +687,7 @@ struct WordWarRun: Codable {
             gain += streakPay
             if !f.win {
                 do {
-                    health -= (WWBattle.damage[node] ?? 0) + 3 * f.survivors
+                    health -= (WWBattle.damage[node] ?? 0) + WWBalance.i("survivorLoss") * f.survivors
                     if health <= 0 {
                         // 名刀保險：J5、J6 每局擋一次
                         if (stage.map { WWStage.at($0).tier >= WWBalance.i("lateTier") } ?? false) && insured != true { insured = true; health = 1; gain += WWBalance.i("insuranceGold"); freeRefresh = true }
@@ -699,14 +704,14 @@ struct WordWarRun: Codable {
             // 進度（打掉敵人總血量的比例）沒到標準就多扣生命
             let squad = team(r), foeList = foes()
             var f = WWBattle.fight(squad, foeList, rng: &rng,
-                                   support: units(1, r), limit: WWBattle.noLimit, resist: resist, gale: has(.gale))
+                                   support: units(1, r), limit: WWBattle.noLimit, resist: resist, gale: has(.gale), foeCrit: has(.foeCrit))
             // 進度＝打倒的敵人佔幾成（不看傷害）
             let dead = foeList.indices.filter { k in (f.hits.last { $0.dst == squad.count + k }?.dstHP ?? foeList[k].hp) <= 0 }.count
             let progress = f.win ? 1 : Double(dead) / Double(max(1, foeList.count))
             f.progress = progress
             result = f
             // 打輸要扣生命（比照前一場戰鬥的扣血加存活者），進度沒到標準再多扣
-            var loss = f.win ? 0 : (WWBattle.damage[node - 1] ?? 0) + 3 * f.survivors
+            var loss = f.win ? 0 : (WWBattle.damage[node - 1] ?? 0) + WWBalance.i("survivorLoss") * f.survivors
             if progress < WWBalance.v("encounterNeed") { loss += WWBalance.i("encounterLoss") }
             if loss > 0 {
                 health -= loss
@@ -717,7 +722,7 @@ struct WordWarRun: Codable {
             }
         } else if r.nodes[node] == "reward" && !team(r).isEmpty {
             let f = WWBattle.fight(team(r), foes(), rng: &rng,
-                                   support: units(1, r), limit: WWBattle.noLimit, resist: resist, gale: has(.gale))
+                                   support: units(1, r), limit: WWBattle.noLimit, resist: resist, gale: has(.gale), foeCrit: has(.foeCrit))
             result = f
             if f.win { winPay = WWBattle.rewardGold * (hasPlan(.rewardGold) ? 2 : 1); gain += winPay; health = min(maxHealth, health + WWBalance.i("winHeal")) }
         }

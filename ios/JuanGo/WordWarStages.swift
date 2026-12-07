@@ -33,7 +33,7 @@ struct WWStage {
 
 /// 負面詞條（限時類要等答題有計時才做）
 enum WWAffix: String, Codable, CaseIterable {
-    case inflation, strict, forgetting, longWord, picky, gale
+    case inflation, strict, forgetting, longWord, picky, gale, foeCrit
     var title: String {
         let n = { (k: String) in WWBalance.i(k) }, p = { (k: String) in "\(Int((WWBalance.v(k) * 100).rounded()))%" }
         return switch self {
@@ -43,6 +43,7 @@ enum WWAffix: String, Codable, CaseIterable {
         case .longWord: "長字重壓：\(n("longLetters")) 字母以上速度 -\(p("longSlow"))"
         case .picky: "詞性偏食：一種詞性傷害 -\(p("picky"))"
         case .gale: "疾風突襲：敵人開局提前 \(p("gale"))"
+        case .foeCrit: "致命突襲：敵人有 \(p("foeCrit")) 機率暴擊"
         }
     }
 }

@@ -6,6 +6,8 @@ import StoreKit
 enum WhatsNew {
     struct Item { let build: Int; var version = "1.0.0"; let icon: String; let title: String; let body: String }
     static let items: [Item] = [
+        Item(build: 6, version: "1.1.0", icon: "bolt.trianglebadge.exclamationmark", title: "敵人傷害浮動與致命突襲",
+             body: "敵人每一下傷害在範圍內抽取；新詞條「致命突襲」讓敵人可能暴擊。"),
         Item(build: 5, version: "1.1.0", icon: "graduationcap", title: "教學關",
              body: "第一次玩字庫戰爭會先走一場教學，每樣新東西第一次遇到都有說明；對局裡也能隨時看玩法。"),
         Item(build: 5, version: "1.1.0", icon: "arrow.triangle.2.circlepath", title: "補給與遭遇",
