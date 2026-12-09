@@ -1,7 +1,7 @@
-// 自己抓更新（Android）：打開 App 時讀 GitHub 上的 release/latest.json，
-// 裡面的 build 比這支 App 新就跳提醒，按「下載」用瀏覽器抓 APK，點開就能覆蓋安裝。
-// iPhone 版是原生 App，同一份檔案由 ios/JuanGo/AppUpdate.swift 讀。
-// tools/發版.sh 發版時會重寫這份檔案。
+// 自己抓更新（Android）：打開 App 時從 Supabase 的 juango_app_releases 找比這支 App 新的 android 安裝檔，
+// 有的話跳提醒，按「下載」用瀏覽器抓 APK，點開就能覆蓋安裝。安裝檔本身還是放在 GitHub Release。
+// 上架新版：tools/發版.sh 會印出要貼去 Supabase 的那一列（supabase/40_App更新.sql）。
+// iPhone 版看的是 TestFlight（juango_testflight）和 App Store，不走這裡。
 
 import 'dart:async';
 import 'dart:convert';
@@ -11,13 +11,34 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
+import 'cloud.dart';
 import 'widgets.dart';
 import 'word_report.dart';
 
 class AppUpdate {
   static final manifest = Uri.parse(
-    'https://raw.githubusercontent.com/HowWeiChi-app/JuanGo/main/release/latest.json',
+    '${CloudConfig.url}/rest/v1/juango_app_releases'
+    '?select=version,build,notes,url&platform=eq.android&order=created_at.desc&limit=50',
   );
+
+  /// 從列表挑出比這支 App 新、而且最新的一筆（先比版號，同版號再比 build）；網址不是 https 的略過
+  static Map<String, dynamic>? newest(List<dynamic> rows) {
+    Map<String, dynamic>? best;
+    for (final e in rows) {
+      if (e is! Map) continue;
+      final r = e.cast<String, dynamic>();
+      final v = '${r['version'] ?? '0'}';
+      final b = (r['build'] as num?)?.toInt() ?? 0;
+      if (!'${r['url'] ?? ''}'.startsWith('https://') || !isNewer(v, b, appVersion, appBuild)) {
+        continue;
+      }
+      if (best == null ||
+          isNewer(v, b, '${best['version']}', (best['build'] as num?)?.toInt() ?? 0)) {
+        best = r;
+      }
+    }
+    return best;
+  }
 
   /// 一次開啟只問一次
   static bool _asked = false;
@@ -36,18 +57,16 @@ class AppUpdate {
   static Future<void> check(BuildContext Function() context) async {
     if (fromPlay || _asked || !Platform.isAndroid) return;
     try {
-      final r = await http.get(manifest).timeout(const Duration(seconds: 10));
+      final r = await http
+          .get(manifest, headers: {'apikey': CloudConfig.key})
+          .timeout(const Duration(seconds: 10));
       if (r.statusCode != 200) return;
       final j = jsonDecode(utf8.decode(r.bodyBytes));
-      if (j is! Map) return;
-      // 只發 Android 版時，latest.json 可以多一段 "android": {version, build, notes, apk}，iPhone 不會讀到
-      final a = j['android'] is Map ? j['android'] as Map : j;
+      if (j is! List) return;
+      final a = newest(j);
+      if (a == null) return;
       final build = (a['build'] as num?)?.toInt() ?? 0;
-      final url = '${a['apk'] ?? ''}';
-      if (!isNewer('${a['version'] ?? '0'}', build, appVersion, appBuild) ||
-          !url.startsWith('https://')) {
-        return;
-      }
+      final url = '${a['url']}';
       final c = context();
       if (_asked || !c.mounted) return;
       _asked = true;

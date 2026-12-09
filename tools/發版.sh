@@ -3,8 +3,9 @@
 # iPhone 版沒有簽名，安裝時用 Sideloadly 或 AltStore 以自己的 Apple ID 簽。
 #
 # 用法：在 repo 根目錄執行  bash tools/發版.sh "這版改了什麼（App 內更新提醒會顯示）"
-# 最後會重寫 release/latest.json：已經安裝的 App 讀它檢查有沒有新版。
-# 它要跟著 commit 推上 main，而且要等 GitHub Release 的安裝檔換好再推，App 才不會抓到舊檔。
+# 最後會印出要貼去 Supabase 的一列（juango_app_releases，Android 新版檢查讀這張表）。
+# 同時重寫 release/latest.json，給舊版 App 用（舊版還讀 GitHub）。它要跟著 commit 推上 main，
+# 而且要等 GitHub Release 的安裝檔換好再推，App 才不會抓到舊檔。
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -52,3 +53,13 @@ python3 tools/寫更新資訊.py "$VERSION" "$BUILD" "${1:-}"
 
 echo "== 完成"
 (cd "$OUT" && shasum -a 256 ./*)
+
+# Android 新版檢查讀 Supabase：安裝檔上傳到 GitHub Release 之後，把這一列貼去 SQL Editor 執行
+NOTES_SQL="$(printf '%s' "${1:-}" | sed "s/'/''/g")"
+cat <<SQL
+
+== 貼去 Supabase SQL Editor（安裝檔上傳到 v$VERSION 之後才執行）：
+insert into public.juango_app_releases (platform, version, build, notes, url)
+values ('android', '$VERSION', $BUILD, '$NOTES_SQL',
+  'https://github.com/HowWeiChi-app/JuanGo/releases/download/v$VERSION/$APP-$VERSION.apk');
+SQL
