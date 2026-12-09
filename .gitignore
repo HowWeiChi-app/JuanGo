@@ -45,3 +45,9 @@ tools/examples/haiku樣本.jsonl
 
 # Graphify knowledge graph output
 graphify-out/
+
+# Supabase CLI 本機專案連結（不進 repo）
+supabase/**/.temp/
+
+# 本機對話樣本（內容不明，不進 repo）
+tools/examples/claude_alt.jsonl
