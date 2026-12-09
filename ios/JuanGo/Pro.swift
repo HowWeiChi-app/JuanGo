@@ -336,8 +336,8 @@ final class ProStore {
     /// what signing in adds; buying works without it
     static let signInReason = "未登入亦可購買，紀錄儲存於此裝置的 Apple 帳號。登入後可合併至捲字帳號，以便更換手機或於 Android 使用；AI 與對戰等雲端功能亦需登入。"
 
-    static let termsURL = URL(string: "https://howweichi-app.github.io/terms/")!
-    static let privacyURL = URL(string: "https://howweichi-app.github.io/privacy/")!
+    static let termsURL = URL(string: "https://howweichi.me/terms/")!
+    static let privacyURL = URL(string: "https://howweichi.me/privacy/")!
 }
 
 // MARK: - Paywall

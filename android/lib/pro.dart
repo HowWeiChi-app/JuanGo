@@ -520,8 +520,8 @@ class ProStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  static final terms = Uri.parse('https://howweichi-app.github.io/terms/');
-  static final privacy = Uri.parse('https://howweichi-app.github.io/privacy/');
+  static final terms = Uri.parse('https://howweichi.me/terms/');
+  static final privacy = Uri.parse('https://howweichi.me/privacy/');
   static final manage = Uri.parse(
     'https://play.google.com/store/account/subscriptions?package=me.howweichi.juango',
   );
