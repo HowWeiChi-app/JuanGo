@@ -29,13 +29,13 @@ enum ProPeriod: String, CaseIterable, Identifiable {
 
 /// The plans folded under 更多方案: they don't renew.
 enum ProExtra: String, CaseIterable, Identifiable {
-    /// 180 天大考衝刺包: a non-renewing subscription on iOS (a prepaid plan on Google Play); bought again, the days add up
+    /// 180 天考前衝刺包: a non-renewing subscription on iOS (a prepaid plan on Google Play); bought again, the days add up
     case pass180
     /// 火星贊助者: a consumable tip that unlocks nothing but the badge, and can be bought again
     case tipMars
     var id: String { rawValue }
     var productID: String { self == .pass180 ? "juango.pass_180" : "juango.tip.mars" }
-    var name: String { self == .pass180 ? "180 天大考衝刺包" : "火星贊助者" }
+    var name: String { self == .pass180 ? "180 天考前衝刺包" : "火星贊助者" }
     var blurb: String {
         self == .pass180 ? "捲字 Pro 180 天，不自動續訂，無試用期。再次購買時天數累加。"
                          : "單次贊助，不解鎖功能，獲得「火星贊助者」徽章，可以重複贊助。"
@@ -554,7 +554,7 @@ struct ProPaywall: View {
     private var legal: some View {
         VStack(spacing: 8) {
             Text((trial ? "首次訂閱可免費試用 7 天，試用結束才開始扣款。" : "")
-                 + "月繳和年繳會自動續訂：目前期間結束前 24 小時內自動扣款續訂，可隨時在 iPhone 的「設定 › Apple 帳號 › 訂閱項目」取消。180 天大考衝刺包和火星贊助者不會自動扣款。")
+                 + "月繳和年繳會自動續訂：目前期間結束前 24 小時內自動扣款續訂，可隨時在 iPhone 的「設定 › Apple 帳號 › 訂閱項目」取消。180 天考前衝刺包和火星贊助者不會自動扣款。")
             Text("Pro 到期後不會刪除任何單字：超過 1000 個時暫停新增，原有單字照常瀏覽和複習。")
             HStack(spacing: 16) {
                 Link("服務條款", destination: ProStore.termsURL)

@@ -23,6 +23,22 @@ class WWSync {
   /// 本機的局最後一次存檔的時間（毫秒）；清掉局也算一次
   static Future<void> touch() => setRunAt(DateTime.now().millisecondsSinceEpoch);
 
+  /// 開新局（supabase/39_字庫戰爭開局.sql）：回傳要玩的局——帳號上已有進行中的就是那一局；null 是今天的免費場用完
+  static Future<WordWarRun?> open({required String season, required WordWarRun run}) async {
+    await touch();
+    final j = await Cloud.shared.rpc('wordwar_open', {
+      'p_season': season,
+      'p_run': run.toJson(),
+      'p_run_at': await runAt(),
+      'p_platform': 'android',
+    }, const Duration(seconds: 15)) as Map;
+    if (j['ok'] != true) return null;
+    if (j['resumed'] != true) return run;
+    final r = WordWarRun.fromJson(j['run'] as Map)..purgeUnknown();
+    await setRunAt((j['run_at'] as num).toInt());
+    return r;
+  }
+
   static Future<WWSyncReply?> sync({required String season, required int progress, required WordWarRun? run}) async {
     if (!Cloud.shared.signedIn) return null;
     try {

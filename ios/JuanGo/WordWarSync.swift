@@ -37,6 +37,19 @@ enum WWSync {
         return r
     }
 
+    /// 開新局（supabase/39_字庫戰爭開局.sql）：回傳要玩的局——帳號上已有進行中的就是那一局；nil 是今天的免費場用完
+    static func open(season: String, run: WordWarRun) async throws -> WordWarRun? {
+        touch()
+        let args: [String: Any] = ["p_season": season, "p_run": wireRun(run) ?? NSNull(), "p_run_at": runAt, "p_platform": "ios"]
+        let data = try await Cloud.shared.rpc("wordwar_open", args, timeout: 15)
+        guard let j = try JSONSerialization.jsonObject(with: data) as? [String: Any], let ok = j["ok"] as? Bool else { throw URLError(.cannotParseResponse) }
+        guard ok else { return nil }
+        guard j["resumed"] as? Bool == true else { return run }
+        guard let r = j["run"].flatMap(localRun) else { throw URLError(.cannotDecodeContentData) }
+        runAt = (j["run_at"] as? NSNumber)?.int64Value ?? runAt
+        return r
+    }
+
     static func sync(season: String, progress: Int, run: WordWarRun?) async throws -> WWSyncReply {
         let args: [String: Any] = [
             "p_season": season, "p_progress": progress,

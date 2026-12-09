@@ -1606,7 +1606,11 @@ class _HomeState extends State<_Home> {
                               children: [
                                 Row(
                                   children: [
-                                    Flexible(
+                                    // 名稱和鉛筆佔掉剩下的寬度，段位才會貼齊右邊
+                                    Expanded(
+                                      child: Row(
+                                        children: [
+                                          Flexible(
                                       child: Text(
                                         me.name,
                                         style: ts(F.headline, w: w6, c: p.ink),
@@ -1630,7 +1634,9 @@ class _HomeState extends State<_Home> {
                                         ),
                                       ),
                                     ),
-                                    const Spacer(),
+                                        ],
+                                      ),
+                                    ),
                                     // 點段位看分數分布和勝率
                                     Tap(
                                       label: '${me.tierText}，查看段位詳細',
@@ -2300,7 +2306,7 @@ class _RoomState extends State<_Room> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                padding: const EdgeInsets.all(12),
                 child: host
                     ? PrimaryButton(
                         label: m.roomBusy ? '開始中…' : '開始',

@@ -48,9 +48,9 @@ enum ProPeriod {
 
 /// 收在「更多方案」裡、不會自動續訂的方案
 enum ProExtra {
-  /// 180 天大考衝刺包：Google Play 訂閱底下的預付方案（效期 6 個月）；iOS 是非續訂型訂閱。再買天數會疊加
+  /// 180 天考前衝刺包：Google Play 訂閱底下的預付方案（效期 6 個月）；iOS 是非續訂型訂閱。再買天數會疊加
   pass180(
-    '180 天大考衝刺包',
+    '180 天考前衝刺包',
     'juango.pass_180',
     '捲字 Pro 180 天，不自動續訂，沒有試用。再買一次天數會往後加。',
   ),
@@ -754,7 +754,7 @@ class _ProPaywallState extends State<ProPaywall> {
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  '${_trial ? '首次訂閱可免費試用 7 天，試用結束才開始扣款。' : ''}月繳和年繳會自動續訂：目前期間結束前 24 小時內自動扣款續訂，可以隨時在 Google Play 的「付款和訂閱 › 訂閱」取消。180 天大考衝刺包和火星贊助者不會自動扣款。',
+                  '${_trial ? '首次訂閱可免費試用 7 天，試用結束才開始扣款。' : ''}月繳和年繳會自動續訂：目前期間結束前 24 小時內自動扣款續訂，可以隨時在 Google Play 的「付款和訂閱 › 訂閱」取消。180 天考前衝刺包和火星贊助者不會自動扣款。',
                   textAlign: TextAlign.center,
                   style: ts(F.cap, c: p.sec),
                 ),

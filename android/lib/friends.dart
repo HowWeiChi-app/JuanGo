@@ -606,13 +606,12 @@ class _FriendsPageState extends State<FriendsPage> {
                         children: [
                           Row(
                             children: [
-                              Flexible(
+                              Expanded(
                                 child: Text(
                                   me.name,
                                   style: ts(F.headline, w: w6, c: p.ink),
                                 ),
                               ),
-                              const Spacer(),
                               Text(
                                 me.tierText,
                                 style: ts(F.sub, w: w6, c: p.accent),

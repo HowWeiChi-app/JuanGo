@@ -341,7 +341,7 @@ void main() {
       expect(find.text('免費試用 7 天'), findsNothing);
       await t.tapText('更多方案');
       await t.shot('${tag}_pro_more');
-      expect(find.text('180 天大考衝刺包'), findsOneWidget);
+      expect(find.text('180 天考前衝刺包'), findsOneWidget);
       // 沒登入也能買；測試裡沒有商店，所以說明商店還沒開通，價格顯示「—」
       expect(find.textContaining('NT'), findsNothing);
       await t.tapText('訂閱 GOs PRO');

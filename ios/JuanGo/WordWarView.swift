@@ -150,8 +150,9 @@ struct WordWarView: View {
     @State private var syncTask: Task<Void, Never>?
     private func scheduleSync() {
         syncTask?.cancel()
+        let delay: Double = run == nil ? 0 : 5   // 放棄或結束馬上送，下一次開局才不會接回舊局
         syncTask = Task {
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(delay))
             if !Task.isCancelled { await syncNow(adoptRun: false) }
         }
     }
@@ -324,7 +325,7 @@ struct WordWarView: View {
                         .font(.app(.caption)).foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 4)
-                Button { allowStart { newRun(min(progress, all.count - 1)) } } label: { Label("開始闖關", pulso: "bolt.fill") }
+                Button { startRun(min(progress, all.count - 1)) } label: { Label("開始闖關", pulso: "bolt.fill") }
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
                     .disabled(starting)
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
@@ -348,7 +349,7 @@ struct WordWarView: View {
                     } icon: { Image(systemName: "rectangle.stack.fill") }
                 }
             }
-            WWStagePicker(start: { i in allowStart { newRun(i) } }, practice: offline)
+            WWStagePicker(start: { i in startRun(i) }, practice: offline)
                 .disabled(starting)
         }.listRowBackground(Color.cardFill) }
         .font(.app(.body))
@@ -361,27 +362,32 @@ struct WordWarView: View {
         .sheet(isPresented: $paywall) { ProPaywall() }
     }
 
-    /// 免費版開新局要向伺服器拿今天的場次（supabase/35_字庫戰爭.sql）；接著玩舊的局不算
-    private func allowStart(_ go: @escaping () -> Void) {
-        if offline { return go() }
+    /// 連線開局由伺服器決定：兩台同時開始只會有一局，免費版的每日場次也在那裡扣
+    private func startRun(_ i: Int) {
+        if offline { return newRun(i) }
         rollSeason()
         if season.closing { startError = "本季即將結算，00:00 後再開新局"; return }
-        if ProStore.shared.isPro { return go() }
-        guard Cloud.shared.signedIn else { startError = "請先登入，才能開每天的免費場"; return }
+        guard !starting else { return }
+        let new = makeRun(i)
         starting = true
         Task {
             defer { starting = false }
+            await syncTask?.value
             do {
-                struct Reply: Decodable { var ok: Bool }
-                let data = try await Cloud.shared.rpc("wordwar_start", timeout: 10)
-                if try JSONDecoder().decode(Reply.self, from: data).ok { go() } else { paywall = true }
+                if let r = try await WWSync.open(season: season.key, run: new) { show(r) } else { paywall = true }
             } catch {
                 startError = "連不上伺服器，請重試"
             }
         }
     }
 
-    private func newRun(_ i: Int, lesson: Bool = false) {
+    private func newRun(_ i: Int, lesson: Bool = false) { show(makeRun(i, lesson: lesson)) }
+    private func show(_ new: WordWarRun) {
+        run = new; save()
+        announced = nil
+        briefing = new.lesson != true && new.node == 0 && !(new.affixes ?? []).isEmpty
+    }
+    private func makeRun(_ i: Int, lesson: Bool = false) -> WordWarRun {
         let stage = WWStage.at(i)
         let words = Dictionary_.all.filter { stage.levels.contains($0.lv) && !$0.w.contains(" ") && !$0.zh.isEmpty }
             .map { WWWord(term: $0.w, pos: $0.pos, level: Int($0.lv)!) }
@@ -397,9 +403,7 @@ struct WordWarView: View {
         if offline && !lesson { new.practice = true }
         if lesson { new.lesson = true; new.affixes = nil; new.gold = max(new.gold, 20) }
         new.deal(r)
-        run = new; save()
-        announced = nil
-        briefing = !lesson && !(new.affixes ?? []).isEmpty
+        return new
     }
 
     @State private var shelfHeight: CGFloat = 170

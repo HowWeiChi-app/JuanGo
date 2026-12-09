@@ -117,9 +117,15 @@ class _WordWarPageState extends State<WordWarPage> {
   }
 
   Timer? _syncTimer;
+  Future<void>? _flush; // 放棄或結束時馬上送出的同步，開下一局前要等它
   /// 打完一步 5 秒後同步到帳號（連續操作只送最後一次）
   void _scheduleSync() {
     _syncTimer?.cancel();
+    // 放棄或結束馬上送，下一次開局才不會接回舊局
+    if (run == null) {
+      _flush = _syncNow(adoptRun: false);
+      return;
+    }
     _syncTimer = Timer(const Duration(seconds: 5), () => _syncNow(adoptRun: false));
   }
 
@@ -163,11 +169,28 @@ class _WordWarPageState extends State<WordWarPage> {
   }
 
   Future<void> _begin(int i) async {
-    if (!await _allowStart()) return;
-    _newRun(i);
+    if (_starting || !await _allowStart()) return;
+    if (offline) return _newRun(i);
+    _starting = true;
+    try {
+      await _flush;
+      final r = await WWSync.open(season: _seasonKey(), run: _makeRun(i));
+      if (!mounted) return;
+      if (r == null) {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const ProPaywall()));
+      } else {
+        _show(r);
+      }
+    } catch (_) {
+      _alert('連不上伺服器，請重試');
+    } finally {
+      _starting = false;
+    }
   }
 
-  /// 賽季收尾、每日免費場次與 Pro
+  bool _starting = false, _briefing = false;
+
+  /// 賽季收尾（每日免費場次在 wordwar_open 扣）
   ({String name, String lastDay}) _season() {
     final t = DateTime.now().toUtc().add(const Duration(hours: 8));
     final q = (t.month - 1) ~/ 4;
@@ -240,15 +263,7 @@ class _WordWarPageState extends State<WordWarPage> {
       if (mounted) setState(() {});
     }
     prefs?.setString('wordwar.season', key);
-    if (ProStore.shared.isPro) return true;
-    if (!Cloud.shared.signedIn) {
-      _alert('請先登入，才能開每天的免費場');
-      return false;
-    }
-    final r = await Cloud.shared.rpc('wordwar_start', {}, const Duration(seconds: 10));
-    if (r is Map && r['ok'] == true) return true;
-    if (mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => const ProPaywall()));
-    return false;
+    return true;
   }
 
   Future<bool> _serverReachable() async => offline || await _serverNow() != null;
@@ -269,7 +284,16 @@ class _WordWarPageState extends State<WordWarPage> {
 
   void _alert(String m) => showAlert(context, m);
 
-  void _newRun(int i, {bool lesson = false}) {
+  void _newRun(int i, {bool lesson = false}) => _show(_makeRun(i, lesson: lesson));
+
+  void _show(WordWarRun r) {
+    chosen = null;
+    _briefing = r.lesson != true && r.node == 0 && (r.affixes ?? []).isNotEmpty;
+    setState(() => run = r);
+    _save();
+  }
+
+  WordWarRun _makeRun(int i, {bool lesson = false}) {
     final stage = WWStage.at(i);
     final words = <WWWord>[
       for (final lv in const ['1', '2', '3', '4', '5', '6'])
@@ -285,9 +309,7 @@ class _WordWarPageState extends State<WordWarPage> {
       r.affixes = null;
       r.gold = r.gold > 20 ? r.gold : 20;
     }
-    chosen = null;
-    setState(() => run = r);
-    _save();
+    return r;
   }
 
   void _reviewFirst(WordWarRun r, List<WWWord> words) {
@@ -345,6 +367,17 @@ class _WordWarPageState extends State<WordWarPage> {
     setState(() => banner = null);
     await Future.delayed(const Duration(milliseconds: 500));
     announcing = false;
+    // 開局詞條：節點過場結束後跳一次
+    if (_briefing && mounted && run != null) {
+      _briefing = false;
+      final r = run!;
+      showAlert(context, '開局詞條',
+          message: [
+            for (final a in r.affixes ?? <String>[])
+              a == 'picky' && r.resist != null ? '${wwAffixTitle(a)}（${_posName[r.resist]}詞）' : wwAffixTitle(a)
+          ].join('\n'),
+          actions: [const AlertAction('開始', bold: true)]);
+    }
   }
 
   void _markSeen(String id) {

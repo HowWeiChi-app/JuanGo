@@ -108,7 +108,7 @@ order by a.at desc;
 --  · 沒登入的人改了單字回報以外的東西
 --  · 不經過函式、直接寫 Pro、開發帳號、方案、兌換碼、對戰不限場、規則、單字庫（這些只有後台和伺服器函式能改，
 --    出現就表示權限有漏洞）
---  · 用伺服器金鑰（service_role）改東西：App 和網站都沒有這把，出現就表示金鑰外流（AI 用量的新增和修改除外）
+--  · 用伺服器金鑰（service_role）改東西：App 和網站都沒有這把，出現就表示金鑰外流（AI 用量、商店訂閱函式的新增和修改除外）
 --  · 一個帳號或 IP 在 10 分鐘內改超過 200 次
 create or replace function 管理.audit_reason(a 管理.audit_log) returns text
 language sql immutable as $$
@@ -123,6 +123,10 @@ language sql immutable as $$
     -- AI 函式每次呼叫都記用量，是日常寫入；刪除仍然通知
     when a.role = 'service_role' and a.op in ('INSERT', 'UPDATE')
          and replace(a.tbl, 'public.juango_', 'public.') = 'public.ai_usage' then null
+    -- 商店購買、續訂由 juango_store_apply 寫入（security definer，db_user 是 postgres）；
+    -- 拿金鑰直接寫表 db_user 會是 service_role，照樣通知，刪除也是
+    when a.role = 'service_role' and a.db_user = 'postgres' and a.op in ('INSERT', 'UPDATE')
+         and a.tbl = 'public.user_subscriptions' then null
     when a.role = 'service_role' then '用了伺服器金鑰'
   end
 $$;
