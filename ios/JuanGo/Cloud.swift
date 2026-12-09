@@ -515,6 +515,7 @@ final class Cloud {
             DevLog.add("cloud", "\(method) \(url.path) → no reply: \(error.localizedDescription)")
             throw Failure(message: "連不上伺服器，請重試")
         }
+        ServerClock.observe((resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date"))
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

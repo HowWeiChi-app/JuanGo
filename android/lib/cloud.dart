@@ -10,6 +10,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'clock.dart';
 import 'dev_log.dart';
 import 'pro.dart' show devGosPro;
 import 'settings.dart';
@@ -824,6 +825,7 @@ class Cloud extends ChangeNotifier {
       DevLog.add('cloud', '$method ${url.path} → 沒有回應');
       throw const CloudFailure('連不上伺服器，請重試');
     }
+    ServerClock.observe(res.headers['date'] ?? res.headers['Date']);
     if (res.statusCode >= 200 && res.statusCode < 300) return res.bodyBytes;
     final text = utf8.decode(res.bodyBytes, allowMalformed: true);
     if (res.statusCode == 429) throw _HttpFailure(429, '太頻繁了，請稍後再試');

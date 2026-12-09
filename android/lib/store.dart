@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'clock.dart';
 import 'dictionary.dart';
 import 'models.dart';
 import 'settings.dart';
@@ -381,7 +382,7 @@ class AppStore extends ChangeNotifier {
   static int _seconds(DateTime d) => d.millisecondsSinceEpoch ~/ 1000;
   static bool _notAfter(DateTime a, DateTime b) => _seconds(a) <= _seconds(b);
   static DateTime _now() =>
-      DateTime.fromMillisecondsSinceEpoch(_seconds(DateTime.now()) * 1000);
+      DateTime.fromMillisecondsSinceEpoch(_seconds(ServerClock.now()) * 1000);
 
   /// 現在；比 [after]（被拿掉的字或清單的建立時間）早的話用它，不同裝置時鐘不準時紀錄一樣蓋得到
   static DateTime _nowOr(DateTime? after) {

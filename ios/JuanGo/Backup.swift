@@ -458,7 +458,7 @@ enum SyncRecords {
     static func deleted(_ words: [Word]) {
         guard !words.isEmpty else { return }
         var d = table(removedKey)
-        for w in words { d[w.term] = max(seconds(.now), seconds(w.addedAt)) }
+        for w in words { d[w.term] = max(seconds(ServerClock.now()), seconds(w.addedAt)) }
         defaults.set(d, forKey: removedKey)
     }
 
@@ -466,7 +466,7 @@ enum SyncRecords {
     static func mark(_ kind: String, on: Bool, term: String = "", list: String = "", after: Date? = nil) {
         var d = table(changesKey)
         let k = key(kind, term, list)
-        var at = max(seconds(.now), after.map(seconds) ?? 0)
+        var at = max(seconds(ServerClock.now()), after.map(seconds) ?? 0)
         // newer than the record it replaces, so two changes within a second keep their order
         if let had = d[k] { at = max(at, abs(had) + 1) }
         d[k] = on ? at : -at
