@@ -22,12 +22,25 @@
 | 付費與 AI | `17_社群活動.sql` | 社群活動「發一篇文，免費用一年」，搭配 `functions/promo-*` |
 | 付費與 AI | `21_測試版下載.sql` | 官網捲字／零記測試版下載頁：申請、一次性下載 token、私人 bucket `beta-builds`、後台一鍵開 Pro，搭配 `functions/beta-*`。要在 `07_排位賽.sql` 之後，可以重跑 |
 | 付費與 AI | `24_單字上限提醒.sql` | 免費版超過 1000 個單字的 30 天寬限期和提醒信，搭配 `functions/quota-warn`。要在 `12_訂閱.sql` 之後，可以重跑 |
+| 付費與 AI | `30_認領匿名購買.sql` | 登入並同意合併後，將匿名購買事件認領到帳號（`juango_store_claim`）。要在 `29_商店訂閱.sql` 之後，可以重跑 |
+| 付費與 AI | `31_AI快取.sql` | 雲端 AI 共用快取表 `juango_ai_cache`（只有 Edge Function 可讀寫），可以重跑 |
+| 營運與安全 | `23_聯絡表單.sql` | 官網聯絡表單（`/contact/`），搭配 `functions/contact-send`。要在 `21_測試版下載.sql` 之後，可以重跑 |
 | 營運與安全 | `14_異動紀錄.sql` | 資料庫異動紀錄與可疑異動 email 通知，搭配 `functions/audit-alert` |
 | 營運與安全 | `28_資料表分類.sql` | `管理.資料表`：每張表屬於哪個 App（捲字／共用／官網／系統），表的說明也加了 [App] 前綴。新增表時改裡面的 `資料表_app()` |
 | 營運與安全 | `26_多App帳號.sql` | `delete_my_app_data(app)`：多個 App 共用登入時，刪除只清該 App 的資料；舊版 `delete_my_account()` 改成只刪捲字資料 |
 | 營運與安全 | `25_刪帳號清資料.sql` | 刪帳號時清掉課文照片、同一個 Email 的活動申請／測試版申請／聯絡訊息，搭配 `functions/account-cleanup`。最後跑，可以重跑 |
 | 營運與安全 | `20_資料庫整理.sql` | 清掉沒在用的表和函式、「管理」中文檢視表、欄位中文說明 |
 | 開發 | `18_開發帳號.sql` | 開發帳號名單、舊的 Android 開發版更新檔、開發版回報問題 |
+| 開發 | `32_TestFlight版本.sql` | `juango_testflight`：TestFlight 最新版號與更新項目，供 App 提醒測試者更新，可以重跑 |
+| 開發 | `33_字典修正檔.sql` | `juango_content_patch`：Android 字典與考古題線上修正檔，可以重跑 |
+| 開發 | `38_更新導覽.sql` | `juango_whats_new`：iOS／Android 「本次更新內容」導覽，可以重跑 |
+| 開發 | `40_App更新.sql` | `juango_app_releases`：Android 新版檢查表，可以重跑 |
+| 對戰 | `34_電腦擴充.sql` | 電腦玩家擴充至 200 台與依段位出題。要在 `08_對戰社交.sql` 之後，可以重跑 |
+| 字庫戰爭 | `35_字庫戰爭.sql` | `juango_wordwar_plays`：字庫戰爭每日場次限制（免費版每天 1 局，Pro 不限）。要在 `07`、`12` 之後，可以重跑 |
+| 字庫戰爭 | `36_字庫戰爭排行.sql` | `juango_wordwar_ranks`：字庫戰爭賽季排行榜（含電腦）。要在 `07`、`35` 之後，可以重跑 |
+| 字庫戰爭 | `37_字庫戰爭更新包.sql` | `juango_wordwar_pack`：Android 字庫戰爭線上更新包，可以重跑 |
+| 字庫戰爭 | `38_字庫戰爭同步.sql` | `juango_wordwar_sync`：字庫戰爭通關進度、單字圖鑑與進行中的局同步，可以重跑 |
+| 字庫戰爭 | `39_字庫戰爭開局.sql` | 字庫戰爭開局檢查與接續進行中的局（需 `35`、`38`），可以重跑 |
 
 ## 執行順序（新專案或要重建時）
 

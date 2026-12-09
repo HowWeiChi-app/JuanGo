@@ -376,17 +376,18 @@ struct ExploreCard: View {
                 Text("相似字詞").font(.app(.caption, .bold)).foregroundStyle(.secondary)
                 FlowLayout(spacing: 8, lineSpacing: 8) {
                     ForEach(similar) { s in
+                        let meaning = Dictionary_.matchingMeaning(of: s, for: entry.zh)
                         Button { onLookup(s.w) } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 5) {
                                 Text(s.w).font(.app(.subheadline, .semibold)).foregroundStyle(.primary)
-                                Text(s.zh.first ?? "").font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                                Text(meaning).font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
                             }
                             .padding(.horizontal, 10).padding(.vertical, 6)
                             .background(Capsule().fill(Color.themeAccent.opacity(0.08)))
                             .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("\(s.w)，\(s.zh.first ?? "")")
+                        .accessibilityLabel("\(s.w)，\(meaning)")
                         .accessibilityHint("查這個字")
                     }
                 }

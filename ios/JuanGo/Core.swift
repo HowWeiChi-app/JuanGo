@@ -215,6 +215,47 @@ enum Dictionary_ {
         return Array((listed.isEmpty ? synonyms(of: term, meanings: meanings, pos: pos, limit: limit) : listed).prefix(limit))
     }
 
+    private static let meaningStopChars: Set<Character> = Set("的地得之一不人事物者使於為在了有與和或到著…()（） 、，；")
+
+    /// Picks the Chinese meaning of `candidate` that best matches `meanings` (for synonym/similar chips),
+    /// instead of blindly showing `candidate.zh.first` (e.g. `calibre` -> `才幹` for `ability`, not `口徑`).
+    static func matchingMeaning(of candidate: DictEntry, for meanings: [String]) -> String {
+        guard let first = candidate.zh.first else { return "" }
+        guard !meanings.isEmpty else { return first }
+        let strip: (String) -> String = {
+            $0.replacingOccurrences(of: #"[（(][^）)]*[）)]"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+        }
+        let targets = meanings.map(strip).filter { !$0.isEmpty }
+        let candidates = candidate.zh.map { (raw: $0, clean: strip($0)) }
+        // 1. Exact match (prefer earliest meaning of the viewed word)
+        for t in targets {
+            if let hit = candidates.first(where: { $0.clean == t }) { return hit.raw }
+        }
+        // 2. Containment or shared CJK characters
+        var bestScore = 0
+        var bestText = first
+        for c in candidates where !c.clean.isEmpty {
+            let cChars = Set(c.clean).subtracting(meaningStopChars)
+            var score = 0
+            for (ti, t) in targets.enumerated() {
+                let s: Int
+                if c.clean.count >= 2, t.count >= 2, c.clean.contains(t) || t.contains(c.clean) {
+                    s = 100 - ti
+                } else {
+                    let shared = cChars.intersection(Set(t).subtracting(meaningStopChars)).count
+                    s = shared > 0 ? shared * 10 - ti : 0
+                }
+                if s > score { score = s }
+            }
+            if score > bestScore {
+                bestScore = score
+                bestText = c.raw
+            }
+        }
+        return bestText
+    }
+
     /// Every Chinese meaning in the dictionary, to tell a real word from an OCR slip.
     private static let allMeanings: String = all.flatMap(\.zh).joined(separator: "|")
 

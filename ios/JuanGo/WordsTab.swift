@@ -867,8 +867,12 @@ struct WordDetailView: View {
     /// showing the translation, an example saved in the background) and the chips changed under the finger.
     @State private var related: [DictEntry] = []
     private func pickRelated() {
+        let lv = cefrToExam[word.cefr] ?? word.cefr
         let saved = Set(library.map(\.term))
-        related = Array(Dictionary_.entries(level: word.cefr).filter { $0.w != word.term && !saved.contains($0.w) }.shuffled().prefix(4))
+        let synTerms = Set(synonyms.map(\.w))
+        related = Array(Dictionary_.entries(level: lv)
+            .filter { $0.w != word.term && !saved.contains($0.w) && !synTerms.contains($0.w) }
+            .shuffled().prefix(4))
     }
 
     @AppStorage("ownBar") private var ownBar = true
@@ -893,7 +897,7 @@ struct WordDetailView: View {
                         SpeakButton(text: word.term)
                         if !word.ipa.isEmpty { Text("/\(word.ipa)/").foregroundStyle(.secondary) }
                     }.font(.app(.subheadline))
-                    HStack(spacing: 6) {
+                    FlowLayout(spacing: 6, lineSpacing: 6) {
                         if !word.pos.isEmpty { detailTag(word.pos) }
                         // "—" marks a word with no level (scanned phrases, AI lookups): no tag rather than a dash
                         let lv = cefrToExam[word.cefr] ?? word.cefr
@@ -904,7 +908,7 @@ struct WordDetailView: View {
                     Divider().padding(.vertical, 4)
                     ForEach(Array(word.meanings.enumerated()), id: \.offset) { k, m in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text("\(k + 1)").font(.app(.caption, .bold)).foregroundStyle(.tint).frame(width: 14)
+                            Text("\(k + 1)").font(.app(.caption, .bold)).foregroundStyle(Color.themeAccent).frame(width: 14)
                             // the most common meaning is larger and underlined: the app's Chinese faces have no bold
                             Text(m).font(.app(k == 0 ? .title3 : .body)).underline(k == 0)
                         }
@@ -917,7 +921,7 @@ struct WordDetailView: View {
                         HStack {
                             Text("例句").font(.app(.subheadline, .bold))
                             Button { Speech.say(word.example) } label: { LIcon("speaker.wave.2.fill").font(.app(.subheadline)) }
-                                .buttonStyle(.borderless).foregroundStyle(.tint)
+                                .buttonStyle(.borderless).foregroundStyle(Color.themeAccent)
                                 .accessibilityLabel("念例句")
                             Spacer()
                             if ExampleStore.isAvailable {
@@ -929,17 +933,19 @@ struct WordDetailView: View {
                                     }.foregroundStyle(.secondary).buttonStyle(.borderless)
                                 }
                             }
-                            Button { withAnimation { showTranslation.toggle() } } label: {
-                                Label("翻譯", pulso: showTranslation ? "chevron.up" : "chevron.down").font(.app(.caption, .bold))
-                            }.foregroundStyle(.secondary)
+                            if !word.exampleZh.isEmpty {
+                                Button { withAnimation { showTranslation.toggle() } } label: {
+                                    Label("翻譯", pulso: showTranslation ? "chevron.up" : "chevron.down").font(.app(.caption, .bold))
+                                }.foregroundStyle(.secondary)
+                            }
                         }
                         VStack(alignment: .leading, spacing: 6) {
                             TappableSentence(sentence: word.example, highlight: word.term, font: .app(.callout, .semibold)) { lookup = LookupTerm(term: $0) }
-                            if showTranslation { Text(word.exampleZh).font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
+                            if showTranslation, !word.exampleZh.isEmpty { Text(word.exampleZh).font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
                         }.card(radius: Radius.section)
                     }
                 }
-                if !synonyms.isEmpty { wordGrid("同義字", synonyms) }
+                if !synonyms.isEmpty { wordGrid("同義字", synonyms, matchMeanings: wordMeanings) }
                 if !related.isEmpty { wordGrid("相同程度", related) }
                 if !word.definition.isEmpty {
                     section("英文解釋") { Text(word.definition).font(.app(.body)) }
@@ -1013,31 +1019,46 @@ struct WordDetailView: View {
         return d.zh
     }
 
+    private var wordMeanings: [String] {
+        let dict = Dictionary_.lookup(word.term)?.zh ?? []
+        return word.meanings + dict.filter { !word.meanings.contains($0) }
+    }
+
     private var synonyms: [DictEntry] {
-        Dictionary_.similar(to: word.term, meanings: Dictionary_.lookup(word.term)?.zh ?? word.meanings, pos: word.pos)
+        Dictionary_.similar(to: word.term, meanings: wordMeanings, pos: word.pos)
     }
 
     /// Related words as a wrap of tappable chips; the + adds one straight to 我的單字.
-    private func wordGrid(_ title: String, _ entries: [DictEntry]) -> some View {
+    private func wordGrid(_ title: String, _ entries: [DictEntry], matchMeanings: [String]? = nil) -> some View {
         // the chips stay put once picked, so one that was just added shows a check instead of its +
         let mine = Set(library.filter(\.inMyWords).map(\.term))
         return VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.app(.subheadline, .bold))
             FlowLayout(spacing: 8, lineSpacing: 8) {
                 ForEach(entries) { e in
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(e.w).font(.app(.subheadline, .bold))
-                            Text(e.zh.first ?? "").font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                    let meaning = matchMeanings.map { Dictionary_.matchingMeaning(of: e, for: $0) } ?? (e.zh.first ?? "")
+                    HStack(spacing: 4) {
+                        Button { lookup = LookupTerm(term: e.w) } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(e.w).font(.app(.subheadline, .bold))
+                                Text(meaning).font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            .padding(.leading, 12).padding(.vertical, 8)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         let added = mine.contains(e.w)
-                        Button { if !added { Library.add(e, in: ctx) } } label: { LIcon(added ? "checkmark" : "plus").font(.app(.caption, .bold)) }
-                            .accessibilityLabel(added ? "已加入我的單字" : "加入我的單字")
-                            .buttonStyle(.plain).foregroundStyle(added ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                        Button { if !added { Library.add(e, in: ctx) } } label: {
+                            LIcon(added ? "checkmark" : "plus")
+                                .font(.app(.caption, .bold))
+                                .frame(minWidth: 32, minHeight: 36)
+                                .padding(.trailing, 4)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(added ? "已加入我的單字" : "加入我的單字")
+                        .buttonStyle(.plain).foregroundStyle(added ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.themeAccent))
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
-                    .onTapGesture { lookup = LookupTerm(term: e.w) }
                 }
             }
         }
@@ -1052,7 +1073,7 @@ struct WordDetailView: View {
     }
 
     private func detailTag(_ t: String) -> some View {
-        Text(t).font(.app(.caption, .bold)).foregroundStyle(.tint)
+        Text(t).font(.app(.caption, .bold)).foregroundStyle(Color.themeAccent)
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: Radius.section).fill(Color.themeAccent.opacity(0.1)))
     }
