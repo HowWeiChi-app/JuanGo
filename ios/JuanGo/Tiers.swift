@@ -91,9 +91,16 @@ struct TierDetailView: View {
         }
         Section {
             VStack(alignment: .leading, spacing: 4) {
-                Text(mine?.name ?? model.me.map { tierText($0.tierName, $0.tier) } ?? "")
-                    .font(.app(.title2, .bold)).foregroundStyle(Color.themeAccent)
-                if let rating { Text(verbatim: "\(rating) 分").font(.app(.headline)) }
+                HStack(spacing: 12) {
+                    if let tier = myTier ?? model.me?.tier {
+                        TierBadge(tier: tier, size: 38, framed: true)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(mine?.name ?? model.me.map { tierText($0.tierName, $0.tier) } ?? "")
+                            .font(.app(.title2, .bold)).foregroundStyle(Color.themeAccent)
+                        if let rating { Text(verbatim: "\(rating) 分").font(.app(.headline)) }
+                    }
+                }
                 if let me = d.me {
                     HStack(alignment: .top) {
                         stat("我的勝率", Self.pct(me.winRate))
@@ -115,7 +122,8 @@ struct TierDetailView: View {
         // 分數分布併在這裡：每個段位占全部玩家（含電腦）的比例。勝率在真人不夠多時是理論值，前面加「約」
         Section("各段位詳細資料") {
             ForEach(d.tiers) { t in
-                HStack {
+                HStack(spacing: 10) {
+                    TierBadge(tier: t.index, size: 24, active: t.index == myTier)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(t.name).foregroundStyle(t.index == myTier ? Color.themeAccent : .primary)
                         Text(verbatim: "\(t.next.map { "\(t.from)–\($0 - 1) 分" } ?? "\(t.from) 分以上")・占 \(d.players == 0 ? "—" : Self.pct(Double(t.players) / Double(d.players)))")
@@ -148,6 +156,33 @@ struct TierDetailView: View {
             Text(verbatim: value).font(.app(size: 28, .bold)).monospacedDigit()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// 單字對戰 1～6 段位的單色向量徽章（遵循單一主題色、無漸層底）
+struct TierBadge: View {
+    let tier: Int
+    var size: CGFloat = 24
+    var active: Bool = true
+    var framed: Bool = false
+
+    var body: some View {
+        let clamped = min(max(tier, 1), 6)
+        let icon = Image("Tier\(clamped)")
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(active ? AnyShapeStyle(Color.themeAccent) : AnyShapeStyle(.secondary))
+        Group {
+            if framed {
+                icon
+                    .frame(width: size * 0.72, height: size * 0.72)
+                    .frame(width: size + 14, height: size + 14)
+                    .background(Circle().fill(Color.themeAccent.opacity(0.08)))
+            } else {
+                icon.frame(width: size, height: size)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 

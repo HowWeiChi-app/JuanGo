@@ -953,7 +953,8 @@ private struct BattleHome: View {
                     Spacer()
                     // 點段位看分數分布、勝率和賽季重置
                     Button { showTiers = true } label: {
-                        HStack(spacing: 2) {
+                        HStack(spacing: 5) {
+                            TierBadge(tier: p.tier, size: 22)
                             Text(tierText(p.tierName, p.tier))
                             LIcon("chevron.right").font(.app(.caption, .semibold))
                         }

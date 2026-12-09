@@ -49,9 +49,9 @@ struct StudyTab: View {
                 Section {
                     // 兩個放同一列，分隔線自己畫：單獨一列會被撐高，系統分隔線在色底上有多餘細線
                     VStack(spacing: 8) {
-                        gameRow("單字對戰", "即時配對，比準也比快", ["10 回合", "每題 10 秒", "積分配對"], icon: "bolt.fill") { showBattle = true }
+                        gameRow("單字對戰", "即時配對，比準也比快", ["10 回合", "每題 10 秒", "積分配對"], asset: "IllusBattle") { showBattle = true }
                         Rectangle().fill(Color.onAccent.opacity(0.3)).frame(height: 1).accessibilityHidden(true)
-                        gameRow("字庫戰爭", "招募單字，組隊闖關", ["J1～J6", "70 層", "回合制"], icon: "gamecontroller.fill") { showWordWar = true }
+                        gameRow("字庫戰爭", "招募單字，組隊闖關", ["J1～J6", "70 層", "回合制"], asset: "IllusWordWar") { showWordWar = true }
                     }
                 } header: { Text("單字遊戲") }
                     .listRowBackground(Color.themeAccent)
@@ -263,7 +263,7 @@ struct StudyTab: View {
     /// A tappable list row: icon, title over subtitle, chevron.
     /// The way into 單字對戰: a theme-coloured card with what a match is like at a glance.
     /// 單字遊戲的列：強調色當底，版面照原本的對戰卡
-    private func gameRow(_ title: String, _ sub: String, _ tags: [String], icon: String, action: @escaping () -> Void) -> some View {
+    private func gameRow(_ title: String, _ sub: String, _ tags: [String], asset: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -279,8 +279,11 @@ struct StudyTab: View {
                     .padding(.top, 2)
                 }
                 Spacer(minLength: 0)
-                LIcon(icon).font(.app(size: 26, .bold))
-                    .frame(width: 52, height: 52)
+                Image(asset)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 40, height: 40)
+                    .padding(10)
                     .background(Circle().fill(Color.onAccent.opacity(0.18)))
             }
             .foregroundStyle(Color.onAccent)

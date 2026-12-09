@@ -124,9 +124,23 @@ struct SummaryView: View {
         let count = { (g: Grade) in results.filter { $0.grade == g }.count }
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("本輪已完成").font(.app(.largeTitle, .bold)).padding(.top, 30)
-                Text("共 \(roundCount) 個字・今天新學 \(stats.newToday) 個・連續 \(stats.streak) 天")
-                    .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("本輪已完成").font(.app(.largeTitle, .bold))
+                        Text("共 \(roundCount) 個字・今天新學 \(stats.newToday) 個・連續 \(stats.streak) 天")
+                            .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image("IllusCelebrate")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 56, height: 56)
+                        .foregroundStyle(Color.themeAccent)
+                        .padding(10)
+                        .background(Circle().fill(Color.themeAccent.opacity(0.08)))
+                        .accessibilityHidden(true)
+                }
+                .padding(.top, 26)
                 HStack(spacing: 22) {
                     ScoreRing(good: count(.good), unsure: count(.unsure), again: count(.again)).frame(width: 140, height: 140)
                     VStack(alignment: .leading, spacing: 10) {

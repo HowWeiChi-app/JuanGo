@@ -43,20 +43,47 @@ extension Button where Label == SwiftUI.Label<Text, Image> {
     }
 }
 
-/// `ContentUnavailableView` with a large symbol.
+/// `ContentUnavailableView` with a theme-tinted vector illustration (falls back to a large symbol).
 struct EmptyState: View {
     let title: String
     let icon: String
     var message: String?
+    var illustration: String?
 
-    init(_ title: String, icon: String, message: String? = nil) {
-        self.title = title; self.icon = icon; self.message = message
+    init(_ title: String, icon: String, message: String? = nil, illustration: String? = nil) {
+        self.title = title; self.icon = icon; self.message = message; self.illustration = illustration
+    }
+
+    private var assetName: String? {
+        if let illustration { return illustration }
+        switch icon {
+        case "magnifyingglass", "line.3.horizontal.decrease.circle", "text.viewfinder":
+            return "IllusSearch"
+        case "clock":
+            return "IllusClock"
+        case "checkmark.circle":
+            return "IllusCelebrate"
+        case "books.vertical", "character.book.closed", "tray", "doc.viewfinder":
+            return "IllusBooks"
+        default:
+            return nil
+        }
     }
 
     var body: some View {
         ContentUnavailableView {
-            VStack(spacing: 10) {
-                LIcon(icon, size: 44).foregroundStyle(.secondary)
+            VStack(spacing: 12) {
+                if let assetName {
+                    Image(assetName)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 84, height: 84)
+                        .foregroundStyle(Color.themeAccent)
+                        .padding(14)
+                        .background(Circle().fill(Color.themeAccent.opacity(0.08)))
+                } else {
+                    LIcon(icon, size: 44).foregroundStyle(.secondary)
+                }
                 Text(title).font(.app(.title3, .bold))
             }
         } description: {
