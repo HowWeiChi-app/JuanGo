@@ -7,7 +7,15 @@
 //     4. 寄信通知（Brevo；寄不出去不影響已開好的 Pro，mailed 是 false）
 //     已經開過的再按一次：直接回傳那一列，不會重複送。
 //     零記的申請不能開（零記沒有捲字 Pro）→ invalid。
-// 錯誤：{ error, message }，error 是 unauthorized、not_found、no_account、revenuecat、config、rate、invalid、server。
+//   { action: 'ignore', id, ignored } → { ok, row }：忽略（重複、測試或垃圾申請）或取消忽略；忽略的不能寄信、不能開 Pro
+//   { action: 'mark_sent', id } → { ok, row, mailed: false }：只標記 Android「已經手動寄過 Play 信」，不寄信（play_invited_at）
+//   { action: 'sync_pro' } → { ok, updated }：把 entitlements 裡已有有效 juango_pro 的申請補上 pro_granted_at，不寄信
+//   { action: 'invite', id, collab? } → { ok: true, row, mailed }：寄 Android 封測邀請信（回信帶 replyTo）
+//     開發者要先在 Play Console 把這個 Email 加進捲字的封測名單，再按這個。API 只能管 Google 群組、不能加個人 Email，所以加名單是手動的。
+//     只接受 Android 的捲字申請 → invalid。寄信失敗 → mail，不記錄、可以再按。
+//     已經寄過的再按一次：直接回傳那一列，不會重複寄（play_invited_at 只記第一次）。
+//     collab: true 才會附上「想跟您合作」那一段（每次寄信各自決定，預設不附）。
+// 錯誤：{ error, message }，error 是 unauthorized、not_found、no_account、revenuecat、config、rate、invalid、mail、server。
 // 同一個 IP 每小時最多 30 次（擋猜密碼）。
 import { body, clientIp, cors, type Env, fail, json, sameSecret, sha256 } from "../_shared/http.ts";
 import { BETA_MESSAGES as M } from "../_shared/beta-rules.ts";
@@ -16,7 +24,7 @@ import type { Mail } from "../_shared/mail-type.ts";
 
 export const ENTITLEMENT = "juango_pro";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-type Row = { id: string; app?: string; email: string; nickname: string; os: string; source: string; created_at: string; pro_granted_at: string | null };
+type Row = { id: string; app?: string; email: string; nickname: string; os: string; source: string; created_at: string; pro_granted_at: string | null; play_invited_at?: string | null; ignored_at?: string | null };
 type Lookup = Row & { user_id: string | null };
 
 // 開三個月，跟 docs/帳號與資料庫管理.md「開 Pro」的 interval '3 months' 一樣。要改兩邊一起改
@@ -51,6 +59,99 @@ HowWeiChi`;
   return { subject: "你的捲字 Pro 開好了", text, html };
 }
 
+// Android 封測邀請信。內容照開發者給的範本；collab 那一段是合作邀請，只有勾選才附
+export const PLAY_LINK = "https://play.google.com/apps/testing/me.howweichi.juango";
+export const IG_URL = "https://www.instagram.com/howweichi.co";
+export function playEmail(nickname: string, to: string, collab = false) {
+  const steps = [
+    `用手機打開這個連結：${PLAY_LINK}`,
+    "按「成為測試人員」",
+    "再點頁面上的 Google Play 連結，下載安裝捲字 JuanGo",
+  ];
+  const notes = [
+    `手機上 Play 商店登入的帳號，要是 ${to}，不然會看不到 App`,
+    "如果剛加入時 Play 商店還找不到 App，等幾分鐘再試一次就好",
+  ];
+  const collabText = "另外，我們誠摯希望能與您合作。若您有意願，歡迎回覆這封信告訴我們；我們不會向您收取任何費用，目標只是為學習者打造更完善的英文學習系統。感謝您的支持與協助。";
+  const text = `${nickname} 你好：
+
+謝謝你申請捲字 JuanGo 的 Android 測試版！我們已經把你的 Email（${to}）加進測試名單了，照下面幾步就能開始用：
+
+${steps.join("\n")}
+
+要注意的地方：
+
+${notes.join("\n")}
+${collab ? `${collabText}\n` : ""}
+用起來有任何問題或建議，都可以直接回這封信，或私訊 IG @howweichi.co（${IG_URL}）跟我說。你的回饋對我們很重要！
+
+謝謝你～
+
+捲字 JuanGo 團隊`;
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const li = (xs: string[]) => `<ol>${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`;
+  const html = `<div style="font:16px/1.6 -apple-system,'PingFang TC',sans-serif;color:#262421">
+<p>${esc(nickname)} 你好：</p>
+<p>謝謝你申請捲字 JuanGo 的 Android 測試版！我們已經把你的 Email（${esc(to)}）加進測試名單了，照下面幾步就能開始用：</p>
+${li(steps)}
+<p>要注意的地方：</p>
+${li(notes)}
+${collab ? `<p>${esc(collabText)}</p>` : ""}
+<p>用起來有任何問題或建議，都可以直接回這封信，或私訊 IG <a href="${IG_URL}">@howweichi.co</a> 跟我說。你的回饋對我們很重要！</p>
+<p>謝謝你～</p>
+<p>捲字 JuanGo 團隊</p></div>`;
+  return { subject: "捲字 JuanGo Android 測試版：你的 Email 已加入測試名單", text, html };
+}
+
+// 寄 Android 封測邀請信：先寄信，寄成功才記錄 play_invited_at；寄不出去就不記，可以再按
+export async function invite(req: Request, db: Db, env: Env, mail: Mail | null, b: Record<string, unknown>): Promise<Response> {
+  if (typeof b.id !== "string" || !UUID.test(b.id)) return fail(req, "not_found", M.not_found);
+  const found = await db.rpc("beta_grant_lookup", { p_id: b.id });
+  if (found.error) return fail(req, "server", M.server);
+  const a = found.data as Lookup | null;
+  if (!a) return fail(req, "not_found", M.not_found);
+  const { user_id: _, ...row } = a;
+  if (row.ignored_at) return fail(req, "invalid", "這筆申請已忽略，要先取消忽略才能寄信。");
+  if (row.app && row.app !== "juango") return fail(req, "invalid", "零記的申請不寄捲字的 Play 封測信。");
+  if (row.os !== "android") return fail(req, "invalid", "只有 Android 的申請才寄 Play 封測信。");
+  if (row.play_invited_at) return json(req, { ok: true, row, mailed: false, already: true });
+  if (!mail) return fail(req, "config", "後端還沒設定好：缺少 BREVO_API_KEY，寄不出邀請信。");
+
+  // 回覆要回到收信的地方（範本寫「直接回這封信」）。寄件人仍是 no-reply，所以用 replyTo
+  const replyTo = env("CONTACT_FROM") || "contact@howweichi.me";
+  try {
+    await mail({ to: row.email, ...playEmail(row.nickname, row.email, b.collab === true), replyTo });
+  } catch {
+    return fail(req, "mail", "邀請信寄不出去，這次沒有記錄，可以再按一次。");
+  }
+  const marked = await db.rpc("beta_mark_invited", { p_id: row.id });
+  if (marked.error || !marked.data) {
+    // 信已經寄出去了，記錄失敗：講清楚，不要讓人直接再按一次（會重寄）
+    return fail(req, "server", "邀請信已經寄出，但沒有記錄成功，請先查 play_invited_at，不要直接再按。");
+  }
+  return json(req, { ok: true, row: marked.data as Row, mailed: true });
+}
+
+// 後台整理：忽略／取消忽略、標記「已經手動寄過 Play 信」（不寄信）、同步 Pro（把 entitlements 裡已有的 juango_pro 補回 pro_granted_at）
+export async function manage(req: Request, db: Db, b: Record<string, unknown>): Promise<Response> {
+  if (b.action === "sync_pro") {
+    const r = await db.rpc("beta_sync_pro");
+    if (r.error) return fail(req, "server", M.server);
+    return json(req, { ok: true, updated: Number(r.data) || 0 });
+  }
+  if (typeof b.id !== "string" || !UUID.test(b.id)) return fail(req, "not_found", M.not_found);
+  if (b.action === "ignore") {
+    const r = await db.rpc("beta_set_ignored", { p_id: b.id, p_ignored: b.ignored === true });
+    if (r.error) return fail(req, "server", M.server);
+    if (!r.data) return fail(req, "not_found", M.not_found);
+    return json(req, { ok: true, row: r.data as Row });
+  }
+  const r = await db.rpc("beta_mark_invited", { p_id: b.id });
+  if (r.error) return fail(req, "server", M.server);
+  if (!r.data) return fail(req, "invalid", "只有 Android 的捲字申請才能標記已寄 Play 信。");
+  return json(req, { ok: true, row: r.data as Row, mailed: false });
+}
+
 export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, fetcher: typeof fetch = fetch): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST") return fail(req, "invalid", M.invalid);
@@ -72,6 +173,8 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, 
     if (r.error) return fail(req, "server", M.server);
     return json(req, { rows: (r.data as Row[] | null) ?? [] });
   }
+  if (b.action === "invite") return invite(req, db, env, mail, b);
+  if (b.action === "ignore" || b.action === "mark_sent" || b.action === "sync_pro") return manage(req, db, b);
   if (b.action !== "grant") return fail(req, "invalid", M.invalid);
 
   if (typeof b.id !== "string" || !UUID.test(b.id)) return fail(req, "not_found", M.not_found);
@@ -80,6 +183,7 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, 
   const a = found.data as Lookup | null;
   if (!a) return fail(req, "not_found", M.not_found);
   const { user_id, ...row } = a;
+  if (row.ignored_at) return fail(req, "invalid", "這筆申請已忽略，要先取消忽略才能開 Pro。");
   if (row.app && row.app !== "juango") return fail(req, "invalid", M.no_pro);
   if (row.pro_granted_at) return json(req, { ok: true, row, mailed: false, already: true });
   if (!user_id) return fail(req, "no_account", M.no_account);

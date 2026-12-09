@@ -76,7 +76,7 @@ node --test supabase/functions/test/
 | --- | --- | --- |
 | `beta-signup` | 官網下載頁 | 重新檢查來源、Email、暱稱、手機，隱藏欄位、Turnstile、同一個 IP 每小時 10 次；存申請（同 Email 是更新），回傳只能用一次、30 分鐘有效的 token；第一次申請寄信通知開發者 |
 | `beta-download` | 官網下載頁（`location.href` 導過去） | `?t=<token>`：先標成已用，再轉到私人 bucket `beta-builds` 裡 IPA 或 APK 的簽名網址（60 秒、`Content-Disposition: attachment`）；用過、過期、無效、出錯轉回下載頁 `?link=used\|expired\|invalid\|error`（`error` 時 token 會還原） |
-| `beta-admin` | 官網後台 | `x-admin-key` 比對 `BETA_ADMIN_KEY`；`list` 列出申請者，`grant` 一鍵開捲字 Pro（RevenueCat ＋ `entitlements`，寄信通知） |
+| `beta-admin` | 官網後台 | `x-admin-key` 比對 `BETA_ADMIN_KEY`；`list` 列出申請者，`grant` 一鍵開捲字 Pro（RevenueCat ＋ `entitlements`，寄信通知），`invite` 寄 Android 封測邀請信（先在 Play Console 手動加進名單；回信帶 `CONTACT_FROM`，寄成功才記 `play_invited_at`） |
 
 錯誤都是 `{ error, message, field? }`。`error`：`invalid`、`bot`、`rate`、`unauthorized`、`not_found`、`no_account`、`revenuecat`、`config`、`server`。
 

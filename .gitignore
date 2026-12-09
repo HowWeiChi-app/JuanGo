@@ -51,3 +51,6 @@ supabase/**/.temp/
 
 # 本機對話樣本（內容不明，不進 repo）
 tools/examples/claude_alt.jsonl
+
+# 本機 Claude 專案規則（不進 repo）
+/CLAUDE.md

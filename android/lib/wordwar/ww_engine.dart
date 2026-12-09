@@ -74,7 +74,7 @@ class _F {
   double buff = 0, energy = 0, dealt = 0, charge = 0;
   int acted = 0, struck = 0;
   double hp, max, shield, spd, bonus, av;
-  _F(this.u, this.side, this.i, {this.back = false, required this.hp, required this.max, required this.shield, required this.spd, required this.bonus, this.av = 0});
+  _F(this.u, this.side, this.i, {this.back = false, required this.hp, required this.max, required this.shield, required this.spd, required this.bonus}) : av = 0;
 }
 
 class WWBattle {

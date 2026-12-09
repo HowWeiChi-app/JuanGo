@@ -6,10 +6,10 @@ import { checkName, checkSignup, SOURCES } from "../_shared/beta-rules.ts";
 import { sha256 } from "../_shared/http.ts";
 import { handle as signup, notifyEmail } from "../beta-signup/handler.ts";
 import { handle as download } from "../beta-download/handler.ts";
-import { addMonths, handle as admin, email as grantMail } from "../beta-admin/handler.ts";
+import { addMonths, handle as admin, email as grantMail, playEmail, PLAY_LINK } from "../beta-admin/handler.ts";
 import type { Db } from "../_shared/db.ts";
 
-type App = { id: string; app: string; email: string; source: string; nickname: string; os: string; created_at: string; pro_granted_at: string | null; signups: number };
+type App = { id: string; app: string; email: string; source: string; nickname: string; os: string; created_at: string; pro_granted_at: string | null; play_invited_at: string | null; ignored_at: string | null; signups: number };
 type Tok = { hash: string; app: string; os: string; expires: number; used: number | null };
 function fakeDb(opts: { users?: Record<string, string>; storage?: boolean } = {}) {
   const s = { apps: [] as App[], tokens: [] as Tok[], hits: [] as string[], ents: [] as { user: string; expires: string }[], signed: [] as unknown[][] };
@@ -30,7 +30,7 @@ function fakeDb(opts: { users?: Record<string, string>; storage?: boolean } = {}
           const fresh = !r;
           if (r) Object.assign(r, { source: a.p_source, nickname: a.p_nickname, os: a.p_os, signups: r.signups + 1 });
           else s.apps.push(r = { id: crypto.randomUUID(), app, email: a.p_email, source: a.p_source, nickname: a.p_nickname, os: a.p_os,
-                                 created_at: new Date(Date.now() + s.apps.length).toISOString(), pro_granted_at: null, signups: 1 });
+                                 created_at: new Date(Date.now() + s.apps.length).toISOString(), pro_granted_at: null, play_invited_at: null, ignored_at: null, signups: 1 });
           s.tokens.push({ hash: a.p_token_hash, app: r.id, os: a.p_os, expires: Date.now() + a.p_minutes * 6e4, used: null });
           return ok(fresh ? "new" : "ok");
         }
@@ -47,6 +47,23 @@ function fakeDb(opts: { users?: Record<string, string>; storage?: boolean } = {}
         case "beta_grant_lookup": {
           const r = s.apps.find((x) => x.id === a.p_id);
           return ok(r ? { ...pub(r), user_id: users[r.email] ?? null } : null);
+        }
+        case "beta_set_ignored": {
+          const r = s.apps.find((x) => x.id === a.p_id);
+          if (!r) return ok(null);
+          r.ignored_at = a.p_ignored ? (r.ignored_at ?? new Date().toISOString()) : null;
+          return ok(pub(r));
+        }
+        case "beta_sync_pro": {
+          let n = 0;
+          for (const r of s.apps) if (r.app === "juango" && !r.pro_granted_at && users[r.email]) { r.pro_granted_at = new Date().toISOString(); n++; }
+          return ok(n);
+        }
+        case "beta_mark_invited": {
+          const r = s.apps.find((x) => x.id === a.p_id && x.app === "juango" && x.os === "android");
+          if (!r) return ok(null);
+          r.play_invited_at ??= new Date().toISOString();
+          return ok(pub(r));
         }
         case "beta_mark_granted": {
           const r = s.apps.find((x) => x.id === a.p_id)!;
@@ -195,7 +212,7 @@ test("beta-admin：密碼、列表新的在前", async () => {
   r = await admin(post("beta-admin", { action: "list" }, "1.1.1.1", KEY), db, env(), null);
   const rows = (await r.json()).rows;
   assert.deepEqual(rows.map((x: any) => x.email), ["second@example.com", "first@example.com"]);
-  assert.deepEqual(Object.keys(rows[0]).sort(), ["app", "created_at", "email", "id", "nickname", "os", "pro_granted_at", "source"]);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ["app", "created_at", "email", "id", "ignored_at", "nickname", "os", "play_invited_at", "pro_granted_at", "source"]);
   r = await admin(post("beta-admin", { action: "nope" }, "1.1.1.1", KEY), db, env(), null);
   assert.equal((await r.json()).error, "invalid");
 });
@@ -377,4 +394,85 @@ test("零記：後台列得出來，但不能開捲字 Pro", async () => {
   assert.match((await r.json()).message, /零記/);
   assert.equal(called, 0);
   assert.equal(s.ents.length, 0);
+});
+
+test("beta-admin invite：只寄 Android 捲字；寄信帶 replyTo 和範本內容；寄失敗不記錄；成功記一次，再按不重寄；合作段落預設不附", async () => {
+  const { s, db } = fakeDb();
+  await signup(post("beta-signup", { ...good, os: "android", email: "droid@example.com" }), db, env());
+  await signup(post("beta-signup", { ...good, email: "iphone@example.com" }), db, env());
+  await signup(post("beta-signup", { ...good, app: "lingo", os: "android", email: "lg@example.com" }), db, env());
+  await signup(post("beta-signup", { ...good, os: "android", email: "plain@example.com" }), db, env());
+  const [droid, iphone, lg, plain] = s.apps;
+  const sent: any[] = [];
+  const mail = async (m: any) => { sent.push(m); };
+  const inv = (id: unknown, e = env(), mm: any = mail, collab?: boolean) =>
+    admin(post("beta-admin", { action: "invite", id, collab }, "1.1.1.1", KEY), db, e, mm);
+
+  assert.equal((await (await inv("not-a-uuid")).json()).error, "not_found");
+  assert.equal((await (await inv(iphone.id)).json()).error, "invalid", "iPhone 不寄 Play 信");
+  assert.equal((await (await inv(lg.id)).json()).error, "invalid", "零記不寄捲字的信");
+  assert.equal((await (await inv(droid.id, env(), null)).json()).error, "config", "沒有 Brevo 就講清楚");
+  let r = await inv(droid.id, env(), (async () => { throw new Error("brevo down"); }) as any);
+  assert.equal((await r.json()).error, "mail");
+  assert.equal(droid.play_invited_at, null, "寄不出去不記錄，可以再按");
+
+  r = await inv(droid.id, env(), mail, true);
+  const d = await r.json();
+  assert.equal(d.ok, true);
+  assert.equal(d.mailed, true);
+  assert.ok(droid.play_invited_at, "寄成功才記錄");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, "droid@example.com");
+  assert.equal(sent[0].replyTo, "contact@howweichi.me", "回覆要回到收信的地方");
+  assert.match(sent[0].text, /小明 你好/);
+  assert.match(sent[0].text, /droid@example\.com/);
+  assert.ok(sent[0].text.includes(PLAY_LINK));
+  assert.ok(sent[0].text.includes("合作"), "勾選才附合作段落");
+
+  r = await inv(droid.id, env(), mail);
+  assert.equal((await r.json()).already, true);
+  assert.equal(sent.length, 1, "再按不重寄");
+
+  await inv(plain.id, env(), mail);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].text.includes("合作"), false, "預設不附合作段落");
+  assert.equal(sent[1].text.includes("howweichi.co"), true);
+  assert.ok(sent[1].text.includes("https://www.instagram.com/howweichi.co"), "純文字版也附 IG 網址");
+  assert.ok(sent[1].html.includes('href="https://www.instagram.com/howweichi.co"'), "HTML 版 IG 可以點");
+});
+
+test("playEmail：昵稱和 Email 會轉義", () => {
+  const m = playEmail("A&B", "x@y.test", false);
+  assert.ok(m.html.includes("A&amp;B"));
+  assert.doesNotMatch(m.html, /<script/);
+});
+
+test("beta-admin 後台整理：忽略擋寄信和開 Pro、取消忽略恢復；標記已寄不寄信；同步 Pro 不寄信", async () => {
+  const { s, db } = fakeDb({ users: { "pro@example.com": "user-1" } });
+  await signup(post("beta-signup", { ...good, os: "android", email: "droid@example.com" }), db, env());
+  await signup(post("beta-signup", { ...good, email: "pro@example.com" }), db, env());
+  const [droid, pro] = s.apps;
+  const sent: any[] = [];
+  const mail = async (m: any) => { sent.push(m); };
+  const act = (body: object, mm: any = mail) => admin(post("beta-admin", body, "1.1.1.1", KEY), db, env(), mm, (async () => new Response("{}", { status: 201 })) as typeof fetch);
+
+  let d = await (await act({ action: "ignore", id: droid.id, ignored: true })).json();
+  assert.equal(d.ok, true);
+  assert.ok(droid.ignored_at);
+  assert.equal((await (await act({ action: "invite", id: droid.id })).json()).error, "invalid", "忽略的不能寄信");
+  assert.equal(sent.length, 0);
+  d = await (await act({ action: "ignore", id: droid.id, ignored: false })).json();
+  assert.equal(droid.ignored_at, null, "取消忽略");
+
+  d = await (await act({ action: "mark_sent", id: droid.id })).json();
+  assert.equal(d.mailed, false);
+  assert.ok(droid.play_invited_at, "標記已寄");
+  assert.equal(sent.length, 0, "標記不寄信");
+  assert.equal((await (await act({ action: "mark_sent", id: pro.id })).json()).error, "invalid", "iPhone 不能標記");
+
+  d = await (await act({ action: "sync_pro" })).json();
+  assert.equal(d.updated, 1);
+  assert.ok(pro.pro_granted_at, "同步 Pro");
+  assert.equal(sent.length, 0, "同步不寄信");
+  assert.equal((await (await act({ action: "ignore", id: "not-a-uuid", ignored: true })).json()).error, "not_found");
 });
