@@ -32,35 +32,47 @@ struct AboutView: View {
     ]
 
     var body: some View {
-        Form { Group {
-            Section {
-                Text("大考詞彙、分級和學測考古題永遠免費，不受任何付費限制。捲字 Pro 收的是 App 功能的費用，不是這些內容的費用。")
-                    .font(.app(.subheadline))
-            }
-            Section("資料來源與授權") {
-                ForEach(Self.sources, id: \.title) { s in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(s.title).font(.app(.subheadline, .semibold))
-                        Text(s.body).font(.app(.footnote)).foregroundStyle(.secondary)
-                        if !s.links.isEmpty {
-                            HStack(spacing: 16) {
-                                ForEach(s.links, id: \.0) { Link($0.0, destination: URL(string: $0.1)!) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                SectionBox {
+                    Text("大考詞彙、分級和學測考古題永遠免費，不受任何付費限制。捲字 Pro 收的是 App 功能的費用，不是這些內容的費用。")
+                        .font(.app(.subheadline))
+                        .padding(.vertical, 8)
+                }
+                SectionBox(header: "資料來源與授權") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(Self.sources.enumerated()), id: \.element.title) { i, s in
+                            if i > 0 { Divider() }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(s.title).font(.app(.subheadline, .semibold))
+                                Text(s.body).font(.app(.footnote)).foregroundStyle(.secondary)
+                                if !s.links.isEmpty {
+                                    HStack(spacing: 16) {
+                                        ForEach(s.links, id: \.0) { Link($0.0, destination: URL(string: $0.1)!) }
+                                    }
+                                    .font(.app(.footnote, .semibold))
+                                    .padding(.top, 2)
+                                }
                             }
-                            .font(.app(.footnote, .semibold))
-                            .padding(.top, 2)
+                            .padding(.vertical, 8)
                         }
                     }
-                    .padding(.vertical, 2)
+                }
+                SectionBox(header: "隱私", footer: "資料存在這台裝置，登入後同步到雲端。使用自訂 API 時，字典沒有的字會傳給該 API。") {
+                    VStack(spacing: 0) {
+                        Link("隱私權政策", destination: ProStore.privacyURL)
+                            .frame(maxWidth: .infinity, alignment: .leading).sectionRow()
+                        Divider()
+                        Link("服務條款", destination: ProStore.termsURL)
+                            .frame(maxWidth: .infinity, alignment: .leading).sectionRow()
+                        Divider()
+                        Link("GitHub 原始碼", destination: URL(string: "https://github.com/HowWeiChi-app/JuanGo")!)
+                            .frame(maxWidth: .infinity, alignment: .leading).sectionRow()
+                    }
                 }
             }
-            Section {
-                Link("隱私權政策", destination: ProStore.privacyURL)
-                Link("服務條款", destination: ProStore.termsURL)
-                Link("GitHub 原始碼", destination: URL(string: "https://github.com/HowWeiChi-app/JuanGo")!)
-            } header: { Text("隱私") } footer: {
-                Text("資料存在這台裝置，登入後同步到雲端。使用自訂 API 時，字典沒有的字會傳給該 API。")
-            }
-        }.listRowBackground(Color.cardFill) }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
         .themedBackground(title: "關於與授權")
         .navigationTitle("關於與授權")
     }

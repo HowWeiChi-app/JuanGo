@@ -224,7 +224,6 @@ private struct ContentPatchDownload: View {
     @State private var leaving = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 38, style: .continuous)
         ZStack {
             AppAlertShade(shown: shown)
             VStack(alignment: .leading, spacing: 6) {
@@ -245,8 +244,7 @@ private struct ContentPatchDownload: View {
             .padding(.top, 8)
             .padding(14)
             .frame(width: 300)
-            .clipShape(shape)
-            .glassEffect(.regular.interactive(), in: shape)
+            .outlinedHardShadow(radius: 38, fill: .cardFill)
             .scaleEffect(shown ? 1 : leaving ? 0.92 : 1.18)
             .opacity(shown ? 1 : 0)
         }

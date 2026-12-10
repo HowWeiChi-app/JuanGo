@@ -573,49 +573,95 @@ struct ProSettingsView: View {
     private var pro: ProStore { .shared }
 
     var body: some View {
-        Form { Group {
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(pro.plan?.name ?? "免費版").font(.app(.title2, .bold))
-                    Text(status).font(.app(.subheadline)).foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 6)
-            }
-            Section {
-                if pro.plan != .gos || pro.devUnlocked {
-                    Button(pro.devUnlocked ? "查看付費牆（展示用）" : pro.plan == .juango ? "升級到 GOs PRO" : "查看 Pro 方案") { paywall = true }
-                }
-                if pro.isPro && !pro.devUnlocked {
-                    Button("管理訂閱") { managing = true }
-                }
-                if pro.canMerge {
-                    Button("把這支手機的購買合併到帳號") { pro.mergeOffer = true }
-                }
-            } footer: {
-                Text("大考詞彙和學測考古題永遠免費。")
-            }
-            if pro.devUnlocked {
-                Section {
-                    ForEach(ProFeature.allCases) { f in
-                        Toggle(f.title, isOn: Binding(get: { !pro.devOff.contains(f) }, set: { pro.setDev(f, on: $0) }))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                SectionBox {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(pro.plan?.name ?? "免費版").font(.app(.title2, .bold))
+                        Text(status).font(.app(.subheadline)).foregroundStyle(.secondary)
                     }
-                    Button(pro.devOff.count == ProFeature.allCases.count ? "全部打開" : "全部關閉") {
-                        let on = pro.devOff.count == ProFeature.allCases.count
-                        for f in ProFeature.allCases { pro.setDev(f, on: on) }
-                    }
-                } header: {
-                    Text("開發者選項")
-                } footer: {
-                    Text("關掉的功能照免費版運作。登出後恢復免費版。")
+                    .padding(.vertical, 8)
                 }
-                Section {
-                    NavigationLink { DevLogView() } label: { Label("Log 紀錄", pulso: "doc.text.magnifyingglass") }
-                    NavigationLink { DevReportView() } label: { Label("回報問題", pulso: "exclamationmark.bubble") }
-                } footer: {
-                    Text("按「回報問題」才會上傳 Log。")
+                SectionBox(footer: "大考詞彙和學測考古題永遠免費。") {
+                    VStack(spacing: 0) {
+                        if pro.plan != .gos || pro.devUnlocked {
+                            Button { paywall = true } label: {
+                                HStack {
+                                    Text(pro.devUnlocked ? "查看付費牆（展示用）" : pro.plan == .juango ? "升級到 GOs PRO" : "查看 Pro 方案")
+                                        .foregroundStyle(Color.themeAccent)
+                                    Spacer()
+                                }
+                                .sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if pro.isPro && !pro.devUnlocked {
+                            if pro.plan != .gos || pro.devUnlocked { Divider() }
+                            Button { managing = true } label: {
+                                HStack { Text("管理訂閱").foregroundStyle(Color.themeAccent); Spacer() }
+                                    .sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if pro.canMerge {
+                            Divider()
+                            Button { pro.mergeOffer = true } label: {
+                                HStack { Text("把這支手機的購買合併到帳號").foregroundStyle(Color.themeAccent); Spacer() }
+                                    .sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                if pro.devUnlocked {
+                    SectionBox(header: "開發者選項", footer: "關掉的功能照免費版運作。登出後恢復免費版。") {
+                        VStack(spacing: 0) {
+                            ForEach(ProFeature.allCases) { f in
+                                Toggle(f.title, isOn: Binding(get: { !pro.devOff.contains(f) }, set: { pro.setDev(f, on: $0) }))
+                                    .sectionRow()
+                                Divider()
+                            }
+                            Button {
+                                let on = pro.devOff.count == ProFeature.allCases.count
+                                for f in ProFeature.allCases { pro.setDev(f, on: on) }
+                            } label: {
+                                HStack {
+                                    Text(pro.devOff.count == ProFeature.allCases.count ? "全部打開" : "全部關閉")
+                                        .foregroundStyle(Color.themeAccent)
+                                    Spacer()
+                                }
+                                .sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    SectionBox(footer: "按「回報問題」才會上傳 Log。") {
+                        VStack(spacing: 0) {
+                            NavigationLink { DevLogView() } label: {
+                                HStack {
+                                    Label("Log 紀錄", pulso: "doc.text.magnifyingglass").foregroundStyle(.primary)
+                                    Spacer()
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                }
+                                .sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Divider()
+                            NavigationLink { DevReportView() } label: {
+                                HStack {
+                                    Label("回報問題", pulso: "exclamationmark.bubble").foregroundStyle(.primary)
+                                    Spacer()
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                }
+                                .sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
             }
-        }.listRowBackground(Color.cardFill) }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
         .themedBackground(title: "捲字 Pro")
         .navigationTitle("捲字 Pro")
         .sheet(isPresented: $paywall) { ProPaywall() }

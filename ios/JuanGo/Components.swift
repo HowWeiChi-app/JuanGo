@@ -935,7 +935,7 @@ private struct AppAlertScreen<A: View, M: View>: View {
         .padding(.top, 8)   // the title keeps its distance from the rounder top
         .padding(AppAlertMetrics.padding)
         // concentric corners: the card's radius is the buttons' radius plus the space around them
-        let shape = RoundedRectangle(cornerRadius: AppAlertMetrics.button / 2 + AppAlertMetrics.padding, style: .continuous)
+        let corner = AppAlertMetrics.button / 2 + AppAlertMetrics.padding
         ZStack {
             AppAlertShade(shown: shown)
             ViewThatFits(in: .vertical) {
@@ -944,8 +944,7 @@ private struct AppAlertScreen<A: View, M: View>: View {
             }
             .frame(width: 300)
             .font(.app(.body))
-            .clipShape(shape)
-            .glassEffect(.regular.interactive(), in: shape)
+            .outlinedHardShadow(radius: corner, fill: .cardFill)
             .scaleEffect(shown ? 1 : leaving ? 0.92 : 1.18)
             .opacity(shown ? 1 : 0)
             .padding(.vertical, 24)

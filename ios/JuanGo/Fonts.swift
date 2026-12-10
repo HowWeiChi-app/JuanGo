@@ -251,14 +251,25 @@ extension Font {
 
 // MARK: search field
 
+/// 搜尋框右側的常駐按鈕設定（未搜尋時顯示，搜尋時原地過渡成關閉鈕）
+struct SearchAccessory {
+    let icon: String
+    var color: Color? = nil
+    let label: String
+    let action: () -> Void
+}
+
 /// The app's one search field: an outlined hard-shadow capsule in the app font, as the first row of a List, so it scrolls
 /// with the page and never covers the title or the rows. It keeps its own focus, so every page animates it the same.
-struct SearchRow: View {
+struct SearchRow<AccessoryMenu: View>: View {
     @Binding var text: String
     let prompt: String
     var inList: Bool = true
+    var accessory: SearchAccessory? = nil
     var onSubmit: () -> Void = {}
+    @ViewBuilder var accessoryMenu: () -> AccessoryMenu
     @FocusState private var focused: Bool
+    @State private var active = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.injectionTick) private var injectionTick
 
@@ -267,9 +278,28 @@ struct SearchRow: View {
     private var row: some View {
         HStack(spacing: 10) {
             field
-            if isActive { closeButton }
+            if accessory != nil || active {
+                SearchCircleButton(
+                    icon: active ? "xmark" : (accessory?.icon ?? "xmark"),
+                    color: active ? nil : accessory?.color,
+                    label: active ? "關閉搜尋" : (accessory?.label ?? "關閉搜尋")
+                ) {
+                    if active {
+                        text = ""
+                        focused = false
+                    } else {
+                        accessory?.action()
+                    }
+                }
+                .overlay { accessoryMenu().allowsHitTesting(false) }
+                .transition(.scale(scale: 0.72).combined(with: .opacity))
+            }
         }
-        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0), value: isActive)
+        .onChange(of: isActive, initial: true) { _, newValue in
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.14)) {
+                active = newValue
+            }
+        }
         #if DEBUG
         .task {   // JUANGO_SEARCHDEMO=1 focuses the field, for screenshots
             guard ProcessInfo.processInfo.environment["JUANGO_SEARCHDEMO"] != nil else { return }
@@ -318,23 +348,34 @@ struct SearchRow: View {
         .onTapGesture { focused = true }   // the text field is shorter than the capsule
         .outlinedHardShadow(radius: 24)
     }
+}
 
-    private var closeButton: some View {
-        Button {
-            text = ""
-            focused = false
-        } label: {
-            LIcon("xmark")
+/// 搜尋列旁與關閉鈕共用的 48×48 圓形墨線圖示按鈕
+struct SearchCircleButton: View {
+    let icon: String
+    var color: Color? = nil
+    let label: String
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            LIcon(icon)
                 .font(.app(.body, .medium))
-                .foregroundStyle(.primary)
+                .foregroundStyle(color.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.primary))
+                .contentTransition(.symbolEffect(.replace))
+                .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.14), value: icon)
                 .frame(width: 48, height: 48)
                 .contentShape(.circle)
+                .outlinedHardShadow(radius: 24)
         }
         .buttonStyle(.plain)
-        .outlinedHardShadow(radius: 24)
-        .accessibilityLabel("關閉搜尋")
-        // comes in once the field has made room, and is gone before the field takes it back
-        .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15).delay(0.15)),
-                                removal: .opacity.animation(.easeOut(duration: 0.08))))
+        .accessibilityLabel(label)
+    }
+}
+
+extension SearchRow where AccessoryMenu == EmptyView {
+    init(text: Binding<String>, prompt: String, inList: Bool = true, onSubmit: @escaping () -> Void = {}) {
+        self.init(text: text, prompt: prompt, inList: inList, accessory: nil, onSubmit: onSubmit) { EmptyView() }
     }
 }

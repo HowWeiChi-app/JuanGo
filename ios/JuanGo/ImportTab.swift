@@ -25,6 +25,7 @@ struct ImportTab: View {
     @State private var scan: ScanResult?
     @State private var busy = false
     @State private var showShelf = false
+    @State private var openDestination = false
 
     private var suggestions: [DictEntry] { Dictionary_.suggestions(for: query) }
 
@@ -32,15 +33,15 @@ struct ImportTab: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    SearchRow(text: $query, prompt: "輸入英文單字或中文意思", inList: false) { submit() }
+                    SearchRow(text: $query, prompt: "輸入英文單字或中文意思", inList: false,
+                              accessory: destinationAccessory, onSubmit: { submit() }) {
+                        Color.clear.appMenuOpen($openDestination) {
+                            AppChoices(selection: $destination, options: [("我的單字", nil)] + lists.map { ($0.name, $0) })
+                        }
+                    }
                     if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                         suggestionList
                     } else {
-                        SectionBox {
-                            AppMenuPicker(title: "存到", icon: "tray.and.arrow.down", selection: $destination,
-                                          options: [("我的單字", WordList?.none)] + lists.map { ($0.name, WordList?.some($0)) })
-                                .sectionRow()
-                        }
                         SectionBox(header: "其他加入方式") {
                             VStack(spacing: 0) {
                                 sourceRow("拍照掃描", "camera.viewfinder") { showCamera = true }
@@ -159,6 +160,14 @@ struct ImportTab: View {
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
                 if let text = try? String(contentsOf: url, encoding: .utf8) { candidates = OCRCandidates(text: text, fromFile: true) }
             }
+        }
+    }
+
+    private var destinationAccessory: SearchAccessory {
+        SearchAccessory(icon: "tray.and.arrow.down",
+                        color: destination == nil ? nil : .themeAccent,
+                        label: "存到：\(destination?.name ?? "我的單字")") {
+            openDestination = true
         }
     }
 

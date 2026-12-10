@@ -117,8 +117,8 @@ struct LiquidMenuPanel<Content: View>: View {
         let seed = model.preview == nil ? model.source
             : CGRect(x: panel.minX, y: down ? panel.minY : panel.maxY - 44, width: 44, height: 44)
         let frame = open || reduceMotion ? panel : seed
-        let shape = RoundedRectangle(cornerRadius: open ? 30 : min(30, min(seed.width, seed.height) / 2),
-                                     style: .continuous)
+        let corner = open ? 30 : min(30, min(seed.width, seed.height) / 2)
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         return ScrollView {
             content()
                 .padding(.vertical, 8)
@@ -138,9 +138,8 @@ struct LiquidMenuPanel<Content: View>: View {
         .blur(radius: open || reduceMotion ? 0 : 10)
         .scaleEffect(open || reduceMotion ? 1 : 0.7, anchor: down ? .top : .bottom)
         .frame(width: frame.width, height: frame.height, alignment: down ? .top : .bottom)
-        .clipShape(shape)
         .contentShape(shape)
-        .glassEffect(.regular.interactive(), in: shape)
+        .outlinedHardShadow(radius: corner, fill: .cardFill)
         // 淡入淡出：縮回按鈕上的那塊玻璃不淡掉，會像放大鏡一樣蓋著按鈕直到收走
         .opacity(height == 0 || !open ? 0 : 1)
         // 打開後在選單裡滑動，放開時選手指下的那一項；內容要捲動時讓給捲動
@@ -176,7 +175,8 @@ struct LiquidMorph<Closed: View, Items: View>: View {
 
     var body: some View {
         let height = open ? min(content, maxHeight) : size.height
-        let shape = RoundedRectangle(cornerRadius: open ? 30 : min(size.width, size.height) / 2, style: .continuous)
+        let corner = open ? 30 : min(size.width, size.height) / 2
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         ZStack(alignment: anchor) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0, content: items)
@@ -199,17 +199,8 @@ struct LiquidMorph<Closed: View, Items: View>: View {
                 .accessibilityHidden(open)
         }
         .frame(width: open ? width : size.width, height: height, alignment: anchor)
-        .clipShape(shape)
         .contentShape(shape)
-        // 按壓回饋（仿系統的 _UIFlexInteraction）：整塊玻璃鼓起、手指下發光。
-        // 放開時用不回彈的曲線收回，直接接上展開，不會先縮一下
-        .overlay {
-            shape.fill(RadialGradient(colors: [.white.opacity(0.28), .white.opacity(0.06)], center: glow,
-                                      startRadius: 0, endRadius: 60))
-                .opacity(touch != nil && !open ? 1 : 0)
-                .allowsHitTesting(false)
-        }
-        .glassEffect(.regular, in: shape)
+        .outlinedHardShadow(radius: corner, fill: .cardFill)
         .scaleEffect(touch != nil && !open && !reduceMotion ? 1.08 : 1,
                      anchor: anchor == .top ? .center : anchor == .topLeading ? .leading : .trailing)
         .animation(touch != nil ? .spring(duration: 0.22, bounce: 0.35) : .smooth(duration: 0.35), value: touch != nil)
@@ -333,6 +324,71 @@ extension View {
                                   menuFirst: Bool = false, back: Bool = true, @ViewBuilder items: @escaping () -> Items = { EmptyView() }) -> some View {
         modifier(OwnBarItems(buttons: buttons, menu: menu, menuFirst: menuFirst, back: back, items: items))
     }
+
+    /// 推入子頁面時自動把系統左上角液態玻璃返回鈕換成 48×48 墨線硬陰影圓鈕（保留右滑返回手勢）
+    func ownBackButton() -> some View {
+        modifier(OwnBackButton())
+    }
+}
+
+private struct OwnBackButton: ViewModifier {
+    @AppStorage("ownBar") private var ownBar = true
+    @Environment(\.dismiss) private var dismiss
+    @State private var canPop = false
+    @State private var hitRect: CGRect = .zero
+
+    func body(content: Content) -> some View {
+        content
+            .navigationBarBackButtonHidden(ownBar && canPop)
+            .background {
+                NavPopObserver { canPop = $0 }
+                if ownBar && canPop {
+                    AboveNavigationBar(hit: { hitRect }) { navTop in
+                        GeometryReader { _ in
+                            let top = max(navTop + 2, 10)
+                            SearchCircleButton(icon: "chevron.left", label: "返回") { dismiss() }
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hitRect = $0 }
+                                .offset(x: 16, y: top)
+                        }
+                        .ignoresSafeArea()
+                    }
+                }
+            }
+    }
+}
+
+private struct NavPopObserver: UIViewControllerRepresentable {
+    var onChange: (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> Observer { Observer(onChange: onChange) }
+    func updateUIViewController(_ vc: Observer, context: Context) {
+        vc.onChange = onChange
+        vc.report()
+    }
+
+    final class Observer: UIViewController {
+        var onChange: (Bool) -> Void
+        init(onChange: @escaping (Bool) -> Void) { self.onChange = onChange; super.init(nibName: nil, bundle: nil) }
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            report()
+        }
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            report()
+        }
+        func report() {
+            guard let nav = navigationController else { return }
+            let pushed = nav.viewControllers.count > 1
+            if pushed {
+                nav.interactivePopGestureRecognizer?.isEnabled = true
+                nav.interactivePopGestureRecognizer?.delegate = nil
+            }
+            Task { @MainActor in onChange(pushed) }
+        }
+    }
 }
 
 private struct OwnBarItems<Items: View>: ViewModifier {
@@ -352,12 +408,12 @@ private struct OwnBarItems<Items: View>: ViewModifier {
         content.onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { model.page = $0 }
         .background {
             if ownBar, !buttons.isEmpty || menu != nil {
-                AboveNavigationBar(hit: { open ? nil : model.panel }) { bar }
+                AboveNavigationBar(hit: { open ? nil : model.panel }) { bar(navTop: $0) }
             }
         }
     }
 
-    private var bar: some View {
+    private func bar(navTop: CGFloat) -> some View {
         GeometryReader { geo in
             let insets = geo.safeAreaInsets
             let side = model.page.trailing > 60
@@ -366,8 +422,8 @@ private struct OwnBarItems<Items: View>: ViewModifier {
             let status = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
             // 跟為你精選同一套位置：Duo 直式靠左跟時間同高（有返回鈕就排在它右邊），側欄時在右欄
             let level = !side && width >= 600 && status > 60
-            // 側欄時系統返回鈕佔掉右欄第一格，膠囊排在它下面
-            let top: CGFloat = side ? (width < 600 ? 174 : 124) + (back ? 60 : 0) : level ? 24 : status + 2
+            // 側欄時系統返回鈕佔掉右欄第一格，膠囊排在它下面；其餘直接對齊系統導覽列頂端
+            let top: CGFloat = side ? (width < 600 ? 174 : 124) + (back ? 60 : 0) : level ? 24 : max(navTop + 2, 10)
             let count = buttons.count + (menu == nil ? 0 : 1)
             let long = CGFloat(count) * 48 + CGFloat(count - 1) * 4
             let size = side ? CGSize(width: 48, height: long) : CGSize(width: long, height: 48)
@@ -416,13 +472,14 @@ private struct OwnBarItems<Items: View>: ViewModifier {
 /// 把 SwiftUI 內容放到導覽控制器最上層（導覽列之上）。`hit` 回傳可以點的範圍（window 座標），nil 表示整面都收。
 private struct AboveNavigationBar<Content: View>: UIViewRepresentable {
     let hit: () -> CGRect?
-    @ViewBuilder let content: () -> Content
+    @ViewBuilder let content: (CGFloat) -> Content
 
     func makeUIView(context: Context) -> Anchor { Anchor() }
 
     func updateUIView(_ anchor: Anchor, context: Context) {
-        anchor.host.rootView = AnyView(content().environment(\.self, context.environment))
+        anchor.render = { navTop in AnyView(content(navTop).environment(\.self, context.environment)) }
         anchor.overlay.hit = hit
+        anchor.refresh()
     }
 
     static func dismantleUIView(_ anchor: Anchor, coordinator: ()) { anchor.hide() }
@@ -431,10 +488,24 @@ private struct AboveNavigationBar<Content: View>: UIViewRepresentable {
     final class Anchor: UIView {
         let host = UIHostingController(rootView: AnyView(EmptyView()))
         let overlay = Overlay()
+        var render: (CGFloat) -> AnyView = { _ in AnyView(EmptyView()) }
 
         private var link: CADisplayLink?
+        private var lastTop: CGFloat = -1
         private weak var page: UIViewController?
         private weak var navigation: UINavigationController?
+
+        private var navTop: CGFloat {
+            guard let nav = navigation else { return 0 }
+            let barY = nav.navigationBar.frame.minY
+            return barY > 0 ? barY : nav.view.safeAreaInsets.top
+        }
+
+        func refresh() {
+            let t = navTop
+            lastTop = t
+            host.rootView = render(t)
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -443,6 +514,7 @@ private struct AboveNavigationBar<Content: View>: UIViewRepresentable {
                   let nav = chain[n] as? UINavigationController else { return hide() }
             navigation = nav
             page = chain[..<n].last { $0 is UIViewController } as? UIViewController
+            refresh()
             host.view.backgroundColor = .clear
             host.view.frame = overlay.bounds
             host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -466,6 +538,8 @@ private struct AboveNavigationBar<Content: View>: UIViewRepresentable {
         /// the page on top like everything else on it.
         @objc private func place() {
             guard let navigation else { return }
+            let t = navTop
+            if abs(t - lastTop) > 0.5 { refresh() }
             let home: UIView? = navigation.transitionCoordinator != nil ? page?.view : navigation.view
             guard let home, overlay.superview !== home else { return }
             UIView.performWithoutAnimation {
@@ -530,7 +604,7 @@ private struct LiquidProgressCard: View {
         }
         .padding(24)
         .frame(width: 240)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .outlinedHardShadow(radius: 28, fill: .cardFill)
         .animation(.snappy, value: done)
         .accessibilityElement(children: .combine)
         .onChange(of: done) { LiquidHaptic.tick() }
@@ -565,7 +639,7 @@ struct LiquidGlassDemo: View {
                     demoMenu("arrow.up.arrow.down") { sortItems }
                     Spacer()
                     Text(last).font(.app(.subheadline)).padding(.horizontal, 16).frame(height: 40)
-                        .glassEffect(.regular, in: .capsule)
+                        .outlinedHardShadow(radius: 20, fill: .cardFill)
                     Spacer()
                     demoMenu("plus") { addItems }
                 }
@@ -583,7 +657,7 @@ struct LiquidGlassDemo: View {
     private func demoMenu<Items: View>(_ icon: String, @ViewBuilder items: @escaping () -> Items) -> some View {
         AppPopMenu(items: items) {
             LIcon(icon).font(.app(.body, .semibold)).foregroundStyle(.primary)
-                .frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: .circle)
+                .frame(width: 48, height: 48).outlinedHardShadow(radius: 24, fill: .cardFill)
         }
         .buttonStyle(.plain)
     }

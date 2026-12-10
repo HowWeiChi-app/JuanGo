@@ -325,6 +325,7 @@ struct ThemedBackground: ViewModifier {
     }
     func body(content: Content) -> some View {
         content.scrollContentBackground(.hidden)
+            .ownBackButton()
             .contentMargins(.horizontal, margin, for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .background {
