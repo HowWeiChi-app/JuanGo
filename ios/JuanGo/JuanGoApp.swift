@@ -21,8 +21,15 @@ struct JuanGoApp: App {
         AppFont.shared.applyAppearance()   // before the first screen, so its segmented controls pick it up
         #if DEBUG
         if ProcessInfo.processInfo.environment["JUANGO_BACKUP_SELFTEST"] != nil { Backup.selfTest() }
+        #if targetEnvironment(simulator)
+        Bundle(path: "/Applications/InjectionIII.app/Contents/Resources/iOSInjection.bundle")?.load()
+        #endif
         #endif
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var injectionTick = 0
+    #endif
 
     var body: some Scene {
         WindowGroup {
@@ -34,6 +41,12 @@ struct JuanGoApp: App {
                 #endif
                 FontLoadingMask()
             }
+                #if DEBUG && targetEnvironment(simulator)
+                .background { Color.clear.accessibilityValue("\(injectionTick)") }
+                .onReceive(NotificationCenter.default.publisher(for: Notification.Name("INJECTION_BUNDLE_NOTIFICATION"))) { _ in
+                    injectionTick += 1
+                }
+                #endif
                 .environment(settings)
                 .tint(settings.theme.accent)
                 .fontDesign(settings.fontDesign)
