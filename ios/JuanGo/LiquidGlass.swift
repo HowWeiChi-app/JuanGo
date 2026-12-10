@@ -329,6 +329,34 @@ extension View {
     func ownBackButton() -> some View {
         modifier(OwnBackButton())
     }
+
+    /// 導覽列左上角（非 push 返回時）換成 48×48 墨線硬陰影圓鈕，例如字庫戰爭的離開鈕
+    func ownLeadingButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
+        modifier(OwnLeadingButton(icon: icon, label: label, action: action))
+    }
+}
+
+private struct OwnLeadingButton: ViewModifier {
+    let icon: String
+    let label: String
+    let action: () -> Void
+    @AppStorage("ownBar") private var ownBar = true
+    @State private var hitRect: CGRect = .zero
+
+    func body(content: Content) -> some View {
+        content.background {
+            if ownBar {
+                AboveNavigationBar(hit: { hitRect }) { navTop in
+                    GeometryReader { _ in
+                        SearchCircleButton(icon: icon, label: label, action: action)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hitRect = $0 }
+                            .offset(x: 16, y: max(navTop + 2, 10))
+                    }
+                    .ignoresSafeArea()
+                }
+            }
+        }
+    }
 }
 
 private struct OwnBackButton: ViewModifier {
@@ -383,6 +411,9 @@ private struct NavPopObserver: UIViewControllerRepresentable {
             guard let nav = navigationController else { return }
             let pushed = nav.viewControllers.count > 1
             if pushed {
+                // 同步隱藏系統返回鈕，避免 push 過渡的第一幀閃出系統液態玻璃按鈕
+                nav.topViewController?.navigationItem.setHidesBackButton(true, animated: false)
+                parent?.navigationItem.setHidesBackButton(true, animated: false)
                 nav.interactivePopGestureRecognizer?.isEnabled = true
                 nav.interactivePopGestureRecognizer?.delegate = nil
             }

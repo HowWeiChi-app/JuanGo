@@ -177,12 +177,18 @@ struct BookEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form { Group {
-                Section {
-                    TextField("書名，例如「龍騰 B3」", text: $title)
-                    TextField("科目，選填", text: $subject)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox {
+                        VStack(spacing: 0) {
+                            TextField("書名，例如「龍騰 B3」", text: $title).sectionRow()
+                            Divider()
+                            TextField("科目，選填", text: $subject).sectionRow()
+                        }
+                    }
                 }
-            }.listRowBackground(Color.cardFill) }
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
             .font(.app(.body))
             .themedBackground()
             .navigationTitle(bookID == nil ? "新增書" : "編輯書")

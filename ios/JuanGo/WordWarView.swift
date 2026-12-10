@@ -12,6 +12,7 @@ struct WordWarView: View {
     @State private var mergeFx: MergeFx?
     @State private var clock: ServerClock?
     @State private var clockFailed = false
+    @AppStorage("ownBar") private var ownBar = true
     @State private var starting = false
     @State private var startError: String?
     @State private var paywall = false
@@ -292,8 +293,9 @@ struct WordWarView: View {
         .themedBackground(insetsScrollContent: false)
         .navigationTitle("字庫戰爭")
         .navigationBarTitleDisplayMode(run == nil && replay == nil && clock != nil ? .large : .inline)
+        .ownLeadingButton(icon: "xmark", label: "離開") { dismiss() }
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { Button("離開", systemImage: "xmark") { dismiss() } }
+            if !ownBar { ToolbarItem(placement: .topBarLeading) { Button("離開", systemImage: "xmark") { dismiss() } } }
             if run != nil && clock != nil && !needsLogin { ToolbarItem(placement: .topBarTrailing) { Button("放棄") { quitting = true } } }
             if run != nil && clock != nil && !needsLogin { ToolbarItem(placement: .topBarTrailing) { Button("教學", systemImage: "questionmark.circle") { helpPage = 0; helpAlert = true } } }
         }
@@ -311,49 +313,70 @@ struct WordWarView: View {
         }
     }
 
-    // 版面比照單字對戰首頁：大標題、清單分區
+    // 版面比照單字對戰首頁：大標題、SectionBox 分區
     private var start: some View {
         let all = WWStage.all, next = all[min(progress, all.count - 1)]
         let tier = all.indices.filter { all[$0].tier == next.tier }
         let done = tier.filter { $0 < progress }.count
-        return List { Group {
-            Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(progress < all.count ? next.title : "全部通過").font(.app(size: 44, .bold)).monospacedDigit()
-                    ProgressView(value: Double(done), total: Double(tier.count)).tint(Color.themeAccent)
-                    Text("J\(next.tier) 還剩 \(tier.count - done) 關・已通過 \(progress) 關")
-                        .font(.app(.caption)).foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 4)
-                Button { startRun(min(progress, all.count - 1)) } label: { Label("開始闖關", pulso: "bolt.fill") }
-                    .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
-                    .disabled(starting)
-                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-                NavigationLink { WWBoard() } label: { Label("賽季排行", pulso: "list.number") }
-            } header: {
-                Text("\(season.name) 闖關")
-            } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("本季到 \(season.lastDay)，換季後退三個大階。")
-                    Text(ProStore.shared.isPro ? "GOs PRO 不限場次。" : "免費版每天 1 場，升級 Pro 不限。")
-                }
-            }
-            Section("牌庫") {
-                NavigationLink { WWDex() } label: { Label("單字圖鑑", systemImage: "book.closed.fill") }
-                Toggle(isOn: $reviewDeck) {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("個人複習牌庫")
-                            Text("待複習、答錯過的字優先").font(.app(.caption)).foregroundStyle(.secondary)
+        let footer = "本季到 \(season.lastDay)，換季後退三個大階。\n"
+            + (ProStore.shared.isPro ? "GOs PRO 不限場次。" : "免費版每天 1 場，升級 Pro 不限。")
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                SectionBox(header: "\(season.name) 闖關", footer: footer) {
+                    VStack(spacing: 0) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(progress < all.count ? next.title : "全部通過").font(.app(size: 44, .bold)).monospacedDigit()
+                            ProgressView(value: Double(done), total: Double(tier.count)).tint(Color.themeAccent)
+                            Text("J\(next.tier) 還剩 \(tier.count - done) 關・已通過 \(progress) 關")
+                                .font(.app(.caption)).foregroundStyle(.secondary)
                         }
-                    } icon: { Image(systemName: "rectangle.stack.fill") }
+                        .padding(.vertical, 8)
+                        Divider()
+                        Button { startRun(min(progress, all.count - 1)) } label: { Label("開始闖關", pulso: "bolt.fill") }
+                            .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
+                            .disabled(starting)
+                            .padding(.vertical, 10)
+                        Divider()
+                        NavigationLink { WWBoard() } label: {
+                            HStack {
+                                Label { Text("賽季排行").foregroundStyle(.primary) } icon: { LIcon("list.number").foregroundStyle(Color.themeAccent) }
+                                Spacer()
+                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                            }
+                            .sectionRow().contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
+                SectionBox(header: "牌庫") {
+                    VStack(spacing: 0) {
+                        NavigationLink { WWDex() } label: {
+                            HStack {
+                                Label { Text("單字圖鑑").foregroundStyle(.primary) } icon: { LIcon("book.closed.fill").foregroundStyle(Color.themeAccent) }
+                                Spacer()
+                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                            }
+                            .sectionRow().contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Divider()
+                        Toggle(isOn: $reviewDeck) {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("個人複習牌庫")
+                                    Text("待複習、答錯過的字優先").font(.app(.caption)).foregroundStyle(.secondary)
+                                }
+                            } icon: { LIcon("rectangle.stack.fill").foregroundStyle(Color.themeAccent) }
+                        }
+                        .sectionRow()
+                    }
+                }
+                WWStagePicker(start: { i in startRun(i) }, practice: offline)
+                    .disabled(starting)
             }
-            WWStagePicker(start: { i in startRun(i) }, practice: offline)
-                .disabled(starting)
-        }.listRowBackground(Color.cardFill) }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
         .font(.app(.body))
-        .scrollContentBackground(.hidden)
         // 第一次玩：直接進教學關
         .task { if !lessonDone, progress == 0, run == nil { newRun(0, lesson: true) } }
         .appAlert("沒辦法開始", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {
@@ -943,7 +966,7 @@ struct WordWarView: View {
         // 圓角跟著螢幕、離每個邊一樣遠（和辨識文字畫面同一套寫法）
         .padding([.horizontal, .top], 18)
         .padding(.bottom, 22)
-        .glassEffect(.regular, in: ConcentricRectangle(corners: .concentric(minimum: 24), isUniform: true))
+        .outlinedHardShadow(radius: 26, fill: .cardFill)
         .padding([.horizontal, .bottom], 8)
         .frame(maxWidth: 640)
         .modifier(WWSpotFrame(id: "shop", spots: $spots))
@@ -1579,39 +1602,67 @@ private struct WWReplayView: View {
     /// 戰鬥中詳情：關卡、陣容和裝備、羈絆、傷害分布、敵人屬性
     private var detail: some View {
         NavigationStack {
-            List { Group {
-                Section(title) {
-                    LabeledContent("生命", value: "\(run.health)")
-                    LabeledContent("金幣", value: "\(run.gold)")
-                    LabeledContent("商店等級", value: "Lv.\(run.level)")
-                    ForEach(affixes, id: \.self) { Text($0).foregroundStyle(.orange) }
-                }
-                lineup("場上", team)
-                if !back.isEmpty { lineup("後台", back) }
-                if !result.traits.isEmpty {
-                    Section("羈絆") {
-                        ForEach(result.traits, id: \.pos) { t in
-                            let n = (team + back).filter { $0.counts(t.pos) }.count
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(t.name) \(n)").foregroundStyle(WWStyle.color(t.pos)).font(.app(.headline))
-                                Text(WWStyle.effects(t.pos)[min(3, max(1, n / 2)) - 1]).font(.app(.caption)).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox(header: title) {
+                        VStack(spacing: 0) {
+                            LabeledContent("生命", value: "\(run.health)").sectionRow()
+                            Divider()
+                            LabeledContent("金幣", value: "\(run.gold)").sectionRow()
+                            Divider()
+                            LabeledContent("商店等級", value: "Lv.\(run.level)").sectionRow()
+                            ForEach(affixes, id: \.self) {
+                                Divider()
+                                Text($0).foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading).sectionRow()
+                            }
+                        }
+                    }
+                    lineup("場上", team)
+                    if !back.isEmpty { lineup("後台", back) }
+                    if !result.traits.isEmpty {
+                        SectionBox(header: "羈絆") {
+                            VStack(spacing: 0) {
+                                ForEach(Array(result.traits.enumerated()), id: \.element.pos) { i, t in
+                                    if i > 0 { Divider() }
+                                    let n = (team + back).filter { $0.counts(t.pos) }.count
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(t.name) \(n)").foregroundStyle(WWStyle.color(t.pos)).font(.app(.headline))
+                                        Text(WWStyle.effects(t.pos)[min(3, max(1, n / 2)) - 1]).font(.app(.caption)).foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .sectionRow()
+                                }
+                            }
+                        }
+                    }
+                    SectionBox(header: "傷害分布") { ranking.sectionRow() }
+                    SectionBox(header: "敵人") {
+                        VStack(spacing: 0) {
+                            let activeFoes = foes.indices.filter { foes[$0].wave == wave }
+                            ForEach(Array(activeFoes.enumerated()), id: \.element) { idx, i in
+                                if idx > 0 { Divider() }
+                                let f = foes[i]
+                                LabeledContent("\(f.name)　\(Int(max(0, now(team.count + i))))／\(Int(f.hp))",
+                                               value: f.weak.map { "怕\(WWStyle.name($0))詞・\(WWStyle.name(f.eager ?? ""))詞提前" } ?? "")
+                                    .monospacedDigit()
+                                    .sectionRow()
+                            }
+                        }
+                    }
+                    if let s = run.strategies, !s.isEmpty {
+                        SectionBox(header: "投資策略") {
+                            VStack(spacing: 0) {
+                                ForEach(Array(s.enumerated()), id: \.element) { i, item in
+                                    if i > 0 { Divider() }
+                                    Text(item.title).frame(maxWidth: .infinity, alignment: .leading).sectionRow()
+                                }
                             }
                         }
                     }
                 }
-                Section("傷害分布") { ranking }
-                Section("敵人") {
-                    ForEach(foes.indices.filter { foes[$0].wave == wave }, id: \.self) { i in
-                        let f = foes[i]
-                        LabeledContent("\(f.name)　\(Int(max(0, now(team.count + i))))／\(Int(f.hp))",
-                                       value: f.weak.map { "怕\(WWStyle.name($0))詞・\(WWStyle.name(f.eager ?? ""))詞提前" } ?? "")
-                            .monospacedDigit()
-                    }
-                }
-                if let s = run.strategies, !s.isEmpty {
-                    Section("投資策略") { ForEach(s, id: \.self) { Text($0.title) } }
-                }
-            }.listRowBackground(Color.cardFill) }
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
+            .themedBackground(title: "戰鬥暫停")
             .font(.app(.body))
             .navigationTitle("戰鬥暫停")
             .navigationBarTitleDisplayMode(.inline)
@@ -1620,18 +1671,22 @@ private struct WWReplayView: View {
     }
 
     private func lineup(_ name: String, _ units: [WWUnit]) -> some View {
-        Section(name) {
-            ForEach(Array(units.enumerated()), id: \.offset) { _, u in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text(u.name).font(.app(.headline))
-                        Text(String(repeating: "★", count: u.star)).font(.caption).foregroundStyle(.orange)
-                        Spacer()
-                        Text("\(WWStyle.name(u.pos))詞" + (u.extra ?? []).map { "＋\(WWStyle.name($0))" }.joined() + (u.puller == true ? "・拉條手" : "")).foregroundStyle(WWStyle.color(u.pos))
+        SectionBox(header: name) {
+            VStack(spacing: 0) {
+                ForEach(Array(units.enumerated()), id: \.offset) { i, u in
+                    if i > 0 { Divider() }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(u.name).font(.app(.headline))
+                            Text(String(repeating: "★", count: u.star)).font(.caption).foregroundStyle(.orange)
+                            Spacer()
+                            Text("\(WWStyle.name(u.pos))詞" + (u.extra ?? []).map { "＋\(WWStyle.name($0))" }.joined() + (u.puller == true ? "・拉條手" : "")).foregroundStyle(WWStyle.color(u.pos))
+                        }
+                        Text("攻 \(Int(u.atk))　血 \(Int(u.hp))　速 \(Int(u.spd))").font(.app(.caption)).foregroundStyle(.secondary).monospacedDigit()
+                        let gear = run.gear(u.name)
+                        if !gear.isEmpty { Text("裝備：" + gear.map(\.name).joined(separator: "、")).font(.app(.caption)) }
                     }
-                    Text("攻 \(Int(u.atk))　血 \(Int(u.hp))　速 \(Int(u.spd))").font(.app(.caption)).foregroundStyle(.secondary).monospacedDigit()
-                    let gear = run.gear(u.name)
-                    if !gear.isEmpty { Text("裝備：" + gear.map(\.name).joined(separator: "、")).font(.app(.caption)) }
+                    .sectionRow()
                 }
             }
         }

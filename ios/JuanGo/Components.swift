@@ -329,39 +329,66 @@ struct EditWordSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form { Group {
-                Section("單字") { TextField("單字", text: $entry.w).font(.app(.title3, .bold)).textInputAutocapitalization(.never) }
-                Section("選擇要保留的意思") {
-                    ForEach(Array(entry.zh.enumerated()), id: \.offset) { i, m in
-                        Button { toggle(m) } label: {
-                            HStack {
-                                LIcon(selected.contains(m) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selected.contains(m) ? Color.themeAccent : .secondary).font(.app(.title3))
-                                VStack(alignment: .leading) {
-                                    Text(m).font(.app(.headline))
-                                    if !entry.pos.isEmpty { Text(entry.pos).font(.app(.caption)).foregroundStyle(.secondary) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox(header: "單字") {
+                        TextField("單字", text: $entry.w).font(.app(.title3, .bold)).textInputAutocapitalization(.never)
+                            .sectionRow()
+                    }
+                    SectionBox(header: "選擇要保留的意思") {
+                        VStack(spacing: 0) {
+                            ForEach(Array(entry.zh.enumerated()), id: \.offset) { i, m in
+                                if i > 0 { Divider() }
+                                Button { toggle(m) } label: {
+                                    HStack {
+                                        LIcon(selected.contains(m) ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(selected.contains(m) ? Color.themeAccent : .secondary).font(.app(.title3))
+                                        VStack(alignment: .leading) {
+                                            Text(m).font(.app(.headline))
+                                            if !entry.pos.isEmpty { Text(entry.pos).font(.app(.caption)).foregroundStyle(.secondary) }
+                                        }
+                                        Spacer()
+                                        if i == 0 { Text("最常用").font(.app(.caption)).foregroundStyle(.secondary) }
+                                    }
+                                    .sectionRow()
+                                    .contentShape(Rectangle())
                                 }
-                                Spacer()
-                                if i == 0 { Text("最常用").font(.app(.caption)).foregroundStyle(.secondary) }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.primary)
                             }
-                        }.foregroundStyle(.primary)
+                            if !entry.zh.isEmpty { Divider() }
+                            HStack {
+                                TextField("新增自己的意思", text: $custom)
+                                Button { addCustom() } label: { LIcon("plus.circle.fill").font(.app(.title2)).foregroundStyle(Color.themeAccent) }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("新增這個意思")
+                                    .disabled(custom.trimmingCharacters(in: .whitespaces).isEmpty)
+                            }
+                            .sectionRow()
+                        }
                     }
-                    HStack {
-                        TextField("新增自己的意思", text: $custom)
-                        Button { addCustom() } label: { LIcon("plus.circle.fill").font(.app(.title2)) }.accessibilityLabel("新增這個意思")
-                            .disabled(custom.trimmingCharacters(in: .whitespaces).isEmpty)
+                    SectionBox(header: "詞性與音標") {
+                        VStack(spacing: 0) {
+                            TextField("詞性，如 n. / v. / adj.", text: $entry.pos).sectionRow()
+                            Divider()
+                            TextField("音標", text: $entry.ipa).sectionRow()
+                        }
+                    }
+                    SectionBox(header: "英文解釋") {
+                        TextField("Definition", text: $entry.def, axis: .vertical).sectionRow()
+                    }
+                    SectionBox(header: "例句") {
+                        VStack(spacing: 0) {
+                            TextField("English example", text: $entry.ex, axis: .vertical).sectionRow()
+                            Divider()
+                            TextField("中文翻譯", text: $entry.exZh, axis: .vertical).sectionRow()
+                        }
                     }
                 }
-                Section("詞性與音標") {
-                    TextField("詞性，如 n. / v. / adj.", text: $entry.pos)
-                    TextField("音標", text: $entry.ipa)
-                }
-                Section("英文解釋") { TextField("Definition", text: $entry.def, axis: .vertical) }
-                Section("例句") {
-                    TextField("English example", text: $entry.ex, axis: .vertical)
-                    TextField("中文翻譯", text: $entry.exZh, axis: .vertical)
-                }
-            }.listRowBackground(Color.cardFill) }.themedBackground()
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .themedBackground()
             .navigationTitle("確認單字").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }

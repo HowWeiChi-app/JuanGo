@@ -307,19 +307,31 @@ struct QuotaOverView: View {
         let readOnly = WordQuota.status(used) == .readOnly
         let freezeDay = WordQuota.freezeDate(since: QuotaGrace.shared.since ?? .now).monthDay
         NavigationStack {
-            Form { Group {
-                Section {
-                    Text("免費版的「我的單字」最多 \(WordQuota.limit) 個，不含大考詞彙和考古題。你現在有 \(used) 個。")
-                        .font(.app(.subheadline))
-                    Text(readOnly ? WordQuota.overMessage : WordQuota.graceMessage(date: freezeDay))
-                        .font(.app(.subheadline)).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("免費版的「我的單字」最多 \(WordQuota.limit) 個，不含大考詞彙和考古題。你現在有 \(used) 個。")
+                                .font(.app(.subheadline))
+                            Text(readOnly ? WordQuota.overMessage : WordQuota.graceMessage(date: freezeDay))
+                                .font(.app(.subheadline)).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 8)
+                    }
+                    SectionBox(header: "你可以", footer: "把「我的單字」刪到 \(WordQuota.limit) 個以內亦可。") {
+                        Button { paywall = true } label: {
+                            HStack {
+                                Label("訂閱 Pro，不限個數", systemImage: "crown.fill").foregroundStyle(Color.themeAccent)
+                                Spacer()
+                            }
+                            .sectionRow()
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                Section {
-                    Button { paywall = true } label: { Label("訂閱 Pro，不限個數", systemImage: "crown.fill") }
-                } header: { Text("你可以") } footer: {
-                    Text("把「我的單字」刪到 \(WordQuota.limit) 個以內亦可。")
-                }
-            }.listRowBackground(Color.cardFill) }
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
             .themedBackground()
             .navigationTitle("單字超過上限")
             .navigationBarTitleDisplayMode(.inline)

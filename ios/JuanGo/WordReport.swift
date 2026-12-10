@@ -82,26 +82,34 @@ struct WordReportSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form { Group {
-                Section {
-                    ForEach(WordReport.kinds) { k in
-                        Button { kind = k } label: {
-                            HStack {
-                                Text(k.label).foregroundStyle(.primary)
-                                Spacer()
-                                if kind == k { LIcon("checkmark").foregroundStyle(.tint) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox(header: "「\(word.term)」哪裡有問題？") {
+                        VStack(spacing: 0) {
+                            ForEach(Array(WordReport.kinds.enumerated()), id: \.element.id) { i, k in
+                                if i > 0 { Divider() }
+                                Button { kind = k } label: {
+                                    HStack {
+                                        Text(k.label).foregroundStyle(.primary)
+                                        Spacer()
+                                        if kind == k { LIcon("checkmark").foregroundStyle(Color.themeAccent) }
+                                    }
+                                    .sectionRow()
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
-                } header: { Text("「\(word.term)」哪裡有問題？") }
-                Section {
-                    TextField("補充說明，選填", text: $note, axis: .vertical)
-                        .lineLimit(2...5)
-                        .onChange(of: note) { if note.count > WordReport.noteLimit { note = String(note.prefix(WordReport.noteLimit)) } }
-                } footer: {
-                    Text("會附上這個字的內容和 App 版本。\(note.count) / \(WordReport.noteLimit)")
+                    SectionBox(footer: "會附上這個字的內容和 App 版本。\(note.count) / \(WordReport.noteLimit)") {
+                        TextField("補充說明，選填", text: $note, axis: .vertical)
+                            .lineLimit(2...5)
+                            .onChange(of: note) { if note.count > WordReport.noteLimit { note = String(note.prefix(WordReport.noteLimit)) } }
+                            .sectionRow()
+                    }
                 }
-            }.listRowBackground(Color.cardFill) }
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
             .font(.app(.body))
             .themedBackground()
             .navigationTitle("回報問題")

@@ -102,29 +102,46 @@ struct DevReportView: View {
     @FocusState private var typing: Bool
 
     var body: some View {
-        Form { Group {
-            Section {
-                TextField("請描述問題內容與發生經過", text: $message, axis: .vertical)
-                    .lineLimit(5...12)
-                    .focused($typing)
-            } footer: {
-                Text("會一起送出：\(DevLog.deviceSummary)")
-            }
-            Section {
-                Toggle("附上 log 紀錄", isOn: $withLog)
-                NavigationLink("看看要送出的 log") { DevLogView() }
-            } footer: {
-                Text("按「送出」才會上傳。")
-            }
-            Section {
-                Button {
-                    Task { await send() }
-                } label: {
-                    HStack { Text(sending ? "送出中…" : "送出"); if sending { Spacer(); ProgressView() } }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                SectionBox(footer: "會一起送出：\(DevLog.deviceSummary)") {
+                    TextField("請描述問題內容與發生經過", text: $message, axis: .vertical)
+                        .lineLimit(5...12)
+                        .focused($typing)
+                        .padding(.vertical, 8)
                 }
-                .disabled(sending || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                SectionBox(footer: "按「送出」才會上傳。") {
+                    VStack(spacing: 0) {
+                        Toggle("附上 log 紀錄", isOn: $withLog).sectionRow()
+                        Divider()
+                        NavigationLink { DevLogView() } label: {
+                            HStack {
+                                Text("看看要送出的 log").foregroundStyle(.primary)
+                                Spacer()
+                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                            }
+                            .sectionRow().contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                SectionBox {
+                    Button {
+                        Task { await send() }
+                    } label: {
+                        HStack {
+                            Text(sending ? "送出中…" : "送出").foregroundStyle(Color.themeAccent)
+                            Spacer()
+                            if sending { ProgressView() }
+                        }
+                        .sectionRow().contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sending || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
-        }.listRowBackground(Color.cardFill) }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
         .font(.app(.body))
         .themedBackground()
         .navigationTitle("回報問題")

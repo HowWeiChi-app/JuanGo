@@ -34,25 +34,38 @@ struct WWRecord: Codable {
 struct WWDex: View {
     private let records = WWRecord.all.sorted { $0.key < $1.key }
     var body: some View {
-        List { Group {
-            if records.isEmpty { Text("還沒有紀錄，打一局就有了。").foregroundStyle(.secondary) }
-            ForEach(records, id: \.key) { term, x in
-                let e = Dictionary_.lookup(term)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(term).font(.app(.headline))
-                        Text(e?.ipa ?? "").font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(String(repeating: "★", count: x.star)).foregroundStyle(.orange)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                SectionBox {
+                    VStack(spacing: 0) {
+                        if records.isEmpty {
+                            Text("還沒有紀錄，打一局就有了。").foregroundStyle(.secondary).sectionRow()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        ForEach(Array(records.enumerated()), id: \.element.key) { i, pair in
+                            if i > 0 { Divider() }
+                            let (term, x) = pair
+                            let e = Dictionary_.lookup(term)
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(term).font(.app(.headline))
+                                    Text(e?.ipa ?? "").font(.caption).foregroundStyle(.secondary)
+                                    Spacer()
+                                    Text(String(repeating: "★", count: x.star)).foregroundStyle(.orange)
+                                }
+                                Text("\(e?.pos ?? "")　\(e?.zh.first ?? "")").font(.app(.subheadline))
+                                if let ex = e?.ex, !ex.isEmpty { Text(ex).font(.app(.caption)).foregroundStyle(.secondary) }
+                                Text("答對率 \(x.right * 100 / max(1, x.right + x.wrong))%（\(x.right)／\(x.right + x.wrong)）"
+                                     + (x.gear.isEmpty ? "" : "　用過：" + x.gear.compactMap { WWItem(rawValue: $0)?.name }.sorted().joined(separator: "、")))
+                                    .font(.app(.caption2)).foregroundStyle(.secondary)
+                            }
+                            .sectionRow()
+                        }
                     }
-                    Text("\(e?.pos ?? "")　\(e?.zh.first ?? "")").font(.app(.subheadline))
-                    if let ex = e?.ex, !ex.isEmpty { Text(ex).font(.app(.caption)).foregroundStyle(.secondary) }
-                    Text("答對率 \(x.right * 100 / max(1, x.right + x.wrong))%（\(x.right)／\(x.right + x.wrong)）"
-                         + (x.gear.isEmpty ? "" : "　用過：" + x.gear.compactMap { WWItem(rawValue: $0)?.name }.sorted().joined(separator: "、")))
-                        .font(.app(.caption2)).foregroundStyle(.secondary)
                 }
             }
-        }.listRowBackground(Color.cardFill) }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
         .font(.app(.body))
         .themedBackground(title: "單字圖鑑")
         .navigationTitle("單字圖鑑")
