@@ -159,7 +159,7 @@ struct TierDetailView: View {
     }
 }
 
-/// 單字對戰 1～6 段位的單色向量徽章（遵循單一主題色、無漸層底）
+/// 單字對戰 1～6 段位的粗線條硬陰影徽章（無漸層，靠粗輪廓＋實心位移陰影做出立體厚度）
 struct TierBadge: View {
     let tier: Int
     var size: CGFloat = 24
@@ -168,20 +168,29 @@ struct TierBadge: View {
 
     var body: some View {
         let clamped = min(max(tier, 1), 6)
-        let icon = Image("Tier\(clamped)")
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(active ? AnyShapeStyle(Color.themeAccent) : AnyShapeStyle(.secondary))
-        Group {
-            if framed {
-                icon
-                    .frame(width: size * 0.72, height: size * 0.72)
-                    .frame(width: size + 14, height: size + 14)
-                    .background(Circle().fill(Color.themeAccent.opacity(0.08)))
-            } else {
-                icon.frame(width: size, height: size)
-            }
+        let badgeSize = framed ? size + 12 : size
+        let strokeW = max(1.5, badgeSize * 0.065)
+        let offset = max(1.0, badgeSize * 0.045)
+        let ink = Color.primary.opacity(active ? 0.88 : 0.45)
+        ZStack {
+            // 1. 實心硬邊位移陰影（無模糊，做出卡片／貼紙厚度）
+            Circle()
+                .fill(ink)
+                .offset(x: offset, y: offset)
+            // 2. 純色徽章本體＋粗輪廓線
+            Circle()
+                .fill(active ? Color.themeAccent : Color.cardFill)
+                .overlay(Circle().strokeBorder(ink, lineWidth: strokeW))
+            // 3. 純色向量圖騰
+            Image("Tier\(clamped)")
+                .resizable()
+                .scaledToFit()
+                .padding(badgeSize * 0.22)
+                .foregroundStyle(active ? Color.onAccent : ink)
         }
+        .frame(width: badgeSize, height: badgeSize)
+        .padding(.trailing, offset)
+        .padding(.bottom, offset)
         .accessibilityHidden(true)
     }
 }

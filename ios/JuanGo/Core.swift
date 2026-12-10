@@ -654,6 +654,10 @@ extension Color {
     }
     /// Section / card surface of the current theme (one step deeper than the page background).
     static var cardFill: Color { AppSettings.shared.theme.section }
+    /// 鳳凰紅色系專屬的同款暖黃跳色點綴（其他色系先維持原色）
+    static var phoenixPop: Color? {
+        AppSettings.shared.theme.id == "phoenix" ? Color(red: 1.0, green: 0.92, blue: 0.55) : nil
+    }
     static let knowGreen = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.17, green: 0.33, blue: 0.25, alpha: 1) : UIColor(red: 0.84, green: 0.92, blue: 0.86, alpha: 1) })
     static let unsureYellow = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.38, green: 0.29, blue: 0.13, alpha: 1) : UIColor(red: 0.98, green: 0.90, blue: 0.74, alpha: 1) })
     /// Label colours for the three grade buttons: dark on the light pastels, light on the dark ones (4.5:1 or better).
@@ -688,48 +692,87 @@ enum Radius {
 struct CardBackground: ViewModifier {
     var padding: CGFloat = 18
     var radius: CGFloat = Radius.section
+    var fill: Color? = nil
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let ink = Color.primary.opacity(0.82)
         content.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.cardFill, in: shape)
+            .background {
+                ZStack {
+                    shape.fill(ink).offset(x: 1.5, y: 2)
+                    shape.fill(fill ?? Color.cardFill)
+                    shape.strokeBorder(ink, lineWidth: 1.5)
+                }
+            }
+            .padding(.trailing, 1.5)
+            .padding(.bottom, 2)
             .containerShape(shape)   // nested ConcentricRectangle shapes follow this card's corners
     }
 }
 
 extension View {
-    func card(padding: CGFloat = 18, radius: CGFloat = Radius.section) -> some View { modifier(CardBackground(padding: padding, radius: radius)) }
+    func card(padding: CGFloat = 18, radius: CGFloat = Radius.section, fill: Color? = nil) -> some View {
+        modifier(CardBackground(padding: padding, radius: radius, fill: fill))
+    }
 }
 
 /// JuanGo's buttons are native iOS 26 buttons, not hand-drawn shapes (DESIGN.md: the pill is the action signal).
 /// - `glass: true` or a `fill`: Liquid Glass prominent button tinted with that colour (the main action, the answer buttons).
 /// - otherwise: a plain Liquid Glass button for secondary actions.
 /// Buttons up to 56 pt tall are pills; taller ones are 26 pt tiles (`Radius.section`).
-struct PillButtonStyle: PrimitiveButtonStyle {
+struct PillButtonStyle: ButtonStyle {
     var fill: Color? = nil
     var foreground: Color? = nil
     var height: CGFloat = 50
     var glass = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let button = Button(role: configuration.role, action: configuration.trigger) {
-            configuration.label
-                .font(.app(.headline))
-                // at large text sizes a half-width pill shrank 想不起來 to 想…; shrink the text a little first
-                .lineLimit(1).minimumScaleFactor(0.6)
-                .foregroundStyle(foreground.map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary))
-                .frame(minHeight: max(44, height) - 30)
-        }
-        Group {
-            if glass || fill != nil {
-                button.buttonStyle(.glassProminent).tint(fill ?? .themeAccent)
-            } else {
-                button.buttonStyle(.glass)
+        let h = max(44, height)
+        let isProminent = glass || fill != nil
+        let bg = isProminent ? (fill ?? .themeAccent) : Color.cardFill
+        let fg: AnyShapeStyle = foreground.map(AnyShapeStyle.init)
+            ?? (isProminent ? AnyShapeStyle(Color.onAccent) : AnyShapeStyle(.primary))
+        let ink = Color.primary.opacity(0.82)
+        let corner: CGFloat = h > 56 ? Radius.section : h / 2
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+
+        configuration.label
+            .font(.app(.headline))
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .foregroundStyle(fg)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: h)
+            .background {
+                ZStack {
+                    shape.fill(ink).offset(x: 1.5, y: 2)
+                    shape.fill(bg)
+                    shape.strokeBorder(ink, lineWidth: 1.5)
+                }
             }
-        }
-        .buttonBorderShape(height > 56 ? .roundedRectangle(radius: Radius.section) : .capsule)
-        .buttonSizing(.flexible)
-        .controlSize(.large)
+            .offset(x: configuration.isPressed ? 1.5 : 0, y: configuration.isPressed ? 2 : 0)
+            .padding(.trailing, 1.5)
+            .padding(.bottom, 2)
+            .contentShape(shape)
+            .animation(.snappy(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+extension View {
+    /// Segmented Picker 加上與卡片／按鈕一致的墨線外框與硬邊位移陰影
+    func segmentedOutline() -> some View {
+        let ink = Color.primary.opacity(0.82)
+        return self
+            .padding(2)
+            .background {
+                ZStack {
+                    Capsule().fill(ink).offset(x: 1.5, y: 2)
+                    Capsule().fill(Color.cardFill)
+                    Capsule().strokeBorder(ink, lineWidth: 1.5)
+                }
+            }
+            .padding(.trailing, 1.5)
+            .padding(.bottom, 2)
     }
 }
 

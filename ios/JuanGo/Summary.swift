@@ -131,14 +131,7 @@ struct SummaryView: View {
                             .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
-                    Image("IllusCelebrate")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 56, height: 56)
-                        .foregroundStyle(Color.themeAccent)
-                        .padding(10)
-                        .background(Circle().fill(Color.themeAccent.opacity(0.08)))
-                        .accessibilityHidden(true)
+                    IllusStamp(name: "IllusCelebrate", size: 48, filled: true)
                 }
                 .padding(.top, 26)
                 HStack(spacing: 22) {

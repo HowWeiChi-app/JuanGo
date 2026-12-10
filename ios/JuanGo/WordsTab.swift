@@ -214,6 +214,7 @@ struct WordsTab: View {
             Text("內建字庫").tag(2)
         }
         .pickerStyle(.segmented)
+        .segmentedOutline()
     }
     private var segmentRow: some View {
         Section { segmentPicker.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)) }
@@ -941,6 +942,7 @@ struct WordDetailView: View {
                         }
                         VStack(alignment: .leading, spacing: 6) {
                             TappableSentence(sentence: word.example, highlight: word.term, font: .app(.callout, .semibold)) { lookup = LookupTerm(term: $0) }
+                                .shadow(color: (Color.phoenixPop ?? .clear).opacity(0.45), radius: 0, x: 1, y: 1.5)
                             if showTranslation, !word.exampleZh.isEmpty { Text(word.exampleZh).font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
                         }.card(radius: Radius.section)
                     }

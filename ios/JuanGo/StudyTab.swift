@@ -37,69 +37,85 @@ struct StudyTab: View {
         let plan = ExamPlan(settings: settings, words: words, newToday: stats.newToday)
         let h = Home(words: words, newLeft: newLeft(plan))
         NavigationStack {
-            List { Group {
-                if WordQuota.isOver(words) { Section { QuotaBanner(words: words) }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
-                Section {
-                    if let plan { countdownRow(plan) }
-                    todayRing(h, plan: plan)
-                    startButton(h, plan: plan).listRowSeparator(.hidden)
-                } header: {
-                    Text(Date.now.formatted(.dateTime.month().day().weekday(.wide).locale(.zh)))
-                }
-                Section {
-                    // 兩個放同一列，分隔線自己畫：單獨一列會被撐高，系統分隔線在色底上有多餘細線
-                    VStack(spacing: 8) {
-                        gameRow("單字對戰", "即時配對，比準也比快", ["10 回合", "每題 10 秒", "積分配對"], asset: "IllusBattle") { showBattle = true }
-                        Rectangle().fill(Color.onAccent.opacity(0.3)).frame(height: 1).accessibilityHidden(true)
-                        gameRow("字庫戰爭", "招募單字，組隊闖關", ["J1～J6", "70 層", "回合制"], asset: "IllusWordWar") { showWordWar = true }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if WordQuota.isOver(words) { QuotaBanner(words: words) }
+                    sectionBox(header: Date.now.formatted(.dateTime.month().day().weekday(.wide).locale(.zh))) {
+                        VStack(spacing: 12) {
+                            if let plan {
+                                countdownRow(plan)
+                                Divider()
+                            }
+                            todayRing(h, plan: plan)
+                            startButton(h, plan: plan)
+                        }
                     }
-                } header: { Text("單字遊戲") }
-                    .listRowBackground(Color.themeAccent)
-                    .listRowSeparator(.hidden)
-                Section {
-                    actionRow("自由練習", "隨機測驗尚未掌握的單字", icon: { LIcon("infinity", size: 22).fontWeight(.semibold).foregroundStyle(Color.themeAccent) }) {
-                        flow = StudyRequest(title: "自由練習", words: h.studyable.filter { !$0.isMastered }.shuffled())
+                    sectionBox(header: "單字遊戲", fill: Color.themeAccent) {
+                        VStack(spacing: 8) {
+                            gameRow("單字對戰", "即時配對，比準也比快", ["10 回合", "每題 10 秒", "積分配對"], asset: "IllusBattle") { showBattle = true }
+                            Rectangle().fill(Color.onAccent.opacity(0.3)).frame(height: 1).accessibilityHidden(true)
+                            gameRow("字庫戰爭", "招募單字，組隊闖關", ["J1～J6", "70 層", "回合制"], asset: "IllusWordWar") { showWordWar = true }
+                        }
                     }
-                    .disabled(h.studyable.isEmpty)
-                    actionRow("學習紀錄", "查看每日練習的單字", icon: { LIcon("calendar").font(.app(.title3)).foregroundStyle(.tint) }) {
-                        showHistory = true
+                    sectionBox {
+                        VStack(spacing: 0) {
+                            actionRow("自由練習", "隨機測驗尚未掌握的單字", icon: { LIcon("infinity", size: 22).fontWeight(.semibold).foregroundStyle(Color.themeAccent) }) {
+                                flow = StudyRequest(title: "自由練習", words: h.studyable.filter { !$0.isMastered }.shuffled())
+                            }
+                            .disabled(h.studyable.isEmpty)
+                            Divider().padding(.leading, 42)
+                            actionRow("學習紀錄", "查看每日練習的單字", icon: { LIcon("calendar").font(.app(.title3)).foregroundStyle(Color.themeAccent) }) {
+                                showHistory = true
+                            }
+                        }
+                    }
+                    sectionBox {
+                        MasteryCard(distribution: Stats(logs: [], words: h.studyable).distribution, boxed: false)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        sectionBox(header: "我的清單") {
+                            VStack(spacing: 0) {
+                                listRow("我的單字", icon: "character.book.closed.fill", words: words.filter(\.inMyWords))
+                                Divider().padding(.leading, 42)
+                                listRow("喜歡", icon: "heart.fill", words: words.filter(\.favorite))
+                                ForEach(lists) { l in
+                                    Divider().padding(.leading, 42)
+                                    listRow(l.name, icon: "list.bullet.rectangle", words: l.words)
+                                }
+                                let missed = recentlyMissed()
+                                if !missed.isEmpty {
+                                    Divider().padding(.leading, 42)
+                                    listRow("最近答錯", icon: "exclamationmark.circle.fill", words: missed)
+                                }
+                            }
+                        }
+                        QuotaUsage(words: words)
+                            .font(.app(.footnote)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 14)
+                    }
+                    sectionBox(header: "大考考古題", footer: "題目取自大考中心公布試題。") {
+                        VStack(spacing: 0) {
+                            ForEach(Array(ExamStore.all.enumerated()), id: \.element.id) { i, e in
+                                if i > 0 { Divider().padding(.leading, 42) }
+                                actionRow(e.title, "\(e.questionCount) 題・詞彙 綜合 文意 篇章 閱讀", icon: {
+                                    Text(String(e.year)).font(.app(.subheadline, .bold)).monospacedDigit().foregroundStyle(Color.hsnuNavy)
+                                        .lineLimit(1).fixedSize()
+                                }) { exam = e }
+                            }
+                        }
+                    }
+                    sectionBox(header: "大考詞彙") {
+                        VStack(spacing: 0) { deckRows }
+                    }
+                    sectionBox(header: "國中小・檢定考試", footer: "尚未學習的單字將加入「我的單字」。") {
+                        VStack(spacing: 0) { deckRows(Deck.testDecks) }
                     }
                 }
-                Section { MasteryCard(distribution: Stats(logs: [], words: h.studyable).distribution, boxed: false) }
-                Section {
-                    listRow("我的單字", icon: "character.book.closed.fill", words: words.filter(\.inMyWords))
-                    listRow("喜歡", icon: "heart.fill", words: words.filter(\.favorite))
-                    ForEach(lists) { l in listRow(l.name, icon: "list.bullet.rectangle", words: l.words) }
-                    // made from the log: the words to go over again, without building a list by hand
-                    let missed = recentlyMissed()
-                    if !missed.isEmpty { listRow("最近答錯", icon: "exclamationmark.circle.fill", words: missed) }
-                } header: { Text("我的清單") } footer: { QuotaUsage(words: words) }
-                Section {
-                    ForEach(ExamStore.all) { e in
-                        actionRow(e.title, "\(e.questionCount) 題・詞彙 綜合 文意 篇章 閱讀", icon: {
-                            Text(String(e.year)).font(.app(.subheadline, .bold)).monospacedDigit().foregroundStyle(Color.hsnuNavy)
-                                .lineLimit(1).fixedSize()
-                        }) { exam = e }
-                    }
-                } header: {
-                    Text("大考考古題")
-                } footer: {
-                    Text("題目取自大考中心公布試題。")
-                }
-                Section {
-                    deckRows
-                } header: {
-                    Text("大考詞彙")
-                }
-                Section {
-                    deckRows(Deck.testDecks)
-                } header: {
-                    Text("國中小・檢定考試")
-                } footer: {
-                    Text("尚未學習的單字將加入「我的單字」。")
-                }
-            }.listRowBackground(Color.cardFill) }
-            .listStyle(.insetGrouped)
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+                .hingeCentered()
+            }
             .navigationTitle("主頁")
             .themedBackground(title: "主頁")
             .fullScreenCover(item: $flow) { StudyFlow(request: $0) }
@@ -219,7 +235,7 @@ struct StudyTab: View {
                     }
                     .buttonStyle(.borderless)
                 }
-                statLine("flame.fill", "連續", "\(stats.streak) 天")
+                statLine("flame.fill", "連續", "\(stats.streak) 天", iconColor: Color.phoenixPop != nil ? Color(red: 0.86, green: 0.58, blue: 0.05) : .themeAccent)
             }
             Spacer(minLength: 0)
         }
@@ -252,9 +268,9 @@ struct StudyTab: View {
         .padding(.bottom, 4)
     }
 
-    private func statLine(_ icon: String, _ label: String, _ value: String) -> some View {
+    private func statLine(_ icon: String, _ label: String, _ value: String, iconColor: Color = .themeAccent) -> some View {
         HStack(spacing: 8) {
-            LIcon(icon).font(.app(.subheadline, .semibold)).foregroundStyle(.tint).frame(width: 20)
+            LIcon(icon).font(.app(.subheadline, .semibold)).foregroundStyle(iconColor).frame(width: 20)
             Text(label).font(.app(.subheadline)).foregroundStyle(Color.secondary)
             Text(value).font(.app(.subheadline, .semibold)).foregroundStyle(Color.primary)
         }
@@ -279,12 +295,28 @@ struct StudyTab: View {
                     .padding(.top, 2)
                 }
                 Spacer(minLength: 0)
-                Image(asset)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 40, height: 40)
-                    .padding(10)
-                    .background(Circle().fill(Color.onAccent.opacity(0.18)))
+                let ink = Color.primary.opacity(0.82)
+                ZStack {
+                    Circle()
+                        .fill(ink)
+                        .frame(width: 54, height: 54)
+                        .offset(x: 1.5, y: 2)
+                    Circle()
+                        .fill(Color.onAccent)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(ink, lineWidth: 2)
+                        }
+                        .frame(width: 54, height: 54)
+                    Image(asset)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 30, height: 30)
+                        .foregroundStyle(Color.themeAccent)
+                }
+                .frame(width: 54, height: 54)
+                .padding(.trailing, 1.5)
+                .padding(.bottom, 2)
             }
             .foregroundStyle(Color.onAccent)
             .padding(.vertical, 8)
@@ -292,6 +324,24 @@ struct StudyTab: View {
         }
         .buttonStyle(.borderless)   // 同一列有兩個按鈕，plain 會一起觸發
         .accessibilityLabel("\(title)，\(sub)")
+    }
+
+    private func sectionBox<C: View>(header: String? = nil, footer: String? = nil, fill: Color? = nil, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let header {
+                Text(header)
+                    .font(.app(.subheadline, .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+            }
+            content().card(padding: 16, radius: Radius.section, fill: fill)
+            if let footer {
+                Text(footer)
+                    .font(.app(.footnote))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+            }
+        }
     }
 
     private func actionRow<I: View>(_ title: String, _ sub: String, @ViewBuilder icon: () -> I, action: @escaping () -> Void) -> some View {
@@ -305,13 +355,16 @@ struct StudyTab: View {
                 Spacer()
                 LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
             }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     private func listRow(_ name: String, icon: String, words: [Word]) -> some View {
         Button { flow = StudyRequest(title: name, words: words.shuffled()) } label: {
             HStack(spacing: 14) {
-                LIcon(icon).foregroundStyle(.tint).frame(width: 28)
+                LIcon(icon).foregroundStyle(Color.themeAccent).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).foregroundStyle(Color.primary).lineLimit(1)
                     // which list needs practising today, without opening it
@@ -322,14 +375,18 @@ struct StudyTab: View {
                 Text("\(words.count) 個").foregroundStyle(Color.secondary)
                 LIcon("play.circle.fill").font(.app(.title3)).foregroundStyle(words.isEmpty ? Color.secondary.opacity(0.4) : Color.themeAccent)
             }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .disabled(words.isEmpty)
     }
 
     @ViewBuilder private var deckRows: some View { deckRows(Deck.examDecks) }
 
     @ViewBuilder private func deckRows(_ decks: [Deck]) -> some View {
-        ForEach(decks) { d in
+        ForEach(Array(decks.enumerated()), id: \.element.id) { i, d in
+            if i > 0 { Divider().padding(.leading, 42) }
             let entries = Dictionary_.entries(deck: d)
             Button {
                 // one set of saved terms instead of a database lookup for each of the deck's (up to 6,000) words
@@ -341,7 +398,7 @@ struct StudyTab: View {
             } label: {
                 HStack(spacing: 14) {
                     Text(String(d.rawValue.prefix(1))).font(.app(.headline))
-                        .foregroundStyle(.tint).frame(width: 28)
+                        .foregroundStyle(Color.themeAccent).frame(width: 28)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(d.rawValue).foregroundStyle(Color.primary)
                         Text("\(entries.count) 個單字・\(d.subtitle)").font(.app(.caption)).foregroundStyle(Color.secondary).lineLimit(1)
@@ -349,7 +406,10 @@ struct StudyTab: View {
                     Spacer()
                     LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
                 }
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
     }
 }

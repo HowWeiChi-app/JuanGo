@@ -65,7 +65,15 @@ struct OnboardingView: View {
     /// Rows on one sheet, each showing how "resilient" would be explained, with an answer-card box to mark.
     private var languagePage: some View {
         VStack(alignment: .leading, spacing: 22) {
-            header("解釋語言", "單字的意思會用這個語言顯示。")
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("解釋語言").font(.app(size: 34, .bold))
+                    Text("單字的意思會用這個語言顯示。").font(.app(.subheadline)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                IllusStamp(name: "IllusLanguage", size: 42)
+            }
+            .padding(.horizontal, 24).padding(.top, 36)
             VStack(spacing: 0) {
                 ForEach(Array(Self.languages.enumerated()), id: \.offset) { i, l in
                     let on = settings.language == l.code, ready = l.code == "zh-Hant"
@@ -201,6 +209,7 @@ struct OnboardingView: View {
 
     private var resultPage: some View {
         VStack(spacing: 12) {
+            IllusStamp(name: "IllusLevel", size: 52, tint: .hsnuNavy, filled: true)
             Text("你的推定程度").font(.app(.title2, .bold))
             Text(levelLabel(test.estimate)).font(.app(size: 64, .semibold)).foregroundStyle(Color.hsnuNavy)
             Text(LevelTest.blurb(test.estimate)).font(.app(.headline))

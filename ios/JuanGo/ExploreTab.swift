@@ -26,7 +26,10 @@ struct ExploreTab: View {
         // looked up once per redraw: each card used to scan every saved word
         let mine = Set(saved.filter(\.inMyWords).map(\.term))
         NavigationStack {
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
+                if !feed.isEmpty {
+                    wordRibbon(mine: mine)
+                }
                 if let idx = currentIndex, feed.indices.contains(idx) {
                     let e = feed[idx]
                     ExploreCard(entry: e, isSaved: mine.contains(e.w),
@@ -47,12 +50,9 @@ struct ExploreTab: View {
                                     else if value.translation.width > 48 { step(-1) }
                                 }
                         )
-                    VStack(spacing: 6) {
-                        wordRibbon(mine: mine)
-                        Text("\(idx + 1) / \(feed.count)")
-                            .font(.app(.caption, .bold).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
+                    Text("\(idx + 1) / \(feed.count)")
+                        .font(.app(.caption, .bold).monospacedDigit())
+                        .foregroundStyle(.secondary)
                 } else {
                     EmptyState("沒有符合的單字", icon: "line.3.horizontal.decrease.circle", message: "調整篩選條件或換一個字庫。")
                         .padding(.horizontal, deckMargin)
@@ -60,7 +60,7 @@ struct ExploreTab: View {
                 }
             }
             .onGeometryChange(for: DeckSize.self) { DeckSize(width: $0.size.width, sideBar: $0.safeAreaInsets.trailing) } action: { deckSize = $0 }
-            .padding(.top, 6).padding(.bottom, 10)
+            .padding(.top, 4).padding(.bottom, 12)
             .navigationTitle(deck.rawValue).navigationBarTitleDisplayMode(.inline)
             .hingeCentered()
             .themedBackground(insetsScrollContent: false)
@@ -127,6 +127,7 @@ struct ExploreTab: View {
                         Button {
                             withAnimation(.snappy(duration: 0.22)) { current = e.w }
                         } label: {
+                            let ink = Color.primary.opacity(0.82)
                             HStack(spacing: 4) {
                                 Text(e.w)
                                     .font(.app(.subheadline, selected ? .semibold : .regular))
@@ -139,7 +140,14 @@ struct ExploreTab: View {
                             }
                             .foregroundStyle(selected ? Color.onAccent : .primary)
                             .padding(.horizontal, 14).padding(.vertical, 8)
-                            .background(Capsule().fill(selected ? Color.themeAccent : Color.cardFill))
+                            .background {
+                                ZStack {
+                                    Capsule().fill(ink).offset(x: 1, y: 1.5)
+                                    Capsule().fill(selected ? Color.themeAccent : Color.cardFill)
+                                    Capsule().strokeBorder(ink, lineWidth: 1.5)
+                                }
+                            }
+                            .padding(.trailing, 1).padding(.bottom, 1.5)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
@@ -446,8 +454,7 @@ struct ExploreCard: View {
                     .accessibilityLabel("下一個單字")
             }
         }
-        .padding(22)
-        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
+        .card(padding: 22, radius: Radius.section)
         .sensoryFeedback(.success, trigger: isSaved) { _, new in new && settings.haptics }
         .task(id: entry.w) { examples.request(entry, urgent: true) }
     }

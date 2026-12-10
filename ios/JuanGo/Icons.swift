@@ -43,6 +43,39 @@ extension Button where Label == SwiftUI.Label<Text, Image> {
     }
 }
 
+/// 無漸層、粗輪廓線＋微硬邊位移陰影的單色向量插畫徽記
+struct IllusStamp: View {
+    let name: String
+    var size: CGFloat = 56
+    var tint: Color = .themeAccent
+    var filled: Bool = false
+
+    var body: some View {
+        let box = size + 18
+        let ink = Color.primary.opacity(0.82)
+        ZStack {
+            RoundedRectangle(cornerRadius: box * 0.28, style: .continuous)
+                .fill(ink)
+                .offset(x: 1.5, y: 2)
+            RoundedRectangle(cornerRadius: box * 0.28, style: .continuous)
+                .fill(filled ? tint : Color.cardFill)
+                .overlay {
+                    RoundedRectangle(cornerRadius: box * 0.28, style: .continuous)
+                        .strokeBorder(ink, lineWidth: 2)
+                }
+            Image(name)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .foregroundStyle(filled ? Color.onAccent : tint)
+        }
+        .frame(width: box, height: box)
+        .padding(.trailing, 1.5)
+        .padding(.bottom, 2)
+        .accessibilityHidden(true)
+    }
+}
+
 /// `ContentUnavailableView` with a theme-tinted vector illustration (falls back to a large symbol).
 struct EmptyState: View {
     let title: String
@@ -72,15 +105,9 @@ struct EmptyState: View {
 
     var body: some View {
         ContentUnavailableView {
-            VStack(spacing: 12) {
+            VStack(spacing: 14) {
                 if let assetName {
-                    Image(assetName)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 84, height: 84)
-                        .foregroundStyle(Color.themeAccent)
-                        .padding(14)
-                        .background(Circle().fill(Color.themeAccent.opacity(0.08)))
+                    IllusStamp(name: assetName, size: 68)
                 } else {
                     LIcon(icon, size: 44).foregroundStyle(.secondary)
                 }
