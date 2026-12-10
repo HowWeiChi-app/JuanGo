@@ -141,40 +141,44 @@ struct ExamView: View {
     // MARK: choosing a part
 
     private var menu: some View {
-        List {
-            Section {
-                Button { start(nil) } label: {
-                    Label(ExamStore.progress(exam.year, "整份").map { "繼續整份作答・已答 \($0.picks.count) / \(exam.questionCount) 題" }
-                          ?? "整份作答・\(exam.questionCount) 題", pulso: "doc.text.fill")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Button { start(nil) } label: {
+                        Label(ExamStore.progress(exam.year, "整份").map { "繼續整份作答・已答 \($0.picks.count) / \(exam.questionCount) 題" }
+                              ?? "整份作答・\(exam.questionCount) 題", pulso: "doc.text.fill")
+                    }
+                    .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
+                    Text("只收錄大考中心公布試題的選擇題。")
+                        .font(.app(.footnote)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 14)
                 }
-                .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
-                .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-            } footer: {
-                Text("只收錄大考中心公布試題的選擇題。")
-            }
-            Section("依題型練習") {
-                ForEach(ExamStore.sections, id: \.self) { s in
-                    let n = exam.groups.filter { $0.section == s }.reduce(0) { $0 + $1.questions.count }
-                    if n > 0 {
-                        Button { start(s) } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(s).foregroundStyle(.primary)
-                                    Text("\(n) 題" + (ExamStore.progress(exam.year, s).map { "・做到一半，已答 \($0.picks.count) 題" }
-                                                       ?? ExamStore.score(exam.year, s).map { "・上次答對 \($0)" } ?? ""))
-                                        .font(.app(.caption)).foregroundStyle(.secondary)
+                SectionBox(header: "依題型練習") {
+                    VStack(spacing: 0) {
+                        let available = ExamStore.sections.filter { s in exam.groups.filter { $0.section == s }.reduce(0) { $0 + $1.questions.count } > 0 }
+                        ForEach(Array(available.enumerated()), id: \.element) { i, s in
+                            if i > 0 { Divider() }
+                            let n = exam.groups.filter { $0.section == s }.reduce(0) { $0 + $1.questions.count }
+                            Button { start(s) } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(s).foregroundStyle(.primary)
+                                        Text("\(n) 題" + (ExamStore.progress(exam.year, s).map { "・做到一半，已答 \($0.picks.count) 題" }
+                                                           ?? ExamStore.score(exam.year, s).map { "・上次答對 \($0)" } ?? ""))
+                                            .font(.app(.caption)).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
                                 }
-                                Spacer()
-                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                .sectionRow().contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
             }
-            .listRowBackground(Color.cardFill)
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
     }
 
     private func start(_ s: String?) {

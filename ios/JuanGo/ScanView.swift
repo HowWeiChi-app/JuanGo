@@ -749,50 +749,61 @@ struct ScanView: View {
 
     private var selectionList: some View {
         NavigationStack {
-            List { Group {
-                if selected.isEmpty { Text("尚未選取任何單字").foregroundStyle(.secondary) }
-                ForEach(selected, id: \.self) { key in
-                    let e = pageEntries[key] != nil ? exactEntry(key) : Dictionary_.lookup(key)
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(key).font(.app(.headline))
-                                if let g = pageEntries[key] {
-                                    if !g.pos.isEmpty { Text(g.pos).font(.app(.caption, .semibold)).foregroundStyle(.tint) }
-                                } else {
-                                    let used = usage(of: key)
-                                    if !used.isEmpty {
-                                        Text(used).font(.app(.caption, .semibold)).foregroundStyle(.tint)
-                                    }
-                                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox(footer: result.glossary.isEmpty ? nil : "偵測到單字統整頁，詞性和中文意思照頁面上的寫法加入。",
+                               horizontalPadding: 0) {
+                        VStack(spacing: 0) {
+                            if selected.isEmpty {
+                                Text("尚未選取任何單字").foregroundStyle(.secondary).sectionRow().padding(.horizontal, 16)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            if let g = pageEntries[key] {
-                                Text(g.meanings.joined(separator: "・")).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
-                            } else {
-                                if let e {
-                                    Text(e.zh.joined(separator: "・")).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
-                                } else if let ai = translator.cached(key) {
-                                    Text((ai.pos.isEmpty ? "" : ai.pos + " ") + ai.meanings.joined(separator: "・") + "（AI）")
-                                        .font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
-                                } else if translator.working.contains(key) {
-                                    Text("AI 翻譯中…").font(.app(.subheadline)).foregroundStyle(.secondary)
-                                } else {
-                                    Text(translator.provider == .none ? "字典未收錄，加入後可自行填寫意思" : "不在字典裡，加入時用 AI 翻譯")
-                                        .font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                            ForEach(Array(selected.enumerated()), id: \.element) { i, key in
+                                if i > 0 { Divider().padding(.horizontal, 16) }
+                                let e = pageEntries[key] != nil ? exactEntry(key) : Dictionary_.lookup(key)
+                                SwipeToDeleteRow(edgeInset: 16, onDelete: { selected.removeAll { $0 == key } }) {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 6) {
+                                                Text(key).font(.app(.headline))
+                                                if let g = pageEntries[key] {
+                                                    if !g.pos.isEmpty { Text(g.pos).font(.app(.caption, .semibold)).foregroundStyle(.tint) }
+                                                } else {
+                                                    let used = usage(of: key)
+                                                    if !used.isEmpty {
+                                                        Text(used).font(.app(.caption, .semibold)).foregroundStyle(.tint)
+                                                    }
+                                                }
+                                            }
+                                            if let g = pageEntries[key] {
+                                                Text(g.meanings.joined(separator: "・")).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                                            } else {
+                                                if let e {
+                                                    Text(e.zh.joined(separator: "・")).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                                                } else if let ai = translator.cached(key) {
+                                                    Text((ai.pos.isEmpty ? "" : ai.pos + " ") + ai.meanings.joined(separator: "・") + "（AI）")
+                                                        .font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                                                } else if translator.working.contains(key) {
+                                                    Text("AI 翻譯中…").font(.app(.subheadline)).foregroundStyle(.secondary)
+                                                } else {
+                                                    Text(translator.provider == .none ? "字典未收錄，加入後可自行填寫意思" : "不在字典裡，加入時用 AI 翻譯")
+                                                        .font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                                                }
+                                            }
+                                        }
+                                        Spacer()
+                                        if let e { Text(levelLabel(e.lv)).font(.app(.caption, .bold)).foregroundStyle(.secondary) }
+                                        if saved.contains(key) { LIcon("checkmark.circle.fill").foregroundStyle(Color.knowInk).accessibilityLabel("已收藏") }
+                                    }
+                                    .sectionRow()
                                 }
                             }
                         }
-                        Spacer()
-                        if let e { Text(levelLabel(e.lv)).font(.app(.caption, .bold)).foregroundStyle(.secondary) }
-                        if saved.contains(key) { LIcon("checkmark.circle.fill").foregroundStyle(Color.knowInk).accessibilityLabel("已收藏") }
                     }
                 }
-                .onDelete { selected.remove(atOffsets: $0) }
-                if !result.glossary.isEmpty {
-                    Text("偵測到單字統整頁，詞性和中文意思照頁面上的寫法加入。").font(.app(.footnote)).foregroundStyle(.secondary)
-                        .listRowBackground(Color.clear)
-                }
-            }.listRowBackground(Color.cardFill) }.themedBackground()
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
+            .themedBackground()
             .task(id: unknownKeys) { if !unknownKeys.isEmpty { _ = await translator.translate(unknownKeys) } }
             .navigationTitle("已選 \(selected.count) 個")
             .navigationBarTitleDisplayMode(.inline)

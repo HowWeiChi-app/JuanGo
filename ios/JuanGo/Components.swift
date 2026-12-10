@@ -281,28 +281,50 @@ struct AddToListSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                SearchRow(text: $search, prompt: "搜尋清單")
-                Group {
-                Section {
-                    Button { creating = true } label: { Label("建立新清單", pulso: "plus.circle.fill").font(.app(.headline)) }
-                }
-                Section {
-                    Button { onPick(nil); dismiss() } label: { Label("我的單字", pulso: "tray.full.fill") }
-                    ForEach(shown) { l in
-                        Button { onPick(l); dismiss() } label: {
-                            LabeledContent { Text("\(l.words.count)") } label: { Label(l.name, pulso: "list.bullet.rectangle") }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SearchRow(text: $search, prompt: "搜尋清單", inList: false)
+                    SectionBox {
+                        Button { creating = true } label: {
+                            HStack {
+                                Label { Text("建立新清單").foregroundStyle(Color.themeAccent) } icon: { LIcon("plus.circle.fill").foregroundStyle(Color.themeAccent) }
+                                    .font(.app(.headline))
+                                Spacer()
+                            }
+                            .sectionRow().contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    SectionBox(horizontalPadding: 0) {
+                        VStack(spacing: 0) {
+                            Button { onPick(nil); dismiss() } label: {
+                                HStack {
+                                    Label { Text("我的單字").foregroundStyle(.primary) } icon: { LIcon("tray.full.fill").foregroundStyle(Color.themeAccent) }
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 16).sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            ForEach(shown) { l in
+                                Divider().padding(.horizontal, 16)
+                                SwipeToDeleteRow(edgeInset: 16, onTap: { onPick(l); dismiss() }, onDelete: { Library.remove([l], in: ctx) }) {
+                                    LabeledContent { Text("\(l.words.count)").foregroundStyle(.secondary).monospacedDigit() } label: {
+                                        Label { Text(l.name).foregroundStyle(.primary) } icon: { LIcon("list.bullet.rectangle").foregroundStyle(Color.themeAccent) }
+                                    }
+                                    .sectionRow()
+                                }
+                            }
                         }
                     }
-                    .onDelete { idx in let rows = shown; Library.remove(idx.map { rows[$0] }, in: ctx) }
                 }
-            }.listRowBackground(Color.cardFill) }.themedBackground()
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
+            .themedBackground()
             .foregroundStyle(.primary)
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("加入其他清單")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { EditButton() }
             }
             .appAlert("建立新清單", isPresented: $creating) {
                 TextField("清單名稱", text: $newName)

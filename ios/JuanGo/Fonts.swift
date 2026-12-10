@@ -138,6 +138,16 @@ final class AppFont {
             } else if let n = v as? UINavigationBar {
                 n.largeTitleTextAttributes = [.font: a.large]
                 n.titleTextAttributes = [.font: a.inline]
+                let std = n.standardAppearance
+                std.largeTitleTextAttributes[.font] = a.large
+                std.titleTextAttributes[.font] = a.inline
+                n.standardAppearance = std
+                if let edge = n.scrollEdgeAppearance {
+                    edge.largeTitleTextAttributes[.font] = a.large
+                    edge.titleTextAttributes[.font] = a.inline
+                    n.scrollEdgeAppearance = edge
+                }
+                n.setNeedsLayout()
             }
             v.subviews.forEach(visit)
         }

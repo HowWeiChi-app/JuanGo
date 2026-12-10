@@ -252,31 +252,47 @@ struct HistoryView: View {
         // one fetch for every row, not one per row (up to 500)
         let byTerm = Swift.Dictionary(((try? ctx.fetch(FetchDescriptor<Word>())) ?? []).map { ($0.term, $0) }, uniquingKeysWith: { a, _ in a })
         NavigationStack {
-            List { Group {
-                if logs.isEmpty { EmptyState("尚無學習紀錄", icon: "clock") }
-                let groups = Swift.Dictionary(grouping: logs.prefix(500)) { Calendar.current.startOfDay(for: $0.date) }
-                ForEach(groups.keys.sorted(by: >), id: \.self) { day in
-                    Section(day.formatted(.dateTime.month().day().weekday().locale(.zh))) {
-                        ForEach(groups[day]!) { l in
-                            // a row opens the word's page (a word deleted since then just shows the row)
-                            let w = byTerm[l.term]
-                            NavigationLink(value: w) {
-                            HStack {
-                                Text(l.term).font(.app(.headline))
-                                if l.wasNew { Text("新字").font(.app(.caption2, .bold)).foregroundStyle(.tint) }
-                                Spacer()
-                                // a result out of range (synced from a newer version, say) shows nothing rather than crashing
-                                if let g = Grade(rawValue: l.result) {
-                                    Text(g.label).font(.app(.subheadline, .semibold)).foregroundStyle(g.ink)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if logs.isEmpty {
+                        EmptyState("尚無學習紀錄", icon: "clock").frame(maxWidth: .infinity).padding(.top, 40)
+                    } else {
+                        let groups = Swift.Dictionary(grouping: logs.prefix(500)) { Calendar.current.startOfDay(for: $0.date) }
+                        ForEach(groups.keys.sorted(by: >), id: \.self) { day in
+                            let dayLogs = groups[day]!
+                            SectionBox(header: day.formatted(.dateTime.month().day().weekday().locale(.zh))) {
+                                VStack(spacing: 0) {
+                                    ForEach(Array(dayLogs.enumerated()), id: \.element.id) { i, l in
+                                        if i > 0 { Divider() }
+                                        // a row opens the word's page (a word deleted since then just shows the row)
+                                        let w = byTerm[l.term]
+                                        NavigationLink(value: w) {
+                                            HStack {
+                                                Text(l.term).font(.app(.headline)).foregroundStyle(.primary)
+                                                if l.wasNew { Text("新字").font(.app(.caption2, .bold)).foregroundStyle(Color.themeAccent) }
+                                                Spacer()
+                                                // a result out of range (synced from a newer version, say) shows nothing rather than crashing
+                                                if let g = Grade(rawValue: l.result) {
+                                                    Text(g.label).font(.app(.subheadline, .semibold)).foregroundStyle(g.ink)
+                                                }
+                                                Text(l.date.formatted(.dateTime.hour().minute().locale(.zh))).font(.app(.caption)).foregroundStyle(.secondary)
+                                                if w != nil {
+                                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                                }
+                                            }
+                                            .sectionRow().contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(w == nil)
+                                    }
                                 }
-                                Text(l.date.formatted(.dateTime.hour().minute().locale(.zh))).font(.app(.caption)).foregroundStyle(.secondary)
                             }
-                            }
-                            .disabled(w == nil)
                         }
                     }
                 }
-            }.listRowBackground(Color.cardFill) }.themedBackground(title: "學習紀錄")
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
+            .themedBackground(title: "學習紀錄")
             .navigationTitle("學習紀錄")
             .navigationDestination(for: Word.self) { WordDetailView(word: $0) }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } }

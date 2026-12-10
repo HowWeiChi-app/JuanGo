@@ -340,25 +340,37 @@ struct OCRPickerView: View {
 
     var body: some View {
         NavigationStack {
-            List { Group {
-                if candidates.known.isEmpty && candidates.unknown.isEmpty {
-                    EmptyState("未找到英文單字", icon: "text.viewfinder", message: "換一張更清楚的照片再試一次。")
-                }
-                if !candidates.known.isEmpty {
-                    Section("字典裡有的單字") {
-                        ForEach(candidates.known) { e in row(e.w, e.zh.first ?? "", level: levelLabel(e.lv)) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if candidates.known.isEmpty && candidates.unknown.isEmpty {
+                        EmptyState("未找到英文單字", icon: "text.viewfinder", message: "換一張更清楚的照片再試一次。")
+                            .frame(maxWidth: .infinity).padding(.top, 40)
                     }
-                }
-                if !candidates.unknown.isEmpty {
-                    Section {
-                        ForEach(candidates.unknown, id: \.term) { u in
-                            row(u.term, u.meaning.isEmpty ? WordTranslator.shared.cached(u.term)?.meanings.joined(separator: "・") ?? "" : u.meaning, level: nil)
+                    if !candidates.known.isEmpty {
+                        SectionBox(header: "字典裡有的單字") {
+                            VStack(spacing: 0) {
+                                ForEach(Array(candidates.known.enumerated()), id: \.element.id) { i, e in
+                                    if i > 0 { Divider() }
+                                    row(e.w, e.zh.first ?? "", level: levelLabel(e.lv))
+                                }
+                            }
                         }
-                    } header: { Text("其他字") } footer: {
-                        if WordTranslator.shared.provider != .none { Text("加入後用 AI 翻譯。") }
+                    }
+                    if !candidates.unknown.isEmpty {
+                        SectionBox(header: "其他字",
+                                   footer: WordTranslator.shared.provider != .none ? "加入後用 AI 翻譯。" : nil) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(candidates.unknown.enumerated()), id: \.element.term) { i, u in
+                                    if i > 0 { Divider() }
+                                    row(u.term, u.meaning.isEmpty ? WordTranslator.shared.cached(u.term)?.meanings.joined(separator: "・") ?? "" : u.meaning, level: nil)
+                                }
+                            }
+                        }
                     }
                 }
-            }.listRowBackground(Color.cardFill) }.themedBackground()
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
+            .themedBackground()
             .navigationTitle("選擇要加入的字")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -389,7 +401,11 @@ struct OCRPickerView: View {
                 Spacer()
                 if let level { Text(level).font(.app(.caption, .bold)).foregroundStyle(.secondary) }
             }
-        }.foregroundStyle(.primary)
+            .sectionRow()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
     }
 
     private func tryAdd() {
