@@ -448,7 +448,7 @@ struct BattleRoomOptions: View {
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
+            .outlinedHardShadow()
             .disabled(model.roomID == nil)
             Button { model.addBot() } label: {
                 Label(model.addingBot ? "電腦加入中…" : "加入電腦", systemImage: "desktopcomputer")

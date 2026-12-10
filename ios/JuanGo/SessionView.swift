@@ -182,7 +182,7 @@ struct GradeButtons: View {
             segment("會", "checkmark", .good, filled: true)
         }
         .padding(4)
-        .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
+        .outlinedHardShadow()
     }
     private func segment(_ t: String, _ icon: String, _ g: Grade, filled: Bool = false) -> some View {
         Button { onGrade(g) } label: {

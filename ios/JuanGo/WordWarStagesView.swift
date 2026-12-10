@@ -9,7 +9,7 @@ struct WWStagePicker: View {
 
     var body: some View {
         Section(practice ? "關卡（練習：自選難度）" : "關卡") {
-            Picker("大階", selection: $tier) { ForEach(WWStage.tiers, id: \.self) { Text("J\($0)").tag($0) } }.pickerStyle(.segmented)
+            Picker("大階", selection: $tier) { ForEach(WWStage.tiers, id: \.self) { Text("J\($0)").tag($0) } }.pickerStyle(.segmented).segmentedOutline()
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
                 ForEach(WWStage.all.indices.filter { WWStage.at($0).tier == tier }, id: \.self) { i in
                     let s = WWStage.at(i), open = practice || i <= progress
@@ -83,8 +83,7 @@ struct WWOption: View {
             .foregroundStyle(.primary)
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
-            .overlay { if selected { RoundedRectangle(cornerRadius: Radius.section).strokeBorder(Color.themeAccent, lineWidth: 3) } }
+            .outlinedHardShadow(border: selected ? Color.themeAccent : nil, lineWidth: selected ? 3 : 1.5)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(off).opacity(off ? 0.4 : 1)

@@ -694,26 +694,155 @@ struct CardBackground: ViewModifier {
     var radius: CGFloat = Radius.section
     var fill: Color? = nil
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let ink = Color.primary.opacity(0.82)
         content.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .outlinedHardShadow(radius: radius, fill: fill ?? Color.cardFill)
+    }
+}
+
+extension View {
+    /// 套用墨線外框＋實心硬邊位移陰影到任意圓角卡片（依圓角邊緣裁切內容，不額外加內容 padding）
+    func outlinedHardShadow(radius: CGFloat = Radius.section, fill: Color = .cardFill,
+                            border: Color? = nil, lineWidth: CGFloat = 1.5) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let ink = Color.primary.opacity(0.82)
+        return self
+            .background(fill)
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(border ?? ink, lineWidth: lineWidth)
+                    .allowsHitTesting(false)
+            }
             .background {
-                ZStack {
-                    shape.fill(ink).offset(x: 1.5, y: 2)
-                    shape.fill(fill ?? Color.cardFill)
-                    shape.strokeBorder(ink, lineWidth: 1.5)
-                }
+                shape.fill(ink).offset(x: 1.5, y: 2)
             }
             .padding(.trailing, 1.5)
             .padding(.bottom, 2)
             .containerShape(shape)   // nested ConcentricRectangle shapes follow this card's corners
     }
-}
 
-extension View {
     func card(padding: CGFloat = 18, radius: CGFloat = Radius.section, fill: Color? = nil) -> some View {
         modifier(CardBackground(padding: padding, radius: radius, fill: fill))
+    }
+}
+
+/// 統一的區塊卡片（可帶標題與腳註），供主頁、新增、我的、字庫共用
+struct SectionBox<Content: View>: View {
+    var header: String? = nil
+    var footer: String? = nil
+    var fill: Color? = nil
+    var verticalPadding: CGFloat = 4
+    var horizontalPadding: CGFloat = 16
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let header {
+                Text(header)
+                    .font(.app(.subheadline, .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+            }
+            content()
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, verticalPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .outlinedHardShadow(radius: Radius.section, fill: fill ?? Color.cardFill)
+            if let footer {
+                Text(footer)
+                    .font(.app(.footnote))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+            }
+        }
+    }
+}
+
+/// 同風格（粗墨線外框＋硬邊位移陰影）的左滑刪除列，供 ScrollView 內的單字列表使用
+struct SwipeToDeleteRow<Content: View>: View {
+    var enabled: Bool = true
+    var edgeInset: CGFloat = 0
+    var onTap: (() -> Void)? = nil
+    var onDelete: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var offsetX: CGFloat = 0
+    @State private var revealed = false
+    @State private var dragging = false
+
+    private let revealWidth: CGFloat = 72
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if offsetX < -4 {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        offsetX = 0
+                        revealed = false
+                    }
+                    onDelete()
+                } label: {
+                    LIcon("trash")
+                        .font(.app(.subheadline, .bold))
+                        .foregroundStyle(Color.onAccent)
+                        .frame(width: 58)
+                        .frame(maxHeight: .infinity)
+                        .outlinedHardShadow(radius: 18, fill: .againInk)
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, 4)
+                .padding(.trailing, 8)
+                .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                .accessibilityLabel("刪除")
+            }
+
+            content()
+                .padding(.horizontal, edgeInset)
+                .background(Color.cardFill)
+                .offset(x: offsetX)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard !dragging else { return }
+                    if revealed {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            revealed = false
+                            offsetX = 0
+                        }
+                    } else {
+                        onTap?()
+                    }
+                }
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 16)
+                        .onChanged { value in
+                            guard enabled else { return }
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            guard dragging || revealed || abs(dx) > abs(dy) * 1.3 else { return }
+                            if !dragging { dragging = true }
+                            let base = revealed ? -revealWidth : 0
+                            offsetX = min(0, max(-revealWidth - 14, base + dx))
+                        }
+                        .onEnded { value in
+                            guard enabled else { dragging = false; return }
+                            guard dragging else { return }
+                            let shouldOpen = offsetX < -revealWidth * 0.45 || value.predictedEndTranslation.width < -100
+                            withAnimation(.snappy(duration: 0.22)) {
+                                revealed = shouldOpen
+                                offsetX = shouldOpen ? -revealWidth : 0
+                            }
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(160))
+                                dragging = false
+                            }
+                        }
+                )
+        }
+        .clipped()
+        .onChange(of: enabled) { _, now in
+            if !now, offsetX != 0 {
+                withAnimation(.snappy(duration: 0.2)) { offsetX = 0; revealed = false }
+            }
+        }
     }
 }
 

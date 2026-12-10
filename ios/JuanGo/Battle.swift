@@ -1410,7 +1410,7 @@ private struct BattleGame: View {
             }
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
+        .outlinedHardShadow()
     }
 
     /// `landing`: the hidden computer's name and tier are still flying here, so they wait hidden (and report where they are).
@@ -1645,7 +1645,7 @@ private struct BattleIntro: View {
             Text(verbatim: "\(tierText(p.tierName, p.tier))・\(p.rating)").font(.app(.caption)).foregroundStyle(.secondary).monospacedDigit()
         }
         .frame(maxWidth: .infinity).padding(.vertical, 14)
-        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
+        .outlinedHardShadow()
         .geometryGroup()
     }
 }

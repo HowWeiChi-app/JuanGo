@@ -19,19 +19,29 @@ struct ProfileTab: View {
 
     var body: some View {
         NavigationStack {
-            List { Group {
-                Section { streakCard }
-                Section("統計") {
-                    statRow("今天練習", stats.studiedToday, "checklist")
-                    statRow("學過的字", stats.learnedTotal, "book.pages")
-                    statRow("精通", stats.masteredTotal, "crown")
-                    statRow("待複習", stats.dueCount, "arrow.triangle.2.circlepath")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox(verticalPadding: 14) { streakCard }
+                    SectionBox(header: "統計") {
+                        VStack(spacing: 0) {
+                            statRow("今天練習", stats.studiedToday, "checklist")
+                            Divider().padding(.leading, 38)
+                            statRow("學過的字", stats.learnedTotal, "book.pages")
+                            Divider().padding(.leading, 38)
+                            statRow("精通", stats.masteredTotal, "crown")
+                            Divider().padding(.leading, 38)
+                            statRow("待複習", stats.dueCount, "arrow.triangle.2.circlepath")
+                        }
+                    }
+                    SectionBox(verticalPadding: 12) { calendarCard }
+                    SectionBox(verticalPadding: 12) { badgesCard }
+                    SectionBox(verticalPadding: 14) { MasteryCard(distribution: stats.distribution, boxed: false) }
                 }
-                Section { calendarCard }
-                Section { badgesCard }
-                Section { MasteryCard(distribution: stats.distribution, boxed: false) }
-            }.listRowBackground(Color.cardFill) }
-            .listStyle(.insetGrouped)
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+                .hingeCentered()
+            }
             .navigationTitle("我的")
             .themedBackground(title: "我的")
             .toolbar { ToolbarItem(placement: isDuo ? .topBarLeading : .automatic) { Button("設定", pulso: "slider.horizontal.3") { showSettings = true } } }
@@ -49,7 +59,7 @@ struct ProfileTab: View {
             LIcon("flame.fill").font(.app(size: 40))
                 .foregroundStyle(Color.themeAccent)
                 .frame(width: 64, height: 64)
-                .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.themeAccent.opacity(0.12)))
+                .outlinedHardShadow(radius: Radius.section, fill: Color.themeAccent.opacity(0.12))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text("\(stats.streak)").font(.app(size: 40, .bold))
@@ -67,8 +77,12 @@ struct ProfileTab: View {
         LabeledContent {
             Text("\(n)").font(.app(.body, .semibold)).monospacedDigit().contentTransition(.numericText())
         } label: {
-            Label { Text(title) } icon: { LIcon(icon).foregroundStyle(.tint) }
+            HStack(spacing: 14) {
+                LIcon(icon).foregroundStyle(Color.themeAccent).frame(width: 24)
+                Text(title)
+            }
         }
+        .padding(.vertical, 8)
     }
 
     /// The last five weeks as a calendar grid; darker squares mean more words that day.

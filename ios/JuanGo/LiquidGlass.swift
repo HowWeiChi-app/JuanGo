@@ -210,14 +210,6 @@ struct LiquidMorph<Closed: View, Items: View>: View {
                 .allowsHitTesting(false)
         }
         .glassEffect(.regular, in: shape)
-        .overlay {
-            shape.strokeBorder(Color.primary.opacity(0.82), lineWidth: 1.5)
-                .allowsHitTesting(false)
-        }
-        .background {
-            shape.fill(Color.primary.opacity(0.82))
-                .offset(x: 1.5, y: 2)
-        }
         .scaleEffect(touch != nil && !open && !reduceMotion ? 1.08 : 1,
                      anchor: anchor == .top ? .center : anchor == .topLeading ? .leading : .trailing)
         .animation(touch != nil ? .spring(duration: 0.22, bounce: 0.35) : .smooth(duration: 0.35), value: touch != nil)

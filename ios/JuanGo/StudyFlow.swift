@@ -121,7 +121,7 @@ struct SessionSetupView: View {
 
     private var page: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Picker("", selection: $smart) { Text("自動安排").tag(true); Text("手動挑選").tag(false) }.pickerStyle(.segmented)
+            Picker("", selection: $smart) { Text("自動安排").tag(true); Text("手動挑選").tag(false) }.pickerStyle(.segmented).segmentedOutline()
             ScrollView {
                 if smart { smartPanel } else { typeSection }
             }
@@ -263,8 +263,7 @@ struct SessionSetupView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14).padding(.horizontal, 4)
-                        .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
-                        .overlay { RoundedRectangle(cornerRadius: Radius.section).strokeBorder(Color.themeAccent, lineWidth: on ? 2.5 : 0) }
+                        .outlinedHardShadow(border: on ? Color.themeAccent : nil, lineWidth: on ? 2.5 : 1.5)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

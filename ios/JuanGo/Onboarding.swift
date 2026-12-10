@@ -99,7 +99,7 @@ struct OnboardingView: View {
                     if i < Self.languages.count - 1 { Divider().padding(.leading, 54) }
                 }
             }
-            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
+            .outlinedHardShadow()
             .padding(.horizontal, 20)
             Spacer(minLength: 0)
         }
@@ -258,7 +258,7 @@ struct OnboardingView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(16).padding(.vertical, 6)
-            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
+            .outlinedHardShadow()
             .padding(.horizontal, 20)
             VStack(spacing: 10) {
                 Toggle(isOn: $settings.reminderOn) { Label("學習與複習提醒", pulso: "bell.fill").font(.app(.headline)) }
@@ -293,7 +293,7 @@ struct OnboardingView: View {
                 Picker("外觀", selection: $settings.appearance) {
                     Text("跟隨系統").tag(0); Text("淺色").tag(1); Text("深色").tag(2)
                 }
-                .pickerStyle(.segmented).padding(.horizontal, 20)
+                .pickerStyle(.segmented).segmentedOutline().padding(.horizontal, 20)
                 Text("字體").font(.app(.headline)).padding(.horizontal, 24).padding(.top, 4)
                 VStack(spacing: 0) {
                     ForEach(Array(AppFont.options.enumerated()), id: \.offset) { i, o in

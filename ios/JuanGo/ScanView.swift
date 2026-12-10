@@ -675,7 +675,7 @@ struct ScanView: View {
             ForEach([("最低等級", $filter.minLevel), ("最高等級", $filter.maxLevel)], id: \.0) { title, level in
                 AppMenuHeader(title)
                 Picker(title, selection: level) { ForEach(1...6, id: \.self) { Text("\($0)").tag($0) } }
-                    .pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 4)
+                    .pickerStyle(.segmented).segmentedOutline().padding(.horizontal, 16).padding(.vertical, 4)
             }
             AppMenuHeader("詞性")
             ForEach(["n.", "v.", "adj.", "adv."], id: \.self) { p in

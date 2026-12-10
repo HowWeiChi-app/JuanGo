@@ -371,6 +371,7 @@ struct ProPaywall: View {
                             Text("年繳").tag(ProPeriod.yearly)
                         }
                         .pickerStyle(.segmented)
+                        .segmentedOutline()
                         HStack(alignment: .top, spacing: 12) {
                             ForEach(ProPlan.allCases) { card($0) }
                         }
@@ -420,7 +421,7 @@ struct ProPaywall: View {
                 .font(.app(.subheadline)).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity).padding(18)
-        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
+        .outlinedHardShadow()
     }
 
     private func card(_ p: ProPlan) -> some View {
@@ -450,9 +451,7 @@ struct ProPaywall: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(14)
-            .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
-            .overlay(RoundedRectangle(cornerRadius: Radius.section, style: .continuous)
-                .strokeBorder(selected ? Color.themeAccent : .clear, lineWidth: 2.5))
+            .outlinedHardShadow(border: selected ? Color.themeAccent : nil, lineWidth: selected ? 2.5 : 1.5)
             .opacity(current ? 0.6 : 1)
         }
         .buttonStyle(.plain)
@@ -469,7 +468,7 @@ struct ProPaywall: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
+        .outlinedHardShadow()
     }
 
     private func feature(_ icon: String, _ title: String, _ sub: String) -> some View {
@@ -491,7 +490,7 @@ struct ProPaywall: View {
                 .font(.app(.subheadline, .bold)).buttonStyle(.bordered).tint(Color.themeAccent)
         }
         .frame(maxWidth: .infinity).padding(16)
-        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
+        .outlinedHardShadow()
     }
 
     private func run(_ f: @escaping () async throws -> String?) {
@@ -540,7 +539,7 @@ struct ProPaywall: View {
         }
         .tint(.primary)
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
+        .outlinedHardShadow()
     }
 
     private var extras: some View {

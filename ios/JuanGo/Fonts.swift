@@ -256,31 +256,40 @@ extension Font {
 struct SearchRow: View {
     @Binding var text: String
     let prompt: String
+    var inList: Bool = true
     var onSubmit: () -> Void = {}
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isActive: Bool { focused || !text.isEmpty }
 
-    var body: some View {
-        Section {
-            HStack(spacing: 10) {
-                field
-                if isActive { closeButton }
-            }
-            .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0), value: isActive)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-            .listRowSeparator(.hidden)
-            #if DEBUG
-            .task {   // JUANGO_SEARCHDEMO=1 focuses the field, for screenshots
-                guard ProcessInfo.processInfo.environment["JUANGO_SEARCHDEMO"] != nil else { return }
-                try? await Task.sleep(for: .seconds(1))
-                focused = true
-            }
-            #endif
+    private var row: some View {
+        HStack(spacing: 10) {
+            field
+            if isActive { closeButton }
         }
-        .listSectionSpacing(12)
+        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0), value: isActive)
+        #if DEBUG
+        .task {   // JUANGO_SEARCHDEMO=1 focuses the field, for screenshots
+            guard ProcessInfo.processInfo.environment["JUANGO_SEARCHDEMO"] != nil else { return }
+            try? await Task.sleep(for: .seconds(1))
+            focused = true
+        }
+        #endif
+    }
+
+    var body: some View {
+        if inList {
+            Section {
+                row
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listRowSeparator(.hidden)
+            }
+            .listSectionSpacing(12)
+        } else {
+            row
+        }
     }
 
     private var field: some View {

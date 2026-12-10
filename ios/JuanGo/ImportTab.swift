@@ -30,47 +30,62 @@ struct ImportTab: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                SearchRow(text: $query, prompt: "輸入英文單字或中文意思") { submit() }
-                Group {
-                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    suggestionList
-                } else {
-                    Section {
-                        AppMenuPicker(title: "存到", icon: "tray.and.arrow.down", selection: $destination,
-                                      options: [("我的單字", WordList?.none)] + lists.map { ($0.name, WordList?.some($0)) })
-                    }
-                    Section("其他加入方式") {
-                        sourceRow("拍照掃描", "camera.viewfinder") { showCamera = true }
-                        sourceRow("從相簿選照片", "photo.stack") { showPhotoPicker = true }
-                        sourceRow("匯入檔案", "doc.text") { showFileImporter = true }
-                        // a word list copied from Notes or a chat; read like a .txt file. Our own button, so it's
-                        // in the app font; the system's PasteButton can't be, though it skips iOS's paste prompt.
-                        HStack {
-                            Label { Text("貼上單字清單").foregroundStyle(.primary) } icon: { LIcon("doc.on.clipboard").foregroundStyle(.tint) }
-                            Spacer()
-                            Button(action: paste) { Text("貼上").font(.app(.subheadline, .semibold)) }
-                                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SearchRow(text: $query, prompt: "輸入英文單字或中文意思", inList: false) { submit() }
+                    if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                        suggestionList
+                    } else {
+                        SectionBox {
+                            AppMenuPicker(title: "存到", icon: "tray.and.arrow.down", selection: $destination,
+                                          options: [("我的單字", WordList?.none)] + lists.map { ($0.name, WordList?.some($0)) })
+                                .padding(.vertical, 8)
                         }
-                        sourceRow("輸入分享代碼", "square.and.arrow.down.fill") { codeInput = ""; askCode = true }
-                    }
-                    Section("課文書架") {
-                        Button { showShelf = true } label: {
-                            HStack {
-                                Label { Text("加入課文").foregroundStyle(.primary) } icon: { LIcon("books.vertical").foregroundStyle(.tint) }
-                                Spacer()
-                                if !ProStore.shared.has(.textbook) {
-                                    Label("Pro", pulso: "lock.fill").labelStyle(.titleAndIcon)
-                                        .font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                        SectionBox(header: "其他加入方式") {
+                            VStack(spacing: 0) {
+                                sourceRow("拍照掃描", "camera.viewfinder") { showCamera = true }
+                                Divider().padding(.leading, 38)
+                                sourceRow("從相簿選照片", "photo.stack") { showPhotoPicker = true }
+                                Divider().padding(.leading, 38)
+                                sourceRow("匯入檔案", "doc.text") { showFileImporter = true }
+                                Divider().padding(.leading, 38)
+                                HStack(spacing: 14) {
+                                    LIcon("doc.on.clipboard").foregroundStyle(Color.themeAccent).frame(width: 24)
+                                    Text("貼上單字清單").foregroundStyle(.primary)
+                                    Spacer()
+                                    Button(action: paste) { Text("貼上").font(.app(.subheadline, .semibold)) }
+                                        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
                                 }
-                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                .padding(.vertical, 8)
+                                Divider().padding(.leading, 38)
+                                sourceRow("輸入分享代碼", "square.and.arrow.down.fill") { codeInput = ""; askCode = true }
                             }
                         }
+                        SectionBox(header: "課文書架") {
+                            Button { showShelf = true } label: {
+                                HStack(spacing: 14) {
+                                    LIcon("books.vertical").foregroundStyle(Color.themeAccent).frame(width: 24)
+                                    Text("加入課文").foregroundStyle(.primary)
+                                    Spacer()
+                                    if !ProStore.shared.has(.textbook) {
+                                        Label("Pro", pulso: "lock.fill").labelStyle(.titleAndIcon)
+                                            .font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                                    }
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                }
+                                .padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        SectionBox(header: "最近新增", horizontalPadding: 0) { recentList }
                     }
-                    Section("最近新增") { recentList }
                 }
-            }.listRowBackground(Color.cardFill) }.themedBackground()
-            .listStyle(.insetGrouped)
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+                .hingeCentered()
+            }
             .scrollDismissesKeyboard(.immediately)
             // 加入結果、錯誤一律用 alert（以前是畫面下方自己跳出來的提示）
             .appAlert(toast ?? "", isPresented: Binding(get: { toast != nil }, set: { if !$0 { toast = nil } })) {
@@ -149,49 +164,72 @@ struct ImportTab: View {
 
     private func sourceRow(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label { Text(title).foregroundStyle(.primary) } icon: { LIcon(icon).foregroundStyle(.tint) }
+            HStack(spacing: 14) {
+                LIcon(icon).foregroundStyle(Color.themeAccent).frame(width: 24)
+                Text(title).foregroundStyle(.primary)
+                Spacer()
+            }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private var suggestionList: some View {
-        Section {
-            ForEach(suggestions) { e in
-                Button { lookup = LookupTerm(term: e.w) } label: {
-                    HStack {
-                        Text(e.w).font(.app(.headline)).foregroundStyle(.primary)
-                        Text(e.zh.first ?? "").foregroundStyle(.secondary).lineLimit(1)
-                        Spacer()
-                        if Library.word(e.w, in: ctx) != nil { LIcon("checkmark.circle.fill").foregroundStyle(Color.knowInk).accessibilityLabel("已收藏") }
+        SectionBox {
+            VStack(spacing: 0) {
+                ForEach(Array(suggestions.enumerated()), id: \.element.id) { i, e in
+                    if i > 0 { Divider() }
+                    Button { lookup = LookupTerm(term: e.w) } label: {
+                        HStack {
+                            Text(e.w).font(.app(.headline)).foregroundStyle(.primary)
+                            Text(e.zh.first ?? "").foregroundStyle(.secondary).lineLimit(1)
+                            Spacer()
+                            if Library.word(e.w, in: ctx) != nil { LIcon("checkmark.circle.fill").foregroundStyle(Color.knowInk).accessibilityLabel("已收藏") }
+                        }
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
-            }
-            if suggestions.first?.w != query.lowercased() {
-                Button(action: submit) {
-                    Label { Text("查詢「\(query)」") } icon: { LIcon("magnifyingglass") }
+                if suggestions.first?.w != query.lowercased() {
+                    if !suggestions.isEmpty { Divider() }
+                    Button(action: submit) {
+                        HStack {
+                            Label { Text("查詢「\(query)」") } icon: { LIcon("magnifyingglass") }
+                            Spacer()
+                        }
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
     }
 
-    /// Recently added words; swipe or long-press to delete.
+    /// Recently added words; swipe left or long-press to delete.
     @ViewBuilder private var recentList: some View {
         if recent.isEmpty {
-            Text("尚未新增任何單字。請於上方搜尋，或拍攝課本、講義、螢幕截圖。").font(.app(.subheadline)).foregroundStyle(.secondary)
+            Text("尚未新增任何單字。請於上方搜尋，或拍攝課本、講義、螢幕截圖。")
+                .font(.app(.subheadline)).foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
         } else {
-            ForEach(recent.prefix(60)) { w in
-                Button { detail = w } label: {
-                    LabeledContent {
-                        Text(w.primaryMeaning).lineLimit(1)
-                    } label: {
-                        Text(w.term).foregroundStyle(.primary)
+            LazyVStack(spacing: 0) {
+                ForEach(Array(recent.prefix(60).enumerated()), id: \.element.id) { i, w in
+                    if i > 0 { Divider().padding(.horizontal, 16) }
+                    SwipeToDeleteRow(edgeInset: 16, onTap: { detail = w }, onDelete: { Library.remove(w, in: ctx) }) {
+                        LabeledContent {
+                            Text(w.primaryMeaning).lineLimit(1)
+                        } label: {
+                            Text(w.term).foregroundStyle(.primary)
+                        }
+                        .padding(.vertical, 8)
                     }
-                }
-                .swipeActions {
-                    Button("刪除", pulso: "trash", role: .destructive) { Library.remove(w, in: ctx) }
-                }
-                .appContextMenu {
-                    AppMenuRow(title: "念出來", icon: "speaker.wave.2") { Speech.say(w.term) }
-                    AppMenuRow(title: "刪除", icon: "trash", destructive: true) { Library.remove(w, in: ctx) }
+                    .appContextMenu {
+                        AppMenuRow(title: "念出來", icon: "speaker.wave.2") { Speech.say(w.term) }
+                        AppMenuRow(title: "刪除", icon: "trash", destructive: true) { Library.remove(w, in: ctx) }
+                    }
                 }
             }
         }

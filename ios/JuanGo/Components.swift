@@ -796,10 +796,10 @@ private struct AppMenu<Items: View>: ViewModifier {
         model.closing = false
         model.rows = [:]
         model.preview = nil
-        if atTouch, let item = place.item, let picture = appPicture(of: item.insetBy(dx: -12, dy: -6)) {
+        if atTouch, let item = place.item, let picture = appPicture(of: item.insetBy(dx: 2, dy: -2)) {
             // like the system's context menu: the pressed item lifts, and the menu has its place beside it
             model.preview = picture
-            model.source = item.insetBy(dx: -12, dy: -6)
+            model.source = item.insetBy(dx: 2, dy: -2)
         } else if let frame {
             model.source = frame
         } else {

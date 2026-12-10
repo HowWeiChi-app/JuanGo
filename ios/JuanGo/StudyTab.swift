@@ -40,7 +40,7 @@ struct StudyTab: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if WordQuota.isOver(words) { QuotaBanner(words: words) }
-                    sectionBox(header: Date.now.formatted(.dateTime.month().day().weekday(.wide).locale(.zh))) {
+                    sectionBox(header: Date.now.formatted(.dateTime.month().day().weekday(.wide).locale(.zh)), verticalPadding: 14) {
                         VStack(spacing: 12) {
                             if let plan {
                                 countdownRow(plan)
@@ -69,7 +69,7 @@ struct StudyTab: View {
                             }
                         }
                     }
-                    sectionBox {
+                    sectionBox(verticalPadding: 14) {
                         MasteryCard(distribution: Stats(logs: [], words: h.studyable).distribution, boxed: false)
                     }
                     VStack(alignment: .leading, spacing: 6) {
@@ -326,22 +326,8 @@ struct StudyTab: View {
         .accessibilityLabel("\(title)，\(sub)")
     }
 
-    private func sectionBox<C: View>(header: String? = nil, footer: String? = nil, fill: Color? = nil, @ViewBuilder content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let header {
-                Text(header)
-                    .font(.app(.subheadline, .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
-            }
-            content().card(padding: 16, radius: Radius.section, fill: fill)
-            if let footer {
-                Text(footer)
-                    .font(.app(.footnote))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
-            }
-        }
+    private func sectionBox<C: View>(header: String? = nil, footer: String? = nil, fill: Color? = nil, verticalPadding: CGFloat? = nil, @ViewBuilder content: @escaping () -> C) -> some View {
+        SectionBox(header: header, footer: footer, fill: fill, verticalPadding: verticalPadding ?? (fill != nil ? 12 : 4), content: content)
     }
 
     private func actionRow<I: View>(_ title: String, _ sub: String, @ViewBuilder icon: () -> I, action: @escaping () -> Void) -> some View {
