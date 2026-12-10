@@ -251,7 +251,7 @@ extension Font {
 
 // MARK: search field
 
-/// The app's one search field: a glass capsule in the app font, as the first row of a List, so it scrolls
+/// The app's one search field: an outlined hard-shadow capsule in the app font, as the first row of a List, so it scrolls
 /// with the page and never covers the title or the rows. It keeps its own focus, so every page animates it the same.
 struct SearchRow: View {
     @Binding var text: String
@@ -260,6 +260,7 @@ struct SearchRow: View {
     var onSubmit: () -> Void = {}
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.injectionTick) private var injectionTick
 
     private var isActive: Bool { focused || !text.isEmpty }
 
@@ -279,6 +280,7 @@ struct SearchRow: View {
     }
 
     var body: some View {
+        let _ = injectionTick
         if inList {
             Section {
                 row
@@ -311,10 +313,10 @@ struct SearchRow: View {
         }
         .font(.app(.body))
         .padding(.horizontal, 16)
-        .frame(minHeight: 44)
+        .frame(maxWidth: .infinity, minHeight: 48)
         .contentShape(.capsule)
         .onTapGesture { focused = true }   // the text field is shorter than the capsule
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .outlinedHardShadow(radius: 24)
     }
 
     private var closeButton: some View {
@@ -325,11 +327,11 @@ struct SearchRow: View {
             LIcon("xmark")
                 .font(.app(.body, .medium))
                 .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
+                .frame(width: 48, height: 48)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .outlinedHardShadow(radius: 24)
         .accessibilityLabel("關閉搜尋")
         // comes in once the field has made room, and is gone before the field takes it back
         .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15).delay(0.15)),

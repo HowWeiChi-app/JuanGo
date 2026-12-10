@@ -362,7 +362,7 @@ struct WordsTab: View {
                 LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
             }
         }
-        .padding(.vertical, 8)
+        .sectionRow()
         .appContextMenu {
             AppMenuRow(title: w.favorite ? "取消喜歡" : "喜歡", icon: w.favorite ? "heart.slash" : "heart") {
                 if WordQuota.admit(w, in: ctx) { Library.setFavorite(w, !w.favorite, in: ctx) }
@@ -388,7 +388,7 @@ struct WordsTab: View {
                             Text("建立新清單").font(.app(.headline)).foregroundStyle(Color.themeAccent)
                             Spacer()
                         }
-                        .padding(.vertical, 8).contentShape(Rectangle())
+                        .sectionRow().contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     if !lists.isEmpty {
@@ -399,7 +399,7 @@ struct WordsTab: View {
                                 Text("建立新資料夾").font(.app(.headline)).foregroundStyle(Color.themeAccent)
                                 Spacer()
                             }
-                            .padding(.vertical, 8).contentShape(Rectangle())
+                            .sectionRow().contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -441,7 +441,7 @@ struct WordsTab: View {
                             Text("\(l.words.count)").foregroundStyle(.secondary).monospacedDigit()
                             LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
                         }
-                        .padding(.vertical, 8)
+                        .sectionRow()
                     }
                     .appContextMenu {
                         AppMenuRow(title: "重新命名", icon: "pencil") { editingList.rename(l) }
@@ -488,7 +488,7 @@ struct WordsTab: View {
                     Spacer()
                     LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
                 }
-                .padding(.vertical, 8)
+                .sectionRow()
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -503,7 +503,7 @@ struct WordsTab: View {
             Text("\(n)").foregroundStyle(.secondary).monospacedDigit()
             LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
         }
-        .padding(.vertical, 8)
+        .sectionRow()
         .contentShape(Rectangle())
     }
 

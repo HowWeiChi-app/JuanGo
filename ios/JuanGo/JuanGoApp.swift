@@ -42,7 +42,7 @@ struct JuanGoApp: App {
                 FontLoadingMask()
             }
                 #if DEBUG && targetEnvironment(simulator)
-                .background { Color.clear.accessibilityValue("\(injectionTick)") }
+                .environment(\.injectionTick, injectionTick)
                 .onReceive(NotificationCenter.default.publisher(for: Notification.Name("INJECTION_BUNDLE_NOTIFICATION"))) { _ in
                     injectionTick += 1
                 }
@@ -265,6 +265,53 @@ struct MainTabs: View {
 private let readableWidth: CGFloat = 640
 
 /// Screen background with the theme tint; used by each tab's NavigationStack.
+/// 輕量紙質磨砂紋理：程式啟動時生成一次 128×128 無縫微噪點圖並平鋪於底色上（不依賴 MetalToolchain）
+private struct PaperGrainView: View {
+    @Environment(\.colorScheme) private var scheme
+    #if DEBUG && targetEnvironment(simulator)
+    @Environment(\.injectionTick) private var injectionTick
+    #endif
+
+    private static let tile: UIImage = {
+        let size = 128
+        var pixels = [UInt8](repeating: 0, count: size * size * 4)
+        var state: UInt64 = 0x5DEECE66D
+        for i in 0..<(size * size) {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            let v = UInt8((state >> 56) & 0xFF)
+            let p = i * 4
+            pixels[p] = v
+            pixels[p + 1] = v
+            pixels[p + 2] = v
+            pixels[p + 3] = 255
+        }
+        let provider = CGDataProvider(data: Data(pixels) as CFData)!
+        let cg = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32,
+                         bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(),
+                         bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                         provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+        return UIImage(cgImage: cg)
+    }()
+
+    var body: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        let _ = injectionTick
+        #endif
+        Image(uiImage: Self.tile)
+            .resizable(resizingMode: .tile)
+            .blendMode(scheme == .dark ? .softLight : .multiply)
+            .opacity(scheme == .dark ? 0.14 : 0.09)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+#if DEBUG && targetEnvironment(simulator)
+extension EnvironmentValues {
+    @Entry var injectionTick: Int = 0
+}
+#endif
+
 /// On a wide window lists and scroll views keep their content in a centred column; the background still fills it.
 struct ThemedBackground: ViewModifier {
     var insetsScrollContent = true
@@ -280,7 +327,13 @@ struct ThemedBackground: ViewModifier {
         content.scrollContentBackground(.hidden)
             .contentMargins(.horizontal, margin, for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .background(settings.theme.background.ignoresSafeArea())
+            .background {
+                ZStack {
+                    settings.theme.background
+                    PaperGrainView()
+                }
+                .ignoresSafeArea()
+            }
             // the system's large title stays at the window's edge; in a centred column it moves in with the content
             .toolbar {
                 if let title, let margin {

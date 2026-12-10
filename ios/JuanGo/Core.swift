@@ -724,6 +724,12 @@ extension View {
     func card(padding: CGFloat = 18, radius: CGFloat = Radius.section, fill: Color? = nil) -> some View {
         modifier(CardBackground(padding: padding, radius: radius, fill: fill))
     }
+
+    /// 區塊卡片內的標準列高（對齊「貼上單字清單」含膠囊按鈕的列高）
+    func sectionRow() -> some View {
+        padding(.vertical, 8)
+            .frame(minHeight: 48)
+    }
 }
 
 /// 統一的區塊卡片（可帶標題與腳註），供主頁、新增、我的、字庫共用

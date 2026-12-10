@@ -82,7 +82,7 @@ struct ProfileTab: View {
                 Text(title)
             }
         }
-        .padding(.vertical, 8)
+        .sectionRow()
     }
 
     /// The last five weeks as a calendar grid; darker squares mean more words that day.

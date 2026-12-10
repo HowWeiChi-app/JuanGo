@@ -39,7 +39,7 @@ struct ImportTab: View {
                         SectionBox {
                             AppMenuPicker(title: "存到", icon: "tray.and.arrow.down", selection: $destination,
                                           options: [("我的單字", WordList?.none)] + lists.map { ($0.name, WordList?.some($0)) })
-                                .padding(.vertical, 8)
+                                .sectionRow()
                         }
                         SectionBox(header: "其他加入方式") {
                             VStack(spacing: 0) {
@@ -56,7 +56,7 @@ struct ImportTab: View {
                                     Button(action: paste) { Text("貼上").font(.app(.subheadline, .semibold)) }
                                         .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
                                 }
-                                .padding(.vertical, 8)
+                                .sectionRow()
                                 Divider().padding(.leading, 38)
                                 sourceRow("輸入分享代碼", "square.and.arrow.down.fill") { codeInput = ""; askCode = true }
                             }
@@ -73,7 +73,7 @@ struct ImportTab: View {
                                     }
                                     LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
                                 }
-                                .padding(.vertical, 8)
+                                .sectionRow()
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -169,7 +169,7 @@ struct ImportTab: View {
                 Text(title).foregroundStyle(.primary)
                 Spacer()
             }
-            .padding(.vertical, 8)
+            .sectionRow()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -187,7 +187,7 @@ struct ImportTab: View {
                             Spacer()
                             if Library.word(e.w, in: ctx) != nil { LIcon("checkmark.circle.fill").foregroundStyle(Color.knowInk).accessibilityLabel("已收藏") }
                         }
-                        .padding(.vertical, 8)
+                        .sectionRow()
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -199,7 +199,7 @@ struct ImportTab: View {
                             Label { Text("查詢「\(query)」") } icon: { LIcon("magnifyingglass") }
                             Spacer()
                         }
-                        .padding(.vertical, 8)
+                        .sectionRow()
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -224,7 +224,7 @@ struct ImportTab: View {
                         } label: {
                             Text(w.term).foregroundStyle(.primary)
                         }
-                        .padding(.vertical, 8)
+                        .sectionRow()
                     }
                     .appContextMenu {
                         AppMenuRow(title: "念出來", icon: "speaker.wave.2") { Speech.say(w.term) }
