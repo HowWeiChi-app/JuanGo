@@ -848,6 +848,8 @@ private struct BattleHome: View {
     @State private var renaming = false
     @State private var showTiers = false
     @State private var showBoard = false
+    @State private var season: BattleSeasonBundle?
+    @Environment(\.scenePhase) private var scenePhase
     @FocusState private var typing: Bool
     private var cloud: Cloud { .shared }
     private var cleanCode: String { code.uppercased().filter { $0.isLetter || $0.isNumber } }
@@ -858,6 +860,9 @@ private struct BattleHome: View {
                 if cloud.signedIn || model.me != nil {
                     if let n = model.me?.seasonNotice {
                         Section { Label(n, pulso: "moon.stars.fill").font(.app(.subheadline, .semibold)) }
+                    }
+                    if let s = season {
+                        Section { BattleSeasonBanner(bundle: s) }
                     }
                     // 排位賽: record, 開始配對 and 賽季排行 in one section; the explanation goes in its footer
                     Section {
@@ -907,6 +912,11 @@ private struct BattleHome: View {
             .navigationTitle("單字對戰")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close, action: close) } }
             .task(id: cloud.signedIn) { await model.load() }
+            // 主題橫幅：啟動與回前景時讀取，快取約 6 小時（BattleSeason.swift）
+            .task(id: scenePhase == .active && cloud.signedIn) {
+                guard scenePhase == .active else { return }
+                season = await BattleSeasonStore.bundle()
+            }
             .sheet(isPresented: $renaming) { BattleRename(model: model) }
             .navigationDestination(isPresented: $showTiers) { TierDetailView(model: model) }
             .navigationDestination(isPresented: $showBoard) { BattleBoardView(model: model) }
