@@ -14,7 +14,7 @@ appId: io.github.howweichi.juango.demo
       dailyGoal: "5"
       appearance: "1"
       themeID: "phoenix"
-      fontStyle: "4"   # 翩翩體（手機第一次用要連網下載）
+      fontStyle: "1"   # 手札（手機第一次用要連網下載）
       localBot: "YES"
       resetDemo: "YES"
       exploreFirst: "vehicle"

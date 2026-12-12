@@ -11,6 +11,16 @@ import 'models.dart';
 import 'services.dart';
 import 'theme.dart';
 
+/// 字體索引的順序版本（iOS 的 FontOrder.version）。舊順序是 系統、圓體、襯線、等寬、翩翩體，
+/// 新順序是 系統、手札、襯線、等寬、圓體。備份沒有 fontStyleOrder 標記的索引都是舊的。
+const fontStyleOrderVersion = 2;
+
+/// 舊索引 → 新索引（對調 1 和 4，互逆）
+int fontStyleFromOld(int old) {
+  const map = [0, 4, 2, 3, 1];
+  return old >= 0 && old < map.length ? map[old] : 0;
+}
+
 /// 考前倒數：把還沒學的大考單字平均分到剩下的日子，最後兩週只複習。
 class ExamPlan {
   static const reviewDays = 14;
@@ -158,6 +168,12 @@ class AppSettings extends ChangeNotifier {
     dailyGoal = p.getInt('dailyGoal') ?? 10;
     reminderMinutes = p.getInt('reminderMinutes') ?? 20 * 60;
     appearance = p.getInt('appearance') ?? 0;
+    // 字體順序改過一次（同 iOS 的 FontOrder）：只在第一次讀取時轉換舊索引
+    if (p.getBool('fontOrderV2') != true) {
+      final old = p.getInt('fontStyle');
+      if (old != null) p.setInt('fontStyle', fontStyleFromOld(old));
+      p.setBool('fontOrderV2', true);
+    }
     fontStyle = p.getInt('fontStyle') ?? 0;
     practiceLimit = p.getInt('practiceLimit') ?? 20;
     speechRate = p.getDouble('speechRate') ?? 0.45;
@@ -231,7 +247,8 @@ class AppSettings extends ChangeNotifier {
     ThemeMode.dark,
   ][appearance.clamp(0, 2)];
 
-  /// Android 沒有內建圓體，所以字體選項是 系統、襯線、等寬。編號和 iOS 相同，備份才能互通
+  /// Android 沒有手札也沒有圓體（iOS 的 1、4），所以字體選項是 系統、襯線、等寬（0、2、3）。
+  /// 編號和 iOS 新順序相同：1 手札、4 圓體。
   String? get fontFamily => switch (fontStyle) {
     2 => 'serif',
     3 => 'monospace',
@@ -285,6 +302,7 @@ class AppSettings extends ChangeNotifier {
     'reminderMinutes': reminderMinutes,
     'appearance': appearance,
     'fontStyle': fontStyle,
+    'fontStyleOrder': fontStyleOrderVersion,
     'themeID': themeID,
     'muted': muted,
     'showTranslation': showTranslation,
@@ -311,7 +329,13 @@ class AppSettings extends ChangeNotifier {
     s.reminderMinutes = v<int>('reminderMinutes') ?? s.reminderMinutes;
     s.reminderOn = v<bool>('reminderOn') ?? s.reminderOn;
     s.appearance = v<int>('appearance') ?? s.appearance;
-    s.fontStyle = v<int>('fontStyle') ?? s.fontStyle;
+    // 沒有 fontStyleOrder 標記的備份（或雲端副本）是舊順序，要轉換索引
+    final font = v<int>('fontStyle');
+    if (font != null) {
+      s.fontStyle = v<int>('fontStyleOrder') == fontStyleOrderVersion
+          ? font
+          : fontStyleFromOld(font);
+    }
     s.themeID = v<String>('themeID') ?? s.themeID;
     s.muted = v<bool>('muted') ?? s.muted;
     s.showTranslation = v<bool>('showTranslation') ?? s.showTranslation;

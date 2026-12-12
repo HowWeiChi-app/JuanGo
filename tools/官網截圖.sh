@@ -96,14 +96,14 @@ launch_theme() {  # 裝置 顏色 背景（1 淺色、2 深色） 字體
 capture_themes() {  # 官網「外觀」用：7 種顏色 x 淺色深色 x 4 種字體，共 56 張；已經有的會跳過
   local id="$1" theme mode font file
   mkdir -p "$OUT/themes"
-  # 圓體和宋體是 iOS 隨選下載的系統字型，先各開一次讓手機下載好
-  for font in 1 2; do
+  # 圓體和宋體是 iOS 隨選下載的系統字型，先各開一次讓手機下載好（字體索引用 FontOrder 的新順序：圓體 4、宋體 2）
+  for font in 4 2; do
     launch_theme "$id" "phoenix" 1 "$font"
     sleep 30
   done
   for theme in phoenix amber pine ink plum graphite action; do
     for mode in 1 2; do
-      for font in 0 1 2 3; do
+      for font in 0 4 2 3; do
         file="$OUT/themes/$theme-$mode-$font.png"
         [ -s "$file" ] && continue
         echo "== 外觀：$theme 背景$mode 字體$font"

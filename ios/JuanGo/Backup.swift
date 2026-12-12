@@ -369,6 +369,7 @@ extension AppSettings {
     var backupValues: [String: BackupFile.SettingValue] {
         ["level": .string(level), "dailyGoal": .int(dailyGoal), "reminderOn": .bool(reminderOn),
          "reminderMinutes": .int(reminderMinutes), "appearance": .int(appearance), "fontStyle": .int(fontStyle),
+         "fontStyleOrder": .int(FontOrder.version),
          "themeID": .string(themeID), "muted": .bool(muted), "showTranslation": .bool(showTranslation),
          "haptics": .bool(haptics), "speechRate": .double(speechRate), "listShowMeaning": .bool(listShowMeaning),
          "detailAutoSpeak": .bool(detailAutoSpeak), "exploreShowIPA": .bool(exploreShowIPA),
@@ -389,7 +390,8 @@ extension AppSettings {
         if let v = s["reminderMinutes"]?.int { reminderMinutes = v }
         if let v = s["reminderOn"]?.bool { reminderOn = v }
         if let v = s["appearance"]?.int { appearance = v }
-        if let v = s["fontStyle"]?.int { fontStyle = v }
+        // a backup (or cloud copy) without the marker was written before the 字體 order changed: convert its index
+        if let v = s["fontStyle"]?.int { fontStyle = s["fontStyleOrder"]?.int == FontOrder.version ? v : FontOrder.fromOld(v) }
         if let v = s["themeID"]?.string { themeID = v }
         if let v = s["muted"]?.bool { muted = v }
         if let v = s["showTranslation"]?.bool { showTranslation = v }

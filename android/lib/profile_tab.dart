@@ -25,7 +25,7 @@ import 'word_report.dart';
 AppStore get _store => AppStore.shared;
 AppSettings get _settings => AppSettings.shared;
 
-/// Android 的字體選項；編號和 iOS 相同（1 圓體和 4 翩翩體只有 iOS 有）
+/// Android 的字體選項；編號和 iOS 新順序相同（1 手札和 4 圓體只有 iOS 有）
 const fontOptions = [(0, '系統'), (2, '襯線'), (3, '等寬')];
 const appearanceOptions = [(0, '跟隨系統'), (1, '淺色'), (2, '深色')];
 

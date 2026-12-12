@@ -2,8 +2,18 @@ import SwiftUI
 import UIKit
 import CoreText
 
+/// Stored font indices (AppSettings, backups, the cloud copy) are positions in `AppFont.options`. The order was
+/// 系統、圓體、襯線、等寬、翩翩體 and is now 系統、手札、襯線、等寬、圓體, so an index saved before the change maps
+/// through `fromOld` (the map is its own inverse). Backups carry `version` as "fontStyleOrder"; one without it is old.
+enum FontOrder {
+    static let version = 2
+    /// UserDefaults flag: the one-time conversion of the stored index has run
+    static let migratedKey = "fontOrderV2"
+    static func fromOld(_ old: Int) -> Int { [0, 4, 2, 3, 1].indices.contains(old) ? [0, 4, 2, 3, 1][old] : 0 }
+}
+
 /// The 字體 setting changes Chinese too, not only English: SF Rounded is paired with 圓體 (Yuanti TC), New York
-/// with 宋體 (Songti TC) and Chalkboard SE with 翩翩體 (HanziPen TC). The Chinese faces are Apple system fonts that
+/// with 宋體 (Songti TC) and Chalkboard SE with 手札 (HanziPen TC, formerly 翩翩體). The Chinese faces are Apple system fonts that
 /// iOS downloads on demand, so nothing is bundled; until a download finishes (or with no network) the Chinese falls
 /// back to 蘋方 and nothing breaks.
 @MainActor @Observable
@@ -22,17 +32,18 @@ final class AppFont {
     }
     static let options: [Option] = [
         .init(name: "系統", design: .default, swiftDesign: .default, cjk: nil, cjkName: "蘋方"),
-        .init(name: "圓體", design: .rounded, swiftDesign: .rounded,
-              cjk: ["STYuanti-TC-Light", "STYuanti-TC-Regular", "STYuanti-TC-Bold"], cjkName: "圓體"),
+        // 手札（HanziPen TC，舊名翩翩體）has no light weight
+        .init(name: "手札", design: .default, swiftDesign: .default,
+              cjk: ["HanziPenTC-W3", "HanziPenTC-W3", "HanziPenTC-W5"], cjkName: "手札",
+              latin: ["ChalkboardSE-Light", "ChalkboardSE-Regular", "ChalkboardSE-Bold"]),
         .init(name: "襯線", design: .serif, swiftDesign: .serif,
               cjk: ["STSongti-TC-Light", "STSongti-TC-Regular", "STSongti-TC-Bold"], cjkName: "宋體"),
         // there is no monospaced Chinese face; CJK glyphs are already fixed-width, so 蘋方 stays
         .init(name: "等寬", design: .monospaced, swiftDesign: .monospaced, cjk: nil, cjkName: "蘋方"),
-        // 翩翩體 has no light weight
-        .init(name: "翩翩體", design: .default, swiftDesign: .default,
-              cjk: ["HanziPenTC-W3", "HanziPenTC-W3", "HanziPenTC-W5"], cjkName: "翩翩體",
-              latin: ["ChalkboardSE-Light", "ChalkboardSE-Regular", "ChalkboardSE-Bold"]),
+        .init(name: "圓體", design: .rounded, swiftDesign: .rounded,
+              cjk: ["STYuanti-TC-Light", "STYuanti-TC-Regular", "STYuanti-TC-Bold"], cjkName: "圓體"),
     ]
+
 
     /// bumped when a Chinese face finishes downloading, so every `Font.app` is rebuilt
     private(set) var version = 0

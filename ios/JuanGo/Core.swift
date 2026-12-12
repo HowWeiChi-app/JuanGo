@@ -384,6 +384,13 @@ enum SRS {
     var goal: Int { examGoal ?? dailyGoal }
 
     init() {
+        // 字體順序改過一次（FontOrder）：只在第一次啟動時轉換已存的索引；新安裝沒有舊值，不轉換。
+        // 讀取的是 App 自己的 plist 網域，不含 -fontStyle 這類啟動參數，截圖參數不會被轉換。
+        if !d.bool(forKey: FontOrder.migratedKey) {
+            let stored = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?["fontStyle"] as? Int
+            if let old = stored { d.set(FontOrder.fromOld(old), forKey: "fontStyle") }
+            d.set(true, forKey: FontOrder.migratedKey)
+        }
         d.register(defaults: ["language": "zh-Hant", "level": "3", "dailyGoal": 10, "reminderMinutes": 20 * 60,
                               "themeID": "phoenix", "fontStyle": 0, "aiTranslate": true, "showTranslation": true, "haptics": true,
                               "speechRate": 0.45, "listShowMeaning": true, "exploreShowIPA": true,
@@ -433,8 +440,8 @@ enum SRS {
     }
     @ObservationIgnored private var cachedTheme: AppTheme?
     var colorScheme: ColorScheme? { appearance == 1 ? .light : appearance == 2 ? .dark : nil }
-    /// nil for 翩翩體: any design here would swap its English face back to the system font
-    var fontDesign: Font.Design? { [.default, .rounded, .serif, .monospaced, nil][min(4, max(0, fontStyle))] }
+    /// nil for 手札: any design here would swap its English face back to the system font (order = AppFont.options)
+    var fontDesign: Font.Design? { [.default, nil, .serif, .monospaced, .rounded][min(4, max(0, fontStyle))] }
     var reminderDate: Date {
         get { Calendar.current.date(bySettingHour: reminderMinutes / 60, minute: reminderMinutes % 60, second: 0, of: .now)! }
         set { let c = Calendar.current.dateComponents([.hour, .minute], from: newValue); reminderMinutes = c.hour! * 60 + c.minute! }
