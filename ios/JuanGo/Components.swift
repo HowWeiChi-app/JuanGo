@@ -121,7 +121,8 @@ struct Chip: View {
 }
 
 /// Identifiable wrapper so a looked-up term can drive `.sheet(item:)`.
-struct LookupTerm: Identifiable { let term: String; var id: String { term } }
+/// `preset`: 對照字選定的意思（確認單字直接用它，不再查內建字庫）
+struct LookupTerm: Identifiable { let term: String; var preset: DictEntry? = nil; var id: String { term + (preset?.sense ?? "") } }
 
 // MARK: - Confirm word sheet
 
@@ -129,6 +130,7 @@ struct LookupTerm: Identifiable { let term: String; var id: String { term } }
 struct WordConfirmSheet: View {
     let term: String
     var destination: WordList? = nil
+    var preset: DictEntry? = nil
     var onAdded: ((Word) -> Void)? = nil
 
     @Environment(AppSettings.self) private var appSettings
@@ -167,7 +169,7 @@ struct WordConfirmSheet: View {
             }
             meaningPicker
             if let aiSource, !translating {
-                Text("由 \(aiSource) 翻譯，可能有誤").font(.app(.caption)).foregroundStyle(.tertiary)
+                Text("AI 生成・非內建字庫（\(aiSource)），可能有誤").font(.app(.caption)).foregroundStyle(.tertiary)
             }
             Spacer(minLength: 0)
             if let saved, saved.inMyWords {
@@ -234,6 +236,10 @@ struct WordConfirmSheet: View {
 
     private func load() async {
         saved = Library.word(term, in: ctx)
+        if let preset {
+            entry = preset; chosen = preset.zh
+            return
+        }
         if let saved {
             entry = DictEntry(w: saved.term, ipa: saved.ipa, pos: saved.pos, zh: saved.meanings, def: saved.definition,
                               ex: saved.example, exZh: saved.exampleZh, lv: saved.cefr)

@@ -160,6 +160,9 @@ final class SenseStore {
         return Array(out.prefix(limit))
     }
 
+    /// 所有意思（干擾項用）
+    var allWordSenses: [Sense] { wordSenses.values.flatMap { $0 } }
+
     /// 練習用：所有對照字的拼字
     var contrastTerms: [String] { wordSenses.filter { $0.value.count >= 2 }.keys.sorted() }
 
