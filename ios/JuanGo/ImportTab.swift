@@ -353,6 +353,12 @@ struct OCRPickerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selected = Set<String>()
     @State private var partial: Int?
+    @State private var senseChoice: [String: Sense] = [:]
+    @State private var choosing: [String]?
+
+    /// 同拼字的對照字：要使用者選意思，不替他猜
+    private var contrastKnown: [String] { candidates.known.map(\.w).filter { SenseStore.shared.isContrast($0) } }
+    private var plainKnown: [DictEntry] { candidates.known.filter { !SenseStore.shared.isContrast($0.w) } }
 
     var body: some View {
         NavigationStack {
@@ -360,9 +366,26 @@ struct OCRPickerView: View {
                 if candidates.known.isEmpty && candidates.unknown.isEmpty {
                     EmptyState("未找到英文單字", icon: "text.viewfinder", message: "換一張更清楚的照片再試一次。")
                 }
-                if !candidates.known.isEmpty {
+                if !contrastKnown.isEmpty {
+                    Section {
+                        ForEach(contrastKnown, id: \.self) { term in
+                            Button { choosing = [term] } label: {
+                                HStack {
+                                    LIcon(senseChoice[term] != nil ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(senseChoice[term] != nil ? Color.themeAccent : .secondary)
+                                    Text(term).font(.app(.headline)).foregroundStyle(.primary)
+                                    Text(senseChoice[term]?.meaningZh ?? "請選意思").foregroundStyle(.secondary)
+                                    Spacer()
+                                }
+                            }
+                        }
+                    } header: { Text("同拼字要選意思") } footer: {
+                        Text("這些字有兩個意思，請點一下選要加入的那個。")
+                    }
+                }
+                if !plainKnown.isEmpty {
                     Section("字典裡有的單字") {
-                        ForEach(candidates.known) { e in row(e.w, e.zh.first ?? "", level: levelLabel(e.lv)) }
+                        ForEach(plainKnown) { e in row(e.w, e.zh.first ?? "", level: levelLabel(e.lv)) }
                     }
                 }
                 if !candidates.unknown.isEmpty {
@@ -388,7 +411,14 @@ struct OCRPickerView: View {
                     }
                 }
             }
-            .onAppear { selected = Set(candidates.known.map(\.w)) }
+            .onAppear { selected = Set(plainKnown.map(\.w)) }
+            .sheet(isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } })) {
+                if let terms = choosing {
+                    SenseChoiceSheet(terms: terms) { chosen in
+                        for (t, s) in chosen { senseChoice[t] = s; selected.insert(t) }
+                    }
+                }
+            }
             .quotaPartial($partial) { addSelected() }
         }
     }
@@ -409,14 +439,17 @@ struct OCRPickerView: View {
     }
 
     private func tryAdd() {
-        let entries = candidates.known.filter { selected.contains($0.w) }
+        let entries = candidates.known.filter { selected.contains($0.w) }.map { senseChoice[$0.w]?.dictEntry(term: $0.w) ?? $0 }
             + candidates.unknown.filter { selected.contains($0.term) }.map { DictEntry.custom($0.term, meaning: $0.meaning) }
         partial = WordQuota.batch(entries, list: destination, in: ctx) { addSelected() }
     }
 
     private func addSelected() {
         var n = 0
-        for e in candidates.known where selected.contains(e.w) { if Library.add(e, to: destination, in: ctx) != nil { n += 1 } }
+        for e in candidates.known where selected.contains(e.w) {
+            let entry = senseChoice[e.w]?.dictEntry(term: e.w) ?? e
+            if Library.add(entry, to: destination, in: ctx) != nil { n += 1 }
+        }
         var untranslated: [Word] = []
         for u in candidates.unknown where selected.contains(u.term) {
             let w: Word?

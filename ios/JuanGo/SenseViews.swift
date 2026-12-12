@@ -106,6 +106,46 @@ struct ContrastCard: View {
     }
 }
 
+/// 要選意思的對照字：每個字列出它的意思，選定一個才能加入（不替使用者猜）
+struct SenseChoiceSheet: View {
+    let terms: [String]
+    var onChoose: ([String: Sense]) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var chosen: [String: Sense] = [:]
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(terms, id: \.self) { term in
+                    Section(term) {
+                        ForEach(SenseStore.shared.senses(for: term)) { s in
+                            Button { chosen[term] = s } label: {
+                                HStack {
+                                    if let p = s.pos, !p.isEmpty { Text(ContrastCard.posLabel(p)).font(.app(.caption, .semibold)).foregroundStyle(Color.themeAccent) }
+                                    Text(s.meaningZh).foregroundStyle(.primary)
+                                    Spacer()
+                                    LIcon(chosen[term]?.senseId == s.senseId ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(chosen[term]?.senseId == s.senseId ? Color.themeAccent : .secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("選擇意思")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("加入") { onChoose(chosen); dismiss() }
+                        .disabled(chosen.count != terms.count)
+                }
+            }
+        }
+    }
+}
+
 /// 點對照字的一個意思時，給「確認單字」用的條目（沿用內建字庫的等級，讀音去掉斜線）
 extension Sense {
     func dictEntry(term: String) -> DictEntry {

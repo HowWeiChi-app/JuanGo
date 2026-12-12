@@ -384,6 +384,9 @@ struct ScanView: View {
     @State private var feedback: String?
     @State private var showList = false
     @State private var partial: Int?
+    /// 同拼字、頁面沒有解釋的對照字：要使用者自己選意思
+    @State private var senseTerms: [String] = []
+    @State private var pendingAdded = 0
     @FocusState private var typing: Bool
 
     /// Kept, not computed: it's asked for every word on the photo on every redraw, and walking the whole word
@@ -433,6 +436,9 @@ struct ScanView: View {
                 }
             }
             .sheet(isPresented: $showList) { selectionList }
+            .sheet(isPresented: Binding(get: { !senseTerms.isEmpty }, set: { if !$0 { senseTerms = [] } })) {
+                SenseChoiceSheet(terms: senseTerms) { chosen in finishSenses(chosen) }
+            }
             .quotaPartial($partial) { addSelected() }
             .onChange(of: library.count) { refreshSaved() }
             .onAppear {
@@ -818,9 +824,11 @@ struct ScanView: View {
 
     private func addSelected() {
         var added = 0
-        defer { onDone(added) }
         var untranslated: [Word] = []
+        var ambiguous: [String] = []
         for key in selected {
+            // 同拼字的對照字、頁面沒有解釋：不猜，等使用者選
+            if pageEntries[key] == nil, SenseStore.shared.isContrast(key) { ambiguous.append(key); continue }
             if let g = pageEntries[key] {
                 // the page's own part of speech and meanings win over the dictionary's
                 var e = exactEntry(key) ?? .custom(g.term, meaning: "")
@@ -842,6 +850,26 @@ struct ScanView: View {
         }
         try? ctx.save()
         translator.fill(untranslated, in: ctx)
+        if !ambiguous.isEmpty {
+            // 先把其他的字加進去，對照字等選完再加；這一次不關閉畫面
+            pendingAdded = added
+            senseTerms = ambiguous
+            return
+        }
+        onDone(added)
+        dismiss()
+    }
+
+    /// 使用者選好對照字的意思後加入
+    private func finishSenses(_ chosen: [String: Sense]) {
+        var added = pendingAdded
+        for term in senseTerms {
+            guard let s = chosen[term], Library.add(s.dictEntry(term: term), to: destination, in: ctx) != nil else { continue }
+            added += 1
+        }
+        try? ctx.save()
+        senseTerms = []
+        onDone(added)
         dismiss()
     }
 }
