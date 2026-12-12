@@ -141,6 +141,8 @@ struct WordConfirmSheet: View {
     @State private var translating = false
     @State private var config: TranslationSession.Configuration?
     @State private var aiSource: String?
+    /// 查不到時，拼字只差一個字母的內建字
+    @State private var spelling: String?
     @State private var showLists = false
     @State private var showEdit = false
     @State private var saved: Word?
@@ -163,6 +165,9 @@ struct WordConfirmSheet: View {
     @ViewBuilder private var page: some View {
         VStack(spacing: 18) {
             Text(entry?.w ?? term).font(.app(size: 40, .semibold)).minimumScaleFactor(0.5).lineLimit(1)
+            if let spelling, Dictionary_.lookup(term) == nil {
+                Text("你是不是要找「\(spelling)」？").font(.app(.footnote)).foregroundStyle(.secondary)
+            }
             HStack(spacing: 10) {
                 if let ipa = entry?.ipa, !ipa.isEmpty { Text("/\(ipa)/").foregroundStyle(.secondary) }
                 SpeakButton(text: entry?.w ?? term)
@@ -248,6 +253,7 @@ struct WordConfirmSheet: View {
             entry = e; chosen = e.zh
         } else {
             entry = .custom(term, meaning: "")
+            spelling = Dictionary_.nearSpelling(term)
             translating = true
             // AI (the user's API / Apple Intelligence, when turned on) gives part of speech + several meanings; Apple Translation is the fallback
             let translator = WordTranslator.shared

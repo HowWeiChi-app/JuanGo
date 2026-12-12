@@ -1,5 +1,30 @@
 import SwiftUI
 
+extension Dictionary_ {
+    /// 拼字只差一個字母的內建字（查不到時給「你是不是要找」）
+    static func nearSpelling(_ term: String) -> String? {
+        let t = term.lowercased()
+        guard t.count >= 3, t.allSatisfy({ $0.isLetter }) else { return nil }
+        return all.first { e in
+            let w = e.w.lowercased()
+            return w != t && abs(w.count - t.count) <= 1 && withinOneEdit(w, t)
+        }?.w
+    }
+
+    private static func withinOneEdit(_ a: String, _ b: String) -> Bool {
+        let x = Array(a), y = Array(b)
+        var i = 0, j = 0, edits = 0
+        while i < x.count, j < y.count {
+            if x[i] == y[j] { i += 1; j += 1; continue }
+            edits += 1
+            if edits > 1 { return false }
+            if x.count > y.count { i += 1 } else if x.count < y.count { j += 1 } else { i += 1; j += 1 }
+        }
+        edits += (x.count - i) + (y.count - j)
+        return edits <= 1
+    }
+}
+
 // MARK: - 對照字與片語的資料（supabase 39、40、42、43、47）
 // juango_senses（對照字 entry_type=word、片語 entry_type=phrase）、juango_phrases（含成分、變化形）。
 // 內容表公開可讀；App 存在本機檔案，離線也能查，每 6 小時或啟動時再向伺服器要新的。
