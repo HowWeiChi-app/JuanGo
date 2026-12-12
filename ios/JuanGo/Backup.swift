@@ -36,10 +36,12 @@ struct BackupFile: Codable {
         var inMyWords: Bool? = nil
         var reviewCount: Int? = nil
         var fromExam: Bool? = nil
+        /// 對照字選的意思（舊版備份沒有）
+        var senseID: String? = nil
 
         private enum CodingKeys: String, CodingKey {
             case term, ipa, pos, meanings, definition, example, exampleZh, cefr
-            case srsLevel, dueDate, lastReviewed, addedAt, favorite, inMyWords, reviewCount, fromExam
+            case srsLevel, dueDate, lastReviewed, addedAt, favorite, inMyWords, reviewCount, fromExam, senseID
         }
 
         /// The built-in entry with exactly this spelling, whose text a backup leaves out.
@@ -69,6 +71,7 @@ struct BackupFile: Codable {
             if !compact || favorite == true { try c.encodeIfPresent(favorite, forKey: .favorite) }
             if !compact || inMyWords == false { try c.encodeIfPresent(inMyWords, forKey: .inMyWords) }
             if fromExam == true { try c.encode(true, forKey: .fromExam) }
+            try c.encodeIfPresent(senseID, forKey: .senseID)
         }
     }
     struct ListRecord: Codable {
@@ -157,6 +160,7 @@ extension BackupFile.WordRecord {
         favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite)
         inMyWords = try c.decodeIfPresent(Bool.self, forKey: .inMyWords)
         fromExam = try c.decodeIfPresent(Bool.self, forKey: .fromExam)
+        senseID = try c.decodeIfPresent(String.self, forKey: .senseID)
         if addedAt != nil {   // a backup record: the usual values are left out
             favorite = favorite ?? false
             inMyWords = inMyWords ?? true
@@ -199,6 +203,7 @@ enum Backup {
     private static func record(_ w: Word, progress: Bool) -> BackupFile.WordRecord {
         var r = BackupFile.WordRecord(term: w.term, ipa: w.ipa, pos: w.pos, meanings: w.meanings, definition: w.definition,
                                       example: w.example, exampleZh: w.exampleZh, cefr: w.cefr)
+        r.senseID = w.senseID
         if progress {
             r.srsLevel = w.srsLevel; r.dueDate = w.dueDate; r.lastReviewed = w.lastReviewed; r.addedAt = w.addedAt
             r.favorite = w.favorite; r.inMyWords = w.inMyWords; r.reviewCount = w.reviewCount
@@ -282,7 +287,7 @@ enum Backup {
                 if r.inMyWords == true || f.kind == .list { e.inMyWords = true }
             } else {
                 w = Word(entry: DictEntry(w: r.term, ipa: r.ipa, pos: r.pos, zh: r.meanings, def: r.definition,
-                                          ex: r.example, exZh: r.exampleZh, lv: r.cefr))
+                                          ex: r.example, exZh: r.exampleZh, lv: r.cefr, sense: r.senseID))
                 if f.kind == .backup {
                     applyProgress(r, to: w)
                     if let d = r.addedAt { w.addedAt = d }

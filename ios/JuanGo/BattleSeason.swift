@@ -175,3 +175,13 @@ struct BattleSeasonBanner: View {
         .padding(.vertical, 4)
     }
 }
+
+/// 離線練習等沒有伺服器時的賽季名稱，規則和 battle_season_info 一樣：2026 以前六季（每兩個月），2027 起四季（每三個月）
+enum BattleSeasonLabel {
+    static func current(now: Date = .now) -> String {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        let y = c.component(.year, from: now), m = c.component(.month, from: now)
+        return y < 2027 ? "\(y) S\((m - 1) / 2 + 1)" : "\(y) S\((m - 1) / 3 + 1)"
+    }
+}

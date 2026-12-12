@@ -47,7 +47,7 @@ enum LocalBattle {
 
     static let demoMe = BattlePlayer(name: "勇敢的水獺08", rating: 1218, tier: 3, games: 12, wins: 7, losses: 4, draws: 1,
                                  pid: "demo-me", tierName: "至尊星耀", tierFrom: 1200, tierNext: 1400, nextName: "無雙卷哥",
-                                 season: "2026 S6", open: true)
+                                 season: BattleSeasonLabel.current(), open: true)
 
     /// 離線的自己：不是登入帳號，沒有段位
     static var me: BattlePlayer {

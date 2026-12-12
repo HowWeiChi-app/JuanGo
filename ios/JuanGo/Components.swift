@@ -102,8 +102,10 @@ struct TappableSentence: View {
 
 struct SpeakButton: View {
     let text: String
+    /// 讀音（不含斜線）；對照字用資料庫的 ipa_us
+    var ipa: String? = nil
     var body: some View {
-        Button { Speech.say(text) } label: { LIcon("speaker.wave.2.fill") }.accessibilityLabel("念出來")
+        Button { Speech.say(text, ipa: ipa) } label: { LIcon("speaker.wave.2.fill") }.accessibilityLabel("念出來")
             .buttonStyle(.plain)
             .foregroundStyle(.tint)
     }

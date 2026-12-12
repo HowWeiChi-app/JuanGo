@@ -180,6 +180,7 @@ struct MainTabs: View {
             redoExamplesWithoutTheWord()
             ExampleStore.shared.container = ctx.container
             ExampleStore.shared.warmUp()   // load the model now, not when the first card asks for a sentence
+            SenseStore.shared.refreshIfNeeded()   // 對照字與片語：本機有就用，超過 6 小時再向伺服器要
             // saved words are filled in a moment later, so a card opened right away isn't queued behind them
             try? await Task.sleep(for: .seconds(3))
             ExampleStore.shared.backfill((try? ctx.fetch(FetchDescriptor<Word>(predicate: #Predicate { $0.example == "" }))) ?? [])

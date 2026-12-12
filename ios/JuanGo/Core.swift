@@ -24,6 +24,8 @@ import UserNotifications
     var reviewCount: Int
     /// added from an exam's missed words, so it doesn't count toward the free 1,000
     var fromExam: Bool = false
+    /// 對照字選的那個意思（juango_senses.sense_id，例如 record_v）；一般字是 nil
+    var senseID: String? = nil
     var lists: [WordList] = []
 
     init(entry: DictEntry, meanings: [String]? = nil) {
@@ -40,6 +42,7 @@ import UserNotifications
         favorite = false
         inMyWords = true
         reviewCount = 0
+        senseID = entry.sense
     }
 
     var primaryMeaning: String { meanings.first ?? "—" }
@@ -94,6 +97,8 @@ struct DictEntry: Codable, Hashable, Identifiable {
     var tags: [String]? = nil
     /// up to 3 similar words (tools/similar): shared meanings first, then near neighbours in meaning
     var sim: [String]? = nil
+    /// 對照字的意思（juango_senses.sense_id）；nil 表示一般字
+    var sense: String? = nil
     var id: String { w }
     /// "v./(n.)" -> ["v.", "n."]
     var posTags: [String] { pos.split(separator: "/").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "() ")) } }
@@ -698,7 +703,7 @@ struct PillButtonStyle: PrimitiveButtonStyle {
     private static let synth = AVSpeechSynthesizer()
     private static var voice: AVSpeechSynthesisVoice?
     /// Latest request while the voice is still loading (only the newest one is spoken).
-    private static var pending: (text: String, rate: Double?)?
+    private static var pending: (text: String, rate: Double?, ipa: String?)?
 
     /// Dictionary shorthand read out as words: "harm to sth" → "harm to something" (the voice spelled out S-T-H).
     static func spoken(_ text: String) -> String {
@@ -717,13 +722,14 @@ struct PillButtonStyle: PrimitiveButtonStyle {
         return t
     }
 
-    static func say(_ text: String, rate: Double? = nil) {
+    /// `ipa`（不含斜線）指定讀音：對照字的重音要照資料庫，不讓語音引擎自己猜
+    static func say(_ text: String, rate: Double? = nil, ipa: String? = nil) {
         guard !text.isEmpty else { return }
         guard voice != nil else {
             // Looking up a voice the first time can block on the main thread forever
             // (seen when 探索 speaks its first card during launch), so load it in the background.
             let loading = pending != nil
-            pending = (text, rate)
+            pending = (text, rate, ipa)
             if !loading {
                 Task.detached(priority: .userInitiated) {
                     // the audio session is set up once here, not on the main thread before every word
@@ -731,14 +737,22 @@ struct PillButtonStyle: PrimitiveButtonStyle {
                     let v = AVSpeechSynthesisVoice(language: "en-US")
                     await MainActor.run {
                         voice = v ?? AVSpeechSynthesisVoice()
-                        if let p = pending { pending = nil; say(p.text, rate: p.rate) }
+                        if let p = pending { pending = nil; say(p.text, rate: p.rate, ipa: p.ipa) }
                     }
                 }
             }
             return
         }
         synth.stopSpeaking(at: .immediate)
-        let u = AVSpeechUtterance(string: spoken(text))
+        let u: AVSpeechUtterance
+        if let ipa, !ipa.isEmpty {
+            let s = NSMutableAttributedString(string: spoken(text))
+            s.addAttribute(NSAttributedString.Key(rawValue: AVSpeechSynthesisIPANotationAttribute), value: ipa,
+                           range: NSRange(location: 0, length: s.length))
+            u = AVSpeechUtterance(attributedString: s)
+        } else {
+            u = AVSpeechUtterance(string: spoken(text))
+        }
         u.voice = voice
         u.rate = Float(rate ?? AppSettings.shared.speechRate)
         synth.speak(u)
@@ -771,6 +785,8 @@ enum Library {
         if let existing {
             w = existing
             if let meanings, !meanings.isEmpty { w.meanings = meanings }
+            // 同拼字只能留一個意思（inMyWords 用拼字唯一）：後存的意思取代前一個
+            if let s = entry.sense { w.senseID = s }
             if myWords { file(w, in: nil) }
             if let list { file(w, in: list) }
         } else {
