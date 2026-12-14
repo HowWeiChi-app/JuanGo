@@ -45,7 +45,16 @@ enum LocalBattle {
         .init(prompt: "generous", zh: "慷慨的", pos: "adj.", toZh: true, options: ["天才的", "慷慨的", "溫和的", "一般的"], answer: 1, bot: 1, botMs: 2900),
     ]
 
-    static let demoMe = BattlePlayer(name: "勇敢的水獺08", rating: 1218, tier: 3, games: 12, wins: 7, losses: 4, draws: 1,
+    /// 錄影用名字（只在 Debug）：`JUANGO_ME_NAME`／`JUANGO_BOT_NAME` 換掉自己與電腦對手的顯示名稱
+    private static func envName(_ key: String, _ fallback: String) -> String {
+        #if DEBUG
+        if let v = ProcessInfo.processInfo.environment[key], !v.isEmpty { return v }
+        #endif
+        return fallback
+    }
+    static let botName = envName("JUANGO_BOT_NAME", "電腦")
+
+    static let demoMe = BattlePlayer(name: envName("JUANGO_ME_NAME", "勇敢的水獺08"), rating: 1218, tier: 3, games: 12, wins: 7, losses: 4, draws: 1,
                                  pid: "demo-me", tierName: "至尊星耀", tierFrom: 1200, tierNext: 1400, nextName: "無雙卷哥",
                                  season: BattleSeasonLabel.current(), open: true)
 
@@ -80,7 +89,7 @@ enum LocalBattle {
     static var nowMs: Double { Date.now.timeIntervalSince1970 * 1000 }
 
     static func side(bot: Bool, score: Int = 0) -> BattleState.Side {
-        bot ? .init(name: "電腦", rating: 1236, tier: 3, score: score, pid: "demo-bot", tierName: "至尊星耀")
+        bot ? .init(name: botName, rating: 1236, tier: 3, score: score, pid: "demo-bot", tierName: "至尊星耀")
             : .init(name: me.name, rating: me.rating, tier: me.tier, score: score, pid: me.pid, tierName: me.tierName)
     }
 
