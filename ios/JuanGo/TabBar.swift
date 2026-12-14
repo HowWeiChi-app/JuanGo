@@ -46,10 +46,14 @@ struct SystemTabBarProbe: UIViewControllerRepresentable {
             // 這個 VC 是 SwiftUI 的子控制器，不在 UITabBarController 底下，所以從視窗的根往下找
             guard let tabs = view.window?.rootViewController.flatMap(Self.findTabs) else { return }
             let bar = tabs.tabBar
+            // 系統的 tab bar 和它的玻璃底座都要藏起來（只隱藏 UITabBar 不夠：底座會從邊緣露出一圈）
             bar.isHidden = true
+            bar.alpha = 0
             // 底座：高度至少 44、寬度超過 tab bar 的四成（和之前的疊層做法相同）
             guard let platter = bar.subviews.first(where: { $0.frame.height >= 44 && $0.frame.width > bar.bounds.width * 0.4 }),
                   platter.bounds.width > 0 else { return }
+            platter.isHidden = true
+            platter.alpha = 0
             let rect = platter.convert(platter.bounds, to: nil)
             guard rect != last else { return }
             last = rect
@@ -108,21 +112,7 @@ struct JuanTabBar: View {
         }
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            ZStack {
-                // 硬陰影：只露出膠囊右下的月牙形。玻璃是半透明的，整片影子會把分頁列染黑，所以把底座的形狀挖掉
-                Capsule().fill(shadow).offset(x: 1.5, y: 2)
-                    .mask {
-                        ZStack {
-                            Rectangle().fill(.white)
-                            Capsule().fill(.white).blendMode(.destinationOut)
-                        }
-                        .compositingGroup()
-                    }
-                Color.clear.glassEffect(.regular, in: .capsule)
-                Capsule().strokeBorder(outline, lineWidth: 1.5)
-            }
-        }
+        // 外框與陰影用和卡片完全相同的 outlinedHardShadow，不再自己畫；底色用卡片色（不透明）
         .overlay {
             GeometryReader { g in
                 // 每格寬 = (總寬 − 左右各 6)／5；透鏡左右各縮 3、上下各縮 6
@@ -133,6 +123,16 @@ struct JuanTabBar: View {
                     .animation(.spring(duration: 0.42, bounce: 0.18), value: index)
                     .allowsHitTesting(false)
             }
+        }
+        // 同 outlinedHardShadow 的三層（底色、墨線、右下陰影），但不加它的內縮 padding：
+        // 分頁列是用 .position 對齊系統底座的，內縮會讓外框往左上偏 1～2 pt，看起來像雙線
+        .background(Color.cardFill)
+        .clipShape(Capsule())
+        .overlay {
+            Capsule().strokeBorder(outline, lineWidth: 1.5).allowsHitTesting(false)
+        }
+        .background {
+            Capsule().fill(shadow).offset(x: 1.5, y: 2)
         }
     }
 }
