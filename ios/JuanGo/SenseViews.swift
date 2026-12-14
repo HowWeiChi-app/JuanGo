@@ -51,7 +51,7 @@ struct PhraseCard: View {
     static func roleLabel(_ role: String) -> String {
         switch role {
         case "verb": return "動詞"
-        case "particle": return "小品詞"
+        case "particle": return "介副詞"
         case "preposition": return "介系詞"
         case "noun": return "名詞"
         case "adjective": return "形容詞"
