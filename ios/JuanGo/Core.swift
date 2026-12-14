@@ -735,6 +735,25 @@ extension View {
             .containerShape(shape)   // nested ConcentricRectangle shapes follow this card's corners
     }
 
+    /// 同 outlinedHardShadow，但形狀自訂（例如 ConcentricRectangle：貼著螢幕底部的卡片，下方圓角跟螢幕同心）。
+    /// ConcentricRectangle 不是 InsettableShape，外框用「描兩倍寬再裁回形狀內」代替 strokeBorder。
+    func outlinedHardShadow<S: Shape>(_ shape: S, fill: Color = .cardFill,
+                                      border: Color? = nil, lineWidth: CGFloat = 1.5) -> some View {
+        self
+            .background(fill)
+            .clipShape(shape)
+            .overlay {
+                shape.stroke(border ?? .inkOutline, lineWidth: lineWidth * 2)
+                    .clipShape(shape)
+                    .allowsHitTesting(false)
+            }
+            .background {
+                shape.fill(Color.inkShadow).offset(x: 1.5, y: 2)
+            }
+            .padding(.trailing, 1.5)
+            .padding(.bottom, 2)
+    }
+
     func card(padding: CGFloat = 18, radius: CGFloat = Radius.section, fill: Color? = nil) -> some View {
         modifier(CardBackground(padding: padding, radius: radius, fill: fill))
     }

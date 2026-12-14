@@ -287,6 +287,15 @@ struct WordWarView: View {
             // 先查更新再放行（查不到就照現有數值玩）
             guard clock == nil else { return }
             update = await WWUpdate.check()
+            #if DEBUG
+            // 錄宣傳片用：JUANGO_WORDWAR_OFFLINE=1 直接進離線模式，示範帳號（不連伺服器）也能開局
+            if ProcessInfo.processInfo.environment["JUANGO_WORDWAR_OFFLINE"] == "1" {
+                goOffline()
+                // JUANGO_WORDWAR_DEMO=3-5：不接之前存的練習局，按「開始闖關」直接開到指定節點
+                if ProcessInfo.processInfo.environment["JUANGO_WORDWAR_DEMO"] != nil { run = nil }
+                return
+            }
+            #endif
             await verifyClock()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -294,10 +303,15 @@ struct WordWarView: View {
         .navigationTitle("字庫戰爭")
         .navigationBarTitleDisplayMode(run == nil && replay == nil && clock != nil ? .large : .inline)
         .ownLeadingButton(icon: "xmark", label: "離開") { dismiss() }
+        // 右上角：和其他頁面一樣用自製的墨線硬陰影膠囊（關掉 ownBar 時才用系統按鈕）
+        .ownBarItems(run != nil && clock != nil && !needsLogin ? [
+            OwnBarButton(title: "放棄", icon: "flag") { quitting = true },
+            OwnBarButton(title: "教學", icon: "questionmark") { helpPage = 0; helpAlert = true },
+        ] : [], back: false)
         .toolbar {
             if !ownBar { ToolbarItem(placement: .topBarLeading) { Button("離開", systemImage: "xmark") { dismiss() } } }
-            if run != nil && clock != nil && !needsLogin { ToolbarItem(placement: .topBarTrailing) { Button("放棄") { quitting = true } } }
-            if run != nil && clock != nil && !needsLogin { ToolbarItem(placement: .topBarTrailing) { Button("教學", systemImage: "questionmark.circle") { helpPage = 0; helpAlert = true } } }
+            if !ownBar && run != nil && clock != nil && !needsLogin { ToolbarItem(placement: .topBarTrailing) { Button("放棄") { quitting = true } } }
+            if !ownBar && run != nil && clock != nil && !needsLogin { ToolbarItem(placement: .topBarTrailing) { Button("教學", systemImage: "questionmark.circle") { helpPage = 0; helpAlert = true } } }
         }
         .appAlert("放棄這一局？", isPresented: $quitting) {
             Button("放棄", role: .destructive) { if run?.lesson == true { lessonDone = true }; run = nil; replay = nil; save() }
@@ -423,6 +437,9 @@ struct WordWarView: View {
             new.prefer(first, from: words, rules: r)
         }
         new.setUp(stage: i)
+        #if DEBUG
+        if let label = ProcessInfo.processInfo.environment["JUANGO_WORDWAR_DEMO"] { new.demoJump(label, rules: r) }
+        #endif
         if offline && !lesson { new.practice = true }
         if lesson { new.lesson = true; new.affixes = nil; new.gold = max(new.gold, 20) }
         new.deal(r)
@@ -680,9 +697,9 @@ struct WordWarView: View {
             Label("\(x.health)", systemImage: "heart.fill").foregroundStyle(Color.themeAccent)
             Spacer()
             Label("\(x.gold)", systemImage: "dollarsign.circle.fill").foregroundStyle(Color.coinGold)
-            Text("(+\(r.interest(on: x.gold)))").font(.app(.subheadline)).foregroundStyle(.secondary)
+            Text("(+\(r.interest(on: x.gold)))").font(.app(.subheadline)).foregroundStyle(Color.coinGold.opacity(0.7))
             Spacer()
-            Label("Lv.\(x.level)", systemImage: "storefront.fill").foregroundStyle(Color.hsnuNavy)
+            Label("Lv.\(x.level)", systemImage: "storefront.fill").foregroundStyle(Color.themeAccent)
         }
         .font(.app(.headline)).monospacedDigit()
     }
@@ -956,17 +973,17 @@ struct WordWarView: View {
             .allowsHitTesting(shopOpen)
             gearRow(x).frame(height: 46).modifier(WWSpotFrame(id: "gear", spots: $spots))
             let empty = x.count(0) == 0
-            Button { advance(x) } label: {
-                Text(empty ? "場上要有角色才能前進" : "開戰").font(.app(.headline)).frame(maxWidth: .infinity, minHeight: 34)
-            }
-            .buttonStyle(.glassProminent).buttonBorderShape(.capsule)
+            Button { advance(x) } label: { Text(empty ? "場上要有角色才能前進" : "開戰") }
+            // 和「開始今日學習」同一套主按鈕：主題色、墨線外框、硬陰影
+            .buttonStyle(PillButtonStyle(glass: true))
             .disabled(empty)
+            .opacity(empty ? 0.5 : 1)
             .modifier(WWSpotFrame(id: "go", spots: $spots))
         }
-        // 圓角跟著螢幕、離每個邊一樣遠（和辨識文字畫面同一套寫法）
+        // 圓角跟著螢幕、離每個邊一樣遠（和辨識文字畫面同一套寫法）：四個角一樣大，都和螢幕同心
         .padding([.horizontal, .top], 18)
         .padding(.bottom, 22)
-        .outlinedHardShadow(radius: 26, fill: .cardFill)
+        .outlinedHardShadow(ConcentricRectangle(corners: .concentric(minimum: 26), isUniform: true), fill: .cardFill)
         .padding([.horizontal, .bottom], 8)
         .frame(maxWidth: 640)
         .modifier(WWSpotFrame(id: "shop", spots: $spots))
@@ -1065,7 +1082,8 @@ struct WordWarView: View {
             .frame(maxWidth: .infinity, minHeight: 84)
             .overlay(alignment: .leading) { WWTraitBadge(pos: run?.word(o.term).map { WWUnit(word: $0, star: 1).pos } ?? "").padding(.leading, 7) }
             .overlay(alignment: .trailing) { WWPostDots(post: WWPost(o.term)).padding(.trailing, 9) }
-            .background(tint, in: .rect(cornerRadius: Radius.section))
+            // 墨線外框＋硬陰影：1 費的底色和商店卡同色，沒有外框會看不到邊
+            .outlinedHardShadow(radius: Radius.section, fill: tint)
         }
         .buttonStyle(.plain)
         .disabled(blocked)
@@ -1423,7 +1441,8 @@ struct WWUnitToken: View {
         // 左邊羈絆、右邊站位
         .overlay(alignment: .leading) { WWTraitBadge(pos: unit.pos).padding(.leading, 5) }
         .overlay(alignment: .trailing) { WWPostDots(post: WWPost(unit.name)).padding(.trailing, 8) }
-        .background(WWStyle.cost(unit.level ?? 1), in: .rect(cornerRadius: Radius.section))
+        // 墨線外框＋硬陰影：1 費的底色和卡片同色，沒有外框會看不到邊
+        .outlinedHardShadow(radius: Radius.section, fill: WWStyle.cost(unit.level ?? 1))
         .modifier(WWHealthFrame(ratio: hp.map { $0 / unit.hp }))
         .opacity((hp ?? 1) <= 0 ? 0.25 : 1)
     }
@@ -2130,3 +2149,34 @@ struct WWMergeFxView: View {
         .onAppear { start = Date() }
     }
 }
+
+#if DEBUG
+extension WordWarRun {
+    /// 錄宣傳片用（JUANGO_WORDWAR_DEMO=3-5）：直接跳到那個節點，商店 Lv.5，
+    /// 場上和後台照人口上限排滿（費用 1～4 混著放、一半兩星），備戰席放兩隻，最後重抽貨架
+    mutating func demoJump(_ label: String, rules r: WWRules) {
+        guard let n = (0..<40).first(where: { wwNodeLabel($0) == label }) else { return }
+        node = n
+        visited = n
+        level = 5
+        gold = 30
+        var used = Set<String>()
+        let wants = [2, 1, 3, 4, 2, 3, 1, 4, 3, 2]
+        var k = 0
+        for z in [0, 1, 2] {
+            for s in 0..<(z == 2 ? 2 : capacity(z, r)) {
+                let want = wants[k % wants.count]; k += 1
+                // 場上不放「只能後台」的字，後台不放「只能場上」的字；費用盡量貼近 want
+                let ok = pool.filter { !used.contains($0.term) && $0.term.count <= 8
+                    && (z == 2 || WWPost($0.term) != (z == 0 ? .back : .field)) }
+                guard let w = ok.min(by: { (abs($0.level - want), $0.term) < (abs($1.level - want), $1.term) }) else { break }
+                used.insert(w.term)
+                recruited.append(w.term)
+                spots[w.term] = z * 10 + s
+                copies[w.term] = s % 2 == 0 ? r.starCopies[1] : r.starCopies[0]
+                undrawn.remove(w.term)
+            }
+        }
+    }
+}
+#endif

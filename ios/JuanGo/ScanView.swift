@@ -365,6 +365,7 @@ struct ScanView: View {
 
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("ownBar") private var ownBar = true
     @Environment(AppSettings.self) private var settings
     @Query private var library: [Word]
 
@@ -420,21 +421,21 @@ struct ScanView: View {
                 .safeAreaInset(edge: .bottom, spacing: 8) { controls }
                 // down to the screen's own edge, so the panel's gap is the same below as at the sides
                 .ignoresSafeArea(.container, edges: .bottom)
-            .background(Color.black.opacity(0.92).ignoresSafeArea())
+            // 主題背景（紙質磨砂底紋），和其他頁面一樣
+            .themedBackground(insetsScrollContent: false)
             .navigationTitle("圈選單字")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
-                // the dark bar above replaces the title font set on UINavigationBar, so the title is drawn here
-                ToolbarItem(placement: .principal) {
-                    Text("圈選單字").font(.app(.headline)).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
-                }
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("加入 \(selected.count) 個") { tryAdd() }.disabled(selected.isEmpty).bold()
+                if !ownBar {
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("加入 \(selected.count) 個") { tryAdd() }.disabled(selected.isEmpty).bold()
+                    }
                 }
             }
+            // 左上角：48×48 墨線硬陰影圓鈕；右上角：自製 ownbar 膠囊寫「加入 N 個」（選了字才出現）
+            .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
+            .ownBarItems(selected.isEmpty ? [] : [OwnBarButton(title: "加入 \(selected.count) 個", icon: "checkmark", showsTitle: true) { tryAdd() }], back: false)
             .sheet(isPresented: $showList) { selectionList }
             .sheet(isPresented: Binding(get: { !senseTerms.isEmpty }, set: { if !$0 { senseTerms = [] } })) {
                 SenseChoiceSheet(terms: senseTerms) { chosen in finishSenses(chosen) }
@@ -497,6 +498,16 @@ struct ScanView: View {
             }
             .frame(width: fit.width, height: fit.height)
             .clipShape(.rect(cornerRadius: 26, style: .continuous))
+            // 匯入的圖片加墨線外框＋硬陰影（線寬除以 zoom，放大時不會變粗）
+            .overlay {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .strokeBorder(Color.inkOutline, lineWidth: 1.5 / zoom)
+                    .allowsHitTesting(false)
+            }
+            .background {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(Color.inkShadow).offset(x: 1.5 / zoom, y: 2 / zoom)
+            }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .onChanged { v in
@@ -663,15 +674,16 @@ struct ScanView: View {
                 Button(selected.isEmpty ? "選取黃框" : "看清單") {
                     if selected.isEmpty { selected = matchKeys; flash("已選取 \(matchKeys.count) 個字") } else { showList = true }
                 }
-                .buttonStyle(.glassProminent).buttonBorderShape(.capsule)
+                .buttonStyle(CompactPillButtonStyle(prominent: true))
                 .disabled(selected.isEmpty && matchKeys.isEmpty)
+                .opacity(selected.isEmpty && matchKeys.isEmpty ? 0.5 : 1)
             }
         }
         .padding([.horizontal, .top], 18)
         .padding(.bottom, 22)
         // corners that follow the screen's, the same distance from every edge
-        .glassEffect(.regular, in: ConcentricRectangle(corners: .concentric(minimum: 24), isUniform: true))
-        .environment(\.colorScheme, .dark)
+        // 淺色卡片＋墨線外框＋硬陰影（和字庫戰爭商店同一套），照片背景維持深色
+        .outlinedHardShadow(ConcentricRectangle(corners: .concentric(minimum: 24), isUniform: true), fill: .cardFill)
         .padding([.horizontal, .bottom], 8)
         .frame(maxWidth: 640)
     }

@@ -336,11 +336,19 @@ struct LiquidPressSlide: ViewModifier {
     }
 }
 
-/// 自製工具列上的一顆按鈕
+/// 自製工具列上的一顆按鈕。`showsTitle` 為 true 時顯示文字（例如「加入 9 個」），寬度照文字算
 struct OwnBarButton {
     let title: String
     let icon: String
+    var showsTitle = false
     let action: () -> Void
+
+    /// 這顆按鈕在膠囊裡的寬度：圖示固定 48，文字照 App 字體量
+    var width: CGFloat {
+        guard showsTitle else { return 48 }
+        let font = AppFont.shared.uiFont(style: .headline, size: nil, weight: .semibold)
+        return max(48, ceil((title as NSString).size(withAttributes: [.font: font]).width) + 32)
+    }
 }
 
 extension View {
@@ -486,8 +494,10 @@ private struct OwnBarItems<Items: View>: ViewModifier {
             // 側欄時系統返回鈕佔掉右欄第一格，膠囊排在它下面；其餘直接對齊系統導覽列頂端
             let top: CGFloat = side ? (width < 600 ? 174 : 124) + (back ? 60 : 0) : level ? 24 : max(navTop + 2, 10)
             let count = buttons.count + (menu == nil ? 0 : 1)
-            let long = CGFloat(count) * 48 + CGFloat(count - 1) * 4
-            let size = side ? CGSize(width: 48, height: long) : CGSize(width: long, height: 48)
+            // 每顆的寬度：圖示 48，文字按鈕照文字算
+            let widths = buttons.map(\.width) + (menu == nil ? [] : [48])
+            let long = side ? CGFloat(count) * 48 + CGFloat(count - 1) * 4 : widths.reduce(0, +) + CGFloat(count - 1) * 4
+            let size = side ? CGSize(width: widths.max() ?? 48, height: long) : CGSize(width: long, height: 48)
             let layout = side ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
             ZStack(alignment: .topLeading) {
                 if open {
@@ -498,8 +508,15 @@ private struct OwnBarItems<Items: View>: ViewModifier {
                     layout {
                         if menuFirst { menuButton }
                         ForEach(buttons.indices, id: \.self) { i in
-                            Button { LiquidHaptic.press(); buttons[i].action() } label: { icon(buttons[i].icon) }
-                                .accessibilityLabel(buttons[i].title)
+                            Button { LiquidHaptic.press(); buttons[i].action() } label: {
+                                if buttons[i].showsTitle {
+                                    Text(buttons[i].title).font(.app(.headline, .semibold)).lineLimit(1)
+                                        .frame(width: buttons[i].width, height: 48).contentShape(Rectangle())
+                                } else {
+                                    icon(buttons[i].icon)
+                                }
+                            }
+                            .accessibilityLabel(buttons[i].title)
                         }
                         if !menuFirst { menuButton }
                     }
