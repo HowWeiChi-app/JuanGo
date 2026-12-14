@@ -216,14 +216,15 @@ final class SenseStore {
         defer { syncing = false }
         do {
             let since = syncedAt.map { ISO8601DateFormatter().string(from: $0) } ?? "1970-01-01T00:00:00Z"
-            let pData = try await Cloud.shared.rpc("phrases_since", ["p_since": since], timeout: 15)
+            // 片語與對照字是公開內容：用公開金鑰抓，未登入的使用者也拿得到（以前要求登入，未登入永遠是空的）
+            let pData = try await Cloud.shared.rpc("phrases_since", ["p_since": since], auth: false, timeout: 15)
             let newPhrases = try Self.decoder.decode([PhraseEntry].self, from: pData)
             let wData = try await Cloud.shared.sendRaw(Self.restURL("juango_senses", [
                 URLQueryItem(name: "select", value: "sense_id,entry_type,entry_key,pos,ipa_us,stress_syllable,contrast_type,meaning_zh,example_en,example_zh"),
                 URLQueryItem(name: "entry_type", value: "eq.word"),
                 URLQueryItem(name: "deleted_at", value: "is.null"),
                 URLQueryItem(name: "limit", value: "5000"),
-            ]), method: "GET", timeout: 15)
+            ]), method: "GET", auth: false, timeout: 15)
             let words = try Self.decoder.decode([Sense].self, from: wData)
 
             // 增量的片語併進舊的；對照字每次整批取回（只有一百多列）

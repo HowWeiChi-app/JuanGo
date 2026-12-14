@@ -475,9 +475,10 @@ final class Cloud {
     // MARK: Battles
 
     /// Calls one of the battle_* functions in supabase/05_對戰基礎.sql.
-    func rpc(_ name: String, _ args: [String: Any] = [:], timeout: TimeInterval = 30) async throws -> Data {
+    /// `auth: false` 用公開金鑰呼叫（公開內容，未登入也能用）。
+    func rpc(_ name: String, _ args: [String: Any] = [:], auth: Bool = true, timeout: TimeInterval = 30) async throws -> Data {
         do {
-            return try await send(rest("rpc/" + name), method: "POST", json: args, timeout: timeout)
+            return try await send(rest("rpc/" + name), method: "POST", json: args, auth: auth, timeout: timeout)
         } catch let f as Failure where f.message.contains("Could not find the function") {
             throw Failure(message: "對戰伺服器尚未開通")
         }
