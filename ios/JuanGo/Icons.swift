@@ -12,7 +12,7 @@ struct LIcon: View {
     }
 
     var body: some View {
-        let image = Image(systemName: name)
+        let image = name.hasPrefix("juango.") ? Image(name) : Image(systemName: name)
         Group {
             if let size {
                 image.font(.system(size: size * 0.85)).frame(width: size, height: size)
@@ -26,7 +26,9 @@ struct LIcon: View {
 }
 
 extension Image {
-    static func pulso(_ name: String, size: CGFloat = 20) -> Image { Image(systemName: name) }
+    static func pulso(_ name: String, size: CGFloat = 20) -> Image {
+        name.hasPrefix("juango.") ? Image(name) : Image(systemName: name)
+    }
 }
 
 extension Label where Title == Text, Icon == Image {
@@ -43,20 +45,73 @@ extension Button where Label == SwiftUI.Label<Text, Image> {
     }
 }
 
-/// `ContentUnavailableView` with a large symbol.
+/// 無漸層、粗輪廓線＋微硬邊位移陰影的單色向量插畫徽記
+struct IllusStamp: View {
+    let name: String
+    var size: CGFloat = 56
+    var tint: Color = .themeAccent
+    var filled: Bool = false
+
+    var body: some View {
+        let box = size + 18
+        ZStack {
+            RoundedRectangle(cornerRadius: box * 0.28, style: .continuous)
+                .fill(Color.inkShadow)
+                .offset(x: 1.5, y: 2)
+            RoundedRectangle(cornerRadius: box * 0.28, style: .continuous)
+                .fill(filled ? tint : Color.cardFill)
+                .overlay {
+                    RoundedRectangle(cornerRadius: box * 0.28, style: .continuous)
+                        .strokeBorder(Color.inkOutline, lineWidth: 2)
+                }
+            Image(name)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .foregroundStyle(filled ? Color.onAccent : tint)
+        }
+        .frame(width: box, height: box)
+        .padding(.trailing, 1.5)
+        .padding(.bottom, 2)
+        .accessibilityHidden(true)
+    }
+}
+
+/// `ContentUnavailableView` with a theme-tinted vector illustration (falls back to a large symbol).
 struct EmptyState: View {
     let title: String
     let icon: String
     var message: String?
+    var illustration: String?
 
-    init(_ title: String, icon: String, message: String? = nil) {
-        self.title = title; self.icon = icon; self.message = message
+    init(_ title: String, icon: String, message: String? = nil, illustration: String? = nil) {
+        self.title = title; self.icon = icon; self.message = message; self.illustration = illustration
+    }
+
+    private var assetName: String? {
+        if let illustration { return illustration }
+        switch icon {
+        case "magnifyingglass", "line.3.horizontal.decrease.circle", "text.viewfinder":
+            return "IllusSearch"
+        case "clock":
+            return "IllusClock"
+        case "checkmark.circle":
+            return "IllusCelebrate"
+        case "books.vertical", "character.book.closed", "tray", "doc.viewfinder":
+            return "IllusBooks"
+        default:
+            return nil
+        }
     }
 
     var body: some View {
         ContentUnavailableView {
-            VStack(spacing: 10) {
-                LIcon(icon, size: 44).foregroundStyle(.secondary)
+            VStack(spacing: 14) {
+                if let assetName {
+                    IllusStamp(name: assetName, size: 68)
+                } else {
+                    LIcon(icon, size: 44).foregroundStyle(.secondary)
+                }
                 Text(title).font(.app(.title3, .bold))
             }
         } description: {

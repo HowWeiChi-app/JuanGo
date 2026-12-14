@@ -18,43 +18,53 @@ struct BookshelfView: View {
     @AppStorage("ownBar") private var ownBar = true
 
     var body: some View {
-        List {
-            Group {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
                 if let m = shelf.syncMessage {
-                    Section {
+                    SectionBox {
                         Label { Text(m) } icon: { LIcon("exclamationmark.icloud") }
                             .font(.app(.footnote)).foregroundStyle(.secondary)
+                            .sectionRow()
                     }
                 }
                 if shelf.liveBooks.isEmpty {
-                    Section {
+                    SectionBox {
                         VStack(spacing: 14) {
                             EmptyState("書架目前沒有書籍", icon: "books.vertical",
                                        message: "拍攝課本、講義或補充閱讀，整理為可點字查詢的電子書。")
                             Button { add() } label: { Text("新增第一本書") }
                                 .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
                         }
-                        .padding(.vertical, 8)
-                    } footer: { footer }
+                        .padding(.vertical, 12)
+                    }
+                    footer.font(.app(.footnote)).foregroundStyle(.secondary).padding(.horizontal, 14)
                 } else {
-                    Section {
-                        ForEach(shelf.liveBooks) { b in
-                            NavigationLink { BookView(bookID: b.id) } label: {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(b.title).font(.app(.headline)).foregroundStyle(.primary)
-                                    Text([b.subject, "\(shelf.lessons(in: b.id).count) 課"].compactMap { $0 }.joined(separator: "・"))
-                                        .font(.app(.caption)).foregroundStyle(.secondary)
+                    SectionBox {
+                        VStack(spacing: 0) {
+                            ForEach(Array(shelf.liveBooks.enumerated()), id: \.element.id) { i, b in
+                                if i > 0 { Divider() }
+                                NavigationLink { BookView(bookID: b.id) } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(b.title).font(.app(.headline)).foregroundStyle(.primary)
+                                            Text([b.subject, "\(shelf.lessons(in: b.id).count) 課"].compactMap { $0 }.joined(separator: "・"))
+                                                .font(.app(.caption)).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                    }
+                                    .sectionRow().contentShape(Rectangle())
                                 }
-                                .padding(.vertical, 4)
+                                .buttonStyle(.plain)
+                                .bookMenu(b)
                             }
-                            .bookMenu(b)
                         }
-                    } footer: { footer }
+                    }
+                    footer.font(.app(.footnote)).foregroundStyle(.secondary).padding(.horizontal, 14)
                 }
             }
-            .listRowBackground(Color.cardFill)
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
-        .listStyle(.insetGrouped)
         .themedBackground(title: "課文書架")
         .navigationTitle("課文書架")
         .ownBarItems([OwnBarButton(title: "新增書", icon: "plus") { add() }],
@@ -174,28 +184,45 @@ struct BookEditor: View {
     @State private var title = ""
     @State private var subject = ""
     private var shelf: Shelf { .shared }
+    @AppStorage("ownBar") private var ownBar = true
 
     var body: some View {
         NavigationStack {
-            Form { Group {
-                Section {
-                    TextField("書名，例如「龍騰 B3」", text: $title)
-                    TextField("科目，選填", text: $subject)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox {
+                        VStack(spacing: 0) {
+                            TextField("書名，例如「龍騰 B3」", text: $title).sectionRow()
+                            Divider()
+                            TextField("科目，選填", text: $subject).sectionRow()
+                        }
+                    }
                 }
-            }.listRowBackground(Color.cardFill) }
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
             .font(.app(.body))
             .themedBackground()
             .navigationTitle(bookID == nil ? "新增書" : "編輯書")
             .navigationBarTitleDisplayMode(.inline)
+            .ownLeadingButton(icon: "xmark", label: "取消") { dismiss() }
+            .ownBarItems(title.trimmingCharacters(in: .whitespaces).isEmpty ? [] : [
+                OwnBarButton(title: "儲存", icon: "checkmark") {
+                    let t = title.trimmingCharacters(in: .whitespaces), s = subject.trimmingCharacters(in: .whitespaces)
+                    if let bookID { shelf.updateBook(bookID, title: t, subject: s) } else { shelf.addBook(title: t, subject: s) }
+                    dismiss()
+                }
+            ], back: false)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("儲存") {
-                        let t = title.trimmingCharacters(in: .whitespaces), s = subject.trimmingCharacters(in: .whitespaces)
-                        if let bookID { shelf.updateBook(bookID, title: t, subject: s) } else { shelf.addBook(title: t, subject: s) }
-                        dismiss()
+                if !ownBar {
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("儲存") {
+                            let t = title.trimmingCharacters(in: .whitespaces), s = subject.trimmingCharacters(in: .whitespaces)
+                            if let bookID { shelf.updateBook(bookID, title: t, subject: s) } else { shelf.addBook(title: t, subject: s) }
+                            dismiss()
+                        }
+                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty).bold()
                     }
-                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty).bold()
                 }
             }
             .onAppear {
@@ -227,25 +254,43 @@ struct BookView: View {
 
     var body: some View {
         let lessons = shelf.lessons(in: bookID)
-        List {
-            Group {
-                Section {
-                    ForEach(lessons) { l in
-                        NavigationLink { LessonReader(lessonID: l.id) } label: { row(l) }
-                            .swipeActions { Button("刪除", pulso: "trash", role: .destructive) { shelf.deleteLesson(l.id) } }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                SectionBox(footer: !shelf.isPro ? "免費版可建 1 課，最多 3 頁。" : nil, horizontalPadding: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(lessons.enumerated()), id: \.element.id) { i, l in
+                            if i > 0 { Divider().padding(.horizontal, 16) }
+                            NavigationLink { LessonReader(lessonID: l.id) } label: {
+                                SwipeToDeleteRow(edgeInset: 16, onDelete: { shelf.deleteLesson(l.id) }) {
+                                    HStack {
+                                        row(l)
+                                        Spacer()
+                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                    }
+                                    .sectionRow()
+                                }
+                            }
+                            .buttonStyle(.plain)
                             .appContextMenu {
                                 AppMenuRow(title: "重新命名", icon: "pencil") { name = l.title; naming = .some(l.id) }
                                 AppMenuRow(title: "刪除", icon: "trash", destructive: true) { shelf.deleteLesson(l.id) }
                             }
+                        }
+                        if !lessons.isEmpty { Divider().padding(.horizontal, 16) }
+                        Button { newLesson(count: lessons.count) } label: {
+                            HStack {
+                                Label { Text("新增一課").foregroundStyle(Color.themeAccent) } icon: {
+                                    LIcon(shelf.canAddLesson ? "plus" : "lock.fill").foregroundStyle(Color.themeAccent)
+                                }
+                                Spacer()
+                            }
+                            .padding(.horizontal, 16).sectionRow().contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    Button { newLesson(count: lessons.count) } label: {
-                        Label { Text("新增一課") } icon: { LIcon(shelf.canAddLesson ? "plus" : "lock.fill") }
-                    }
-                } footer: {
-                    if !shelf.isPro { Text("免費版可建 1 課，最多 3 頁。") }
                 }
             }
-            .listRowBackground(Color.cardFill)
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
         .themedBackground(title: shelf.book(bookID)?.title ?? "")
         .navigationTitle(shelf.book(bookID)?.title ?? "")
@@ -789,12 +834,14 @@ private struct TBWordSheet: View {
     @State private var repaired: String?
     @State private var repairNote: String?
     private var shelf: Shelf { .shared }
+    @AppStorage("ownBar") private var ownBar = true
 
     var body: some View {
         NavigationStack {
             page
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+                .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
+                .toolbar { if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } } }
                 .containerBackground(.clear, for: .navigation)
         }
     }
@@ -844,11 +891,13 @@ private struct TBWordSheet: View {
                 Button { editText = shown; editing = true } label: { Label("修改辨識結果", pulso: "square.and.pencil") }
                     .buttonStyle(PillButtonStyle(foreground: .secondary))
             }
-            .padding(22)
+            .padding(.horizontal, 22)
+            .padding(.bottom, 22)
+            .padding(.top, ownBar ? 58 : 22)
         }
+        .themedBackground(insetsScrollContent: false)
         .font(.app(.body))
         .presentationDetents([.medium, .large])
-        .presentationBackground(.regularMaterial)
         .task { saved = Library.word(entry?.w ?? shown, in: ctx) }
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) { w in saved = w } }
         .appAlert("修改辨識結果", isPresented: $editing) {
@@ -964,69 +1013,113 @@ private struct LessonWordsView: View {
         let chosen = addable.filter { picked.contains($0.entry.w) }
         let blank = pending.filter { $0.entry.zh.isEmpty }.map(\.entry.w)
         let ready = fresh.filter { $0.kind != "bold" }
-        List {
-            Group {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
                 if fresh.isEmpty {
-                    Section {
+                    SectionBox(header: "這課的生字") {
                         Text(all.isEmpty ? "本課尚無大考或多益單字。拍攝課本單字表後，將以課本所列生字為準。"
                              : "本課生字均已收錄於「我的單字」。")
                             .font(.app(.subheadline)).foregroundStyle(.secondary)
-                    } header: { Text("這課的生字").font(.app(.headline)) }
+                            .padding(.vertical, 8)
+                    }
                 }
                 ForEach(["word", "general", "phrase", "dict"], id: \.self) { kind in
                     let list = fresh.filter { $0.kind == kind }
                     if !list.isEmpty {
-                        Section {
-                            ForEach(list) { w in
-                                Button { lookup = LookupTerm(term: w.entry.w) } label: { row(w) }
+                        SectionBox(header: kind == "dict" ? "這課的生字" : LessonIndex.kindName(kind),
+                                   footer: kind == "dict" ? "本課尚未收藏的大考字和多益字。" : nil) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(list.enumerated()), id: \.element.id) { i, w in
+                                    if i > 0 { Divider() }
+                                    Button { lookup = LookupTerm(term: w.entry.w) } label: {
+                                        row(w).sectionRow().contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
-                        } header: {
-                            Text(kind == "dict" ? "這課的生字" : LessonIndex.kindName(kind)).font(.app(.headline))
-                        } footer: {
-                            if kind == "dict" { Text("本課尚未收藏的大考字和多益字。") }
                         }
                     }
                 }
                 if !pending.isEmpty {
-                    Section {
-                        ForEach(pending) { w in pendingRow(w) }
-                        if !addable.isEmpty {
-                            Button(chosen.count == addable.count ? "取消全選" : "全選", pulso: "checklist") {
-                                picked = chosen.count == addable.count ? [] : Set(addable.map(\.entry.w))
+                    SectionBox(header: "課文粗體字・待確認",
+                               footer: "依印刷粗細判斷，可能有誤。意思取自內建字典或標示的 AI 補充，請對照課本後再加入。") {
+                        VStack(spacing: 0) {
+                            ForEach(Array(pending.enumerated()), id: \.element.id) { i, w in
+                                if i > 0 { Divider() }
+                                pendingRow(w).sectionRow()
                             }
-                            Button("加入所選 \(chosen.count) 個", pulso: "plus.circle") { addAll(chosen, thenStudy: false); picked = [] }
-                                .disabled(chosen.isEmpty)
-                        }
-                        if !blank.isEmpty, WordTranslator.shared.provider != .none {
-                            Button(filling ? "查詢中…" : "以 AI 補充 \(blank.count) 個單字的意思", pulso: "sparkles") {
-                                filling = true
-                                Task {
-                                    filled.merge(await WordTranslator.shared.translate(blank)) { _, new in new }
-                                    filling = false
+                            if !addable.isEmpty {
+                                Divider()
+                                Button {
+                                    picked = chosen.count == addable.count ? [] : Set(addable.map(\.entry.w))
+                                } label: {
+                                    HStack {
+                                        Label(chosen.count == addable.count ? "取消全選" : "全選", pulso: "checklist")
+                                            .foregroundStyle(Color.themeAccent)
+                                        Spacer()
+                                    }
+                                    .sectionRow().contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
+                                Divider()
+                                Button { addAll(chosen, thenStudy: false); picked = [] } label: {
+                                    HStack {
+                                        Label("加入所選 \(chosen.count) 個", pulso: "plus.circle").foregroundStyle(Color.themeAccent)
+                                        Spacer()
+                                    }
+                                    .sectionRow().contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(chosen.isEmpty)
                             }
-                            .disabled(filling)
+                            if !blank.isEmpty, WordTranslator.shared.provider != .none {
+                                Divider()
+                                Button {
+                                    filling = true
+                                    Task {
+                                        filled.merge(await WordTranslator.shared.translate(blank)) { _, new in new }
+                                        filling = false
+                                    }
+                                } label: {
+                                    HStack {
+                                        Label(filling ? "查詢中…" : "以 AI 補充 \(blank.count) 個單字的意思", pulso: "sparkles")
+                                            .foregroundStyle(Color.themeAccent)
+                                        Spacer()
+                                    }
+                                    .sectionRow().contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(filling)
+                            }
                         }
-                    } header: {
-                        Text("課文粗體字・待確認").font(.app(.headline))
-                    } footer: {
-                        Text("依印刷粗細判斷，可能有誤。意思取自內建字典或標示的 AI 補充，請對照課本後再加入。")
                     }
                 }
                 if !ready.isEmpty {
-                    Section {
-                        Button("全部加入 \(ready.count) 個", pulso: "plus.circle") { addAll(ready, thenStudy: false) }
-                        Button("加入並開始練習", pulso: "play.circle") { addAll(ready, thenStudy: true) }
-                    } footer: {
-                        if fromList { Text("用課本單字表上的意思加入。") }
+                    SectionBox(footer: fromList ? "用課本單字表上的意思加入。" : nil) {
+                        VStack(spacing: 0) {
+                            Button { addAll(ready, thenStudy: false) } label: {
+                                HStack {
+                                    Label("全部加入 \(ready.count) 個", pulso: "plus.circle").foregroundStyle(Color.themeAccent)
+                                    Spacer()
+                                }
+                                .sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Divider()
+                            Button { addAll(ready, thenStudy: true) } label: {
+                                HStack {
+                                    Label("加入並開始練習", pulso: "play.circle").foregroundStyle(Color.themeAccent)
+                                    Spacer()
+                                }
+                                .sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
             }
-            .listRowBackground(Color.cardFill)
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28)
         }
-        .scrollContentBackground(.hidden)
-        // inside the sideways pager the list lost its left margin and sat off centre: both are set here
-        .contentMargins(.horizontal, 16, for: .scrollContent)
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) }
         .quotaPartial($partial) { add(batch, thenStudy: startAfterAdd) }
         .fullScreenCover(item: $practice) { StudyFlow(request: $0) }

@@ -13,9 +13,7 @@ struct WordsTab: View {
     @State private var shelfPaywall = false
     @State private var shelfHits: [ShelfHit] = []
     @State private var shelfLookup: LookupTerm?
-    /// 畫面上實際列出的那一段：舊的淡出後才換成 `segment`，再淡入
-    @State private var shown = 0
-    @State private var fade = 1.0
+    @State private var contentTop: CGFloat = 0
     @State private var search = ""
     @State private var sort = WordSort.newest
     @State private var selecting = false
@@ -27,6 +25,7 @@ struct WordsTab: View {
     @State private var newFolder = false
     @State private var editingList = ListEditing()
     @State private var debugWord: Word?
+    @State private var openRoute: ListRoute?
     @State private var confirmMerge = false
     /// junk terms whose merge notice was turned down with 不用 (newline-separated)
     @AppStorage("dismissedDuplicates") private var dismissedDuplicates = ""
@@ -37,34 +36,26 @@ struct WordsTab: View {
 
     var body: some View {
         NavigationStack {
-            // one list for all three, so switching keeps the search field and the picker where they are
-            List {
-                SearchRow(text: $search, prompt: "搜尋英文或中文")
-                segmentRow
-                Group {
-                    switch shown {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    SearchRow(text: $search, prompt: "搜尋英文或中文", inList: false)
+                    segmentPicker
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { contentTop = $0 }
+                    switch segment {
                     case 0: allWords
                     case 1: myLists
                     case 3: ShelfCovers(open: $openBook)
                     default: decks
                     }
+                    if segment == 0, !selecting, !shelfHits.isEmpty { shelfSection }
                 }
-                .opacity(fade)
-                .listRowBackground(Color.cardFill.opacity(fade))
-                if segment == 0, !selecting, !shelfHits.isEmpty { shelfSection }
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+                .hingeCentered()
             }
             .task(id: search) { shelfHits = ShelfHit.search(search) }
             .sheet(item: $shelfLookup) { WordConfirmSheet(term: $0.term) }
-            .listStyle(.insetGrouped)
-            .task(id: segment) {
-                if shown != segment {
-                    withAnimation(.easeOut(duration: 0.12)) { fade = 0 }
-                    try? await Task.sleep(for: .milliseconds(120))
-                    guard !Task.isCancelled else { return }
-                    shown = segment
-                }
-                withAnimation(.easeIn(duration: 0.18)) { fade = 1 }
-            }
             .overlay {
                 if segment == 0, !search.isEmpty, filtered.isEmpty, shelfHits.isEmpty, !words.isEmpty {
                     EmptyState("沒有「\(search)」", icon: "magnifyingglass", message: "請至「新增」查詢字典單字。")
@@ -119,6 +110,7 @@ struct WordsTab: View {
                 Button("取消", role: .cancel) {}
             } message: { Text("這些字的學習進度會一起刪除；每天的練習紀錄會保留。") }
             .navigationDestination(item: $debugWord) { WordDetailView(word: $0) }
+            .navigationDestination(item: $openRoute) { ListWordsView(route: $0) }
             .task {   // simulator testing: SIMCTL_CHILD_JUANGO_WORD=reduce opens that word's page
                 if let t = ProcessInfo.processInfo.environment["JUANGO_WORD"] { debugWord = words.first { $0.term == t } }
                 if let n = ProcessInfo.processInfo.environment["JUANGO_SEGMENT"].flatMap(Int.init) { segment = n }
@@ -152,18 +144,27 @@ struct WordsTab: View {
 
     /// Search also finds the words of the lessons on the 課文書架, saved or not.
     private var shelfSection: some View {
-        Section {
-            ForEach(shelfHits) { h in
-                Button { shelfLookup = LookupTerm(term: h.term) } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(h.term).font(.app(.headline)).foregroundStyle(.primary)
-                        if !h.meaning.isEmpty { Text(h.meaning).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1) }
-                        Text(h.place).font(.app(.caption)).foregroundStyle(.tertiary)
+        SectionBox(header: "課文書架") {
+            LazyVStack(spacing: 0) {
+                ForEach(Array(shelfHits.enumerated()), id: \.element.id) { i, h in
+                    if i > 0 { Divider() }
+                    Button { shelfLookup = LookupTerm(term: h.term) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(h.term).font(.app(.headline)).foregroundStyle(.primary)
+                                if !h.meaning.isEmpty { Text(h.meaning).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1) }
+                                Text(h.place).font(.app(.caption)).foregroundStyle(.tertiary)
+                            }
+                            Spacer()
+                            LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                        }
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
             }
-        } header: { Text("課文書架").font(.app(.headline)) }
-        .listRowBackground(Color.cardFill)
+        }
     }
 
     private func addBook() { if Shelf.shared.canAddBook { newBook = true } else { shelfPaywall = true } }
@@ -206,14 +207,23 @@ struct WordsTab: View {
     }
 
     /// 全部／清單／內建字庫, as a row of the list, right under the search field.
+    private var segmentBinding: Binding<Int> {
+        Binding(
+            get: { segment },
+            set: { new in
+                guard new != segment else { return }
+                segment = new
+            }
+        )
+    }
+
     private var segmentPicker: some View {
-        Picker("顯示", selection: $segment) {
-            Text("全部 \(words.count)").tag(0)
-            Text("清單").tag(1)
-            Text("課文").tag(3)
-            Text("內建字庫").tag(2)
-        }
-        .pickerStyle(.segmented)
+        OutlinedSegmentedPicker(selection: segmentBinding, options: [
+            (0, "全部 \(words.count)"),
+            (1, "清單"),
+            (3, "課文"),
+            (2, "內建字庫"),
+        ])
     }
     private var segmentRow: some View {
         Section { segmentPicker.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)) }
@@ -222,21 +232,40 @@ struct WordsTab: View {
     @ViewBuilder private var allWords: some View {
         if words.isEmpty {
             EmptyState("尚無單字", icon: "character.book.closed", message: "請至「新增」或「探索」收集第一個單字。")
-                .padding(.vertical, 40).listRowBackground(Color.clear)
+                .padding(.vertical, 40)
         } else {
             let dups = search.isEmpty && !selecting ? duplicates : []
             if !dups.isEmpty { duplicateNotice(dups) }
             if sort == .newest || sort == .oldest {
                 let groups = dayGroups
                 ForEach(groups.days, id: \.self) { day in
-                    Section {
-                        ForEach(groups.words[day] ?? []) { row($0) }
-                    } header: {
-                        Text(dayLabel(day))
+                    let dayWords = groups.words[day] ?? []
+                    SectionBox(header: dayLabel(day), horizontalPadding: 0) {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(dayWords.enumerated()), id: \.element.persistentModelID) { i, w in
+                                if i > 0 { Divider().padding(.horizontal, 16) }
+                                SwipeToDeleteRow(enabled: !selecting, edgeInset: 16,
+                                                 onTap: { if selecting { toggleSel(w) } else { debugWord = w } },
+                                                 onDelete: { Library.remove(w, in: ctx) }) {
+                                    row(w)
+                                }
+                            }
+                        }
                     }
                 }
             } else {
-                ForEach(filtered) { row($0) }
+                SectionBox(horizontalPadding: 0) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(filtered.enumerated()), id: \.element.persistentModelID) { i, w in
+                            if i > 0 { Divider().padding(.horizontal, 16) }
+                            SwipeToDeleteRow(enabled: !selecting, edgeInset: 16,
+                                             onTap: { if selecting { toggleSel(w) } else { debugWord = w } },
+                                             onDelete: { Library.remove(w, in: ctx) }) {
+                                row(w)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -254,7 +283,7 @@ struct WordsTab: View {
     }
 
     private func duplicateNotice(_ dups: [(junk: Word, keep: Word)]) -> some View {
-        Section {
+        SectionBox {
             VStack(alignment: .leading, spacing: 10) {
                 Label("\(dups.count) 個掃描時黏到音標的重複字", pulso: "doc.on.doc")
                     .font(.app(.headline)).foregroundStyle(.primary)
@@ -306,7 +335,6 @@ struct WordsTab: View {
             if selecting {
                 LIcon(selection.contains(w.persistentModelID) ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(selection.contains(w.persistentModelID) ? Color.themeAccent : .secondary)
-                    .onTapGesture { toggleSel(w) }
             }
             // Five-step level bar on the left edge.
             VStack(spacing: 2) {
@@ -315,23 +343,27 @@ struct WordsTab: View {
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(w.term).font(.app(.headline, .bold))
+                Text(w.term).font(.app(.headline, .bold)).foregroundStyle(.primary)
                 if AppSettings.shared.listShowMeaning {
                     Text(w.meaningLine).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { NavigationLink(value: w) { EmptyView() }.opacity(0).disabled(selecting) }
             if w.favorite { LIcon("heart.fill").font(.app(.caption)).foregroundStyle(Color.themeAccent).accessibilityLabel("喜歡") }
             // sorted by 下次複習, the row says when rather than the level
             Text(sort == .due && !w.isNew ? w.dueDate.map(dueText) ?? "已到期" : levelNames[max(0, min(5, w.srsLevel))])
                 .font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+            if !selecting {
+                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+            }
         }
-        .contentShape(Rectangle())
-        .gesture(TapGesture().onEnded { toggleSel(w) }, isEnabled: selecting)
-        .swipeActions {
-            Button("刪除", pulso: "trash", role: .destructive) { Library.remove(w, in: ctx) }
-            Button(w.favorite ? "取消喜歡" : "喜歡", pulso: "heart") { if WordQuota.admit(w, in: ctx) { Library.setFavorite(w, !w.favorite, in: ctx) } }.tint(.themeAccent)
+        .sectionRow()
+        .appContextMenu {
+            AppMenuRow(title: w.favorite ? "取消喜歡" : "喜歡", icon: w.favorite ? "heart.slash" : "heart") {
+                if WordQuota.admit(w, in: ctx) { Library.setFavorite(w, !w.favorite, in: ctx) }
+            }
+            AppMenuRow(title: "念出來", icon: "speaker.wave.2") { Speech.say(w.term) }
+            AppMenuRow(title: "刪除", icon: "trash", destructive: true) { Library.remove(w, in: ctx) }
         }
     }
 
@@ -343,27 +375,75 @@ struct WordsTab: View {
 
     @ViewBuilder private var myLists: some View {
         if search.isEmpty {
-            Section {
-                Button { newList = true } label: { Label("建立新清單", pulso: "plus.circle.fill").font(.app(.headline)) }
-                if !lists.isEmpty {
-                    Button { newFolder = true } label: { Label("建立新資料夾", pulso: "folder.badge.plus").font(.app(.headline)) }
+            SectionBox {
+                VStack(spacing: 0) {
+                    Button { newList = true } label: {
+                        HStack(spacing: 14) {
+                            LIcon("plus.circle.fill").foregroundStyle(Color.themeAccent).frame(width: 24)
+                            Text("建立新清單").font(.app(.headline)).foregroundStyle(Color.themeAccent)
+                            Spacer()
+                        }
+                        .sectionRow().contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if !lists.isEmpty {
+                        Divider().padding(.leading, 38)
+                        Button { newFolder = true } label: {
+                            HStack(spacing: 14) {
+                                LIcon("folder.badge.plus").foregroundStyle(Color.themeAccent).frame(width: 24)
+                                Text("建立新資料夾").font(.app(.headline)).foregroundStyle(Color.themeAccent)
+                                Spacer()
+                            }
+                            .sectionRow().contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
             let folders = lists.folderNames
             if !folders.isEmpty {
-                Section("資料夾") {
-                    ForEach(folders, id: \.self) { f in
-                        FolderRow(name: f, count: lists.count { $0.folder == f })
+                SectionBox(header: "資料夾") {
+                    VStack(spacing: 0) {
+                        ForEach(Array(folders.enumerated()), id: \.element) { i, f in
+                            if i > 0 { Divider().padding(.leading, 38) }
+                            FolderRow(name: f, count: lists.count { $0.folder == f })
+                        }
                     }
                 }
             }
         }
-        Section("清單") {
-            if matches("我的單字") { NavigationLink(value: ListRoute.myWords) { listLabel("我的單字", "tray.full.fill", words.filter(\.inMyWords).count) } }
-            if matches("喜歡") { NavigationLink(value: ListRoute.favorites) { listLabel("喜歡", "heart.fill", words.filter(\.favorite).count) } }
-            // searching looks inside the folders too
-            ForEach(lists.filter { search.isEmpty ? $0.folder.isEmpty : matches($0.name) }) { l in
-                ListRow(list: l, editing: $editingList)
+        SectionBox(header: "清單", horizontalPadding: 0) {
+            let shownLists = lists.filter { search.isEmpty ? $0.folder.isEmpty : matches($0.name) }
+            VStack(spacing: 0) {
+                if matches("我的單字") {
+                    NavigationLink(value: ListRoute.myWords) { listLabel("我的單字", "tray.full.fill", words.filter(\.inMyWords).count) }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 16)
+                }
+                if matches("喜歡") {
+                    if matches("我的單字") { Divider().padding(.leading, 54).padding(.trailing, 16) }
+                    NavigationLink(value: ListRoute.favorites) { listLabel("喜歡", "heart.fill", words.filter(\.favorite).count) }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 16)
+                }
+                ForEach(shownLists) { l in
+                    if matches("我的單字") || matches("喜歡") || l.id != shownLists.first?.id { Divider().padding(.leading, 54).padding(.trailing, 16) }
+                    SwipeToDeleteRow(edgeInset: 16, onTap: { openRoute = .custom(l.persistentModelID) }, onDelete: { Library.remove([l], in: ctx) }) {
+                        HStack(spacing: 14) {
+                            LIcon("list.bullet.rectangle").foregroundStyle(Color.themeAccent).frame(width: 24)
+                            Text(l.name).foregroundStyle(.primary)
+                            Spacer()
+                            Text("\(l.words.count)").foregroundStyle(.secondary).monospacedDigit()
+                            LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                        }
+                        .sectionRow()
+                    }
+                    .appContextMenu {
+                        AppMenuRow(title: "重新命名", icon: "pencil") { editingList.rename(l) }
+                        AppMenuRow(title: "移到資料夾", icon: "folder") { editingList.moving = l }
+                        AppMenuRow(title: "刪除清單", icon: "trash", destructive: true) { Library.remove([l], in: ctx) }
+                    }
+                }
             }
         }
     }
@@ -371,12 +451,16 @@ struct WordsTab: View {
     @ViewBuilder private var decks: some View {
         let exam = Deck.examDecks.filter { matches($0.rawValue) }, test = Deck.testDecks.filter { matches($0.rawValue) }
         let lvs = examLevels.filter { matches(levelLabel($0)) }
-        if !exam.isEmpty { Section("大考詞彙") { deckLinks(exam) } }
-        if !test.isEmpty { Section("國中小・檢定考試") { deckLinks(test) } }
+        if !exam.isEmpty { SectionBox(header: "大考詞彙") { VStack(spacing: 0) { deckLinks(exam) } } }
+        if !test.isEmpty { SectionBox(header: "國中小・檢定考試") { VStack(spacing: 0) { deckLinks(test) } } }
         if !lvs.isEmpty {
-            Section("依等級") {
-                ForEach(lvs, id: \.self) { lv in
-                    NavigationLink(value: ListRoute.level(lv)) { listLabel(levelLabel(lv), "chart.bar.fill", Dictionary_.entries(level: lv).count) }
+            SectionBox(header: "依等級") {
+                VStack(spacing: 0) {
+                    ForEach(Array(lvs.enumerated()), id: \.element) { i, lv in
+                        if i > 0 { Divider().padding(.leading, 38) }
+                        NavigationLink(value: ListRoute.level(lv)) { listLabel(levelLabel(lv), "chart.bar.fill", Dictionary_.entries(level: lv).count) }
+                            .buttonStyle(.plain)
+                    }
                 }
             }
         }
@@ -384,22 +468,38 @@ struct WordsTab: View {
 
     private func deckLinks(_ decks: [Deck]) -> some View {
         let have = Set(words.filter(\.inMyWords).map(\.term))
-        return ForEach(decks) { d in
+        return ForEach(Array(decks.enumerated()), id: \.element.id) { i, d in
+            if i > 0 { Divider() }
             let all = Dictionary_.entries(deck: d)
             // how far into each deck the saved words reach
             let added = have.isEmpty ? 0 : all.count { have.contains($0.w) }
             NavigationLink(value: ListRoute.deck(d.rawValue)) {
-                VStack(alignment: .leading) {
-                    Text(d.rawValue).font(.app(.headline))
-                    Text("\(all.count) 個單字\(added > 0 ? "・已加入 \(added)" : "")・\(d.subtitle)")
-                        .font(.app(.caption)).foregroundStyle(.secondary)
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(d.rawValue).font(.app(.headline)).foregroundStyle(.primary)
+                        Text("\(all.count) 個單字\(added > 0 ? "・已加入 \(added)" : "")・\(d.subtitle)")
+                            .font(.app(.caption)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
                 }
+                .sectionRow()
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
     }
 
     private func listLabel(_ name: String, _ icon: String, _ n: Int) -> some View {
-        LabeledContent { Text("\(n)") } label: { Label(name, pulso: icon) }
+        HStack(spacing: 14) {
+            LIcon(icon).foregroundStyle(Color.themeAccent).frame(width: 24)
+            Text(name).foregroundStyle(.primary)
+            Spacer()
+            Text("\(n)").foregroundStyle(.secondary).monospacedDigit()
+            LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+        }
+        .sectionRow()
+        .contentShape(Rectangle())
     }
 
     private func dayLabel(_ d: Date) -> String {
@@ -446,48 +546,77 @@ struct ListWordsView: View {
 
     var body: some View {
         let have = Set(words.map(\.term))   // once, not a scan of every saved word for each of the deck's rows
-        List {
-            // built-in decks only: a saved list is short enough to scroll
-            if isDeck { SearchRow(text: $query, prompt: "搜尋英文或中文") }
-            if route == .myWords, WordQuota.isOver(words) { Section { QuotaBanner(words: words) }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
-            if route == .myWords, WordQuota.usage(words.filter(WordQuota.counts).count, unlimited: WordQuota.unlimited) != nil {
-                Section { QuotaUsage(words: words) }.listRowBackground(Color.cardFill)
-            }
-            Group {
-            switch route {
-            case .deck, .level:
-                let shown = onlyNew ? entries.filter { !have.contains($0.w) } : entries
-                if onlyNew && shown.isEmpty { EmptyState(query.isEmpty ? "此字庫單字已全部加入" : "沒有未加入的字", icon: "checkmark.circle") }
-                ForEach(shown) { e in
-                    let saved = have.contains(e.w)
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(e.w).font(.app(.headline))
-                            Text("\(e.pos) \(e.zh.joined(separator: "・"))").font(.app(.subheadline)).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Text(levelLabel(e.lv)).font(.app(.caption, .bold)).foregroundStyle(.secondary)
-                        Button { if !saved { Library.add(e, in: ctx) } } label: {
-                            LIcon(saved ? "checkmark.circle.fill" : "plus.circle.fill").font(.app(.title2))
-                        }.buttonStyle(.plain).foregroundStyle(saved ? Color.knowInk : .themeAccent)
-                        .accessibilityLabel(saved ? "已加入我的單字" : "加入我的單字")
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture { lookup = LookupTerm(term: e.w) }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 18) {
+                // built-in decks only: a saved list is short enough to scroll
+                if isDeck { SearchRow(text: $query, prompt: "搜尋英文或中文", inList: false) }
+                if route == .myWords, WordQuota.isOver(words) { QuotaBanner(words: words) }
+                if route == .myWords, WordQuota.usage(words.filter(WordQuota.counts).count, unlimited: WordQuota.unlimited) != nil {
+                    SectionBox { QuotaUsage(words: words).sectionRow() }
                 }
-            default:
-                if routeWords.isEmpty { EmptyState("清單是空的", icon: "tray") }
-                ForEach(routeWords) { w in
-                    NavigationLink(value: w) {
-                        VStack(alignment: .leading) {
-                            Text(w.term).font(.app(.headline))
-                            Text(w.meaningLine).font(.app(.subheadline)).foregroundStyle(.secondary)
+                switch route {
+                case .deck, .level:
+                    let shown = onlyNew ? entries.filter { !have.contains($0.w) } : entries
+                    if onlyNew && shown.isEmpty {
+                        EmptyState(query.isEmpty ? "此字庫單字已全部加入" : "沒有未加入的字", icon: "checkmark.circle")
+                            .frame(maxWidth: .infinity).padding(.top, 40)
+                    } else if !shown.isEmpty {
+                        SectionBox(horizontalPadding: 0) {
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(shown.enumerated()), id: \.element.id) { i, e in
+                                    if i > 0 { Divider().padding(.horizontal, 16) }
+                                    let saved = have.contains(e.w)
+                                    HStack {
+                                        VStack(alignment: .leading) {
+                                            Text(e.w).font(.app(.headline))
+                                            Text("\(e.pos) \(e.zh.joined(separator: "・"))").font(.app(.subheadline)).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Text(levelLabel(e.lv)).font(.app(.caption, .bold)).foregroundStyle(.secondary)
+                                        Button { if !saved { Library.add(e, in: ctx) } } label: {
+                                            LIcon(saved ? "checkmark.circle.fill" : "plus.circle.fill").font(.app(.title2))
+                                        }.buttonStyle(.plain).foregroundStyle(saved ? Color.knowInk : .themeAccent)
+                                        .accessibilityLabel(saved ? "已加入我的單字" : "加入我的單字")
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .sectionRow()
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { lookup = LookupTerm(term: e.w) }
+                                }
+                            }
                         }
                     }
-                    .swipeActions { Button("移出清單", role: .destructive) { removeFromRoute(w) } }
+                default:
+                    if routeWords.isEmpty {
+                        EmptyState("清單是空的", icon: "tray")
+                            .frame(maxWidth: .infinity).padding(.top, 40)
+                    } else {
+                        SectionBox(horizontalPadding: 0) {
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(routeWords.enumerated()), id: \.element.id) { i, w in
+                                    if i > 0 { Divider().padding(.horizontal, 16) }
+                                    NavigationLink(value: w) {
+                                        SwipeToDeleteRow(edgeInset: 16, onDelete: { removeFromRoute(w) }) {
+                                            HStack {
+                                                VStack(alignment: .leading) {
+                                                    Text(w.term).font(.app(.headline)).foregroundStyle(.primary)
+                                                    Text(w.meaningLine).font(.app(.subheadline)).foregroundStyle(.secondary)
+                                                }
+                                                Spacer()
+                                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                            }
+                                            .sectionRow()
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
                 }
             }
-        }.listRowBackground(Color.cardFill) }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
         .navigationTitle(title)
         .themedBackground(title: title)
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) }
@@ -642,13 +771,17 @@ private struct ListRow: View {
 
     var body: some View {
         NavigationLink(value: ListRoute.custom(list.persistentModelID)) {
-            LabeledContent { Text("\(list.words.count)") } label: { Label(list.name, pulso: "list.bullet.rectangle") }
+            HStack(spacing: 14) {
+                LIcon("list.bullet.rectangle").foregroundStyle(Color.themeAccent).frame(width: 24)
+                Text(list.name).foregroundStyle(.primary)
+                Spacer()
+                Text("\(list.words.count)").foregroundStyle(.secondary).monospacedDigit()
+                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+            }
+            .sectionRow()
+            .contentShape(Rectangle())
         }
-        .swipeActions {
-            Button("刪除", pulso: "trash", role: .destructive) { Library.remove([list], in: ctx) }
-            Button("資料夾", pulso: "folder") { editing.moving = list }.tint(.themeAccent)
-            Button("改名", pulso: "pencil") { editing.rename(list) }.tint(.gray)
-        }
+        .buttonStyle(.plain)
         .appContextMenu {
             AppMenuRow(title: "重新命名", icon: "pencil") { editing.rename(list) }
             AppMenuRow(title: "移到資料夾", icon: "folder") { editing.moving = list }
@@ -668,8 +801,17 @@ private struct FolderRow: View {
 
     var body: some View {
         NavigationLink(value: FolderRoute(name: name)) {
-            LabeledContent { Text("\(count)") } label: { Label(name, pulso: "folder.fill") }
+            HStack(spacing: 14) {
+                LIcon("folder.fill").foregroundStyle(Color.themeAccent).frame(width: 24)
+                Text(name).foregroundStyle(.primary)
+                Spacer()
+                Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
+                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+            }
+            .sectionRow()
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .appContextMenu {
             AppMenuRow(title: "編輯資料夾", icon: "pencil") { editing = true }
             AppMenuRow(title: "解散資料夾", icon: "folder.badge.minus") { confirmDissolve = true }
@@ -692,24 +834,40 @@ private struct MoveToFolderSheet: View {
     @Query(sort: \WordList.createdAt) private var lists: [WordList]
     @State private var creating = false
     @State private var newName = ""
+    @AppStorage("ownBar") private var ownBar = true
 
     var body: some View {
         NavigationStack {
-            List {
-                Group {
-                    Section {
-                        Button { creating = true } label: { Label("建立新資料夾", pulso: "plus.circle.fill").font(.app(.headline)) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox {
+                        Button { creating = true } label: {
+                            HStack {
+                                Label { Text("建立新資料夾").foregroundStyle(Color.themeAccent) } icon: { LIcon("plus.circle.fill").foregroundStyle(Color.themeAccent) }
+                                    .font(.app(.headline))
+                                Spacer()
+                            }
+                            .sectionRow().contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    Section {
-                        row("不放資料夾", "")
-                        ForEach(lists.folderNames, id: \.self) { row($0, $0) }
+                    SectionBox {
+                        VStack(spacing: 0) {
+                            row("不放資料夾", "")
+                            ForEach(lists.folderNames, id: \.self) { folder in
+                                Divider()
+                                row(folder, folder)
+                            }
+                        }
                     }
-                }.listRowBackground(Color.cardFill)
+                }
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
             }
             .themedBackground()
             .foregroundStyle(.primary)
             .navigationTitle("移到資料夾")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } } }
+            .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
+            .toolbar { if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } } } }
             .appAlert("建立新資料夾", isPresented: $creating) {
                 TextField("資料夾名稱", text: $newName)
                 Button("建立") {
@@ -725,11 +883,13 @@ private struct MoveToFolderSheet: View {
     private func row(_ title: String, _ folder: String) -> some View {
         Button { move(to: folder) } label: {
             HStack {
-                Label(title, pulso: folder.isEmpty ? "tray" : "folder.fill")
+                Label { Text(title).foregroundStyle(.primary) } icon: { LIcon(folder.isEmpty ? "tray" : "folder.fill").foregroundStyle(Color.themeAccent) }
                 Spacer()
                 if list.folder == folder { LIcon("checkmark").foregroundStyle(Color.themeAccent) }
             }
+            .sectionRow().contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     private func move(to folder: String) {
@@ -748,42 +908,54 @@ struct FolderEditor: View {
     @Query(sort: \WordList.createdAt) private var lists: [WordList]
     @State private var name = ""
     @State private var picked = Set<PersistentIdentifier>()
+    @AppStorage("ownBar") private var ownBar = true
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
     private var taken: Bool { trimmed != folder && lists.folderNames.contains(trimmed) }
 
     var body: some View {
         NavigationStack {
-            List {
-                Group {
-                    Section {
-                        TextField("資料夾名稱", text: $name)
-                    } footer: {
-                        if taken { Text("已經有同名的資料夾。") }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox(footer: taken ? "已經有同名的資料夾。" : nil) {
+                        TextField("資料夾名稱", text: $name).sectionRow()
                     }
-                    Section("放入的清單") {
-                        ForEach(lists) { l in
-                            let on = picked.contains(l.persistentModelID)
-                            Button { if on { picked.remove(l.persistentModelID) } else { picked.insert(l.persistentModelID) } } label: {
-                                HStack {
-                                    LIcon(on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Color.themeAccent : .secondary)
-                                    VStack(alignment: .leading) {
-                                        Text(l.name)
-                                        if !l.folder.isEmpty, l.folder != folder { Text("目前在「\(l.folder)」").font(.app(.caption)).foregroundStyle(.secondary) }
+                    SectionBox(header: "放入的清單") {
+                        VStack(spacing: 0) {
+                            ForEach(Array(lists.enumerated()), id: \.element.id) { i, l in
+                                if i > 0 { Divider() }
+                                let on = picked.contains(l.persistentModelID)
+                                Button { if on { picked.remove(l.persistentModelID) } else { picked.insert(l.persistentModelID) } } label: {
+                                    HStack {
+                                        LIcon(on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Color.themeAccent : .secondary)
+                                        VStack(alignment: .leading) {
+                                            Text(l.name).foregroundStyle(.primary)
+                                            if !l.folder.isEmpty, l.folder != folder { Text("目前在「\(l.folder)」").font(.app(.caption)).foregroundStyle(.secondary) }
+                                        }
+                                        Spacer()
                                     }
+                                    .sectionRow().contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
-                }.listRowBackground(Color.cardFill)
+                }
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
             }
             .themedBackground()
             .foregroundStyle(.primary)
             .navigationTitle(folder == nil ? "新資料夾" : "編輯資料夾")
+            .ownLeadingButton(icon: "xmark", label: "取消") { dismiss() }
+            .ownBarItems((trimmed.isEmpty || picked.isEmpty || taken) ? [] : [
+                OwnBarButton(title: "儲存", icon: "checkmark") { save() }
+            ], back: false)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("儲存") { save() }.disabled(trimmed.isEmpty || picked.isEmpty || taken)
+                if !ownBar {
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("儲存") { save() }.disabled(trimmed.isEmpty || picked.isEmpty || taken)
+                    }
                 }
             }
             .onAppear {
@@ -818,10 +990,22 @@ struct FolderView: View {
     private var inside: [WordList] { lists.filter { $0.folder == name } }
 
     var body: some View {
-        List {
-            if inside.isEmpty { EmptyState("資料夾是空的", icon: "tray") }
-            ForEach(inside) { ListRow(list: $0, editing: $editingList) }
-                .listRowBackground(Color.cardFill)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if inside.isEmpty {
+                    EmptyState("資料夾是空的", icon: "tray").frame(maxWidth: .infinity).padding(.top, 40)
+                } else {
+                    SectionBox {
+                        VStack(spacing: 0) {
+                            ForEach(Array(inside.enumerated()), id: \.element.id) { i, l in
+                                if i > 0 { Divider() }
+                                ListRow(list: l, editing: $editingList)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
         .navigationTitle(name)
         .themedBackground(title: name)
@@ -867,8 +1051,12 @@ struct WordDetailView: View {
     /// showing the translation, an example saved in the background) and the chips changed under the finger.
     @State private var related: [DictEntry] = []
     private func pickRelated() {
+        let lv = cefrToExam[word.cefr] ?? word.cefr
         let saved = Set(library.map(\.term))
-        related = Array(Dictionary_.entries(level: word.cefr).filter { $0.w != word.term && !saved.contains($0.w) }.shuffled().prefix(4))
+        let synTerms = Set(synonyms.map(\.w))
+        related = Array(Dictionary_.entries(level: lv)
+            .filter { $0.w != word.term && !saved.contains($0.w) && !synTerms.contains($0.w) }
+            .shuffled().prefix(4))
     }
 
     @AppStorage("ownBar") private var ownBar = true
@@ -893,7 +1081,7 @@ struct WordDetailView: View {
                         SpeakButton(text: word.term)
                         if !word.ipa.isEmpty { Text("/\(word.ipa)/").foregroundStyle(.secondary) }
                     }.font(.app(.subheadline))
-                    HStack(spacing: 6) {
+                    FlowLayout(spacing: 6, lineSpacing: 6) {
                         if !word.pos.isEmpty { detailTag(word.pos) }
                         // "—" marks a word with no level (scanned phrases, AI lookups): no tag rather than a dash
                         let lv = cefrToExam[word.cefr] ?? word.cefr
@@ -904,20 +1092,19 @@ struct WordDetailView: View {
                     Divider().padding(.vertical, 4)
                     ForEach(Array(word.meanings.enumerated()), id: \.offset) { k, m in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text("\(k + 1)").font(.app(.caption, .bold)).foregroundStyle(.tint).frame(width: 14)
+                            Text("\(k + 1)").font(.app(.caption, .bold)).foregroundStyle(Color.themeAccent).frame(width: 14)
                             // the most common meaning is larger and underlined: the app's Chinese faces have no bold
                             Text(m).font(.app(k == 0 ? .title3 : .body)).underline(k == 0)
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 6)
                 if !word.example.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text("例句").font(.app(.subheadline, .bold))
                             Button { Speech.say(word.example) } label: { LIcon("speaker.wave.2.fill").font(.app(.subheadline)) }
-                                .buttonStyle(.borderless).foregroundStyle(.tint)
+                                .buttonStyle(.borderless).foregroundStyle(Color.themeAccent)
                                 .accessibilityLabel("念例句")
                             Spacer()
                             if ExampleStore.isAvailable {
@@ -929,17 +1116,20 @@ struct WordDetailView: View {
                                     }.foregroundStyle(.secondary).buttonStyle(.borderless)
                                 }
                             }
-                            Button { withAnimation { showTranslation.toggle() } } label: {
-                                Label("翻譯", pulso: showTranslation ? "chevron.up" : "chevron.down").font(.app(.caption, .bold))
-                            }.foregroundStyle(.secondary)
+                            if !word.exampleZh.isEmpty {
+                                Button { withAnimation { showTranslation.toggle() } } label: {
+                                    Label("翻譯", pulso: showTranslation ? "chevron.up" : "chevron.down").font(.app(.caption, .bold))
+                                }.foregroundStyle(.secondary)
+                            }
                         }
                         VStack(alignment: .leading, spacing: 6) {
                             TappableSentence(sentence: word.example, highlight: word.term, font: .app(.callout, .semibold)) { lookup = LookupTerm(term: $0) }
-                            if showTranslation { Text(word.exampleZh).font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
+                                .shadow(color: (Color.phoenixPop ?? .clear).opacity(0.45), radius: 0, x: 1, y: 1.5)
+                            if showTranslation, !word.exampleZh.isEmpty { Text(word.exampleZh).font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
                         }.card(radius: Radius.section)
                     }
                 }
-                if !synonyms.isEmpty { wordGrid("同義字", synonyms) }
+                if !synonyms.isEmpty { wordGrid("同義字", synonyms, matchMeanings: wordMeanings) }
                 if !related.isEmpty { wordGrid("相同程度", related) }
                 if !word.definition.isEmpty {
                     section("英文解釋") { Text(word.definition).font(.app(.body)) }
@@ -953,7 +1143,9 @@ struct WordDetailView: View {
                     }.font(.app(.subheadline))
                 }
             }
-            .padding(.horizontal, 18).padding(.bottom, 30)
+            .padding(.horizontal, 18)
+            .padding(.top, ownBar ? 58 : 6)
+            .padding(.bottom, 30)
         }
         .themedBackground()
         .onAppear { if AppSettings.shared.detailAutoSpeak { Speech.say(word.term) }; if related.isEmpty { pickRelated() } }
@@ -1013,31 +1205,46 @@ struct WordDetailView: View {
         return d.zh
     }
 
+    private var wordMeanings: [String] {
+        let dict = Dictionary_.lookup(word.term)?.zh ?? []
+        return word.meanings + dict.filter { !word.meanings.contains($0) }
+    }
+
     private var synonyms: [DictEntry] {
-        Dictionary_.similar(to: word.term, meanings: Dictionary_.lookup(word.term)?.zh ?? word.meanings, pos: word.pos)
+        Dictionary_.similar(to: word.term, meanings: wordMeanings, pos: word.pos)
     }
 
     /// Related words as a wrap of tappable chips; the + adds one straight to 我的單字.
-    private func wordGrid(_ title: String, _ entries: [DictEntry]) -> some View {
+    private func wordGrid(_ title: String, _ entries: [DictEntry], matchMeanings: [String]? = nil) -> some View {
         // the chips stay put once picked, so one that was just added shows a check instead of its +
         let mine = Set(library.filter(\.inMyWords).map(\.term))
         return VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.app(.subheadline, .bold))
             FlowLayout(spacing: 8, lineSpacing: 8) {
                 ForEach(entries) { e in
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(e.w).font(.app(.subheadline, .bold))
-                            Text(e.zh.first ?? "").font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                    let meaning = matchMeanings.map { Dictionary_.matchingMeaning(of: e, for: $0) } ?? (e.zh.first ?? "")
+                    HStack(spacing: 4) {
+                        Button { lookup = LookupTerm(term: e.w) } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(e.w).font(.app(.subheadline, .bold))
+                                Text(meaning).font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            .padding(.leading, 12).padding(.vertical, 8)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         let added = mine.contains(e.w)
-                        Button { if !added { Library.add(e, in: ctx) } } label: { LIcon(added ? "checkmark" : "plus").font(.app(.caption, .bold)) }
-                            .accessibilityLabel(added ? "已加入我的單字" : "加入我的單字")
-                            .buttonStyle(.plain).foregroundStyle(added ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                        Button { if !added { Library.add(e, in: ctx) } } label: {
+                            LIcon(added ? "checkmark" : "plus")
+                                .font(.app(.caption, .bold))
+                                .frame(minWidth: 32, minHeight: 36)
+                                .padding(.trailing, 4)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(added ? "已加入我的單字" : "加入我的單字")
+                        .buttonStyle(.plain).foregroundStyle(added ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.themeAccent))
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
-                    .onTapGesture { lookup = LookupTerm(term: e.w) }
+                    .outlinedHardShadow()
                 }
             }
         }
@@ -1052,7 +1259,7 @@ struct WordDetailView: View {
     }
 
     private func detailTag(_ t: String) -> some View {
-        Text(t).font(.app(.caption, .bold)).foregroundStyle(.tint)
+        Text(t).font(.app(.caption, .bold)).foregroundStyle(Color.themeAccent)
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: Radius.section).fill(Color.themeAccent.opacity(0.1)))
     }
@@ -1063,10 +1270,12 @@ struct WordDetailView: View {
 struct WordDetailSheet: View {
     let word: Word
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("ownBar") private var ownBar = true
     var body: some View {
         NavigationStack {
             WordDetailView(word: word)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+                .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
+                .toolbar { if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } } }
         }
     }
 }
@@ -1085,9 +1294,7 @@ private struct ShelfCovers: View {
     private var shelf: Shelf { .shared }
 
     var body: some View {
-        Section {
-            // taps, not links (a List row with several links opens them all at once) nor buttons (a button still
-            // fired after being held for its menu)
+        VStack(alignment: .leading, spacing: 8) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14, alignment: .top)], spacing: 18) {
                 ForEach(shelf.liveBooks) { b in
                     BookCover(book: b)
@@ -1097,13 +1304,11 @@ private struct ShelfCovers: View {
                         .bookMenu(b)
                 }
             }
-            // clear of the section's rounded bottom corners, which cut the last book's text
-            .padding(.bottom, 14)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
+            .padding(.bottom, 8)
             .task { await shelf.sync() }
-        } footer: {
             Text("課文受著作權保護，僅供本人閱讀，無法分享或匯出。")
+                .font(.app(.footnote)).foregroundStyle(.secondary)
+                .padding(.horizontal, 14)
         }
     }
 }
@@ -1148,3 +1353,4 @@ private struct ShelfHit: Identifiable {
         return out
     }
 }
+

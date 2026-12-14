@@ -147,19 +147,26 @@ struct WordConfirmSheet: View {
     @State private var showEdit = false
     @State private var saved: Word?
     @State private var detent = PresentationDetent.height(500)   // 點太快時系統會把它撐成全螢幕：每次開都從半高開始
+    @AppStorage("ownBar") private var ownBar = true
 
     var body: some View {
         NavigationStack {
             page
                 .navigationTitle("確認單字")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+                .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
+                .toolbar { if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } } }
                 .containerBackground(.clear, for: .navigation)
         }
         // on the stack, not the page inside it: there the half height was ignored and the sheet filled the screen
         .presentationDetents([.height(500), .large], selection: $detent)
         .onAppear { detent = .height(500) }
-        .presentationBackground(appSettings.theme.background)
+        .presentationBackground {
+            ZStack {
+                appSettings.theme.background
+                PaperGrainView()
+            }
+        }
     }
 
     @ViewBuilder private var page: some View {
@@ -189,7 +196,7 @@ struct WordConfirmSheet: View {
                 .buttonStyle(PillButtonStyle())
                 .disabled(entry == nil || noMeaning)
             Button { showEdit = true } label: { Label("編輯詳細資料", pulso: "square.and.pencil") }
-                .buttonStyle(PillButtonStyle(foreground: .secondary))
+                .buttonStyle(PillButtonStyle())
                 .disabled(entry == nil)
         }
         .padding(22)
@@ -231,7 +238,10 @@ struct WordConfirmSheet: View {
                 AppMenuRow(title: "選擇多個意思…", icon: "checklist") { showEdit = true }
             } label: {
                 HStack(spacing: 4) { Text((aiSource != nil && !entry.pos.isEmpty ? entry.pos + " " : "") + (chosen.first ?? entry.zh[0])); LIcon("chevron.up.chevron.down").font(.app(.caption)) }
-                    .font(.app(.title3, .semibold)).foregroundStyle(.secondary)
+                    .font(.app(.subheadline, .semibold))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .outlinedHardShadow(radius: 18)
             }
         } else {
             Text(chosen.first ?? "查無解釋，可自行編輯")
@@ -290,33 +300,57 @@ struct AddToListSheet: View {
     @Query(sort: \WordList.createdAt) private var lists: [WordList]
     @State private var newName = ""
     @State private var creating = false
+    @AppStorage("ownBar") private var ownBar = true
     @State private var search = ""
     private var shown: [WordList] { lists.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) } }
 
     var body: some View {
         NavigationStack {
-            List {
-                SearchRow(text: $search, prompt: "搜尋清單")
-                Group {
-                Section {
-                    Button { creating = true } label: { Label("建立新清單", pulso: "plus.circle.fill").font(.app(.headline)) }
-                }
-                Section {
-                    Button { onPick(nil); dismiss() } label: { Label("我的單字", pulso: "tray.full.fill") }
-                    ForEach(shown) { l in
-                        Button { onPick(l); dismiss() } label: {
-                            LabeledContent { Text("\(l.words.count)") } label: { Label(l.name, pulso: "list.bullet.rectangle") }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SearchRow(text: $search, prompt: "搜尋清單", inList: false)
+                    SectionBox {
+                        Button { creating = true } label: {
+                            HStack {
+                                Label { Text("建立新清單").foregroundStyle(Color.themeAccent) } icon: { LIcon("plus.circle.fill").foregroundStyle(Color.themeAccent) }
+                                    .font(.app(.headline))
+                                Spacer()
+                            }
+                            .sectionRow().contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    SectionBox(horizontalPadding: 0) {
+                        VStack(spacing: 0) {
+                            Button { onPick(nil); dismiss() } label: {
+                                HStack {
+                                    Label { Text("我的單字").foregroundStyle(.primary) } icon: { LIcon("tray.full.fill").foregroundStyle(Color.themeAccent) }
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 16).sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            ForEach(shown) { l in
+                                Divider().padding(.horizontal, 16)
+                                SwipeToDeleteRow(edgeInset: 16, onTap: { onPick(l); dismiss() }, onDelete: { Library.remove([l], in: ctx) }) {
+                                    LabeledContent { Text("\(l.words.count)").foregroundStyle(.secondary).monospacedDigit() } label: {
+                                        Label { Text(l.name).foregroundStyle(.primary) } icon: { LIcon("list.bullet.rectangle").foregroundStyle(Color.themeAccent) }
+                                    }
+                                    .sectionRow()
+                                }
+                            }
                         }
                     }
-                    .onDelete { idx in let rows = shown; Library.remove(idx.map { rows[$0] }, in: ctx) }
                 }
-            }.listRowBackground(Color.cardFill) }.themedBackground()
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
+            .themedBackground()
             .foregroundStyle(.primary)
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("加入其他清單")
+            .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { EditButton() }
+                if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } } }
             }
             .appAlert("建立新清單", isPresented: $creating) {
                 TextField("清單名稱", text: $newName)
@@ -340,51 +374,89 @@ struct EditWordSheet: View {
     var onSave: (DictEntry, [String]) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var custom = ""
+    @AppStorage("ownBar") private var ownBar = true
 
     var body: some View {
         NavigationStack {
-            Form { Group {
-                Section("單字") { TextField("單字", text: $entry.w).font(.app(.title3, .bold)).textInputAutocapitalization(.never) }
-                Section("選擇要保留的意思") {
-                    ForEach(Array(entry.zh.enumerated()), id: \.offset) { i, m in
-                        Button { toggle(m) } label: {
-                            HStack {
-                                LIcon(selected.contains(m) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(selected.contains(m) ? Color.themeAccent : .secondary).font(.app(.title3))
-                                VStack(alignment: .leading) {
-                                    Text(m).font(.app(.headline))
-                                    if !entry.pos.isEmpty { Text(entry.pos).font(.app(.caption)).foregroundStyle(.secondary) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox(header: "單字") {
+                        TextField("單字", text: $entry.w).font(.app(.title3, .bold)).textInputAutocapitalization(.never)
+                            .sectionRow()
+                    }
+                    SectionBox(header: "選擇要保留的意思") {
+                        VStack(spacing: 0) {
+                            ForEach(Array(entry.zh.enumerated()), id: \.offset) { i, m in
+                                if i > 0 { Divider() }
+                                Button { toggle(m) } label: {
+                                    HStack {
+                                        LIcon(selected.contains(m) ? "checkmark.circle.fill" : "circle")
+                                            .foregroundStyle(selected.contains(m) ? Color.themeAccent : .secondary).font(.app(.title3))
+                                        VStack(alignment: .leading) {
+                                            Text(m).font(.app(.headline))
+                                            if !entry.pos.isEmpty { Text(entry.pos).font(.app(.caption)).foregroundStyle(.secondary) }
+                                        }
+                                        Spacer()
+                                        if i == 0 { Text("最常用").font(.app(.caption)).foregroundStyle(.secondary) }
+                                    }
+                                    .sectionRow()
+                                    .contentShape(Rectangle())
                                 }
-                                Spacer()
-                                if i == 0 { Text("最常用").font(.app(.caption)).foregroundStyle(.secondary) }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.primary)
                             }
-                        }.foregroundStyle(.primary)
+                            if !entry.zh.isEmpty { Divider() }
+                            HStack {
+                                TextField("新增自己的意思", text: $custom)
+                                Button { addCustom() } label: { LIcon("plus.circle.fill").font(.app(.title2)).foregroundStyle(Color.themeAccent) }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("新增這個意思")
+                                    .disabled(custom.trimmingCharacters(in: .whitespaces).isEmpty)
+                            }
+                            .sectionRow()
+                        }
                     }
-                    HStack {
-                        TextField("新增自己的意思", text: $custom)
-                        Button { addCustom() } label: { LIcon("plus.circle.fill").font(.app(.title2)) }.accessibilityLabel("新增這個意思")
-                            .disabled(custom.trimmingCharacters(in: .whitespaces).isEmpty)
+                    SectionBox(header: "詞性與音標") {
+                        VStack(spacing: 0) {
+                            TextField("詞性，如 n. / v. / adj.", text: $entry.pos).sectionRow()
+                            Divider()
+                            TextField("音標", text: $entry.ipa).sectionRow()
+                        }
+                    }
+                    SectionBox(header: "英文解釋") {
+                        TextField("Definition", text: $entry.def, axis: .vertical).sectionRow()
+                    }
+                    SectionBox(header: "例句") {
+                        VStack(spacing: 0) {
+                            TextField("English example", text: $entry.ex, axis: .vertical).sectionRow()
+                            Divider()
+                            TextField("中文翻譯", text: $entry.exZh, axis: .vertical).sectionRow()
+                        }
                     }
                 }
-                Section("詞性與音標") {
-                    TextField("詞性，如 n. / v. / adj.", text: $entry.pos)
-                    TextField("音標", text: $entry.ipa)
-                }
-                Section("英文解釋") { TextField("Definition", text: $entry.def, axis: .vertical) }
-                Section("例句") {
-                    TextField("English example", text: $entry.ex, axis: .vertical)
-                    TextField("中文翻譯", text: $entry.exZh, axis: .vertical)
-                }
-            }.listRowBackground(Color.cardFill) }.themedBackground()
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .themedBackground()
             .navigationTitle("確認單字").navigationBarTitleDisplayMode(.inline)
+            .ownLeadingButton(icon: "xmark", label: "取消") { dismiss() }
+            .ownBarItems(entry.w.trimmingCharacters(in: .whitespaces).isEmpty ? [] : [
+                OwnBarButton(title: "完成", icon: "checkmark") {
+                    entry.w = entry.w.lowercased().trimmingCharacters(in: .whitespaces)
+                    onSave(entry, selected.isEmpty ? Array(entry.zh.prefix(1)) : selected)
+                    dismiss()
+                }
+            ], back: false)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") {
-                        entry.w = entry.w.lowercased().trimmingCharacters(in: .whitespaces)
-                        onSave(entry, selected.isEmpty ? Array(entry.zh.prefix(1)) : selected)
-                        dismiss()
-                    }.disabled(entry.w.trimmingCharacters(in: .whitespaces).isEmpty)
+                if !ownBar {
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("完成") {
+                            entry.w = entry.w.lowercased().trimmingCharacters(in: .whitespaces)
+                            onSave(entry, selected.isEmpty ? Array(entry.zh.prefix(1)) : selected)
+                            dismiss()
+                        }.disabled(entry.w.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
                 }
             }
         }
@@ -545,26 +617,57 @@ struct GlassCircleIcon: View {
 struct ScoreRing: View {
     let good: Int, unsure: Int, again: Int
     @State private var shown = false
+    private let trackWidth: CGFloat = 18
+
     var body: some View {
         let total = max(1, good + unsure + again)
-        let parts: [(Double, Color)] = [(Double(good), .green.opacity(0.75)), (Double(unsure), .orange), (Double(again), .themeAccent)]
+        let pct = Int((Double(good) / Double(total) * 100).rounded())
+        let parts: [(Double, Color)] = [
+            (Double(good), Grade.good.ring),
+            (Double(unsure), Grade.unsure.ring),
+            (Double(again), Grade.again.ring)
+        ]
         ZStack {
-            Circle().stroke(Color.secondary.opacity(0.12), lineWidth: 16)
+            // Neo-Brutalist hard offset shadow under the ring track
+            Circle()
+                .stroke(Color.inkShadow, lineWidth: trackWidth + 2)
+                .padding(trackWidth / 2)
+                .offset(x: 1.5, y: 2)
+            // Opaque backing + subtle track tint so shadow never bleeds through unfilled parts
+            Circle()
+                .stroke(Color.cardFill, lineWidth: trackWidth)
+                .padding(trackWidth / 2)
+            Circle()
+                .stroke(Color.secondary.opacity(0.12), lineWidth: trackWidth)
+                .padding(trackWidth / 2)
+            // Segmented trim arcs
             ForEach(0..<3, id: \.self) { k in
                 let start = parts.prefix(k).map(\.0).reduce(0, +) / Double(total)
                 let end = start + parts[k].0 / Double(total)
-                Circle().trim(from: start, to: shown ? end : start)
-                    .stroke(parts[k].1, style: StrokeStyle(lineWidth: 16, lineCap: .butt))
+                Circle()
+                    .trim(from: start, to: shown ? end : start)
+                    .stroke(parts[k].1, style: StrokeStyle(lineWidth: trackWidth, lineCap: .butt))
+                    .padding(trackWidth / 2)
                     .rotationEffect(.degrees(-90))
             }
-            VStack(spacing: 0) {
-                Text("\(Int((Double(good) / Double(total) * 100).rounded()))%").font(.app(size: 40, .bold))
-                Text("首次即會").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+            // Outer and inner ink outlines framing the ring
+            Circle()
+                .strokeBorder(Color.inkOutline, lineWidth: 1.5)
+            Circle()
+                .strokeBorder(Color.inkOutline, lineWidth: 1.5)
+                .padding(trackWidth)
+            VStack(spacing: 1) {
+                Text("\(pct)%")
+                    .font(.app(size: 34, .bold))
+                    .monospacedDigit()
+                Text("首次即會")
+                    .font(.app(.caption, .semibold))
+                    .foregroundStyle(.secondary)
             }
         }
-        .onAppear { withAnimation(.easeOut(duration: 0.9)) { shown = true } }
+        .onAppear { withAnimation(.easeOut(duration: 0.85)) { shown = true } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("首次即會 \(Int((Double(good) / Double(max(1, good + unsure + again)) * 100).rounded()))%：會 \(good) 個、不確定 \(unsure) 個、不會 \(again) 個")
+        .accessibilityLabel("首次即會 \(pct)%：會 \(good) 個、不確定 \(unsure) 個、不會 \(again) 個")
     }
 }
 
@@ -810,10 +913,10 @@ private struct AppMenu<Items: View>: ViewModifier {
         model.closing = false
         model.rows = [:]
         model.preview = nil
-        if atTouch, let item = place.item, let picture = appPicture(of: item.insetBy(dx: -12, dy: -6)) {
+        if atTouch, let item = place.item, let picture = appPicture(of: item.insetBy(dx: 2, dy: -2)) {
             // like the system's context menu: the pressed item lifts, and the menu has its place beside it
             model.preview = picture
-            model.source = item.insetBy(dx: -12, dy: -6)
+            model.source = item.insetBy(dx: 2, dy: -2)
         } else if let frame {
             model.source = frame
         } else {
@@ -949,7 +1052,7 @@ private struct AppAlertScreen<A: View, M: View>: View {
         .padding(.top, 8)   // the title keeps its distance from the rounder top
         .padding(AppAlertMetrics.padding)
         // concentric corners: the card's radius is the buttons' radius plus the space around them
-        let shape = RoundedRectangle(cornerRadius: AppAlertMetrics.button / 2 + AppAlertMetrics.padding, style: .continuous)
+        let corner = AppAlertMetrics.button / 2 + AppAlertMetrics.padding
         ZStack {
             AppAlertShade(shown: shown)
             ViewThatFits(in: .vertical) {
@@ -958,8 +1061,7 @@ private struct AppAlertScreen<A: View, M: View>: View {
             }
             .frame(width: 300)
             .font(.app(.body))
-            .clipShape(shape)
-            .glassEffect(.regular.interactive(), in: shape)
+            .outlinedHardShadow(radius: corner, fill: .cardFill)
             .scaleEffect(shown ? 1 : leaving ? 0.92 : 1.18)
             .opacity(shown ? 1 : 0)
             .padding(.vertical, 24)
@@ -1077,17 +1179,17 @@ private struct AppAlertButton: PrimitiveButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let role = configuration.role
+        let primary = role == nil || role == .confirm
         Button { close { configuration.trigger() } } label: {
             configuration.label
-                .font(.app(.body, .semibold))
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: AppAlertMetrics.button)
-                // the answer that goes ahead (確認、加入、好) is filled with the accent; cancel and delete stay quiet
-                .foregroundStyle(role == .destructive ? Color.red : role == .cancel ? Color.primary : Color.onAccent)
-                .background(Capsule().fill(role == nil || role == .confirm ? Color.themeAccent : Color.primary.opacity(0.08)))
-                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PillButtonStyle(
+            fill: primary ? .themeAccent : .cardFill,
+            foreground: role == .destructive ? .red : primary ? .onAccent : .primary,
+            height: AppAlertMetrics.button,
+            glass: primary
+        ))
         .layoutValue(key: AppAlertCancel.self, value: role == .cancel)
     }
 }
@@ -1236,6 +1338,7 @@ struct AppDateRow: View {
     var earliest: Date = .distantPast
     var time = false
     @State private var open = false
+    @AppStorage("ownBar") private var ownBar = true
 
     private var current: String {
         date.formatted(Date.FormatStyle(date: time ? .omitted : .long, time: time ? .shortened : .omitted, locale: .zh))
@@ -1248,7 +1351,7 @@ struct AppDateRow: View {
                 Spacer(minLength: 0)
                 Text(current).lineLimit(1)
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(.quaternary, in: .capsule)
+                    .outlinedHardShadow(radius: 16)
             }
             .font(.app(.body))
             .contentShape(Rectangle())
@@ -1272,7 +1375,8 @@ struct AppDateRow: View {
                 .frame(maxHeight: .infinity, alignment: .top)
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { open = false } } }
+                .ownBarItems([OwnBarButton(title: "完成", icon: "checkmark") { open = false }], back: false)
+                .toolbar { if !ownBar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { open = false } } } }
             }
             .presentationDetents([.height(time ? 320 : 480)])
         }

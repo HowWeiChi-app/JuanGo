@@ -8,25 +8,27 @@ struct WWStagePicker: View {
     @State private var tier = 1
 
     var body: some View {
-        Section(practice ? "關卡（練習：自選難度）" : "關卡") {
-            Picker("大階", selection: $tier) { ForEach(WWStage.tiers, id: \.self) { Text("J\($0)").tag($0) } }.pickerStyle(.segmented)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
-                ForEach(WWStage.all.indices.filter { WWStage.at($0).tier == tier }, id: \.self) { i in
-                    let s = WWStage.at(i), open = practice || i <= progress
-                    Button { start(i) } label: {
-                        VStack(spacing: 2) {
-                            Text(s.promotion ? "晉升賽" : "\(s.tier)-\(s.floor)").font(.app(.headline))
-                            Image(systemName: !practice && i < progress ? "checkmark" : open ? "play.fill" : "lock.fill").font(.caption)
+        SectionBox(header: practice ? "關卡（練習：自選難度）" : "關卡") {
+            VStack(spacing: 12) {
+                OutlinedSegmentedPicker(selection: $tier, options: WWStage.tiers.map { ($0, "J\($0)") })
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 10) {
+                    ForEach(WWStage.all.indices.filter { WWStage.at($0).tier == tier }, id: \.self) { i in
+                        let s = WWStage.at(i), open = practice || i <= progress
+                        Button { start(i) } label: {
+                            VStack(spacing: 2) {
+                                Text(s.promotion ? "晉升賽" : "\(s.tier)-\(s.floor)").font(.app(.headline))
+                                Image(systemName: !practice && i < progress ? "checkmark" : open ? "play.fill" : "lock.fill").font(.caption)
+                            }
+                            .foregroundStyle(Color.primary)
+                            .frame(maxWidth: .infinity, minHeight: 56)
+                            .background(Color.themeAccent.opacity(s.promotion ? 0.35 : 0.12), in: .rect(cornerRadius: 18))
                         }
-                        .foregroundStyle(Color.primary)
-                        .frame(maxWidth: .infinity, minHeight: 56)
-                        .background(Color.themeAccent.opacity(s.promotion ? 0.35 : 0.12), in: .rect(cornerRadius: 18))
+                        // 同一列有很多按鈕，要用 borderless 才不會一起觸發
+                        .buttonStyle(.borderless).disabled(!open).opacity(open ? 1 : 0.4)
                     }
-                    // 同一列有很多按鈕，要用 borderless 才不會一起觸發
-                    .buttonStyle(.borderless).disabled(!open).opacity(open ? 1 : 0.4)
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 8)
         }
         .onAppear { tier = WWStage.at(min(progress, WWStage.all.count - 1)).tier }
     }
@@ -83,8 +85,7 @@ struct WWOption: View {
             .foregroundStyle(.primary)
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
-            .overlay { if selected { RoundedRectangle(cornerRadius: Radius.section).strokeBorder(Color.themeAccent, lineWidth: 3) } }
+            .outlinedHardShadow(border: selected ? Color.themeAccent : nil, lineWidth: selected ? 3 : 1.5)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(off).opacity(off ? 0.4 : 1)

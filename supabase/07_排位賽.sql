@@ -32,7 +32,7 @@ insert into public.juango_battle_rules (id, rules) values (1, $rules${
   "streak": { "from": 3, "first": 2, "step": 1, "max": 5 },
   "floor": { "win": 5, "loss": 5 },
   "rookie": { "games": 10, "factor": 1.5, "cap": 300, "until": 1200, "bot_bonus": 0.05, "bot_max": 0.90 },
-  "match": { "start": 10, "grow": 10, "grow_s": 10, "wide": 200, "wide_s": 6, "bot_s": [4, 7] },
+  "match": { "start": 10, "grow": 20, "grow_s": 10, "wide": 200, "wide_s": 6, "bot_base": 5, "bot_s": [3, 6] },
   "bot": {
     "base_penalty": 3,
     "rating_spread": 30,
@@ -605,8 +605,8 @@ begin
   limit 1 for update skip locked;
 
   if not found then
-    -- after the wide search the computer comes bot_s seconds later, a different amount each search
-    full_s := (mr->>'grow_s')::int + (mr->>'wide_s')::int + (mr->'bot_s'->>0)::int;
+    -- the computer comes bot_base + a random bot_s seconds after joining (8–11 s), a different amount each search
+    full_s := (mr->>'bot_base')::int + (mr->'bot_s'->>0)::int;
     if waited < full_s + abs(hashtext(me.user_id::text || q.joined_at::text))
                          % ((mr->'bot_s'->>1)::int - (mr->'bot_s'->>0)::int + 1) then
       return jsonb_build_object('match', null, 'waited', waited);

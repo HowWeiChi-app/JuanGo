@@ -65,7 +65,15 @@ struct OnboardingView: View {
     /// Rows on one sheet, each showing how "resilient" would be explained, with an answer-card box to mark.
     private var languagePage: some View {
         VStack(alignment: .leading, spacing: 22) {
-            header("解釋語言", "單字的意思會用這個語言顯示。")
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("解釋語言").font(.app(size: 34, .bold))
+                    Text("單字的意思會用這個語言顯示。").font(.app(.subheadline)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                IllusStamp(name: "IllusLanguage", size: 42)
+            }
+            .padding(.horizontal, 24).padding(.top, 36)
             VStack(spacing: 0) {
                 ForEach(Array(Self.languages.enumerated()), id: \.offset) { i, l in
                     let on = settings.language == l.code, ready = l.code == "zh-Hant"
@@ -91,7 +99,7 @@ struct OnboardingView: View {
                     if i < Self.languages.count - 1 { Divider().padding(.leading, 54) }
                 }
             }
-            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
+            .outlinedHardShadow()
             .padding(.horizontal, 20)
             Spacer(minLength: 0)
         }
@@ -201,6 +209,7 @@ struct OnboardingView: View {
 
     private var resultPage: some View {
         VStack(spacing: 12) {
+            IllusStamp(name: "IllusLevel", size: 52, tint: .hsnuNavy, filled: true)
             Text("你的推定程度").font(.app(.title2, .bold))
             Text(levelLabel(test.estimate)).font(.app(size: 64, .semibold)).foregroundStyle(Color.hsnuNavy)
             Text(LevelTest.blurb(test.estimate)).font(.app(.headline))
@@ -249,7 +258,7 @@ struct OnboardingView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(16).padding(.vertical, 6)
-            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
+            .outlinedHardShadow()
             .padding(.horizontal, 20)
             VStack(spacing: 10) {
                 Toggle(isOn: $settings.reminderOn) { Label("學習與複習提醒", pulso: "bell.fill").font(.app(.headline)) }
@@ -281,10 +290,8 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 16) {
                 header("外觀", "之後可在設定更改。")
                 ThemePreview().padding(.horizontal, 20)
-                Picker("外觀", selection: $settings.appearance) {
-                    Text("跟隨系統").tag(0); Text("淺色").tag(1); Text("深色").tag(2)
-                }
-                .pickerStyle(.segmented).padding(.horizontal, 20)
+                OutlinedSegmentedPicker(selection: $settings.appearance, options: [(0, "跟隨系統"), (1, "淺色"), (2, "深色")])
+                    .padding(.horizontal, 20)
                 Text("字體").font(.app(.headline)).padding(.horizontal, 24).padding(.top, 4)
                 VStack(spacing: 0) {
                     ForEach(Array(AppFont.options.enumerated()), id: \.offset) { i, o in

@@ -17,26 +17,52 @@ struct WWBoard: View {
 
     var body: some View {
         // 版面比照單字對戰的賽季排行
-        List { Group {
-            if let b = board {
-                Section {
-                    if b.rows.isEmpty { Text("這一季還沒有人上榜").foregroundStyle(.secondary) }
-                    ForEach(b.rows, id: \.rank) { row($0) }
-                } header: { Text("\(seasonName(b.season)) 即時排名") } footer: {
-                    Text(b.rows.contains(where: \.mine) ? "長按暱稱可以檢舉或封鎖。" : "通過第一關就會上榜。長按暱稱可以檢舉或封鎖。")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if let b = board {
+                    SectionBox(header: "\(seasonName(b.season)) 即時排名",
+                               footer: b.rows.contains(where: \.mine) ? "長按暱稱可以檢舉或封鎖。" : "通過第一關就會上榜。長按暱稱可以檢舉或封鎖。",
+                               horizontalPadding: 0) {
+                        VStack(spacing: 0) {
+                            if b.rows.isEmpty {
+                                Text("這一季還沒有人上榜").foregroundStyle(.secondary).sectionRow().padding(.horizontal, 16)
+                            }
+                            ForEach(Array(b.rows.enumerated()), id: \.element.rank) { i, r in
+                                if i > 0 { Divider().padding(.horizontal, 16) }
+                                row(r)
+                            }
+                        }
+                    }
+                    if let last = b.last, let previous = b.previous {
+                        SectionBox(header: "\(seasonName(previous)) 最終排名", horizontalPadding: 0) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(last.enumerated()), id: \.element.rank) { i, r in
+                                    if i > 0 { Divider().padding(.horizontal, 16) }
+                                    row(r)
+                                }
+                            }
+                        }
+                    }
+                } else if let error {
+                    SectionBox {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Button { Task { await load() } } label: {
+                                HStack { Text("讀不到排行，再試一次").foregroundStyle(Color.themeAccent); Spacer() }
+                                    .sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Divider()
+                            Text(error).font(.app(.footnote)).foregroundStyle(.secondary).sectionRow()
+                        }
+                    }
+                } else {
+                    SectionBox {
+                        HStack { Spacer(); ProgressView(); Spacer() }.padding(.vertical, 24)
+                    }
                 }
-                if let last = b.last, let previous = b.previous {
-                    Section {
-                        ForEach(last, id: \.rank) { row($0) }
-                    } header: { Text("\(seasonName(previous)) 最終排名") }
-                }
-            } else if let error {
-                Button("讀不到排行，再試一次") { Task { await load() } }
-                Text(error).font(.app(.footnote)).foregroundStyle(.secondary)
-            } else {
-                HStack { Spacer(); ProgressView(); Spacer() }.padding(.vertical, 24)
             }
-        }.listRowBackground(Color.cardFill) }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
         .font(.app(.body))
         .themedBackground(title: "賽季排行")
         .navigationTitle("賽季排行")
@@ -62,6 +88,8 @@ struct WWBoard: View {
             Spacer()
             Text(verbatim: String(r.passed)).font(.app(.headline)).monospacedDigit()
         }
+        .padding(.horizontal, 16)
+        .sectionRow()
         .accessibilityElement(children: .combine)
         .modifier(PlayerMenu(pid: r.mine ? nil : r.pid, name: r.name, model: battle))
     }

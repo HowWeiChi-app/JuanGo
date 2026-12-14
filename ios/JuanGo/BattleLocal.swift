@@ -9,7 +9,7 @@ enum LocalBattle {
     static var on: Bool { offline || UserDefaults.standard.bool(forKey: "localBot") }
     static let matchID = "local-bot"
     static let code = "K7Q3"
-    private static let roundMs = 10_000.0
+    private static var roundMs: Double { BattleBalance.current.roundMs }
 
     @MainActor private static var didReset = false
     /// `-resetDemo YES`：清掉單字和紀錄，讓每次錄影從同一個畫面開始。只有 .demo 版會做，平常用的捲字不受影響。
@@ -90,7 +90,7 @@ enum LocalBattle {
     }
 
     /// 33 for a right answer plus up to 67 for speed, close to the server's curve
-    static func points(_ ms: Double) -> Int { 33 + Int((67 * (1 - min(max(ms - 1000, 0), roundMs - 1000) / (roundMs - 1000))).rounded()) }
+    static func points(_ ms: Double) -> Int { BattleBalance.points(ms: ms, correct: true) }
 
     /// Plays the whole match, handing every new state to `apply`. `pick` is the player's answer to a round so far.
     @MainActor

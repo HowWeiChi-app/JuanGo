@@ -21,8 +21,15 @@ struct JuanGoApp: App {
         AppFont.shared.applyAppearance()   // before the first screen, so its segmented controls pick it up
         #if DEBUG
         if ProcessInfo.processInfo.environment["JUANGO_BACKUP_SELFTEST"] != nil { Backup.selfTest() }
+        #if targetEnvironment(simulator)
+        Bundle(path: "/Applications/InjectionIII.app/Contents/Resources/iOSInjection.bundle")?.load()
+        #endif
         #endif
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var injectionTick = 0
+    #endif
 
     var body: some Scene {
         WindowGroup {
@@ -34,6 +41,12 @@ struct JuanGoApp: App {
                 #endif
                 FontLoadingMask()
             }
+                #if DEBUG && targetEnvironment(simulator)
+                .environment(\.injectionTick, injectionTick)
+                .onReceive(NotificationCenter.default.publisher(for: Notification.Name("INJECTION_BUNDLE_NOTIFICATION"))) { _ in
+                    injectionTick += 1
+                }
+                #endif
                 .environment(settings)
                 .tint(settings.theme.accent)
                 .fontDesign(settings.fontDesign)
@@ -144,6 +157,8 @@ enum AppTab: Hashable { case importing, explore, study, words, profile }
 struct MainTabs: View {
     @Environment(AppSettings.self) private var settings
     @State private var tab: AppTab = MainTabs.debugTab ?? .study
+    /// 系統 tab bar 底座的視窗位置，分頁列照它擺放（TabBar.swift）
+    @State private var systemPlatter: CGRect?
 
     /// Debug hook: `SIMCTL_CHILD_JUANGO_TAB=study xcrun simctl launch …` opens that tab.
     static var debugTab: AppTab? {
@@ -157,21 +172,29 @@ struct MainTabs: View {
         }
     }
 
-    private func tabIcon(_ title: String, _ symbol: String) -> some View {
-        Image(systemName: symbol).accessibilityLabel(title)
+    /// 換分頁：舊畫面淡出成新畫面（TabCrossfade）
+    private func select(_ new: AppTab) {
+        if new != tab { TabCrossfade.run() }
+        tab = new
     }
 
     var body: some View {
-        // the old screen dissolves into the new one instead of cutting over
-        TabView(selection: Binding(get: { tab }, set: { new in if new != tab { TabCrossfade.run() }; tab = new })) {
-            // icons only, no titles under them; the name is still read out by VoiceOver
-            Tab(value: AppTab.study) { StudyTab(onFindWords: { tab = .explore }) } label: { tabIcon("主頁", "house.fill") }
-            Tab(value: AppTab.explore) { ExploreTab() } label: { tabIcon("探索", "sparkles.rectangle.stack.fill") }
-            Tab(value: AppTab.importing) { ImportTab() } label: { tabIcon("新增", "plus.circle.fill") }
-            Tab(value: AppTab.words) { WordsTab() } label: { tabIcon("字庫", "character.book.closed.fill") }
-            Tab(value: AppTab.profile) { ProfileTab() } label: { tabIcon("我的", "person.crop.circle.fill") }
+        TabView(selection: Binding(get: { tab }, set: { select($0) })) {
+            // the system bar is hidden; JuanTabBar (TabBar.swift) draws it, so the outline and the lens stay together
+            Tab(value: AppTab.study) { StudyTab(onFindWords: { select(.explore) }) } label: { EmptyView() }
+            Tab(value: AppTab.explore) { ExploreTab() } label: { EmptyView() }
+            Tab(value: AppTab.importing) { ImportTab() } label: { EmptyView() }
+            Tab(value: AppTab.words) { WordsTab() } label: { EmptyView() }
+            Tab(value: AppTab.profile) { ProfileTab() } label: { EmptyView() }
         }
-        .tabBarMinimizeBehavior(.never)   // the tab bar always stays full size
+        // 頁面直接切換，不淡入淡出：TabCrossfade 會把整個容器（連同分頁列）拍成照片再淡掉，所以分頁列上的點擊不用它
+        .transaction { $0.animation = nil }
+        .background(SystemTabBarProbe { systemPlatter = $0 })
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // 透鏡的滑動動畫由 JuanTabBar 的 withAnimation 帶動，不受上面的 transaction 影響
+            PositionedTabBar(platter: systemPlatter, current: tab) { tab = $0 }
+        }
+        .tint(Color.themeAccent)
         // 開始今日學習 from Siri / Spotlight / Shortcuts: the home tab takes it from here
         .onChange(of: AppRouter.shared.startToday, initial: true) { _, go in if go { tab = .study } }
         .task {
@@ -181,6 +204,7 @@ struct MainTabs: View {
             ExampleStore.shared.container = ctx.container
             ExampleStore.shared.warmUp()   // load the model now, not when the first card asks for a sentence
             SenseStore.shared.refreshIfNeeded()   // 對照字與片語：本機有就用，超過 6 小時再向伺服器要
+            await BattleBalance.refresh()   // 對戰規則資源包：伺服器的新值，失敗就用本機或內建
             // saved words are filled in a moment later, so a card opened right away isn't queued behind them
             try? await Task.sleep(for: .seconds(3))
             ExampleStore.shared.backfill((try? ctx.fetch(FetchDescriptor<Word>(predicate: #Predicate { $0.example == "" }))) ?? [])
@@ -253,6 +277,53 @@ struct MainTabs: View {
 private let readableWidth: CGFloat = 640
 
 /// Screen background with the theme tint; used by each tab's NavigationStack.
+/// 輕量紙質磨砂紋理：程式啟動時生成一次 128×128 無縫微噪點圖並平鋪於底色上（不依賴 MetalToolchain）
+struct PaperGrainView: View {
+    @Environment(\.colorScheme) private var scheme
+    #if DEBUG && targetEnvironment(simulator)
+    @Environment(\.injectionTick) private var injectionTick
+    #endif
+
+    private static let tile: UIImage = {
+        let size = 128
+        var pixels = [UInt8](repeating: 0, count: size * size * 4)
+        var state: UInt64 = 0x5DEECE66D
+        for i in 0..<(size * size) {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            let v = UInt8((state >> 56) & 0xFF)
+            let p = i * 4
+            pixels[p] = v
+            pixels[p + 1] = v
+            pixels[p + 2] = v
+            pixels[p + 3] = 255
+        }
+        let provider = CGDataProvider(data: Data(pixels) as CFData)!
+        let cg = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32,
+                         bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(),
+                         bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                         provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
+        return UIImage(cgImage: cg)
+    }()
+
+    var body: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        let _ = injectionTick
+        #endif
+        Image(uiImage: Self.tile)
+            .resizable(resizingMode: .tile)
+            .blendMode(scheme == .dark ? .softLight : .multiply)
+            .opacity(scheme == .dark ? 0.14 : 0.09)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+#if DEBUG && targetEnvironment(simulator)
+extension EnvironmentValues {
+    @Entry var injectionTick: Int = 0
+}
+#endif
+
 /// On a wide window lists and scroll views keep their content in a centred column; the background still fills it.
 struct ThemedBackground: ViewModifier {
     var insetsScrollContent = true
@@ -266,9 +337,16 @@ struct ThemedBackground: ViewModifier {
     }
     func body(content: Content) -> some View {
         content.scrollContentBackground(.hidden)
+            .ownBackButton()
             .contentMargins(.horizontal, margin, for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .background(settings.theme.background.ignoresSafeArea())
+            .background {
+                ZStack {
+                    settings.theme.background
+                    PaperGrainView()
+                }
+                .ignoresSafeArea()
+            }
             // the system's large title stays at the window's edge; in a centred column it moves in with the content
             .toolbar {
                 if let title, let margin {

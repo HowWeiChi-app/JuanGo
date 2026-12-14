@@ -26,59 +26,82 @@ struct ImportTab: View {
     @State private var busy = false
     @State private var showShelf = false
     @State private var showContrastQuiz = false
+    @State private var openDestination = false
 
     private var suggestions: [DictEntry] { Dictionary_.suggestions(for: query) }
 
     var body: some View {
         NavigationStack {
-            List {
-                SearchRow(text: $query, prompt: "輸入英文單字或中文意思") { submit() }
-                Group {
-                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    suggestionList
-                } else {
-                    Section {
-                        AppMenuPicker(title: "存到", icon: "tray.and.arrow.down", selection: $destination,
-                                      options: [("我的單字", WordList?.none)] + lists.map { ($0.name, WordList?.some($0)) })
-                    }
-                    Section("其他加入方式") {
-                        sourceRow("拍照掃描", "camera.viewfinder") { showCamera = true }
-                        sourceRow("從相簿選照片", "photo.stack") { showPhotoPicker = true }
-                        sourceRow("匯入檔案", "doc.text") { showFileImporter = true }
-                        // a word list copied from Notes or a chat; read like a .txt file. Our own button, so it's
-                        // in the app font; the system's PasteButton can't be, though it skips iOS's paste prompt.
-                        HStack {
-                            Label { Text("貼上單字清單").foregroundStyle(.primary) } icon: { LIcon("doc.on.clipboard").foregroundStyle(.tint) }
-                            Spacer()
-                            Button(action: paste) { Text("貼上").font(.app(.subheadline, .semibold)) }
-                                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
-                        }
-                        sourceRow("輸入分享代碼", "square.and.arrow.down.fill") { codeInput = ""; askCode = true }
-                    }
-                    if !SenseStore.shared.contrastTerms.isEmpty {
-                        Section("對照字練習") {
-                            Button { showContrastQuiz = true } label: {
-                                Label { Text("練習同拼字的兩個意思").foregroundStyle(.primary) } icon: { LIcon("checklist").foregroundStyle(.tint) }
-                            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SearchRow(text: $query, prompt: "輸入英文單字或中文意思", inList: false,
+                              accessory: destinationAccessory, onSubmit: { submit() }) {
+                        Color.clear.appMenuOpen($openDestination) {
+                            AppChoices(selection: $destination, options: [("我的單字", nil)] + lists.map { ($0.name, $0) })
                         }
                     }
-                    Section("課文書架") {
-                        Button { showShelf = true } label: {
-                            HStack {
-                                Label { Text("加入課文").foregroundStyle(.primary) } icon: { LIcon("books.vertical").foregroundStyle(.tint) }
-                                Spacer()
-                                if !ProStore.shared.has(.textbook) {
-                                    Label("Pro", pulso: "lock.fill").labelStyle(.titleAndIcon)
-                                        .font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                    if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                        suggestionList
+                    } else {
+                        SectionBox(header: "其他加入方式") {
+                            VStack(spacing: 0) {
+                                sourceRow("拍照掃描", "camera.viewfinder") { showCamera = true }
+                                Divider().padding(.leading, 38)
+                                sourceRow("從相簿選照片", "photo.stack") { showPhotoPicker = true }
+                                Divider().padding(.leading, 38)
+                                sourceRow("匯入檔案", "doc.text") { showFileImporter = true }
+                                Divider().padding(.leading, 38)
+                                HStack(spacing: 14) {
+                                    LIcon("doc.on.clipboard").foregroundStyle(Color.themeAccent).frame(width: 24)
+                                    Text("貼上單字清單").foregroundStyle(.primary)
+                                    Spacer()
+                                    Button(action: paste) { Text("貼上").font(.app(.subheadline, .semibold)) }
+                                        .buttonStyle(CompactPillButtonStyle(prominent: true))
                                 }
-                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                .sectionRow()
+                                Divider().padding(.leading, 38)
+                                sourceRow("輸入分享代碼", "square.and.arrow.down.fill") { codeInput = ""; askCode = true }
                             }
                         }
+                        if !SenseStore.shared.contrastTerms.isEmpty {
+                            SectionBox(header: "對照字練習") {
+                                Button { showContrastQuiz = true } label: {
+                                    HStack(spacing: 14) {
+                                        LIcon("checklist").foregroundStyle(Color.themeAccent).frame(width: 24)
+                                        Text("練習同拼字的兩個意思").foregroundStyle(.primary)
+                                        Spacer()
+                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                    }
+                                    .sectionRow().contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        SectionBox(header: "課文書架") {
+                            Button { showShelf = true } label: {
+                                HStack(spacing: 14) {
+                                    LIcon("books.vertical").foregroundStyle(Color.themeAccent).frame(width: 24)
+                                    Text("加入課文").foregroundStyle(.primary)
+                                    Spacer()
+                                    if !ProStore.shared.has(.textbook) {
+                                        Label("Pro", pulso: "lock.fill").labelStyle(.titleAndIcon)
+                                            .font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                                    }
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                }
+                                .sectionRow()
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        SectionBox(header: "最近新增", horizontalPadding: 0) { recentList }
                     }
-                    Section("最近新增") { recentList }
                 }
-            }.listRowBackground(Color.cardFill) }.themedBackground()
-            .listStyle(.insetGrouped)
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+                .hingeCentered()
+            }
             .scrollDismissesKeyboard(.immediately)
             // 加入結果、錯誤一律用 alert（以前是畫面下方自己跳出來的提示）
             .appAlert(toast ?? "", isPresented: Binding(get: { toast != nil }, set: { if !$0 { toast = nil } })) {
@@ -156,10 +179,25 @@ struct ImportTab: View {
         }
     }
 
+    private var destinationAccessory: SearchAccessory {
+        SearchAccessory(icon: "tray.and.arrow.down",
+                        color: destination == nil ? nil : .themeAccent,
+                        label: "存到：\(destination?.name ?? "我的單字")") {
+            openDestination = true
+        }
+    }
+
     private func sourceRow(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label { Text(title).foregroundStyle(.primary) } icon: { LIcon(icon).foregroundStyle(.tint) }
+            HStack(spacing: 14) {
+                LIcon(icon).foregroundStyle(Color.themeAccent).frame(width: 24)
+                Text(title).foregroundStyle(.primary)
+                Spacer()
+            }
+            .sectionRow()
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     /// 搜尋時的對照字、片語結果：片語整段、句子裡的片語、同拼字的兩個意思、中文意思對應的字
@@ -217,44 +255,60 @@ struct ImportTab: View {
 
     @ViewBuilder private var suggestionList: some View {
         senseSections
-        Section {
-            ForEach(suggestions) { e in
-                Button { lookup = LookupTerm(term: e.w) } label: {
-                    HStack {
-                        Text(e.w).font(.app(.headline)).foregroundStyle(.primary)
-                        Text(e.zh.first ?? "").foregroundStyle(.secondary).lineLimit(1)
-                        Spacer()
-                        if Library.word(e.w, in: ctx) != nil { LIcon("checkmark.circle.fill").foregroundStyle(Color.knowInk).accessibilityLabel("已收藏") }
+        SectionBox {
+            VStack(spacing: 0) {
+                ForEach(Array(suggestions.enumerated()), id: \.element.id) { i, e in
+                    if i > 0 { Divider() }
+                    Button { lookup = LookupTerm(term: e.w) } label: {
+                        HStack {
+                            Text(e.w).font(.app(.headline)).foregroundStyle(.primary)
+                            Text(e.zh.first ?? "").foregroundStyle(.secondary).lineLimit(1)
+                            Spacer()
+                            if Library.word(e.w, in: ctx) != nil { LIcon("checkmark.circle.fill").foregroundStyle(Color.knowInk).accessibilityLabel("已收藏") }
+                        }
+                        .sectionRow()
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
-            }
-            if suggestions.first?.w != query.lowercased() {
-                Button(action: submit) {
-                    Label { Text("查詢「\(query)」") } icon: { LIcon("magnifyingglass") }
+                if suggestions.first?.w != query.lowercased() {
+                    if !suggestions.isEmpty { Divider() }
+                    Button(action: submit) {
+                        HStack {
+                            Label { Text("查詢「\(query)」") } icon: { LIcon("magnifyingglass") }
+                            Spacer()
+                        }
+                        .sectionRow()
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
     }
 
-    /// Recently added words; swipe or long-press to delete.
+    /// Recently added words; swipe left or long-press to delete.
     @ViewBuilder private var recentList: some View {
         if recent.isEmpty {
-            Text("尚未新增任何單字。請於上方搜尋，或拍攝課本、講義、螢幕截圖。").font(.app(.subheadline)).foregroundStyle(.secondary)
+            Text("尚未新增任何單字。請於上方搜尋，或拍攝課本、講義、螢幕截圖。")
+                .font(.app(.subheadline)).foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
         } else {
-            ForEach(recent.prefix(60)) { w in
-                Button { detail = w } label: {
-                    LabeledContent {
-                        Text(w.primaryMeaning).lineLimit(1)
-                    } label: {
-                        Text(w.term).foregroundStyle(.primary)
+            LazyVStack(spacing: 0) {
+                ForEach(Array(recent.prefix(60).enumerated()), id: \.element.id) { i, w in
+                    if i > 0 { Divider().padding(.horizontal, 16) }
+                    SwipeToDeleteRow(edgeInset: 16, onTap: { detail = w }, onDelete: { Library.remove(w, in: ctx) }) {
+                        LabeledContent {
+                            Text(w.primaryMeaning).lineLimit(1)
+                        } label: {
+                            Text(w.term).foregroundStyle(.primary)
+                        }
+                        .sectionRow()
                     }
-                }
-                .swipeActions {
-                    Button("刪除", pulso: "trash", role: .destructive) { Library.remove(w, in: ctx) }
-                }
-                .appContextMenu {
-                    AppMenuRow(title: "念出來", icon: "speaker.wave.2") { Speech.say(w.term) }
-                    AppMenuRow(title: "刪除", icon: "trash", destructive: true) { Library.remove(w, in: ctx) }
+                    .appContextMenu {
+                        AppMenuRow(title: "念出來", icon: "speaker.wave.2") { Speech.say(w.term) }
+                        AppMenuRow(title: "刪除", icon: "trash", destructive: true) { Library.remove(w, in: ctx) }
+                    }
                 }
             }
         }
@@ -353,6 +407,7 @@ struct OCRPickerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selected = Set<String>()
     @State private var partial: Int?
+    @AppStorage("ownBar") private var ownBar = true
     @State private var senseChoice: [String: Sense] = [:]
     @State private var choosing: [String]?
 
@@ -362,52 +417,76 @@ struct OCRPickerView: View {
 
     var body: some View {
         NavigationStack {
-            List { Group {
-                if candidates.known.isEmpty && candidates.unknown.isEmpty {
-                    EmptyState("未找到英文單字", icon: "text.viewfinder", message: "換一張更清楚的照片再試一次。")
-                }
-                if !contrastKnown.isEmpty {
-                    Section {
-                        ForEach(contrastKnown, id: \.self) { term in
-                            Button { choosing = [term] } label: {
-                                HStack {
-                                    LIcon(senseChoice[term] != nil ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(senseChoice[term] != nil ? Color.themeAccent : .secondary)
-                                    Text(term).font(.app(.headline)).foregroundStyle(.primary)
-                                    Text(senseChoice[term]?.meaningZh ?? "請選意思").foregroundStyle(.secondary)
-                                    Spacer()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if candidates.known.isEmpty && candidates.unknown.isEmpty {
+                        EmptyState("未找到英文單字", icon: "text.viewfinder", message: "換一張更清楚的照片再試一次。")
+                            .frame(maxWidth: .infinity).padding(.top, 40)
+                    }
+                    if !contrastKnown.isEmpty {
+                        SectionBox(header: "同拼字要選意思", footer: "這些字有兩個意思，請點一下選要加入的那個。") {
+                            VStack(spacing: 0) {
+                                ForEach(Array(contrastKnown.enumerated()), id: \.element) { i, term in
+                                    if i > 0 { Divider() }
+                                    Button { choosing = [term] } label: {
+                                        HStack(spacing: 12) {
+                                            LIcon(senseChoice[term] != nil ? "checkmark.circle.fill" : "circle")
+                                                .foregroundStyle(senseChoice[term] != nil ? Color.themeAccent : .secondary)
+                                            Text(term).font(.app(.headline)).foregroundStyle(.primary)
+                                            Text(senseChoice[term]?.meaningZh ?? "請選意思").foregroundStyle(.secondary)
+                                            Spacer()
+                                        }
+                                        .sectionRow().contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
-                    } header: { Text("同拼字要選意思") } footer: {
-                        Text("這些字有兩個意思，請點一下選要加入的那個。")
                     }
-                }
-                if !plainKnown.isEmpty {
-                    Section("字典裡有的單字") {
-                        ForEach(plainKnown) { e in row(e.w, e.zh.first ?? "", level: levelLabel(e.lv)) }
-                    }
-                }
-                if !candidates.unknown.isEmpty {
-                    Section {
-                        ForEach(candidates.unknown, id: \.term) { u in
-                            row(u.term, u.meaning.isEmpty ? WordTranslator.shared.cached(u.term)?.meanings.joined(separator: "・") ?? "" : u.meaning, level: nil)
+                    if !plainKnown.isEmpty {
+                        SectionBox(header: "字典裡有的單字") {
+                            VStack(spacing: 0) {
+                                ForEach(Array(plainKnown.enumerated()), id: \.element.id) { i, e in
+                                    if i > 0 { Divider() }
+                                    row(e.w, e.zh.first ?? "", level: levelLabel(e.lv))
+                                }
+                            }
                         }
-                    } header: { Text("其他字") } footer: {
-                        if WordTranslator.shared.provider != .none { Text("加入後用 AI 翻譯。") }
+                    }
+                    if !candidates.unknown.isEmpty {
+                        SectionBox(header: "其他字",
+                                   footer: WordTranslator.shared.provider != .none ? "加入後用 AI 翻譯。" : nil) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(candidates.unknown.enumerated()), id: \.element.term) { i, u in
+                                    if i > 0 { Divider() }
+                                    row(u.term, u.meaning.isEmpty ? WordTranslator.shared.cached(u.term)?.meanings.joined(separator: "・") ?? "" : u.meaning, level: nil)
+                                }
+                            }
+                        }
                     }
                 }
-            }.listRowBackground(Color.cardFill) }.themedBackground()
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
+            .themedBackground()
             .navigationTitle("選擇要加入的字")
             .navigationBarTitleDisplayMode(.inline)
+            .ownLeadingButton(icon: "xmark", label: "取消") { dismiss() }
+            .ownBarItems([
+                OwnBarButton(title: selected.count == candidates.known.count ? "全不選" : "選取字典字",
+                             icon: selected.count == candidates.known.count ? "checklist.unchecked" : "checklist.checked") {
+                    selected = selected.count == candidates.known.count ? [] : Set(candidates.known.map(\.w))
+                },
+            ] + (selected.isEmpty ? [] : [OwnBarButton(title: "加入 \(selected.count) 個", icon: "checkmark") { tryAdd() }]), back: false)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("加入 \(selected.count) 個") { tryAdd() }.disabled(selected.isEmpty)
-                }
-                ToolbarItem(placement: .bottomBar) {
-                    Button(selected.count == candidates.known.count ? "全不選" : "選取字典字") {
-                        selected = selected.count == candidates.known.count ? [] : Set(candidates.known.map(\.w))
+                if !ownBar {
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("加入 \(selected.count) 個") { tryAdd() }.disabled(selected.isEmpty)
+                    }
+                    ToolbarItem(placement: .bottomBar) {
+                        Button(selected.count == candidates.known.count ? "全不選" : "選取字典字") {
+                            selected = selected.count == candidates.known.count ? [] : Set(candidates.known.map(\.w))
+                        }
                     }
                 }
             }
@@ -435,7 +514,11 @@ struct OCRPickerView: View {
                 Spacer()
                 if let level { Text(level).font(.app(.caption, .bold)).foregroundStyle(.secondary) }
             }
-        }.foregroundStyle(.primary)
+            .sectionRow()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
     }
 
     private func tryAdd() {

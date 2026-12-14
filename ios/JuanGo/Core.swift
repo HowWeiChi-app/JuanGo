@@ -220,6 +220,47 @@ enum Dictionary_ {
         return Array((listed.isEmpty ? synonyms(of: term, meanings: meanings, pos: pos, limit: limit) : listed).prefix(limit))
     }
 
+    private static let meaningStopChars: Set<Character> = Set("的地得之一不人事物者使於為在了有與和或到著…()（） 、，；")
+
+    /// Picks the Chinese meaning of `candidate` that best matches `meanings` (for synonym/similar chips),
+    /// instead of blindly showing `candidate.zh.first` (e.g. `calibre` -> `才幹` for `ability`, not `口徑`).
+    static func matchingMeaning(of candidate: DictEntry, for meanings: [String]) -> String {
+        guard let first = candidate.zh.first else { return "" }
+        guard !meanings.isEmpty else { return first }
+        let strip: (String) -> String = {
+            $0.replacingOccurrences(of: #"[（(][^）)]*[）)]"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+        }
+        let targets = meanings.map(strip).filter { !$0.isEmpty }
+        let candidates = candidate.zh.map { (raw: $0, clean: strip($0)) }
+        // 1. Exact match (prefer earliest meaning of the viewed word)
+        for t in targets {
+            if let hit = candidates.first(where: { $0.clean == t }) { return hit.raw }
+        }
+        // 2. Containment or shared CJK characters
+        var bestScore = 0
+        var bestText = first
+        for c in candidates where !c.clean.isEmpty {
+            let cChars = Set(c.clean).subtracting(meaningStopChars)
+            var score = 0
+            for (ti, t) in targets.enumerated() {
+                let s: Int
+                if c.clean.count >= 2, t.count >= 2, c.clean.contains(t) || t.contains(c.clean) {
+                    s = 100 - ti
+                } else {
+                    let shared = cChars.intersection(Set(t).subtracting(meaningStopChars)).count
+                    s = shared > 0 ? shared * 10 - ti : 0
+                }
+                if s > score { score = s }
+            }
+            if score > bestScore {
+                bestScore = score
+                bestText = c.raw
+            }
+        }
+        return bestText
+    }
+
     /// Every Chinese meaning in the dictionary, to tell a real word from an OCR slip.
     private static let allMeanings: String = all.flatMap(\.zh).joined(separator: "|")
 
@@ -625,6 +666,10 @@ extension Color {
     }
     /// Section / card surface of the current theme (one step deeper than the page background).
     static var cardFill: Color { AppSettings.shared.theme.section }
+    /// 鳳凰紅色系專屬的同款暖黃跳色點綴（其他色系先維持原色）
+    static var phoenixPop: Color? {
+        AppSettings.shared.theme.id == "phoenix" ? Color(red: 1.0, green: 0.92, blue: 0.55) : nil
+    }
     static let knowGreen = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.17, green: 0.33, blue: 0.25, alpha: 1) : UIColor(red: 0.84, green: 0.92, blue: 0.86, alpha: 1) })
     static let unsureYellow = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.38, green: 0.29, blue: 0.13, alpha: 1) : UIColor(red: 0.98, green: 0.90, blue: 0.74, alpha: 1) })
     /// Label colours for the three grade buttons: dark on the light pastels, light on the dark ones (4.5:1 or better).
@@ -640,6 +685,9 @@ extension Color {
     static let hsnuSky = dyn(light: 0x0D659F, dark: 0x9DD4F7)
     static let hsnuSkyFill = dyn(light: 0xDDEFFB, dark: 0x173F5B)
     static let hsnuNavy = dyn(light: 0x1E3460, dark: 0xC9D6EE)
+    /// 墨線描邊與硬邊位移陰影（淺色為深墨黑、深色模式改為柔和微亮外框＋深黑陰影，不刺眼）
+    static let inkOutline = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor.white.withAlphaComponent(0.24) : UIColor.black.withAlphaComponent(0.82) })
+    static let inkShadow = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor.black.withAlphaComponent(0.72) : UIColor.black.withAlphaComponent(0.82) })
     /// 金幣：淺色模式用深一點的琥珀色才看得到，深色模式用亮金
     static let coinGold = dyn(light: 0xB86E00, dark: 0xFFC94D)
     private static func dyn(light: UInt32, dark: UInt32) -> Color {
@@ -659,48 +707,402 @@ enum Radius {
 struct CardBackground: ViewModifier {
     var padding: CGFloat = 18
     var radius: CGFloat = Radius.section
+    var fill: Color? = nil
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.cardFill, in: shape)
-            .containerShape(shape)   // nested ConcentricRectangle shapes follow this card's corners
+            .outlinedHardShadow(radius: radius, fill: fill ?? Color.cardFill)
     }
 }
 
 extension View {
-    func card(padding: CGFloat = 18, radius: CGFloat = Radius.section) -> some View { modifier(CardBackground(padding: padding, radius: radius)) }
+    /// 套用墨線外框＋實心硬邊位移陰影到任意圓角卡片（依圓角邊緣裁切內容，不額外加內容 padding）
+    func outlinedHardShadow(radius: CGFloat = Radius.section, fill: Color = .cardFill,
+                            border: Color? = nil, lineWidth: CGFloat = 1.5) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return self
+            .background(fill)
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(border ?? .inkOutline, lineWidth: lineWidth)
+                    .allowsHitTesting(false)
+            }
+            .background {
+                shape.fill(Color.inkShadow).offset(x: 1.5, y: 2)
+            }
+            .padding(.trailing, 1.5)
+            .padding(.bottom, 2)
+            .containerShape(shape)   // nested ConcentricRectangle shapes follow this card's corners
+    }
+
+    func card(padding: CGFloat = 18, radius: CGFloat = Radius.section, fill: Color? = nil) -> some View {
+        modifier(CardBackground(padding: padding, radius: radius, fill: fill))
+    }
+
+    /// 區塊卡片內的標準列高（對齊「貼上單字清單」含膠囊按鈕的列高）
+    func sectionRow() -> some View {
+        padding(.vertical, 8)
+            .frame(minHeight: 48)
+    }
+}
+
+/// 統一的區塊卡片（可帶標題與腳註），供主頁、新增、我的、字庫共用
+struct SectionBox<Content: View>: View {
+    var header: String? = nil
+    var footer: String? = nil
+    var fill: Color? = nil
+    var verticalPadding: CGFloat = 4
+    var horizontalPadding: CGFloat = 16
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let header {
+                Text(header)
+                    .font(.app(.subheadline, .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+            }
+            content()
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, verticalPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .outlinedHardShadow(radius: Radius.section, fill: fill ?? Color.cardFill)
+            if let footer {
+                Text(footer)
+                    .font(.app(.footnote))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+            }
+        }
+    }
+}
+
+/// 同風格（粗墨線外框＋硬邊位移陰影）的左滑刪除列，供 ScrollView 內的單字列表使用
+struct SwipeToDeleteRow<Content: View>: View {
+    var enabled: Bool = true
+    var edgeInset: CGFloat = 0
+    var onTap: (() -> Void)? = nil
+    var onDelete: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var offsetX: CGFloat = 0
+    @State private var revealed = false
+    @State private var dragging = false
+
+    private let revealWidth: CGFloat = 72
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if offsetX < -4 {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        offsetX = 0
+                        revealed = false
+                    }
+                    onDelete()
+                } label: {
+                    LIcon("trash")
+                        .font(.app(.subheadline, .bold))
+                        .foregroundStyle(Color.onAccent)
+                        .frame(width: 58)
+                        .frame(maxHeight: .infinity)
+                        .outlinedHardShadow(radius: 18, fill: .againInk)
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, 4)
+                .padding(.trailing, 8)
+                .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                .accessibilityLabel("刪除")
+            }
+
+            content()
+                .padding(.horizontal, edgeInset)
+                .background(Color.cardFill)
+                .offset(x: offsetX)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard !dragging else { return }
+                    if revealed {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            revealed = false
+                            offsetX = 0
+                        }
+                    } else {
+                        onTap?()
+                    }
+                }
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 16)
+                        .onChanged { value in
+                            guard enabled else { return }
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            guard dragging || revealed || abs(dx) > abs(dy) * 1.3 else { return }
+                            if !dragging { dragging = true }
+                            let base = revealed ? -revealWidth : 0
+                            offsetX = min(0, max(-revealWidth - 14, base + dx))
+                        }
+                        .onEnded { value in
+                            guard enabled else { dragging = false; return }
+                            guard dragging else { return }
+                            let shouldOpen = offsetX < -revealWidth * 0.45 || value.predictedEndTranslation.width < -100
+                            withAnimation(.snappy(duration: 0.22)) {
+                                revealed = shouldOpen
+                                offsetX = shouldOpen ? -revealWidth : 0
+                            }
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(160))
+                                dragging = false
+                            }
+                        }
+                )
+        }
+        .clipped()
+        .onChange(of: enabled) { _, now in
+            if !now, offsetX != 0 {
+                withAnimation(.snappy(duration: 0.2)) { offsetX = 0; revealed = false }
+            }
+        }
+    }
+}
+
+/// 共用的按壓下沉容器：按下時壓進硬陰影，放開後至少停留 0.12 秒再彈回。
+/// 不加任何手勢（加了會讓按鈕要長按才動作），只看系統的 isPressed。
+struct OutlinedPressBox<Content: View>: View {
+    let isPressed: Bool
+    let fill: Color
+    var border: Color? = nil
+    var lineWidth: CGFloat = 1.5
+    var corner: CGFloat = Radius.section
+    var shadowOffset = CGSize(width: 1.5, height: 2)
+    @ViewBuilder let content: () -> Content
+
+    @State private var held = false
+    @State private var since = Date.distantPast
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        // 壓下：系統的 isPressed 一到就動（0.05 秒）；放開後 held 撐住 0.12 秒再彈回
+        let lit = isPressed || held
+        content()
+            .opacity(lit ? 0.72 : 1)
+            .background(fill)
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(border ?? .inkOutline, lineWidth: lineWidth)
+                    .allowsHitTesting(false)
+            }
+            .offset(x: lit ? shadowOffset.width : 0, y: lit ? shadowOffset.height : 0)
+            .background {
+                shape.fill(Color.inkShadow).offset(x: shadowOffset.width, y: shadowOffset.height)
+            }
+            .padding(.trailing, shadowOffset.width)
+            .padding(.bottom, shadowOffset.height)
+            .contentShape(shape)
+            .animation(.snappy(duration: isPressed ? 0.05 : 0.12), value: lit)
+            // 按下的瞬間輕震一下（設定裡關掉「震動回饋」就不震）
+            .sensoryFeedback(trigger: isPressed) { _, now in
+                now && AppSettings.shared.haptics ? .impact(weight: .light) : nil
+            }
+            .onChange(of: isPressed) { _, now in
+                if now {
+                    since = .now
+                    held = true
+                } else if held {
+                    let began = since
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(max(0, 0.12 - Date.now.timeIntervalSince(began))))
+                        if since == began { held = false }
+                    }
+                }
+            }
+    }
+}
+
+/// 墨線硬陰影分段選擇器（同分頁列手感：支援點擊與 1:1 連續拖曳跟隨、按下膨脹與像素級反白遮罩）
+
+/// 墨線硬陰影分段選擇器（同分頁列手感：支援點擊與 1:1 連續拖曳跟隨、按下膨脹與像素級反白遮罩）
+struct OutlinedSegmentedPicker<Selection: Hashable>: View {
+    @Binding var selection: Selection
+    let options: [(value: Selection, label: String)]
+    var height: CGFloat = 40
+
+    @State private var dragX: CGFloat?
+    @State private var pressing = false
+
+    var body: some View {
+        let shape = Capsule()
+
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let count = max(1, options.count)
+            let pad: CGFloat = 3
+            let innerW = max(1, w - pad * 2)
+            let slotW = innerW / CGFloat(count)
+            let minX = pad + slotW / 2
+            let maxX = w - pad - slotW / 2
+            let selectedIdx = options.firstIndex(where: { $0.value == selection }) ?? 0
+            let restX = pad + (CGFloat(selectedIdx) + 0.5) * slotW
+            let pillX = min(max(dragX ?? restX, minX), maxX)
+            let pillH = max(1, h - pad * 2)
+            let pillScale: CGFloat = pressing ? 1.08 : 1.0
+
+            let labelsRow = HStack(spacing: 0) {
+                ForEach(options.indices, id: \.self) { i in
+                    Text(options[i].label)
+                        .font(.app(.subheadline, .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(options[i].label)
+                        .accessibilityAddTraits(options[i].value == selection ? [.isButton, .isSelected] : .isButton)
+                }
+            }
+            .padding(pad)
+
+            ZStack {
+                labelsRow.foregroundStyle(.primary)
+
+                Capsule()
+                    .fill(Color.themeAccent.opacity(pressing ? 0.8 : 0.94))
+                    .frame(width: slotW, height: pillH)
+                    .scaleEffect(pillScale)
+                    .position(x: pillX, y: h / 2)
+
+                labelsRow
+                    .foregroundStyle(Color.onAccent)
+                    .mask(alignment: .center) {
+                        Capsule()
+                            .frame(width: slotW, height: pillH)
+                            .scaleEffect(pillScale)
+                            .position(x: pillX, y: h / 2)
+                    }
+            }
+            .animation(.spring(response: 0.28, dampingFraction: 0.76, blendDuration: 0), value: selection)
+            .animation(.spring(response: 0.22, dampingFraction: 0.68, blendDuration: 0), value: pressing)
+            .contentShape(Capsule())
+            .onTapGesture { location in
+                let clamped = min(max(location.x, minX), maxX)
+                let idx = min(count - 1, max(0, Int((clamped - pad) / slotW)))
+                if options.indices.contains(idx) {
+                    selection = options[idx].value
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 6)
+                    .onChanged { value in
+                        guard abs(value.translation.width) >= abs(value.translation.height) || pressing else { return }
+                        if !pressing { pressing = true }
+                        dragX = value.location.x
+                    }
+                    .onEnded { value in
+                        guard pressing else { return }
+                        let rawX = dragX ?? value.location.x
+                        let clamped = min(max(rawX, minX), maxX)
+                        let idx = min(count - 1, max(0, Int((clamped - pad) / slotW)))
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.74, blendDuration: 0)) {
+                            dragX = nil
+                            pressing = false
+                        }
+                        if options.indices.contains(idx) {
+                            selection = options[idx].value
+                        }
+                    },
+                including: .all
+            )
+        }
+        .frame(height: height)
+        .background(Color.cardFill)
+        .clipShape(shape)
+        .overlay {
+            shape.strokeBorder(Color.inkOutline, lineWidth: 1.5).allowsHitTesting(false)
+        }
+        .background {
+            shape.fill(Color.inkShadow).offset(x: 1.5, y: 2)
+        }
+        .padding(.trailing, 1.5)
+        .padding(.bottom, 2)
+        .sensoryFeedback(.selection, trigger: selection)
+    }
 }
 
 /// JuanGo's buttons are native iOS 26 buttons, not hand-drawn shapes (DESIGN.md: the pill is the action signal).
 /// - `glass: true` or a `fill`: Liquid Glass prominent button tinted with that colour (the main action, the answer buttons).
 /// - otherwise: a plain Liquid Glass button for secondary actions.
 /// Buttons up to 56 pt tall are pills; taller ones are 26 pt tiles (`Radius.section`).
-struct PillButtonStyle: PrimitiveButtonStyle {
+struct PillButtonStyle: ButtonStyle {
     var fill: Color? = nil
     var foreground: Color? = nil
     var height: CGFloat = 50
     var glass = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let button = Button(role: configuration.role, action: configuration.trigger) {
+        let h = max(44, height)
+        let isProminent = glass || fill != nil
+        let bg = isProminent ? (fill ?? .themeAccent) : Color.cardFill
+        let fg: AnyShapeStyle = foreground.map(AnyShapeStyle.init)
+            ?? (isProminent ? AnyShapeStyle(Color.onAccent) : AnyShapeStyle(.primary))
+        let corner: CGFloat = h > 56 ? Radius.section : h / 2
+
+        OutlinedPressBox(isPressed: configuration.isPressed, fill: bg, corner: corner) {
             configuration.label
                 .font(.app(.headline))
-                // at large text sizes a half-width pill shrank 想不起來 to 想…; shrink the text a little first
                 .lineLimit(1).minimumScaleFactor(0.6)
-                .foregroundStyle(foreground.map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary))
-                .frame(minHeight: max(44, height) - 30)
+                .foregroundStyle(fg)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: h)
         }
-        Group {
-            if glass || fill != nil {
-                button.buttonStyle(.glassProminent).tint(fill ?? .themeAccent)
-            } else {
-                button.buttonStyle(.glass)
+    }
+}
+
+/// 行內／精巧膠囊按鈕：保留墨線外框、硬邊位移陰影與 ownbar 同款下沉回彈，寬度隨內容收合
+struct CompactPillButtonStyle: ButtonStyle {
+    var prominent = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        OutlinedPressBox(isPressed: configuration.isPressed, fill: prominent ? Color.themeAccent : Color.cardFill, corner: 100) {
+            configuration.label
+                .font(.app(.subheadline, .semibold))
+                .lineLimit(1)
+                .foregroundStyle(prominent ? Color.onAccent : Color.themeAccent)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(minHeight: 36)
+        }
+    }
+}
+
+/// 自由外型按鈕樣式（例如單字索引膠囊、相似字詞膠囊），讓自繪標籤也共用 ownbar 下沉回彈
+struct OutlinedCardButtonStyle: ButtonStyle {
+    var fill: Color = .cardFill
+    var corner: CGFloat = 20
+    var shadowOffset = CGSize(width: 1.5, height: 2)
+
+    func makeBody(configuration: Configuration) -> some View {
+        OutlinedPressBox(isPressed: configuration.isPressed, fill: fill, corner: corner, shadowOffset: shadowOffset) {
+            configuration.label
+        }
+    }
+}
+
+extension View {
+    /// Segmented Picker 加上與卡片／按鈕一致的墨線外框與硬邊位移陰影
+    func segmentedOutline() -> some View {
+        let ink = Color.primary.opacity(0.82)
+        return self
+            .padding(2)
+            .background {
+                ZStack {
+                    Capsule().fill(ink).offset(x: 1.5, y: 2)
+                    Capsule().fill(Color.cardFill)
+                    Capsule().strokeBorder(ink, lineWidth: 1.5)
+                }
             }
-        }
-        .buttonBorderShape(height > 56 ? .roundedRectangle(radius: Radius.section) : .capsule)
-        .buttonSizing(.flexible)
-        .controlSize(.large)
+            .padding(.trailing, 1.5)
+            .padding(.bottom, 2)
     }
 }
 
@@ -958,7 +1360,7 @@ struct BadgeKind: Identifiable {
     func earned(for value: Int) -> Int { tiers.filter { value >= $0 }.count }
 
     static let all: [BadgeKind] = [
-        .init(id: "streak", title: "連續天數", symbol: "flame.fill", tiers: [3, 7, 30, 100, 365]),
+        .init(id: "streak", title: "連續天數", symbol: "juango.flame", tiers: [3, 7, 30, 100, 365]),
         .init(id: "imported", title: "匯入單字", symbol: "square.and.arrow.down.fill", tiers: [100, 500, 1000, 3000]),
         .init(id: "learned", title: "學過單字", symbol: "book.fill", tiers: [100, 500, 1000, 3000]),
         .init(id: "mastered", title: "學會單字", symbol: "checkmark.seal.fill", tiers: [10, 50, 200, 1000]),

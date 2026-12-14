@@ -233,9 +233,8 @@ struct ChoiceQuestion: View {
                     }
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, minHeight: 58)
-                    .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(fill(for: o)))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(OutlinedCardButtonStyle(fill: fill(for: o), corner: Radius.section))
                 // not .disabled: that dimmed every row, the right answer included, just when it should stand out
                 .allowsHitTesting(picked == nil)
                 .modifier(StaggerIn(index: k))
@@ -294,8 +293,9 @@ struct ChoiceQuestion: View {
         default:
             Button { Speech.say(word.term) } label: {
                 LIcon("speaker.wave.3.fill").font(.app(size: 44)).frame(width: 110, height: 110)
-                    .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.themeAccent.opacity(0.12)))
-            }.buttonStyle(.plain).foregroundStyle(.tint)
+            }
+            .buttonStyle(OutlinedCardButtonStyle(fill: .cardFill, corner: Radius.section))
+            .foregroundStyle(Color.themeAccent)
             .accessibilityLabel("再聽一次")
             SlowReplay(term: word.term)
             Text(type == .listenZh ? "聽發音，選出中文意思" : "聽發音，選出正確的英文").font(.app(.caption)).foregroundStyle(.secondary)
@@ -444,8 +444,9 @@ struct SpellingQuestion: View {
                 if listen {
                     Button { Speech.say(word.term) } label: {
                         LIcon("speaker.wave.3.fill").font(.app(size: 40)).frame(width: 100, height: 100)
-                            .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.themeAccent.opacity(0.12)))
-                    }.buttonStyle(.plain).foregroundStyle(.tint)
+                    }
+                    .buttonStyle(OutlinedCardButtonStyle(fill: .cardFill, corner: Radius.section))
+                    .foregroundStyle(Color.themeAccent)
                     .accessibilityLabel("再聽一次")
                     SlowReplay(term: word.term)
                 } else {

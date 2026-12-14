@@ -103,6 +103,7 @@ struct ExamView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var ctx
     @Environment(AppSettings.self) private var settings
+    @AppStorage("ownBar") private var ownBar = true
 
     private struct Item: Hashable { let group: Int; let q: ExamQuestion }
     @State private var run: [Item] = []
@@ -120,10 +121,16 @@ struct ExamView: View {
             }
             .columnTitle(exam.title, subtitle: run.isEmpty || finished ? "" : "\(section)・第 \(min(index + 1, run.count)) / \(run.count) 題")
             .readableColumn().hingeCentered()
+            .ownLeadingButton(icon: (run.isEmpty || finished) ? "xmark" : "chevron.left",
+                              label: (run.isEmpty || finished) ? "關閉" : "回到題型") {
+                if run.isEmpty || finished { dismiss() } else { run = [] }
+            }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if run.isEmpty || finished { Button(role: .close) { dismiss() } }
-                    else { Button("回到題型", pulso: "chevron.left") { run = [] } }
+                if !ownBar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        if run.isEmpty || finished { Button(role: .close) { dismiss() } }
+                        else { Button("回到題型", pulso: "chevron.left") { run = [] } }
+                    }
                 }
             }
             .containerBackground(.clear, for: .navigation)
@@ -141,40 +148,44 @@ struct ExamView: View {
     // MARK: choosing a part
 
     private var menu: some View {
-        List {
-            Section {
-                Button { start(nil) } label: {
-                    Label(ExamStore.progress(exam.year, "整份").map { "繼續整份作答・已答 \($0.picks.count) / \(exam.questionCount) 題" }
-                          ?? "整份作答・\(exam.questionCount) 題", pulso: "doc.text.fill")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Button { start(nil) } label: {
+                        Label(ExamStore.progress(exam.year, "整份").map { "繼續整份作答・已答 \($0.picks.count) / \(exam.questionCount) 題" }
+                              ?? "整份作答・\(exam.questionCount) 題", pulso: "doc.text.fill")
+                    }
+                    .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
+                    Text("只收錄大考中心公布試題的選擇題。")
+                        .font(.app(.footnote)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 14)
                 }
-                .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
-                .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-            } footer: {
-                Text("只收錄大考中心公布試題的選擇題。")
-            }
-            Section("依題型練習") {
-                ForEach(ExamStore.sections, id: \.self) { s in
-                    let n = exam.groups.filter { $0.section == s }.reduce(0) { $0 + $1.questions.count }
-                    if n > 0 {
-                        Button { start(s) } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(s).foregroundStyle(.primary)
-                                    Text("\(n) 題" + (ExamStore.progress(exam.year, s).map { "・做到一半，已答 \($0.picks.count) 題" }
-                                                       ?? ExamStore.score(exam.year, s).map { "・上次答對 \($0)" } ?? ""))
-                                        .font(.app(.caption)).foregroundStyle(.secondary)
+                SectionBox(header: "依題型練習") {
+                    VStack(spacing: 0) {
+                        let available = ExamStore.sections.filter { s in exam.groups.filter { $0.section == s }.reduce(0) { $0 + $1.questions.count } > 0 }
+                        ForEach(Array(available.enumerated()), id: \.element) { i, s in
+                            if i > 0 { Divider() }
+                            let n = exam.groups.filter { $0.section == s }.reduce(0) { $0 + $1.questions.count }
+                            Button { start(s) } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(s).foregroundStyle(.primary)
+                                        Text("\(n) 題" + (ExamStore.progress(exam.year, s).map { "・做到一半，已答 \($0.picks.count) 題" }
+                                                           ?? ExamStore.score(exam.year, s).map { "・上次答對 \($0)" } ?? ""))
+                                            .font(.app(.caption)).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
                                 }
-                                Spacer()
-                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                .sectionRow().contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
             }
-            .listRowBackground(Color.cardFill)
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
     }
 
     private func start(_ s: String?) {
@@ -431,12 +442,12 @@ struct AnswerOption: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous)
-                .fill(state == .right ? Color.hsnuSkyFill : state == .wrong ? Color.hsnuMagentaFill : Color.cardFill))
-            .opacity(state == .used ? 0.45 : 1)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OutlinedCardButtonStyle(
+            fill: state == .right ? Color.hsnuSkyFill : state == .wrong ? Color.hsnuMagentaFill : Color.cardFill,
+            corner: Radius.section
+        ))
+        .opacity(state == .used ? 0.45 : 1)
     }
 }
 

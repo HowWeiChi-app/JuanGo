@@ -26,13 +26,16 @@ struct SessionView: View {
             page
                 .readableColumn().hingeCentered()
                 .navigationBarTitleDisplayMode(.inline)
+                .ownLeadingButton(icon: "xmark", label: "關閉") { confirmExit = true }
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { confirmExit = true } }
-                    if !ownBar { ToolbarItem(placement: .primaryAction) {
-                        AppPopMenu { moreItems } label: {
-                            Label("更多", systemImage: "ellipsis")
+                    if !ownBar {
+                        ToolbarItem(placement: .cancellationAction) { Button(role: .close) { confirmExit = true } }
+                        ToolbarItem(placement: .primaryAction) {
+                            AppPopMenu { moreItems } label: {
+                                Label("更多", systemImage: "ellipsis")
+                            }
                         }
-                    } }
+                    }
                 }
                 .containerBackground(.clear, for: .navigation)
                 .ownBarItems([], menu: ("更多", "ellipsis")) { moreItems }
@@ -58,7 +61,7 @@ struct SessionView: View {
                     }
                 }
             }
-            .padding(.top, 8)
+            .padding(.top, ownBar ? 58 : 8)
             if let item = engine.current {
                 Group {
                     switch item.type {
@@ -141,33 +144,54 @@ struct SessionView: View {
 
 struct RulesSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("ownBar") private var ownBar = true
     var body: some View {
         NavigationStack {
-            List { Group {
-                Section("使用提示") {
-                    rule("checkmark.circle", "右滑：會", "安排到下次到期再出現。")
-                    rule("xmark.circle", "左滑：不會", "約 20 分鐘後再出現，本輪也會再考一次。")
-                    rule("questionmark.circle", "不確定", "明天再複習一次。")
-                    rule("hand.tap", "點按：查看解釋", "卡片會翻到解釋面。")
-                    rule("heart", "愛心：加入喜歡", "喜歡的單字會進入「喜歡」清單。")
-                    rule("arrow.uturn.backward", "復原", "收回上一個答案。")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox(header: "使用提示") {
+                        VStack(alignment: .leading, spacing: 0) {
+                            rule("checkmark.circle", "右滑：會", "安排到下次到期再出現。")
+                            Divider()
+                            rule("xmark.circle", "左滑：不會", "約 20 分鐘後再出現，本輪也會再考一次。")
+                            Divider()
+                            rule("questionmark.circle", "不確定", "明天再複習一次。")
+                            Divider()
+                            rule("hand.tap", "點按：查看解釋", "卡片會翻到解釋面。")
+                            Divider()
+                            rule("heart", "愛心：加入喜歡", "喜歡的單字會進入「喜歡」清單。")
+                            Divider()
+                            rule("arrow.uturn.backward", "復原", "收回上一個答案。")
+                        }
+                    }
+                    SectionBox(header: "選擇題與拼字") {
+                        VStack(alignment: .leading, spacing: 0) {
+                            rule("questionmark.circle", "不知道", "直接看答案，算作不會；比用猜的更準。")
+                            Divider()
+                            rule("lightbulb", "提示", "拼字時補上下一個字母。使用提示後答對，記為不確定。")
+                            Divider()
+                            rule("tortoise", "慢速再聽", "聽力題用較慢的速度再念一次。")
+                            Divider()
+                            rule("exclamationmark.circle", "差一點", "拼錯一個字母算不確定，不算不會。")
+                            Divider()
+                            rule("keyboard", "再打一次", "拼錯後照著正確拼法打一遍，成績仍照第一次。")
+                        }
+                    }
                 }
-                Section("選擇題與拼字") {
-                    rule("questionmark.circle", "不知道", "直接看答案，算作不會；比用猜的更準。")
-                    rule("lightbulb", "提示", "拼字時補上下一個字母。使用提示後答對，記為不確定。")
-                    rule("tortoise", "慢速再聽", "聽力題用較慢的速度再念一次。")
-                    rule("exclamationmark.circle", "差一點", "拼錯一個字母算不確定，不算不會。")
-                    rule("keyboard", "再打一次", "拼錯後照著正確拼法打一遍，成績仍照第一次。")
-                }
-            }.listRowBackground(Color.cardFill) }.themedBackground()
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
+            .themedBackground()
             .navigationTitle("學習規則").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } }
+            .ownBarItems([OwnBarButton(title: "完成", icon: "checkmark") { dismiss() }], back: false)
+            .toolbar { if !ownBar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } } }
         }
         .presentationDetents([.medium, .large])
     }
     private func rule(_ icon: String, _ title: String, _ sub: String) -> some View {
         Label { VStack(alignment: .leading) { Text(title).font(.app(.headline)); Text(sub).font(.app(.caption)).foregroundStyle(.secondary) } }
-            icon: { LIcon(icon).foregroundStyle(.tint) }
+            icon: { LIcon(icon).foregroundStyle(Color.themeAccent) }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sectionRow()
     }
 }
 
@@ -182,7 +206,7 @@ struct GradeButtons: View {
             segment("會", "checkmark", .good, filled: true)
         }
         .padding(4)
-        .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
+        .outlinedHardShadow()
     }
     private func segment(_ t: String, _ icon: String, _ g: Grade, filled: Bool = false) -> some View {
         Button { onGrade(g) } label: {

@@ -4,6 +4,7 @@ import SwiftData
 struct ExploreTab: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.modelContext) private var ctx
+    @Environment(\.tabBarScrollMargin) private var tabBarScrollMargin
     @Query private var saved: [Word]
 
     @State private var deck: Deck = .recommended
@@ -11,11 +12,9 @@ struct ExploreTab: View {
     @State private var posFilter: String?
     @State private var feed: [DictEntry] = []
     @State private var deckSize = DeckSize()
-    @State private var held: String?
     @State private var current: String?
     @State private var lookup: LookupTerm?
     @State private var listTarget: DictEntry?
-    @State private var tipStep = 0
     // 自製工具列
     @AppStorage("ownBar") private var ownBar = true
     @State private var openDeck = false
@@ -28,66 +27,47 @@ struct ExploreTab: View {
         // looked up once per redraw: each card used to scan every saved word
         let mine = Set(saved.filter(\.inMyWords).map(\.term))
         NavigationStack {
-            // JuanGo deals the words as a horizontal deck: swipe sideways, with the neighbours peeking in.
-            VStack(spacing: 12) {
-            ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 12) {
-                    ForEach(feed) { e in
-                        ExploreCard(entry: e, isSaved: mine.contains(e.w),
-                                    onToggle: { toggle(e) },
-                                    onList: { listTarget = e },
-                                    onLookup: { lookup = LookupTerm(term: $0) })
-                            .containerRelativeFrame(.horizontal)
-                            // beside iPhone Duo's vertical bars a resting neighbour would sit under the buttons:
-                            // fade it out there; it fades in as it is swiped into place
-                            .scrollTransition(.interactive) { [hide = deckSize.sideBar > 0] card, phase in
-                                card.opacity(hide ? max(0, 1 - 1.5 * abs(phase.value)) : 1)
-                            }
-                            .id(e.w)
-                    }
-                    if feed.isEmpty {
-                        EmptyState("沒有符合的單字", icon: "line.3.horizontal.decrease.circle", message: "調整篩選條件或換一個字庫。")
-                            .containerRelativeFrame(.horizontal)
-                    }
+            VStack(spacing: 10) {
+                if !feed.isEmpty {
+                    wordRibbon(mine: mine)
                 }
-                .scrollTargetLayout()
-            }
-            .contentMargins(.horizontal, deckMargin, for: .scrollContent)
-            .onGeometryChange(for: DeckSize.self) { DeckSize(width: $0.size.width, sideBar: $0.safeAreaInsets.trailing) } action: { size in
-                // folding or unfolding changes the card width: remember the card now, settle on it once laid out
-                if deckSize.width > 0, held == nil, let id = current ?? feed.first?.w {
-                    held = id
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(500))
-                        current = id
-                        snap(proxy)
-                        held = nil
-                    }
+                if let idx = currentIndex, feed.indices.contains(idx) {
+                    let e = feed[idx]
+                    ExploreCard(entry: e, isSaved: mine.contains(e.w),
+                                canPrev: idx > 0, canNext: idx + 1 < feed.count,
+                                onPrev: { step(-1) },
+                                onNext: { step(1) },
+                                onToggle: { toggle(e) },
+                                onList: { listTarget = e },
+                                onLookup: { lookup = LookupTerm(term: $0) })
+                        .id(e.w)
+                        .transition(.opacity)
+                        .padding(.horizontal, deckMargin)
+                        .gesture(
+                            DragGesture(minimumDistance: 36)
+                                .onEnded { value in
+                                    guard abs(value.translation.width) > abs(value.translation.height) * 1.4 else { return }
+                                    if value.translation.width < -48 { step(1) }
+                                    else if value.translation.width > 48 { step(-1) }
+                                }
+                        )
+                    Text("\(idx + 1) / \(feed.count)")
+                        .font(.app(.caption, .bold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                } else {
+                    EmptyState("沒有符合的單字", icon: "line.3.horizontal.decrease.circle", message: "調整篩選條件或換一個字庫。")
+                        .padding(.horizontal, deckMargin)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                deckSize = size
             }
-            // one card per swipe, however hard the flick
-            .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
-            .scrollPosition(id: $current)
-            .scrollIndicators(.hidden)
-            // leaving the tab mid-swipe froze the deck between two cards: settle on the nearest one on the way out and back
-            .onAppear { snap(proxy) }
-            .onDisappear { snap(proxy) }
-            }
-            if let i = feed.firstIndex(where: { $0.w == current }) {
-                Text("\(i + 1) / \(feed.count)").font(.app(.caption, .bold).monospacedDigit()).foregroundStyle(.secondary)
-            }
-            }
-            .padding(.top, 6).padding(.bottom, 14)
+            .onGeometryChange(for: DeckSize.self) { DeckSize(width: $0.size.width, sideBar: $0.safeAreaInsets.trailing) } action: { deckSize = $0 }
+            .padding(.top, 4).padding(.bottom, tabBarScrollMargin > 0 ? 58 : 12)
             .navigationTitle(deck.rawValue).navigationBarTitleDisplayMode(.inline)
             .hingeCentered()
             .themedBackground(insetsScrollContent: false)
             .toolbar(ownBar ? .hidden : .automatic, for: .navigationBar)
-            // above the cards rather than over them: at large text sizes the banner covered the word
-            .safeAreaInset(edge: .top, spacing: 0) { if !settings.exploreTipsDone && !feed.isEmpty { tipBanner.padding(.horizontal, deckMargin).hingeCentered() } }
-            // 後加的在外層：讓出標題的位置，提示橫幅才會排在它下面
-            .safeAreaInset(edge: .top, spacing: 0) { // Duo 直式的工具列跟時間同一排，不用另外讓位
+            // 讓出上方自製工具列的位置（Duo 直式的工具列跟時間同一排，不用另外讓位）
+            .safeAreaInset(edge: .top, spacing: 0) {
                 if ownBar { Color.clear.frame(height: deckSize.width >= 600 && deckSize.sideBar == 0 ? 0 : 70) } }
             .toolbar {
                 ToolbarItem(placement: .principal) { deckMenu }
@@ -110,9 +90,8 @@ struct ExploreTab: View {
             .onChange(of: deck) { rebuild() }
             .onChange(of: levels) { rebuild() }
             .onChange(of: posFilter) { rebuild() }
-            .onChange(of: current) { old, new in
+            .onChange(of: current) { _, new in
                 if let new, settings.autoSpeak { Speech.say(new) }
-                if old != nil, tipStep == 0 { tipStep = 1 }
                 if let i = feed.firstIndex(where: { $0.w == new }) {
                     for e in feed.dropFirst(i + 1).prefix(3) { ExampleStore.shared.request(e, priority: .soon) }
                 }
@@ -123,14 +102,59 @@ struct ExploreTab: View {
     }
 
     private nonisolated struct DeckSize: Equatable { var width: CGFloat = 0, sideBar: CGFloat = 0 }
-    /// 28 on an ordinary iPhone; wider windows centre a card no wider than the other tabs' column
-    private var deckMargin: CGFloat { max(28, (deckSize.width - 640) / 2) }
+    /// 20 on an ordinary iPhone; wider windows centre the specimen column
+    private var deckMargin: CGFloat { max(20, (deckSize.width - 640) / 2) }
 
-    private func snap(_ proxy: ScrollViewProxy) {
-        guard let id = current ?? feed.first?.w else { return }
-        var t = Transaction(); t.disablesAnimations = true
-        // leading, not center: a card fills the width between the margins, and center counts the Duo's side bar
-        withTransaction(t) { proxy.scrollTo(id, anchor: .leading) }
+    private var currentIndex: Int? {
+        if let current, let i = feed.firstIndex(where: { $0.w == current }) { return i }
+        return feed.isEmpty ? nil : 0
+    }
+
+    private func step(_ delta: Int) {
+        guard let i = currentIndex else { return }
+        let next = i + delta
+        guard feed.indices.contains(next) else { return }
+        withAnimation(.snappy(duration: 0.22)) { current = feed[next].w }
+    }
+
+    /// 頂部單字索引帶：可預覽並直接點選跳字，取代盲抽式左右露邊滑卡
+    private func wordRibbon(mine: Set<String>) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 8) {
+                    ForEach(feed) { e in
+                        let selected = e.w == (current ?? feed.first?.w)
+                        let saved = mine.contains(e.w)
+                        Button {
+                            withAnimation(.snappy(duration: 0.22)) { current = e.w }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(e.w)
+                                    .font(.app(.subheadline, selected ? .semibold : .regular))
+                                    .lineLimit(1)
+                                if saved {
+                                    LIcon("bookmark.fill")
+                                        .font(.app(.caption2))
+                                        .foregroundStyle(selected ? Color.onAccent : Color.themeAccent)
+                                }
+                            }
+                            .foregroundStyle(selected ? Color.onAccent : .primary)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .frame(minHeight: 38)
+                        }
+                        .buttonStyle(OutlinedCardButtonStyle(fill: selected ? Color.themeAccent : Color.cardFill, corner: 22, shadowOffset: CGSize(width: 1, height: 1.5)))
+                        .id(e.w)
+                    }
+                }
+            }
+            .contentMargins(.horizontal, deckMargin, for: .scrollContent)
+            .scrollIndicators(.hidden)
+            .frame(height: 44)
+            .onChange(of: current) { _, new in
+                guard let new else { return }
+                withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(new, anchor: .center) }
+            }
+        }
     }
 
     @ViewBuilder private var deckItems: some View {
@@ -250,24 +274,6 @@ struct ExploreTab: View {
         }
     }
 
-    private var tipBanner: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(tipStep == 0 ? "往左滑，看下一張" : "點兩下卡片，收進我的單字").font(.app(.subheadline, .bold))
-                Text("\(tipStep + 1) / 2・操作一次即可進入下一步").font(.app(.caption)).opacity(0.7)
-            }
-            Spacer()
-            Button(tipStep == 0 ? "略過" : "完成") { withAnimation { settings.exploreTipsDone = true } }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-        }
-        .foregroundStyle(Color.onAccent)
-        .tint(Color.onAccent.opacity(0.25))
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: Radius.section).fill(Color.themeAccent))
-        .padding(.top, 6)
-        .transition(.move(edge: .top).combined(with: .opacity))
-    }
-
     private func isSaved(_ e: DictEntry) -> Bool { saved.contains { $0.term == e.w && $0.inMyWords } }
 
     private func toggle(_ e: DictEntry) {
@@ -275,7 +281,6 @@ struct ExploreTab: View {
             if w.lists.isEmpty && !w.favorite { Library.remove(w, in: ctx) } else { Library.unfile(w, from: nil); try? ctx.save() }
         } else {
             Library.add(e, in: ctx)
-            if tipStep == 1 { withAnimation { settings.exploreTipsDone = true } }
         }
     }
 
@@ -309,25 +314,28 @@ struct ExploreTab: View {
 struct ExploreCard: View {
     let entry: DictEntry
     let isSaved: Bool
+    let canPrev: Bool
+    let canNext: Bool
+    var onPrev: () -> Void
+    var onNext: () -> Void
     var onToggle: () -> Void
     var onList: () -> Void
     var onLookup: (String) -> Void
     @Environment(AppSettings.self) private var settings
-    @State private var pop = false
     private var examples: ExampleStore { .shared }
 
     /// Headword, meanings and example. Centred on the card; scrolls when it doesn't fit (large text sizes),
     /// so the tags above and the buttons below stay put instead of being pushed off the card.
     @ViewBuilder private var middle: some View {
         // a fixed-height line, so the word sits at the same spot on every card
-        Text(entry.w).font(.app(size: 44, .bold)).minimumScaleFactor(0.4).lineLimit(1)
+        Text(entry.w).font(.app(size: 42, .semibold)).minimumScaleFactor(0.4).lineLimit(1)
             .frame(height: 56, alignment: .leading)
         HStack(spacing: 8) {
             SpeakButton(text: entry.w)
             if settings.exploreShowIPA && !entry.ipa.isEmpty { Text("/\(entry.ipa)/").foregroundStyle(.secondary) }
     }
     .font(.app(.subheadline))
-    Text(entry.zh.prefix(3).joined(separator: "；")).font(.app(.title2, .bold)).lineLimit(2)
+    Text(entry.zh.prefix(3).joined(separator: "；")).font(.app(.title2, .semibold)).lineLimit(2)
     VStack(alignment: .leading, spacing: 6) {
         if let ex = examples.example(for: entry) {
             TappableSentence(sentence: ex.en, highlight: entry.w, font: .app(.body, .medium), onTap: onLookup)
@@ -367,17 +375,16 @@ struct ExploreCard: View {
                 Text("相似字詞").font(.app(.caption, .bold)).foregroundStyle(.secondary)
                 FlowLayout(spacing: 8, lineSpacing: 8) {
                     ForEach(similar) { s in
+                        let meaning = Dictionary_.matchingMeaning(of: s, for: entry.zh)
                         Button { onLookup(s.w) } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 5) {
                                 Text(s.w).font(.app(.subheadline, .semibold)).foregroundStyle(.primary)
-                                Text(s.zh.first ?? "").font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                                Text(meaning).font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
                             }
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(Capsule().fill(Color.themeAccent.opacity(0.08)))
-                            .contentShape(Capsule())
+                            .padding(.horizontal, 12).padding(.vertical, 7)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(s.w)，\(s.zh.first ?? "")")
+                        .buttonStyle(OutlinedCardButtonStyle(corner: 20))
+                        .accessibilityLabel("\(s.w)，\(meaning)")
                         .accessibilityHint("查這個字")
                     }
                 }
@@ -393,7 +400,17 @@ struct ExploreCard: View {
                 if !entry.pos.isEmpty { tag(entry.pos, filled: false) }
                 ExamYearsTag(term: entry.w)
                 Spacer()
-                if isSaved { Label("已收藏", pulso: "bookmark.fill").font(.app(.caption, .bold)).foregroundStyle(.tint) }
+                if isSaved { Label("已收藏", pulso: "bookmark.fill").font(.app(.caption, .bold)).foregroundStyle(Color.themeAccent) }
+                Button(action: onList) {
+                    LIcon("folder.badge.plus")
+                        .font(.app(.body))
+                        .foregroundStyle(Color.themeAccent)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, -8).padding(.trailing, -8)
+                .accessibilityLabel("加入清單")
             }
             ViewThatFits(in: .vertical) {
                 VStack(alignment: .leading, spacing: 14) { middle; Spacer(minLength: 0) }.padding(.top, 8)
@@ -407,28 +424,26 @@ struct ExploreCard: View {
                     })
             }
             HStack(spacing: 10) {
-                Button(action: onList) { LIcon("folder.badge.plus").font(.app(.title3)) }
-                    .buttonStyle(PillButtonStyle(foreground: .themeAccent, height: 52))
-                    .frame(width: 64)
-                    .accessibilityLabel("加入清單")
+                Button(action: onPrev) { LIcon("chevron.left").font(.app(.headline, .semibold)) }
+                    .buttonStyle(PillButtonStyle(height: 52))
+                    .frame(width: 52)
+                    .disabled(!canPrev)
+                    .opacity(canPrev ? 1 : 0.35)
+                    .accessibilityLabel("上一個單字")
                 Button(action: onToggle) {
                     Label(isSaved ? "從我的單字移除" : "收進我的單字", pulso: isSaved ? "bookmark.slash" : "bookmark.fill")
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PillButtonStyle(fill: isSaved ? nil : .themeAccent, foreground: isSaved ? nil : .onAccent, height: 52))
+                Button(action: onNext) { LIcon("chevron.right").font(.app(.headline, .semibold)) }
+                    .buttonStyle(PillButtonStyle(height: 52))
+                    .frame(width: 52)
+                    .disabled(!canNext)
+                    .opacity(canNext ? 1 : 0.35)
+                    .accessibilityLabel("下一個單字")
             }
         }
-        .padding(22)
-        .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
-        .overlay {
-            LIcon("bookmark.fill").font(.app(size: 80)).foregroundStyle(Color.themeAccent)
-                .scaleEffect(pop ? 1.1 : 0.4).opacity(pop ? 0.9 : 0)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            if !isSaved { onToggle() }
-            withAnimation(.spring(duration: 0.3)) { pop = true }
-            Task { try? await Task.sleep(for: .seconds(0.6)); withAnimation { pop = false } }
-        }
+        .card(padding: 22, radius: Radius.section)
         .sensoryFeedback(.success, trigger: isSaved) { _, new in new && settings.haptics }
         .task(id: entry.w) { examples.request(entry, urgent: true) }
     }

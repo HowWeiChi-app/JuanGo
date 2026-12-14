@@ -95,6 +95,7 @@ struct SessionSetupView: View {
     let request: StudyRequest
     var onClose: () -> Void
     var onStart: ([Word], [QType]?, Bool, Bool) -> Void
+    @AppStorage("ownBar") private var ownBar = true
     @State private var smart = true
     @State private var types: Set<QType> = [.flashcard]
     @State private var listening = false
@@ -114,14 +115,15 @@ struct SessionSetupView: View {
             page
                 .columnTitle("本輪設定", subtitle: request.title)
                 .readableColumn().hingeCentered()
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close, action: onClose) } }
+                .ownLeadingButton(icon: "xmark", label: "關閉", action: onClose)
+                .toolbar { if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .close, action: onClose) } } }
                 .containerBackground(.clear, for: .navigation)
         }
     }
 
     private var page: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Picker("", selection: $smart) { Text("自動安排").tag(true); Text("手動挑選").tag(false) }.pickerStyle(.segmented)
+            OutlinedSegmentedPicker(selection: $smart, options: [(true, "自動安排"), (false, "手動挑選")])
             ScrollView {
                 if smart { smartPanel } else { typeSection }
             }
@@ -263,8 +265,7 @@ struct SessionSetupView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14).padding(.horizontal, 4)
-                        .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
-                        .overlay { RoundedRectangle(cornerRadius: Radius.section).strokeBorder(Color.themeAccent, lineWidth: on ? 2.5 : 0) }
+                        .outlinedHardShadow(border: on ? Color.themeAccent : nil, lineWidth: on ? 2.5 : 1.5)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

@@ -149,6 +149,16 @@ final class AppFont {
             } else if let n = v as? UINavigationBar {
                 n.largeTitleTextAttributes = [.font: a.large]
                 n.titleTextAttributes = [.font: a.inline]
+                let std = n.standardAppearance
+                std.largeTitleTextAttributes[.font] = a.large
+                std.titleTextAttributes[.font] = a.inline
+                n.standardAppearance = std
+                if let edge = n.scrollEdgeAppearance {
+                    edge.largeTitleTextAttributes[.font] = a.large
+                    edge.titleTextAttributes[.font] = a.inline
+                    n.scrollEdgeAppearance = edge
+                }
+                n.setNeedsLayout()
             }
             v.subviews.forEach(visit)
         }
@@ -262,36 +272,81 @@ extension Font {
 
 // MARK: search field
 
-/// The app's one search field: a glass capsule in the app font, as the first row of a List, so it scrolls
+/// 搜尋框右側的常駐按鈕設定（未搜尋時顯示，搜尋時原地過渡成關閉鈕）
+struct SearchAccessory {
+    let icon: String
+    var color: Color? = nil
+    let label: String
+    let action: () -> Void
+}
+
+/// The app's one search field: an outlined hard-shadow capsule in the app font, as the first row of a List, so it scrolls
 /// with the page and never covers the title or the rows. It keeps its own focus, so every page animates it the same.
-struct SearchRow: View {
+struct SearchRow<AccessoryMenu: View>: View {
     @Binding var text: String
     let prompt: String
+    var inList: Bool = true
+    var accessory: SearchAccessory? = nil
     var onSubmit: () -> Void = {}
+    @ViewBuilder var accessoryMenu: () -> AccessoryMenu
     @FocusState private var focused: Bool
+    @State private var active = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if DEBUG && targetEnvironment(simulator)
+    @Environment(\.injectionTick) private var injectionTick
+    #endif
 
     private var isActive: Bool { focused || !text.isEmpty }
 
-    var body: some View {
-        Section {
-            HStack(spacing: 10) {
-                field
-                if isActive { closeButton }
+    private var row: some View {
+        HStack(spacing: 10) {
+            field
+            if accessory != nil || active {
+                SearchCircleButton(
+                    icon: active ? "xmark" : (accessory?.icon ?? "xmark"),
+                    color: active ? nil : accessory?.color,
+                    label: active ? "關閉搜尋" : (accessory?.label ?? "關閉搜尋")
+                ) {
+                    if active {
+                        text = ""
+                        focused = false
+                    } else {
+                        accessory?.action()
+                    }
+                }
+                .overlay { accessoryMenu().allowsHitTesting(false) }
+                .transition(.scale(scale: 0.72).combined(with: .opacity))
             }
-            .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0), value: isActive)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-            .listRowSeparator(.hidden)
-            #if DEBUG
-            .task {   // JUANGO_SEARCHDEMO=1 focuses the field, for screenshots
-                guard ProcessInfo.processInfo.environment["JUANGO_SEARCHDEMO"] != nil else { return }
-                try? await Task.sleep(for: .seconds(1))
-                focused = true
-            }
-            #endif
         }
-        .listSectionSpacing(12)
+        .onChange(of: isActive, initial: true) { _, newValue in
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.14)) {
+                active = newValue
+            }
+        }
+        #if DEBUG
+        .task {   // JUANGO_SEARCHDEMO=1 focuses the field, for screenshots
+            guard ProcessInfo.processInfo.environment["JUANGO_SEARCHDEMO"] != nil else { return }
+            try? await Task.sleep(for: .seconds(1))
+            focused = true
+        }
+        #endif
+    }
+
+    var body: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        let _ = injectionTick
+        #endif
+        if inList {
+            Section {
+                row
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listRowSeparator(.hidden)
+            }
+            .listSectionSpacing(12)
+        } else {
+            row
+        }
     }
 
     private var field: some View {
@@ -313,28 +368,45 @@ struct SearchRow: View {
         }
         .font(.app(.body))
         .padding(.horizontal, 16)
-        .frame(minHeight: 44)
+        .frame(maxWidth: .infinity, minHeight: 48)
         .contentShape(.capsule)
         .onTapGesture { focused = true }   // the text field is shorter than the capsule
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .outlinedHardShadow(radius: 24)
     }
+}
 
-    private var closeButton: some View {
-        Button {
-            text = ""
-            focused = false
-        } label: {
-            LIcon("xmark")
+/// 搜尋列旁與關閉鈕共用的 48×48 圓形墨線圖示按鈕（按下時下沉壓進硬陰影）
+struct SearchCircleButton: View {
+    let icon: String
+    var color: Color? = nil
+    let label: String
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            LIcon(icon)
                 .font(.app(.body, .medium))
-                .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
-                .contentShape(.circle)
+                .foregroundStyle(color.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.primary))
+                .contentTransition(.symbolEffect(.replace))
+                .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.14), value: icon)
+                .frame(width: 48, height: 48)
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel("關閉搜尋")
-        // comes in once the field has made room, and is gone before the field takes it back
-        .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15).delay(0.15)),
-                                removal: .opacity.animation(.easeOut(duration: 0.08))))
+        .buttonStyle(CirclePressStyle())
+        .accessibilityLabel(label)
+    }
+}
+
+private struct CirclePressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        OutlinedPressBox(isPressed: configuration.isPressed, fill: Color.cardFill, corner: 24) {
+            configuration.label
+        }
+    }
+}
+
+extension SearchRow where AccessoryMenu == EmptyView {
+    init(text: Binding<String>, prompt: String, inList: Bool = true, onSubmit: @escaping () -> Void = {}) {
+        self.init(text: text, prompt: prompt, inList: inList, accessory: nil, onSubmit: onSubmit) { EmptyView() }
     }
 }

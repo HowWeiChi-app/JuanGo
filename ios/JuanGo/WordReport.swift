@@ -76,40 +76,55 @@ struct WordReportSheet: View {
     let word: Word
     @Environment(\.dismiss) private var dismiss
     @State private var kind: WordReport.Kind?
+    @AppStorage("ownBar") private var ownBar = true
     @State private var note = ""
     @State private var sending = false
     @State private var done: String?
 
     var body: some View {
         NavigationStack {
-            Form { Group {
-                Section {
-                    ForEach(WordReport.kinds) { k in
-                        Button { kind = k } label: {
-                            HStack {
-                                Text(k.label).foregroundStyle(.primary)
-                                Spacer()
-                                if kind == k { LIcon("checkmark").foregroundStyle(.tint) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox(header: "「\(word.term)」哪裡有問題？") {
+                        VStack(spacing: 0) {
+                            ForEach(Array(WordReport.kinds.enumerated()), id: \.element.id) { i, k in
+                                if i > 0 { Divider() }
+                                Button { kind = k } label: {
+                                    HStack {
+                                        Text(k.label).foregroundStyle(.primary)
+                                        Spacer()
+                                        if kind == k { LIcon("checkmark").foregroundStyle(Color.themeAccent) }
+                                    }
+                                    .sectionRow()
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
-                } header: { Text("「\(word.term)」哪裡有問題？") }
-                Section {
-                    TextField("補充說明，選填", text: $note, axis: .vertical)
-                        .lineLimit(2...5)
-                        .onChange(of: note) { if note.count > WordReport.noteLimit { note = String(note.prefix(WordReport.noteLimit)) } }
-                } footer: {
-                    Text("會附上這個字的內容和 App 版本。\(note.count) / \(WordReport.noteLimit)")
+                    SectionBox(footer: "會附上這個字的內容和 App 版本。\(note.count) / \(WordReport.noteLimit)") {
+                        TextField("補充說明，選填", text: $note, axis: .vertical)
+                            .lineLimit(2...5)
+                            .onChange(of: note) { if note.count > WordReport.noteLimit { note = String(note.prefix(WordReport.noteLimit)) } }
+                            .sectionRow()
+                    }
                 }
-            }.listRowBackground(Color.cardFill) }
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
             .font(.app(.body))
             .themedBackground()
             .navigationTitle("回報問題")
             .navigationBarTitleDisplayMode(.inline)
+            .ownLeadingButton(icon: "xmark", label: "取消") { dismiss() }
+            .ownBarItems((kind == nil || sending) ? [] : [
+                OwnBarButton(title: "送出", icon: "checkmark") { send() }
+            ], back: false)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("送出") { send() }.disabled(kind == nil || sending)
+                if !ownBar {
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("送出") { send() }.disabled(kind == nil || sending)
+                    }
                 }
             }
             .appAlert(done ?? "", isPresented: Binding(get: { done != nil }, set: { if !$0 { done = nil; dismiss() } })) {

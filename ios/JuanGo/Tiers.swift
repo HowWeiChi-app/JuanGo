@@ -57,18 +57,30 @@ struct TierDetailView: View {
     private static func pct(_ v: Double?) -> String { v.map { String(format: "%.1f%%", $0 * 100) } ?? "—" }
 
     var body: some View {
-        List { Group {
-            if let d = detail {
-                content(d)
-            } else if let failed {
-                Section {
-                    Button("讀不到段位資料，再試一次") { Task { await load() } }
-                    Text(failed).font(.app(.footnote)).foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if let d = detail {
+                    content(d)
+                } else if let failed {
+                    SectionBox {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Button { Task { await load() } } label: {
+                                HStack { Text("讀不到段位資料，再試一次").foregroundStyle(Color.themeAccent); Spacer() }
+                                    .sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Divider()
+                            Text(failed).font(.app(.footnote)).foregroundStyle(.secondary).sectionRow()
+                        }
+                    }
+                } else {
+                    SectionBox {
+                        HStack { Spacer(); ProgressView(); Spacer() }.padding(.vertical, 24)
+                    }
                 }
-            } else {
-                HStack { Spacer(); ProgressView(); Spacer() }.padding(.vertical, 24)
             }
-        }.listRowBackground(Color.cardFill) }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
         .font(.app(.body))
         .themedBackground(title: "段位")
         .navigationTitle("段位")
@@ -89,11 +101,18 @@ struct TierDetailView: View {
             let p = s.split(separator: "-").compactMap { Int($0) }
             return p.count == 3 ? "\(p[1])/\(p[2])" : nil
         }
-        Section {
+        SectionBox(header: "\(d.season ?? "") 我的段位".trimmingCharacters(in: .whitespaces)) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(mine?.name ?? model.me.map { tierText($0.tierName, $0.tier) } ?? "")
-                    .font(.app(.title2, .bold)).foregroundStyle(Color.themeAccent)
-                if let rating { Text(verbatim: "\(rating) 分").font(.app(.headline)) }
+                HStack(spacing: 12) {
+                    if let tier = myTier ?? model.me?.tier {
+                        TierBadge(tier: tier, size: 38, framed: true)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(mine?.name ?? model.me.map { tierText($0.tierName, $0.tier) } ?? "")
+                            .font(.app(.title2, .bold)).foregroundStyle(Color.themeAccent)
+                        if let rating { Text(verbatim: "\(rating) 分").font(.app(.headline)) }
+                    }
+                }
                 if let me = d.me {
                     HStack(alignment: .top) {
                         stat("我的勝率", Self.pct(me.winRate))
@@ -107,38 +126,44 @@ struct TierDetailView: View {
                         .padding(.top, 10)
                 }
             }
-            .padding(.vertical, 4)
-        } header: {
-            Text("\(d.season ?? "") 我的段位".trimmingCharacters(in: .whitespaces))
+            .padding(.vertical, 10)
         }
 
         // 分數分布併在這裡：每個段位占全部玩家（含電腦）的比例。勝率在真人不夠多時是理論值，前面加「約」
-        Section("各段位詳細資料") {
-            ForEach(d.tiers) { t in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(t.name).foregroundStyle(t.index == myTier ? Color.themeAccent : .primary)
-                        Text(verbatim: "\(t.next.map { "\(t.from)–\($0 - 1) 分" } ?? "\(t.from) 分以上")・占 \(d.players == 0 ? "—" : Self.pct(Double(t.players) / Double(d.players)))")
-                            .font(.app(.footnote)).foregroundStyle(.secondary)
+        SectionBox(header: "各段位詳細資料") {
+            VStack(spacing: 0) {
+                ForEach(Array(d.tiers.enumerated()), id: \.element.id) { i, t in
+                    if i > 0 { Divider() }
+                    HStack(spacing: 10) {
+                        TierBadge(tier: t.index, size: 24, active: t.index == myTier)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t.name).foregroundStyle(t.index == myTier ? Color.themeAccent : .primary)
+                            Text(verbatim: "\(t.next.map { "\(t.from)–\($0 - 1) 分" } ?? "\(t.from) 分以上")・占 \(d.players == 0 ? "—" : Self.pct(Double(t.players) / Double(d.players)))")
+                                .font(.app(.footnote)).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(verbatim: "勝率 \(t.estimated == true ? "約 " : "")\(Self.pct(t.winRate))")
+                            .foregroundStyle(.secondary).monospacedDigit()
                     }
-                    Spacer()
-                    Text(verbatim: "勝率 \(t.estimated == true ? "約 " : "")\(Self.pct(t.winRate))")
-                        .foregroundStyle(.secondary).monospacedDigit()
+                    .sectionRow()
                 }
             }
         }
 
         // 重置分數：和伺服器的 battle_season_reset 同一條規則（依賽季最後的積分所在段位）
-        Section {
-            ForEach(d.tiers.filter { $0.reset != nil }) { t in
-                HStack {
-                    Text(t.name).foregroundStyle(t.index == myTier ? Color.themeAccent : .primary)
-                    Spacer()
-                    Text(verbatim: "\(t.reset ?? 0) 分").foregroundStyle(.secondary).monospacedDigit()
+        SectionBox(header: end.map { "賽季重置 \($0)" } ?? "賽季重置") {
+            let resets = d.tiers.filter { $0.reset != nil }
+            VStack(spacing: 0) {
+                ForEach(Array(resets.enumerated()), id: \.element.id) { i, t in
+                    if i > 0 { Divider() }
+                    HStack {
+                        Text(t.name).foregroundStyle(t.index == myTier ? Color.themeAccent : .primary)
+                        Spacer()
+                        Text(verbatim: "\(t.reset ?? 0) 分").foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    .sectionRow()
                 }
             }
-        } header: {
-            Text(verbatim: end.map { "賽季重置 \($0)" } ?? "賽季重置")
         }
     }
 
@@ -148,6 +173,42 @@ struct TierDetailView: View {
             Text(verbatim: value).font(.app(size: 28, .bold)).monospacedDigit()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// 單字對戰 1～6 段位的粗線條硬陰影徽章（無漸層，靠粗輪廓＋實心位移陰影做出立體厚度）
+struct TierBadge: View {
+    let tier: Int
+    var size: CGFloat = 24
+    var active: Bool = true
+    var framed: Bool = false
+
+    var body: some View {
+        let clamped = min(max(tier, 1), 6)
+        let badgeSize = framed ? size + 12 : size
+        let strokeW = max(1.5, badgeSize * 0.065)
+        let offset = max(1.0, badgeSize * 0.045)
+        let ink = Color.primary.opacity(active ? 0.88 : 0.45)
+        ZStack {
+            // 1. 實心硬邊位移陰影（無模糊，做出卡片／貼紙厚度）
+            Circle()
+                .fill(ink)
+                .offset(x: offset, y: offset)
+            // 2. 純色徽章本體＋粗輪廓線
+            Circle()
+                .fill(active ? Color.themeAccent : Color.cardFill)
+                .overlay(Circle().strokeBorder(ink, lineWidth: strokeW))
+            // 3. 純色向量圖騰
+            Image("Tier\(clamped)")
+                .resizable()
+                .scaledToFit()
+                .padding(badgeSize * 0.22)
+                .foregroundStyle(active ? Color.onAccent : ink)
+        }
+        .frame(width: badgeSize, height: badgeSize)
+        .padding(.trailing, offset)
+        .padding(.bottom, offset)
+        .accessibilityHidden(true)
     }
 }
 

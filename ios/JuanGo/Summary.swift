@@ -13,7 +13,7 @@ struct StreakView: View {
         let streak = stats.streak
         VStack(spacing: 24) {
             HStack { Spacer(); ShareLink(item: "我在 JuanGo 已經連續學習 \(streak) 天了！") { GlassCircleIcon(systemName: "square.and.arrow.up") }
-                .buttonStyle(.glass).buttonBorderShape(.circle) }
+                .buttonStyle(.plain) }
             Spacer()
             calendarPage(streak)
             weekStrip
@@ -124,22 +124,46 @@ struct SummaryView: View {
         let count = { (g: Grade) in results.filter { $0.grade == g }.count }
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("本輪已完成").font(.app(.largeTitle, .bold)).padding(.top, 30)
-                Text("共 \(roundCount) 個字・今天新學 \(stats.newToday) 個・連續 \(stats.streak) 天")
-                    .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
-                HStack(spacing: 22) {
-                    ScoreRing(good: count(.good), unsure: count(.unsure), again: count(.again)).frame(width: 140, height: 140)
-                    VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("本輪已完成").font(.app(.largeTitle, .bold))
+                        Text("共 \(roundCount) 個字・今天新學 \(stats.newToday) 個・連續 \(stats.streak) 天")
+                            .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    IllusStamp(name: "IllusCelebrate", size: 48, filled: true)
+                }
+                .padding(.top, 26)
+                HStack(spacing: 18) {
+                    ScoreRing(good: count(.good), unsure: count(.unsure), again: count(.again)).frame(width: 136, height: 136)
+                    VStack(spacing: 8) {
                         ForEach([Grade.good, .unsure, .again], id: \.self) { g in
+                            let n = count(g)
                             HStack(spacing: 8) {
-                                RoundedRectangle(cornerRadius: 3).fill(g.ring).frame(width: 12, height: 12)
-                                Text(g.label).font(.app(.subheadline)).foregroundStyle(.secondary)
-                                Text("\(count(g))").font(.app(.subheadline, .bold)).monospacedDigit()
+                                Circle()
+                                    .fill(g.ring)
+                                    .overlay(Circle().strokeBorder(Color.inkOutline, lineWidth: 1))
+                                    .frame(width: 10, height: 10)
+                                Text(g.label)
+                                    .font(.app(.subheadline, .semibold))
+                                    .foregroundStyle(n > 0 ? g.ink : .secondary)
+                                Spacer(minLength: 4)
+                                Text("\(n)")
+                                    .font(.app(.subheadline, .bold))
+                                    .foregroundStyle(n > 0 ? g.ink : .secondary)
+                                    .monospacedDigit()
                             }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(
+                                Capsule()
+                                    .fill(n > 0 ? g.tint : Color.secondary.opacity(0.08))
+                                    .overlay(Capsule().strokeBorder(Color.inkOutline.opacity(n > 0 ? 0.9 : 0.25), lineWidth: 1.2))
+                            )
                         }
                     }
                 }
-                .card(padding: 20)
+                .card(padding: 18)
                 if !settings.reminderAsked && !settings.reminderOn {
                     VStack(alignment: .leading, spacing: 10) {
                         Label("每天提醒你回來練習？", pulso: "bell.badge.fill").font(.app(.headline))
@@ -158,7 +182,7 @@ struct SummaryView: View {
                     ForEach(BadgeKind.all) { k in BadgeMedal(kind: k, value: BadgeKind.value(k.id, stats: stats), size: 52).frame(maxWidth: .infinity) }
                 }
             }
-            .padding(.horizontal, 20).padding(.bottom, 20)
+            .padding(.horizontal, 20).padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
         .sheet(item: $detail) { WordDetailSheet(word: $0) }
@@ -172,7 +196,14 @@ struct SummaryView: View {
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 54, glass: true))
             }
             .padding(.horizontal, 20).padding(.vertical, 10)
-            .background(.bar)
+            .background {
+                LinearGradient(
+                    colors: [settings.theme.background.opacity(0), settings.theme.background.opacity(0.88), settings.theme.background],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea(edges: .bottom)
+            }
         }
     }
 }
@@ -185,7 +216,7 @@ extension SummaryView {
                 Spacer()
                 ForEach([Grade.good, .unsure, .again], id: \.self) { g in
                     let n = results.filter { $0.grade == g }.count
-                    if n > 0 { Text("\(g.label) \(n)").font(.app(.caption, .bold)).padding(.horizontal, 8).padding(.vertical, 4)
+                    if n > 0 { Text("\(g.label) \(n)").font(.app(.caption, .bold)).foregroundStyle(g.ink).padding(.horizontal, 8).padding(.vertical, 4)
                         .background(Capsule().fill(g.tint)) }
                 }
             }
@@ -201,7 +232,10 @@ extension SummaryView {
                         }
                         Spacer()
                         Text(levelNames[max(0, min(5, r.word.srsLevel))]).font(.app(.caption, .bold)).foregroundStyle(.tint)
-                        RoundedRectangle(cornerRadius: 3).fill(r.grade.ring).frame(width: 12, height: 12)
+                        Circle()
+                            .fill(r.grade.ring)
+                            .overlay(Circle().strokeBorder(Color.inkOutline, lineWidth: 1))
+                            .frame(width: 11, height: 11)
                             .accessibilityLabel(r.grade.label)
                         LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
                     }
@@ -232,7 +266,7 @@ extension Grade {
     var label: String { switch self { case .good: "會"; case .unsure: "不確定"; case .again: "不會" } }
     var tint: Color { switch self { case .good: .knowGreen; case .unsure: .unsureYellow; case .again: .againPink } }
     /// Strong version used in the score ring and legends.
-    var ring: Color { switch self { case .good: .green.opacity(0.75); case .unsure: .orange; case .again: .themeAccent } }
+    var ring: Color { switch self { case .good: .knowInk; case .unsure: .unsureInk; case .again: .themeAccent } }
     /// Readable text colour for the grade (the same inks as the grade buttons).
     var ink: Color { switch self { case .good: .knowInk; case .unsure: .unsureInk; case .again: .againInk } }
 }
@@ -241,38 +275,56 @@ struct HistoryView: View {
     let logs: [ReviewLog]
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var ctx
+    @AppStorage("ownBar") private var ownBar = true
     var body: some View {
         // one fetch for every row, not one per row (up to 500)
         let byTerm = Swift.Dictionary(((try? ctx.fetch(FetchDescriptor<Word>())) ?? []).map { ($0.term, $0) }, uniquingKeysWith: { a, _ in a })
         NavigationStack {
-            List { Group {
-                if logs.isEmpty { EmptyState("尚無學習紀錄", icon: "clock") }
-                let groups = Swift.Dictionary(grouping: logs.prefix(500)) { Calendar.current.startOfDay(for: $0.date) }
-                ForEach(groups.keys.sorted(by: >), id: \.self) { day in
-                    Section(day.formatted(.dateTime.month().day().weekday().locale(.zh))) {
-                        ForEach(groups[day]!) { l in
-                            // a row opens the word's page (a word deleted since then just shows the row)
-                            let w = byTerm[l.term]
-                            NavigationLink(value: w) {
-                            HStack {
-                                Text(l.term).font(.app(.headline))
-                                if l.wasNew { Text("新字").font(.app(.caption2, .bold)).foregroundStyle(.tint) }
-                                Spacer()
-                                // a result out of range (synced from a newer version, say) shows nothing rather than crashing
-                                if let g = Grade(rawValue: l.result) {
-                                    Text(g.label).font(.app(.subheadline, .semibold)).foregroundStyle(g.ink)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if logs.isEmpty {
+                        EmptyState("尚無學習紀錄", icon: "clock").frame(maxWidth: .infinity).padding(.top, 40)
+                    } else {
+                        let groups = Swift.Dictionary(grouping: logs.prefix(500)) { Calendar.current.startOfDay(for: $0.date) }
+                        ForEach(groups.keys.sorted(by: >), id: \.self) { day in
+                            let dayLogs = groups[day]!
+                            SectionBox(header: day.formatted(.dateTime.month().day().weekday().locale(.zh))) {
+                                VStack(spacing: 0) {
+                                    ForEach(Array(dayLogs.enumerated()), id: \.element.id) { i, l in
+                                        if i > 0 { Divider() }
+                                        // a row opens the word's page (a word deleted since then just shows the row)
+                                        let w = byTerm[l.term]
+                                        NavigationLink(value: w) {
+                                            HStack {
+                                                Text(l.term).font(.app(.headline)).foregroundStyle(.primary)
+                                                if l.wasNew { Text("新字").font(.app(.caption2, .bold)).foregroundStyle(Color.themeAccent) }
+                                                Spacer()
+                                                // a result out of range (synced from a newer version, say) shows nothing rather than crashing
+                                                if let g = Grade(rawValue: l.result) {
+                                                    Text(g.label).font(.app(.subheadline, .semibold)).foregroundStyle(g.ink)
+                                                }
+                                                Text(l.date.formatted(.dateTime.hour().minute().locale(.zh))).font(.app(.caption)).foregroundStyle(.secondary)
+                                                if w != nil {
+                                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                                }
+                                            }
+                                            .sectionRow().contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(w == nil)
+                                    }
                                 }
-                                Text(l.date.formatted(.dateTime.hour().minute().locale(.zh))).font(.app(.caption)).foregroundStyle(.secondary)
                             }
-                            }
-                            .disabled(w == nil)
                         }
                     }
                 }
-            }.listRowBackground(Color.cardFill) }.themedBackground(title: "學習紀錄")
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
+            .themedBackground(title: "學習紀錄")
             .navigationTitle("學習紀錄")
             .navigationDestination(for: Word.self) { WordDetailView(word: $0) }
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } }
+            .ownBarItems([OwnBarButton(title: "完成", icon: "checkmark") { dismiss() }], back: false)
+            .toolbar { if !ownBar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } } }
         }
     }
 }

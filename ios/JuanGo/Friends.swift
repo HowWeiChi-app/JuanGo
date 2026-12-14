@@ -214,16 +214,18 @@ struct FriendsView: View {
     private static let hint = "用相機掃 QR code，或在捲字「單字對戰 › 好友」輸入代碼"
 
     var body: some View {
-        // 卡片顏色要放在 List 裡面的內容上才有作用（和其他頁一樣），放在 List 外面會變成系統預設的灰色
-        List { Group {
-            if !cloud.signedIn {
-                Section { Text("登入後就能加好友、邀請好友對戰。").foregroundStyle(.secondary) }
-            } else {
-                profile
-                addFriend
-                list
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if !cloud.signedIn {
+                    SectionBox { Text("登入後就能加好友、邀請好友對戰。").foregroundStyle(.secondary).sectionRow() }
+                } else {
+                    profile
+                    addFriend
+                    list
+                }
             }
-        }.listRowBackground(Color.cardFill) }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
         .themedBackground(title: "好友")
         .navigationTitle("好友")
         .task { await start() }
@@ -241,7 +243,7 @@ struct FriendsView: View {
 
     /// 個人資料卡：和單字對戰首頁的戰績相同，只是不能改名
     @ViewBuilder private var profile: some View {
-        Section {
+        SectionBox {
             if let p = model.me {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline) {
@@ -252,10 +254,14 @@ struct FriendsView: View {
                     Text(verbatim: String(p.rating)).font(.app(size: 44, .bold)).monospacedDigit()
                     Text("\(p.wins) 勝　\(p.losses) 敗　\(p.draws) 和").font(.app(.subheadline)).foregroundStyle(.secondary)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 8)
                 .accessibilityElement(children: .combine)
             } else if model.meFailed {
-                Button("讀不到個人資料，再試一次") { Task { await model.load() } }
+                Button { Task { await model.load() } } label: {
+                    HStack { Text("讀不到個人資料，再試一次").foregroundStyle(Color.themeAccent); Spacer() }
+                        .sectionRow().contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             } else {
                 HStack { Spacer(); ProgressView(); Spacer() }.padding(.vertical, 24)
             }
@@ -264,42 +270,48 @@ struct FriendsView: View {
 
     /// 加好友：輸入朋友的代碼，或把自己的 QR code／代碼分享出去
     @ViewBuilder private var addFriend: some View {
-        Section {
-            HStack {
-                TextField("輸入朋友的好友代碼", text: $code)
-                    .textInputAutocapitalization(.characters).autocorrectionDisabled()
-                    .onSubmit { if cleanCode.count >= 6 { add(cleanCode) } }
-                Button("加好友") { add(cleanCode) }.disabled(cleanCode.count < 6 || busy)
-            }
-            // 分隔線從列的最左邊畫起，不然只會畫在「加好友」按鈕和代碼文字下面
-            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-            if let c = myCode {
-                VStack(spacing: 12) {
-                    QRCodeView(text: BattleLink.friendURL(c), size: 150)
-                    Text(c).font(.app(size: 26, .bold)).monospaced().kerning(3).textSelection(.enabled)
+        SectionBox(header: "加好友") {
+            VStack(spacing: 0) {
+                HStack {
+                    TextField("輸入朋友的好友代碼", text: $code)
+                        .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                        .onSubmit { if cleanCode.count >= 6 { add(cleanCode) } }
+                    Button("加好友") { add(cleanCode) }
+                        .foregroundStyle(Color.themeAccent)
+                        .disabled(cleanCode.count < 6 || busy)
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 8)
-                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-                AppPopMenu {
-                    AppMenuHeader("分享好友代碼")
-                    AppMenuRow(title: "複製代碼", icon: "doc.on.doc") { UIPasteboard.general.string = c; notice = "已複製好友代碼" }
-                    AppMenuRow(title: "分享連結", icon: "link") {
-                        presentShareSheet(["加我捲字 JuanGo 好友，一起單字對戰！\n好友代碼：\(c)\n\(BattleLink.friendURL(c))"])
+                .sectionRow()
+                Divider()
+                if let c = myCode {
+                    VStack(spacing: 12) {
+                        QRCodeView(text: BattleLink.friendURL(c), size: 150)
+                        Text(c).font(.app(size: 26, .bold)).monospaced().kerning(3).textSelection(.enabled)
                     }
-                    if let card {
-                        AppMenuRow(title: "分享 QR code 圖片", icon: "qrcode") {
-                            presentShareSheet([card, "加我捲字 JuanGo 好友：\(c)\n\(BattleLink.friendURL(c))"])
+                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    Divider()
+                    AppPopMenu {
+                        AppMenuHeader("分享好友代碼")
+                        AppMenuRow(title: "複製代碼", icon: "doc.on.doc") { UIPasteboard.general.string = c; notice = "已複製好友代碼" }
+                        AppMenuRow(title: "分享連結", icon: "link") {
+                            presentShareSheet(["加我捲字 JuanGo 好友，一起單字對戰！\n好友代碼：\(c)\n\(BattleLink.friendURL(c))"])
                         }
-                        AppMenuRow(title: "分享到 Instagram 限動", icon: "camera") { story(card) }
+                        if let card {
+                            AppMenuRow(title: "分享 QR code 圖片", icon: "qrcode") {
+                                presentShareSheet([card, "加我捲字 JuanGo 好友：\(c)\n\(BattleLink.friendURL(c))"])
+                            }
+                            AppMenuRow(title: "分享到 Instagram 限動", icon: "camera") { story(card) }
+                        }
+                    } label: {
+                        HStack {
+                            Label("分享我的好友代碼", systemImage: "square.and.arrow.up").foregroundStyle(Color.themeAccent)
+                            Spacer()
+                        }
+                        .sectionRow().contentShape(Rectangle())
                     }
-                } label: {
-                    Label("分享我的好友代碼", systemImage: "square.and.arrow.up")
+                } else {
+                    ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16)
                 }
-            } else {
-                ProgressView().frame(maxWidth: .infinity)
             }
-        } header: {
-            Text("加好友")
         }
     }
 
@@ -313,32 +325,38 @@ struct FriendsView: View {
     }
 
     @ViewBuilder private var list: some View {
-        Section {
-            if friends == nil && failed == nil { ProgressView().frame(maxWidth: .infinity) }
-            ForEach(friends ?? []) { f in
-                AppPopMenu {
-                    AppMenuHeader("\(f.name)　\(f.tierText)・\(f.rating)")
-                    if let r = f.room { AppMenuRow(title: "加入房間", icon: "play.fill") { model.join(r) } }
-                    AppMenuRow(title: "刪除好友", icon: "person.badge.minus", destructive: true) { remove(f) }
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(f.name).foregroundStyle(.primary)
-                            Text("\(f.tierText)・\(f.rating)").font(.app(.footnote)).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if f.room != nil {
-                            Text("加入房間").font(.app(.subheadline, .semibold)).foregroundStyle(Color.themeAccent)
+        let items = friends ?? []
+        SectionBox(header: friends.map { "好友 \($0.count)" } ?? "好友",
+                   footer: items.isEmpty ? nil : "點好友可加入房間或刪除。") {
+            VStack(spacing: 0) {
+                if friends == nil && failed == nil {
+                    ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16)
+                } else if items.isEmpty {
+                    Text(failed ?? "尚無好友。").foregroundStyle(.secondary).sectionRow()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { i, f in
+                        if i > 0 { Divider() }
+                        AppPopMenu {
+                            AppMenuHeader("\(f.name)　\(f.tierText)・\(f.rating)")
+                            if let r = f.room { AppMenuRow(title: "加入房間", icon: "play.fill") { model.join(r) } }
+                            AppMenuRow(title: "刪除好友", icon: "person.badge.minus", destructive: true) { remove(f) }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(f.name).foregroundStyle(.primary)
+                                    Text("\(f.tierText)・\(f.rating)").font(.app(.footnote)).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if f.room != nil {
+                                    Text("加入房間").font(.app(.subheadline, .semibold)).foregroundStyle(Color.themeAccent)
+                                }
+                            }
+                            .sectionRow().contentShape(Rectangle())
                         }
                     }
                 }
             }
-        } header: {
-            Text(friends.map { "好友 \($0.count)" } ?? "好友")
-        } footer: {
-            Text(failed ?? (friends?.isEmpty == true
-                ? "尚無好友。"
-                : "點好友可加入房間或刪除。"))
         }
     }
 
@@ -397,27 +415,38 @@ struct PublicRoomsView: View {
     @State private var failed: String?
 
     var body: some View {
-        List { Group {
-            Section {
-                if rooms == nil && failed == nil { ProgressView().frame(maxWidth: .infinity) }
-                ForEach(rooms ?? []) { r in
-                    Button { model.join(r.code, fromPublic: true) } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(r.name).foregroundStyle(.primary)
-                                Text("\(r.tierText)・\(r.rating)").font(.app(.footnote)).foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                let items = rooms ?? []
+                SectionBox(footer: items.isEmpty ? nil : "房間對戰不影響積分。") {
+                    VStack(spacing: 0) {
+                        if rooms == nil && failed == nil {
+                            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16)
+                        } else if items.isEmpty {
+                            Text(failed ?? "目前沒有公開房間。").foregroundStyle(.secondary).sectionRow()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { i, r in
+                                if i > 0 { Divider() }
+                                Button { model.join(r.code, fromPublic: true) } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(r.name).foregroundStyle(.primary)
+                                            Text("\(r.tierText)・\(r.rating)").font(.app(.footnote)).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Text("加入").font(.app(.body, .semibold)).foregroundStyle(Color.themeAccent)
+                                    }
+                                    .sectionRow().contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                             }
-                            Spacer()
-                            Text("加入").font(.app(.body, .semibold)).foregroundStyle(Color.themeAccent)
                         }
                     }
                 }
-            } footer: {
-                Text(failed ?? (rooms?.isEmpty == true
-                    ? "目前沒有公開房間。"
-                    : "房間對戰不影響積分。"))
             }
-        }.listRowBackground(Color.cardFill) }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
         .themedBackground(title: "公開房間")
         .navigationTitle("公開房間")
         .task {
@@ -448,7 +477,7 @@ struct BattleRoomOptions: View {
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
+            .outlinedHardShadow()
             .disabled(model.roomID == nil)
             Button { model.addBot() } label: {
                 Label(model.addingBot ? "電腦加入中…" : "加入電腦", systemImage: "desktopcomputer")

@@ -19,7 +19,7 @@
   "streak": { "from": 3, "first": 2, "step": 1, "max": 5 },
   "floor": { "win": 5, "loss": 5 },
   "rookie": { "games": 10, "factor": 1.5, "cap": 300, "until": 1200, "bot_bonus": 0.05, "bot_max": 0.90 },
-  "match": { "start": 10, "grow": 10, "grow_s": 10, "wide": 200, "wide_s": 6, "bot_s": [4, 7] },
+  "match": { "start": 10, "grow": 20, "grow_s": 10, "wide": 200, "wide_s": 6, "bot_base": 5, "bot_s": [3, 6] },
   "bot": {
     "base_penalty": 3,
     "rating_spread": 30,

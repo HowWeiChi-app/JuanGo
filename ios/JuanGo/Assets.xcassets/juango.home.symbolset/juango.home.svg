@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 3300 2200">
+ <g id="Notes">
+  <rect id="artboard" fill="white" height="2200" width="3300" x="0" y="0"/>
+  <text id="template-version" transform="matrix(1 0 0 1 263 1933)" style="font-family: 'SFProText-Regular', 'SF Pro Text'; font-size: 13px;">5.0</text>
+ </g>
+ <g id="Guides">
+  <g id="H-reference" transform="matrix(1 0 0 1 339 696)">
+   <path d="M0.99-70.46L0.99 0"/>
+  </g>
+  <line id="Baseline-S" stroke="#27AAE1" stroke-width="0.577" x1="263" x2="3036" y1="696" y2="696"/>
+  <line id="Capline-S" stroke="#27AAE1" stroke-width="0.577" x1="263" x2="3036" y1="625.54" y2="625.54"/>
+  <line id="Baseline-M" stroke="#27AAE1" stroke-width="0.577" x1="263" x2="3036" y1="1156" y2="1156"/>
+  <line id="Capline-M" stroke="#27AAE1" stroke-width="0.577" x1="263" x2="3036" y1="1085.55" y2="1085.55"/>
+  <line id="Baseline-L" stroke="#27AAE1" stroke-width="0.577" x1="263" x2="3036" y1="1616" y2="1616"/>
+  <line id="Capline-L" stroke="#27AAE1" stroke-width="0.577" x1="263" x2="3036" y1="1545.54" y2="1545.54"/>
+  <line id="left-margin-Regular-M" stroke="#00AEEF" stroke-width="0.577" x1="1358" x2="1358" y1="1030.79" y2="1190.12"/>
+  <line id="right-margin-Regular-M" stroke="#00AEEF" stroke-width="0.577" x1="1532" x2="1532" y1="1030.79" y2="1190.12"/>
+ </g>
+ <g id="Symbols">
+  <g id="Regular-M" transform="matrix(1.62 0 0 1.62 1364 1040)">
+   <path d="M 52.49 14.39 C 72.16 15.76 86.99 32.82 85.61 52.49 C 84.24 72.16 67.18 86.99 47.51 85.61 C 27.84 84.24 13.01 67.18 14.39 47.51 C 15.12 36.98 20.48 27.32 29.02 21.12 C 30.49 20.05 30.82 17.98 29.75 16.51 C 28.67 15.03 26.61 14.71 25.14 15.78 C 15.02 23.13 8.68 34.58 7.80 47.05 C 6.17 70.35 23.74 90.57 47.05 92.20 C 70.35 93.83 90.57 76.26 92.20 52.95 C 93.83 29.65 76.26 9.43 52.95 7.80 C 51.13 7.68 49.56 9.05 49.43 10.86 C 49.30 12.68 50.67 14.26 52.49 14.39 Z"/>
+   <path d="M 54.50 24.50 L 34.50 53.00 L 49.00 53.00 L 45.50 75.50 L 65.50 47.00 L 51.00 47.00 Z"/>
+   <path d="M 53.52 23.81 L 33.52 52.31 C 32.96 53.11 33.53 54.20 34.50 54.20 L 49.00 54.20 L 47.81 52.82 L 44.31 75.32 C 44.12 76.57 45.75 77.23 46.48 76.19 L 66.48 47.69 C 67.04 46.89 66.47 45.80 65.50 45.80 L 51.00 45.80 L 52.19 47.18 L 55.69 24.68 C 55.88 23.43 54.25 22.77 53.52 23.81 Z M 55.48 25.19 L 53.31 24.32 L 49.81 46.82 C 49.70 47.54 50.26 48.20 51.00 48.20 L 65.50 48.20 L 64.52 46.31 L 44.52 74.81 L 46.69 75.68 L 50.19 53.18 C 50.30 52.46 49.74 51.80 49.00 51.80 L 34.50 51.80 L 35.48 53.69 L 55.48 25.19 Z"/>
+  </g>
+ </g>
+</svg>
