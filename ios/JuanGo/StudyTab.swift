@@ -12,6 +12,7 @@ struct StudyTab: View {
 
     @State private var flow: StudyRequest?
     @State private var showHistory = false
+    @State private var showContrastQuiz = false
     @State private var exam: Exam?
     @State private var showBattle = false
     @State private var showWordWar = false
@@ -62,6 +63,12 @@ struct StudyTab: View {
                                 flow = StudyRequest(title: "自由練習", words: h.studyable.filter { !$0.isMastered }.shuffled())
                             }
                             .disabled(h.studyable.isEmpty)
+                            if !SenseStore.shared.contrastTerms.isEmpty {
+                                Divider().padding(.leading, 42)
+                                actionRow("對照字練習", "練習同拼字的兩個意思", icon: { LIcon("checklist").font(.app(.title3)).foregroundStyle(Color.themeAccent) }) {
+                                    showContrastQuiz = true
+                                }
+                            }
                             Divider().padding(.leading, 42)
                             actionRow("學習紀錄", "查看每日練習的單字", icon: { LIcon("calendar").font(.app(.title3)).foregroundStyle(Color.themeAccent) }) {
                                 showHistory = true
@@ -133,6 +140,7 @@ struct StudyTab: View {
             }
             #endif
             .sheet(isPresented: $showHistory) { HistoryView(logs: logs) }
+            .sheet(isPresented: $showContrastQuiz) { ContrastQuizView() }
             .onChange(of: AppRouter.shared.startToday, initial: true) { _, go in
                 guard go else { return }
                 // cleared a moment later, so the tab bar sees it too and switches here
@@ -352,11 +360,19 @@ struct StudyTab: View {
         Button { flow = StudyRequest(title: name, words: words.shuffled()) } label: {
             HStack(spacing: 14) {
                 LIcon(icon).foregroundStyle(Color.themeAccent).frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).foregroundStyle(Color.primary).lineLimit(1)
-                    // which list needs practising today, without opening it
-                    let due = words.count(where: \.isDue)
-                    if due > 0 { Text("\(due) 個待複習").font(.app(.caption)).foregroundStyle(Color.secondary) }
+                ZStack(alignment: .leading) {
+                    // 隱藏的兩行樣板：沒有「待複習」那行的列也和其他列等高，名稱置中
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(" ")
+                        Text(" ").font(.app(.caption))
+                    }
+                    .hidden()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name).foregroundStyle(Color.primary).lineLimit(1)
+                        // which list needs practising today, without opening it
+                        let due = words.count(where: \.isDue)
+                        if due > 0 { Text("\(due) 個待複習").font(.app(.caption)).foregroundStyle(Color.secondary) }
+                    }
                 }
                 Spacer()
                 Text("\(words.count) 個").foregroundStyle(Color.secondary)

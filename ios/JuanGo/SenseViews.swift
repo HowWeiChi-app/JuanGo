@@ -26,7 +26,7 @@ struct PhraseCard: View {
                             Text(Self.roleLabel(c.role)).font(.app(.caption2)).foregroundStyle(.secondary)
                         }
                         .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(Capsule().fill(Color.cardFill))
+                        .background(Capsule().fill(Color.primary.opacity(0.08)))   // 卡片本身已是 cardFill 區塊，膠囊要深一階才看得出來
                     }
                 }
             }

@@ -25,7 +25,6 @@ struct ImportTab: View {
     @State private var scan: ScanResult?
     @State private var busy = false
     @State private var showShelf = false
-    @State private var showContrastQuiz = false
     @State private var openDestination = false
 
     private var suggestions: [DictEntry] { Dictionary_.suggestions(for: query) }
@@ -61,20 +60,6 @@ struct ImportTab: View {
                                 .sectionRow()
                                 Divider().padding(.leading, 38)
                                 sourceRow("輸入分享代碼", "square.and.arrow.down.fill") { codeInput = ""; askCode = true }
-                            }
-                        }
-                        if !SenseStore.shared.contrastTerms.isEmpty {
-                            SectionBox(header: "對照字練習") {
-                                Button { showContrastQuiz = true } label: {
-                                    HStack(spacing: 14) {
-                                        LIcon("checklist").foregroundStyle(Color.themeAccent).frame(width: 24)
-                                        Text("練習同拼字的兩個意思").foregroundStyle(.primary)
-                                        Spacer()
-                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
-                                    }
-                                    .sectionRow().contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
                             }
                         }
                         SectionBox(header: "課文書架") {
@@ -119,7 +104,6 @@ struct ImportTab: View {
             }
             #endif
             .sheet(item: $detail) { WordDetailSheet(word: $0) }
-            .sheet(isPresented: $showContrastQuiz) { ContrastQuizView() }
             .sheet(item: $lookup) { item in
                 WordConfirmSheet(term: item.term, destination: destination, preset: item.preset) { w in
                     query = ""; UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -200,19 +184,22 @@ struct ImportTab: View {
         .buttonStyle(.plain)
     }
 
-    /// 搜尋時的對照字、片語結果：片語整段、句子裡的片語、同拼字的兩個意思、中文意思對應的字
+    /// 搜尋時的對照字、片語結果：片語整段、句子裡的片語、同拼字的兩個意思、中文意思對應的字。
+    /// 每個結果各自一個區塊（同組只有第一個區塊放標題）。
     @ViewBuilder private var senseSections: some View {
         let q = query.trimmingCharacters(in: .whitespaces)
         let store = SenseStore.shared
         let words = q.split(whereSeparator: \.isWhitespace)
-        if let p = store.phrase(matching: q) {
-            Section("片語") { PhraseCard(phrase: p) }
+        let exact = store.phrase(matching: q)
+        if let p = exact {
+            SectionBox(header: "片語", verticalPadding: 12) { PhraseCard(phrase: p) }
         }
         if q.allSatisfy(\.isASCII), words.count >= 2 {
-            let found = store.matches(in: q)
-            if !found.isEmpty {
-                Section("句子裡的片語") {
-                    ForEach(found) { m in PhraseCard(phrase: m.phrase, matched: m.matched) }
+            // 整段就是片語時，上面已經顯示過，不再列一次
+            let found = store.matches(in: q).filter { $0.phrase.phraseKey != exact?.phraseKey }
+            ForEach(Array(found.enumerated()), id: \.element.id) { i, m in
+                SectionBox(header: i == 0 ? "句子裡的片語" : nil, verticalPadding: 12) {
+                    PhraseCard(phrase: m.phrase, matched: m.matched)
                 }
             }
         }
@@ -220,32 +207,34 @@ struct ImportTab: View {
             let term = q.lowercased()
             let same = store.senses(for: term)
             if same.count >= 2 {
-                Section {
+                SectionBox(header: "同拼字的兩個意思",
+                           footer: "每個意思的讀音照資料庫念。收進單字時選一個意思；同拼字只會留下最後選的那個。",
+                           verticalPadding: 12) {
                     ContrastCard(term: term, senses: same) { s in lookup = LookupTerm(term: term, preset: s.dictEntry(term: term)) }
-                } header: {
-                    Text("同拼字的兩個意思")
-                } footer: {
-                    Text("每個意思的讀音照資料庫念。收進單字時選一個意思；同拼字只會留下最後選的那個。")
                 }
             }
-            let related = store.phrases(containing: term)
-            if !related.isEmpty {
-                Section("相關片語") {
-                    ForEach(related.prefix(8)) { p in PhraseCard(phrase: p) }
-                }
+            let related = Array(store.phrases(containing: term).prefix(8))
+            ForEach(Array(related.enumerated()), id: \.element.id) { i, p in
+                SectionBox(header: i == 0 ? "相關片語" : nil, verticalPadding: 12) { PhraseCard(phrase: p) }
             }
         }
         if q.unicodeScalars.contains(where: { $0.value > 0x2E80 }) {
             let hits = store.senses(meaningContaining: q)
             if !hits.isEmpty {
-                Section("意思含「\(q)」") {
-                    ForEach(hits, id: \.sense.senseId) { hit in
-                        Button { lookup = LookupTerm(term: hit.term, preset: hit.sense.dictEntry(term: hit.term)) } label: {
-                            HStack {
-                                Text(hit.term).font(.app(.headline)).foregroundStyle(.primary)
-                                Text(hit.sense.meaningZh).foregroundStyle(.secondary).lineLimit(1)
-                                Spacer()
+                SectionBox(header: "意思含「\(q)」") {
+                    VStack(spacing: 0) {
+                        ForEach(Array(hits.enumerated()), id: \.element.sense.senseId) { i, hit in
+                            if i > 0 { Divider() }
+                            Button { lookup = LookupTerm(term: hit.term, preset: hit.sense.dictEntry(term: hit.term)) } label: {
+                                HStack {
+                                    Text(hit.term).font(.app(.headline)).foregroundStyle(.primary)
+                                    Text(hit.sense.meaningZh).foregroundStyle(.secondary).lineLimit(1)
+                                    Spacer()
+                                }
+                                .sectionRow()
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
