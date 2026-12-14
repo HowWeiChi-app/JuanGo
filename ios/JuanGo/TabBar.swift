@@ -110,16 +110,17 @@ struct JuanTabBar: View {
                 .accessibilityAddTraits(i == index ? .isSelected : [])
             }
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // 外框與陰影用和卡片完全相同的 outlinedHardShadow，不再自己畫；底色用卡片色（不透明）
         .overlay {
             GeometryReader { g in
                 // 每格寬 = (總寬 − 左右各 6)／5；透鏡左右各縮 3、上下各縮 6
-                let cell = (g.size.width - 12) / CGFloat(Self.items.count)
+                let cell = (g.size.width - 8) / CGFloat(Self.items.count)
+                // 透鏡四邊都離外框 4 pt（左右與上下一致）；格子與圖示的中心一致
                 Capsule().fill(Color.themeAccent.opacity(0.16))
-                    .frame(width: cell - 6, height: g.size.height - 12)
-                    .offset(x: 6 + CGFloat(index) * cell + 3, y: 6)
+                    .frame(width: cell, height: g.size.height - 8)
+                    .offset(x: 4 + CGFloat(index) * cell, y: 4)
                     .animation(.spring(duration: 0.42, bounce: 0.18), value: index)
                     .allowsHitTesting(false)
             }
