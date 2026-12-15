@@ -261,6 +261,12 @@ final class ProStore {
     /// the store's localized price; "—" until the store answers
     func price(_ id: String) -> String { products[id]?.localizedPriceString ?? "—" }
 
+    /// whether this product already gives an active entitlement (sandbox then shows 「你已訂閱過此內容」)
+    private func owns(_ id: String, _ info: CustomerInfo) -> Bool {
+        if id == ProExtra.pass180.productID { return (passEnd(info) ?? .distantPast) > .now }
+        return info.activeSubscriptions.contains(id)
+    }
+
     /// false when the user cancelled
     private func buy(_ id: String) async throws -> Bool {
         try await ready()
@@ -280,11 +286,14 @@ final class ProStore {
         } catch ErrorCode.purchaseCancelledError {
             return false
         } catch ErrorCode.storeProblemError {
-            // Sandbox/App Store 在「你已訂閱過此內容」畫面按取消時，回的是 storeProblemError 而不是取消（審查 2.1(b) 的畫面）。
-            // 當作取消靜默處理，並重新讀一次購買資訊，真的買成功的話權益不會漏。
-            DevLog.add("store", "storeProblemError for \(id) — treated as cancel")
-            if let info = try? await Purchases.shared.customerInfo() { apply(info) }
-            return false
+            // 在「你已訂閱過此內容」畫面按取消時，Apple 也回這個錯誤（審查 2.1(b)）。
+            // 重讀購買資訊：這個商品的權益已經有效就當作取消靜默處理，否則才是真的失敗。
+            DevLog.add("store", "storeProblemError for \(id)")
+            if let info = try? await Purchases.shared.customerInfo() {
+                apply(info)
+                if owns(id, info) { return false }
+            }
+            throw Failure(message: "App Store 暫時沒有完成這次購買，請稍後再試。")
         } catch ErrorCode.paymentPendingError {
             throw Failure(message: "付款處理中，完成後將自動開通 Pro。")
         } catch {
