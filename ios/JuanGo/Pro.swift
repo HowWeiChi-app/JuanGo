@@ -264,6 +264,13 @@ final class ProStore {
     /// false when the user cancelled
     private func buy(_ id: String) async throws -> Bool {
         try await ready()
+        // 已經有效的訂閱不再開購買畫面（否則 Apple 會跳出「你已訂閱過此內容」，取消後變成錯誤）。
+        // 180 天衝刺包是非續訂，可以再買（天數累加），所以不擋。
+        if id != ProExtra.pass180.productID,
+           let info = try? await Purchases.shared.customerInfo(),
+           info.activeSubscriptions.contains(id) {
+            throw Failure(message: "你已經訂閱這個方案。要更換或取消，請到 iPhone「設定 > Apple 帳號 > 訂閱項目」。")
+        }
         guard let product = await Purchases.shared.products([id]).first else { throw NotOpen() }
         do {
             let result = try await Purchases.shared.purchase(product: product)
@@ -271,6 +278,12 @@ final class ProStore {
             apply(result.customerInfo)
             return true
         } catch ErrorCode.purchaseCancelledError {
+            return false
+        } catch ErrorCode.storeProblemError {
+            // Sandbox/App Store 在「你已訂閱過此內容」畫面按取消時，回的是 storeProblemError 而不是取消（審查 2.1(b) 的畫面）。
+            // 當作取消靜默處理，並重新讀一次購買資訊，真的買成功的話權益不會漏。
+            DevLog.add("store", "storeProblemError for \(id) — treated as cancel")
+            if let info = try? await Purchases.shared.customerInfo() { apply(info) }
             return false
         } catch ErrorCode.paymentPendingError {
             throw Failure(message: "付款處理中，完成後將自動開通 Pro。")
