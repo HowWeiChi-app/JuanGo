@@ -49,7 +49,7 @@ struct WWTactic: Hashable, Codable, RawRepresentable, CaseIterable {
         case .boots: "輕裝訓練：到 \(t) 時獲得疾風靴"
         case .bossAtk: "備戰頭目：\(t) 的頭目戰全隊攻擊 +\(Int(WWBalance.v("tacticBoss") * 100))%"
         case .rewardGold: "豐收：\(t) 獎勵關的金幣 ×2"
-        default: custom.map { $0.text.replacingOccurrences(of: "{at}", with: t) } ?? "（需要更新才看得到）"
+        default: custom.map { $0.text.replacingOccurrences(of: "{at}", with: t) } ?? "（更新後方可查看）"
         }
     }
 }

@@ -20,14 +20,14 @@ struct AboutView: View {
                body: "教育部《十二年國民基本教育課程綱要 語文領域－英語文》附錄五表一「基本 1,200 字」。",
                links: []),
         Source(title: "多益",
-               body: "TOEIC Service List 1.2，作者 Browne, C. 與 Culligan, B.，以 CC BY-SA 4.0 授權。捲字裡由它而來的多益標記同樣以 CC BY-SA 4.0 提供。",
+               body: "TOEIC Service List 1.2，作者 Browne, C. 與 Culligan, B.，以 CC BY-SA 4.0 授權。捲字中源自該清單的多益標記同樣以 CC BY-SA 4.0 提供。",
                links: [("TOEIC Service List", "https://newgeneralservicelist.com/toeic-service-list"),
                        ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/")]),
         Source(title: "雅思、托福、中文解釋與音標",
-               body: "整理自 ECDICT（作者 skywind3000），MIT 授權，並轉成繁體中文（台灣用語）。內容可能有誤，可以在單字頁自己修改。",
+               body: "整理自 ECDICT（作者 skywind3000），MIT 授權，並轉換為繁體中文（台灣用語）。內容可能有誤，可於單字頁自行修改。",
                links: [("ECDICT", "https://github.com/skywind3000/ECDICT")]),
         Source(title: "圖示與字型",
-               body: "Apple SF Symbols 和 Apple 系統字型。",
+               body: "Apple SF Symbols 與 Apple 系統字型。",
                links: []),
     ]
 
@@ -35,7 +35,7 @@ struct AboutView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 SectionBox {
-                    Text("大考詞彙、分級和學測考古題永遠免費，不受任何付費限制。捲字 Pro 收的是 App 功能的費用，不是這些內容的費用。")
+                    Text("大考詞彙、分級與學測考古題永久免費，不受任何付費限制。捲字 Pro 係針對 App 功能收費，並非針對上述內容收費。")
                         .font(.app(.subheadline))
                         .padding(.vertical, 8)
                 }
@@ -58,7 +58,7 @@ struct AboutView: View {
                         }
                     }
                 }
-                SectionBox(header: "隱私", footer: "資料存在這台裝置，登入後同步到雲端。使用自訂 API 時，字典沒有的字會傳給該 API。") {
+                SectionBox(header: "隱私", footer: "資料儲存於此裝置，登入後同步至雲端。使用自訂 API 時，字典未收錄的單字會傳送至該 API。") {
                     VStack(spacing: 0) {
                         Link("隱私權政策", destination: ProStore.privacyURL)
                             .frame(maxWidth: .infinity, alignment: .leading).sectionRow()

@@ -57,10 +57,10 @@ struct WWUpdatePrompt: ViewModifier {
             .appAlert("下載遊戲更新？", isPresented: Binding(get: { offer != nil }, set: { if !$0 { offer = nil } })) {
                 Button("下載") { Task { failed = !(await WWUpdate.download()) } }
                 Button("稍後", role: .cancel) {}
-            } message: { Text((offer?.message ?? "") + "\n玩字庫戰爭前要先下載。") }
+            } message: { Text((offer?.message ?? "") + "\n開始字庫戰爭前需先下載。") }
             .appAlert("下載失敗", isPresented: $failed) {
                 Button("好") {}
-            } message: { Text("進字庫戰爭時可以再下載。") }
+            } message: { Text("進入字庫戰爭時可再下載。") }
     }
 }
 
@@ -74,7 +74,7 @@ struct WWUpdateGate: View {
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "arrow.down.circle.fill").font(.system(size: 52)).foregroundStyle(Color.themeAccent)
-            Text("要先下載遊戲更新").font(.app(.title2, .bold))
+            Text("需先下載遊戲更新").font(.app(.title2, .bold))
             Text(offer.message).font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if loading {
                 ProgressView()

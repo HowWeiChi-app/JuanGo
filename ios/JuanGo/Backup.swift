@@ -243,9 +243,9 @@ enum Backup {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .iso8601
         guard let f = try? d.decode(BackupFile.self, from: data), f.app == "JuanGo" else {
-            throw Failure(message: "這不是 JuanGo 的備份或清單檔")
+            throw Failure(message: "此檔案並非 JuanGo 的備份或清單檔")
         }
-        guard f.format <= 2 else { throw Failure(message: "這個檔案來自較新版的 JuanGo，請先更新 App") }
+        guard f.format <= 2 else { throw Failure(message: "此檔案由較新版本的 JuanGo 建立，請先更新 App") }
         return f
     }
 
@@ -349,7 +349,7 @@ enum Backup {
         }
 
         var parts = ["新增 \(added) 個單字"]
-        if updated > 0 { parts.append("更新 \(updated) 個字的進度") }
+        if updated > 0 { parts.append("更新 \(updated) 個單字的進度") }
         if logCount > 0 { parts.append("還原 \(logCount) 筆複習紀錄") }
         if f.kind == .list, let name = f.lists.first?.name { parts.append("加入清單「\(name)」") }
         return parts.joined(separator: "，")
@@ -615,11 +615,11 @@ private struct BackupImportConfirm: ViewModifier {
             Button("取消", role: .cancel) { file = nil }
         } message: { f in
             if f.kind == .backup {
-                Text("\(f.summary)。會和這台裝置上的資料合併，不會刪除任何東西；同一個字保留最近複習過的進度。設定也會換成備份裡的。")
+                Text("\(f.summary)。將與此裝置上的資料合併，不會刪除任何資料；相同單字保留最近一次複習的進度，設定將改用備份內容。")
             } else if let fits = fitting(f) {
-                Text("\(f.summary)。只能加入前 \(fits.count) 個，\(WordQuota.fullMessage)。")
+                Text("\(f.summary)。僅能加入前 \(fits.count) 個，\(WordQuota.fullMessage)。")
             } else {
-                Text("\(f.summary)。會加進「我的單字」和同名清單，你自己的進度不受影響。")
+                Text("\(f.summary)。將加入「我的單字」與同名清單，您原有的進度不受影響。")
             }
         }
     }

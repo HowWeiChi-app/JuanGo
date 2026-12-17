@@ -104,7 +104,7 @@ struct RootView: View {
         .onOpenURL { url in
             if let l = BattleLink(url: url) { battleLink = l; return }
             if cloud.handle(url), cloud.signedIn {
-                Task { if let r = try? await cloud.sync(ctx) { cloud.notice = "已登入 \(cloud.session?.email ?? "")，\(r)" } }
+                Task { if (try? await cloud.sync(ctx)) != nil { cloud.notice = "已登入 \(cloud.session?.email ?? "")，已完成同步" } }
             }
         }
         .fullScreenCover(item: $battleLink) { BattleView(link: $0).environment(settings) }
@@ -115,7 +115,7 @@ struct RootView: View {
                 if invite == nil, battleLink == nil, let i = await Social.nextInvite() { invite = i }
             }
         }
-        .appAlert("\(invite?.name ?? "") 邀請你對戰", isPresented: Binding(get: { invite != nil }, set: { if !$0 { invite = nil } }),
+        .appAlert("\(invite?.name ?? "") 邀請您對戰", isPresented: Binding(get: { invite != nil }, set: { if !$0 { invite = nil } }),
                presenting: invite) { i in
             Button("加入") { battleLink = BattleLink(room: i.code) }
             Button("拒絕", role: .cancel) {}
@@ -158,7 +158,6 @@ struct MainTabs: View {
     @Environment(AppSettings.self) private var settings
     @State private var tab: AppTab = MainTabs.debugTab ?? .study
     /// 系統 tab bar 底座的視窗位置，分頁列照它擺放（TabBar.swift）
-    @State private var systemPlatter: CGRect?
 
     /// Debug hook: `SIMCTL_CHILD_JUANGO_TAB=study xcrun simctl launch …` opens that tab.
     static var debugTab: AppTab? {
@@ -179,21 +178,17 @@ struct MainTabs: View {
     }
 
     var body: some View {
-        TabView(selection: Binding(get: { tab }, set: { select($0) })) {
-            // the system bar is hidden; JuanTabBar (TabBar.swift) draws it, so the outline and the lens stay together
-            Tab(value: AppTab.study) { StudyTab(onFindWords: { select(.explore) }) } label: { EmptyView() }
-            Tab(value: AppTab.explore) { ExploreTab() } label: { EmptyView() }
-            Tab(value: AppTab.importing) { ImportTab() } label: { EmptyView() }
-            Tab(value: AppTab.words) { WordsTab() } label: { EmptyView() }
-            Tab(value: AppTab.profile) { ProfileTab() } label: { EmptyView() }
+        TabView(selection: $tab) {   // 點分頁列直接切換（不淡出：淡出的照片會連分頁列一起拍進去，殘影疊好幾秒）；程式換分頁才用 select()
+            // 系統分頁列，只換圖示（TabBar.swift）
+            Tab(value: AppTab.study) { StudyTab(onFindWords: { select(.explore) }) } label: { TabIcons.image("juango.home").accessibilityLabel("主頁") }
+            Tab(value: AppTab.explore) { ExploreTab() } label: { TabIcons.image("juango.cards").accessibilityLabel("探索") }
+            Tab(value: AppTab.importing) { ImportTab() } label: { TabIcons.image("juango.add").accessibilityLabel("新增") }
+            Tab(value: AppTab.words) { WordsTab() } label: { TabIcons.image("juango.book").accessibilityLabel("字庫") }
+            Tab(value: AppTab.profile) { ProfileTab() } label: { TabIcons.image("juango.person").accessibilityLabel("我的") }
         }
         // 頁面直接切換，不淡入淡出：TabCrossfade 會把整個容器（連同分頁列）拍成照片再淡掉，所以分頁列上的點擊不用它
         .transaction { $0.animation = nil }
-        .background(SystemTabBarProbe { systemPlatter = $0 })
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            // 透鏡的滑動動畫由 JuanTabBar 的 withAnimation 帶動，不受上面的 transaction 影響
-            PositionedTabBar(platter: systemPlatter, current: tab) { tab = $0 }
-        }
+        .background(TabBarStyler())
         .tint(Color.themeAccent)
         // 開始今日學習 from Siri / Spotlight / Shortcuts: the home tab takes it from here
         .onChange(of: AppRouter.shared.startToday, initial: true) { _, go in if go { tab = .study } }

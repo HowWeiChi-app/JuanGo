@@ -173,7 +173,7 @@ struct WordConfirmSheet: View {
         VStack(spacing: 18) {
             Text(entry?.w ?? term).font(.app(size: 40, .semibold)).minimumScaleFactor(0.5).lineLimit(1)
             if let spelling, Dictionary_.lookup(term) == nil {
-                Text("你是不是要找「\(spelling)」？").font(.app(.footnote)).foregroundStyle(.secondary)
+                Text("您是否要查詢「\(spelling)」？").font(.app(.footnote)).foregroundStyle(.secondary)
             }
             HStack(spacing: 10) {
                 if let ipa = entry?.ipa, !ipa.isEmpty { Text("/\(ipa)/").foregroundStyle(.secondary) }
@@ -407,7 +407,7 @@ struct EditWordSheet: View {
                             }
                             if !entry.zh.isEmpty { Divider() }
                             HStack {
-                                TextField("新增自己的意思", text: $custom)
+                                TextField("新增自訂意思", text: $custom)
                                 Button { addCustom() } label: { LIcon("plus.circle.fill").font(.app(.title2)).foregroundStyle(Color.themeAccent) }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("新增這個意思")
@@ -850,6 +850,8 @@ private struct AppMenu<Items: View>: ViewModifier {
     @State private var after = AppAfterClose()
     @State private var moved = false
     @State private var start = CGPoint.zero
+    /// 彈出視窗和全螢幕蓋層只在選單開著時才掛上：一頁 60 列各帶一組，每次有 sheet 開關都要跟著重算，關掉後會卡一下
+    @State private var attached = false
 
     private var place: AppMenuAnchor { anchor ?? own }
 
@@ -871,38 +873,49 @@ private struct AppMenu<Items: View>: ViewModifier {
                 model.release(at: p, commit: moved)
             }))
             .onChange(of: open) { _, now in now ? show() : hide() }
-            .popover(isPresented: $system) {
-                let list = VStack(alignment: .leading, spacing: 0, content: items).padding(.vertical, 8).frame(width: width)
-                ViewThatFits(in: .vertical) {
-                    list
-                    ScrollView { list }.frame(width: width)
-                }
-                .font(.app(.body))
-                .foregroundStyle(.primary)
-                .environment(\.appMenuClose) { then in
-                    after.then = then
-                    open = false
-                }
-                .presentationCompactAdaptation(.popover)
-                .onDisappear(perform: finish)
-            }
             .onChange(of: system) { _, now in if !now { open = false } }
-            .fullScreenCover(isPresented: $cover, onDismiss: finish) {
-                LiquidMenuPanel(model: model, close: { open = false }, maxWidth: width) {
-                    VStack(alignment: .leading, spacing: 0, content: items)
+            .background {
+                if attached {
+                    Color.clear.allowsHitTesting(false)
+                .popover(isPresented: $system) {
+                    let list = VStack(alignment: .leading, spacing: 0, content: items).padding(.vertical, 8).frame(width: width)
+                    ViewThatFits(in: .vertical) {
+                        list
+                        ScrollView { list }.frame(width: width)
+                    }
+                    .font(.app(.body))
+                    .foregroundStyle(.primary)
+                    .environment(\.appMenuClose) { then in
+                        after.then = then
+                        open = false
+                    }
+                    .presentationCompactAdaptation(.popover)
+                    .onDisappear(perform: finish)
                 }
-                .font(.app(.body))
-                .foregroundStyle(.primary)
-                .environment(\.appMenuModel, model)
-                .environment(\.appMenuClose) { then in
-                    after.then = then
-                    open = false
+                .appOverlay(cover, onDismiss: finish) {
+                    LiquidMenuPanel(model: model, close: { open = false }, maxWidth: width) {
+                        VStack(alignment: .leading, spacing: 0, content: items)
+                    }
+                    .font(.app(.body))
+                    .foregroundStyle(.primary)
+                    .environment(\.appMenuModel, model)
+                    .environment(\.appMenuClose) { then in
+                        after.then = then
+                        open = false
+                    }
+                    .background(MenuWindowGate(model: model))
                 }
-                .presentationBackground(.clear)
+                }
             }
     }
 
     private func show() {
+        if attached { present(); return }
+        attached = true
+        DispatchQueue.main.async { present() }
+    }
+
+    private func present() {
         let frame = atTouch ? nil : place.frame
         if !atTouch, appInToolbar(at: AppLastTouch.point) {
             system = true
@@ -948,6 +961,7 @@ private struct AppMenu<Items: View>: ViewModifier {
 
     private func finish() {
         open = false
+        attached = false
         // a sheet or an alert can't come up before the menu is gone
         let then = after.then
         after.then = nil
@@ -1097,7 +1111,27 @@ extension View {
     }
 }
 
-final class AppOverlayWindow: UIWindow {}
+/// 疊層視窗：`passThrough` 時整個視窗不吃觸控（選單開始收起的那一刻起，手指直接落到底下的頁面）
+final class AppOverlayWindow: UIWindow {
+    var passThrough = false
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        passThrough ? nil : super.hitTest(point, with: event)
+    }
+}
+
+/// 放在選單面板裡：選單收起時讓所在的疊層視窗讓出觸控，不然收起動畫期間（還要半秒左右）捲不動底下的清單
+struct MenuWindowGate: View {
+    let model: LiquidMenuModel
+    var body: some View { Color.clear.allowsHitTesting(false).background(Setter(closing: model.closing)) }
+
+    private struct Setter: UIViewRepresentable {
+        let closing: Bool
+        func makeUIView(context: Context) -> UIView { let v = UIView(); v.isUserInteractionEnabled = false; return v }
+        func updateUIView(_ v: UIView, context: Context) {
+            DispatchQueue.main.async { (v.window as? AppOverlayWindow)?.passThrough = closing }
+        }
+    }
+}
 
 private struct AppOverlay<V: View>: UIViewRepresentable {
     let shown: Bool

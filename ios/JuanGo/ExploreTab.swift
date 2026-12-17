@@ -30,6 +30,8 @@ struct ExploreTab: View {
             VStack(spacing: 10) {
                 if !feed.isEmpty {
                     wordRibbon(mine: mine)
+                        // 水平捲動會延伸進側邊 safe area：Duo 上會捲到時間那一欄底下
+                        .padding(.trailing, deckSize.sideBar > 60 ? 8 : 0)
                 }
                 if let idx = currentIndex, feed.indices.contains(idx) {
                     let e = feed[idx]
@@ -55,7 +57,7 @@ struct ExploreTab: View {
                         .font(.app(.caption, .bold).monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else {
-                    EmptyState("沒有符合的單字", icon: "line.3.horizontal.decrease.circle", message: "調整篩選條件或換一個字庫。")
+                    EmptyState("沒有符合的單字", icon: "line.3.horizontal.decrease.circle", message: "請調整篩選條件或選擇其他字庫。")
                         .padding(.horizontal, deckMargin)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -73,7 +75,7 @@ struct ExploreTab: View {
                 ToolbarItem(placement: .principal) { deckMenu }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     // same switch as 自動唸單字 in Settings; the icon shows its state
-                    Button(settings.autoSpeak ? "關閉自動唸單字" : "開啟自動唸單字", pulso: settings.autoSpeak ? "speaker.wave.2.fill" : "speaker.slash.fill") {
+                    Button(settings.autoSpeak ? "關閉自動朗讀單字" : "開啟自動朗讀單字", pulso: settings.autoSpeak ? "speaker.wave.2.fill" : "speaker.slash.fill") {
                         settings.autoSpeak.toggle()
                     }
                     .id(settings.autoSpeak)   // the bar keeps a stale icon otherwise
@@ -104,6 +106,9 @@ struct ExploreTab: View {
     private nonisolated struct DeckSize: Equatable { var width: CGFloat = 0, sideBar: CGFloat = 0 }
     /// 20 on an ordinary iPhone; wider windows centre the specimen column
     private var deckMargin: CGFloat { max(20, (deckSize.width - 640) / 2) }
+
+    /// 0 on an ordinary iPhone; on a wide window the word ribbon stops just outside the card's edges
+    private var ribbonInset: CGFloat { deckMargin > 20 ? deckMargin - 16 : 0 }
 
     private var currentIndex: Int? {
         if let current, let i = feed.firstIndex(where: { $0.w == current }) { return i }
@@ -147,9 +152,19 @@ struct ExploreTab: View {
                     }
                 }
             }
-            .contentMargins(.horizontal, deckMargin, for: .scrollContent)
+            .contentMargins(.horizontal, deckMargin - ribbonInset, for: .scrollContent)
             .scrollIndicators(.hidden)
             .frame(height: 44)
+            // 寬螢幕：跟卡片同寬，超出的部分在卡片邊外淡掉，不滿版捲到側欄旁
+            .mask {
+                let fade: CGFloat = ribbonInset > 0 ? 16 : 0
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: fade)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: fade)
+                }
+            }
+            .padding(.horizontal, ribbonInset)
             .onChange(of: current) { _, new in
                 guard let new else { return }
                 withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(new, anchor: .center) }
@@ -219,7 +234,8 @@ struct ExploreTab: View {
             let level = !side && width >= 600 && insets.top > 60
             let barTop: CGFloat = side ? (width < 600 ? 174 : 124) : level ? 24 : insets.top + 4
             let titleTop: CGFloat = side ? 16 : level ? 24 : insets.top + 4
-            let trailing: CGFloat = side ? 24 : 16
+            // 側欄時跟分頁列同一條中線（膠囊右邊另有 1.5 的陰影）
+            let trailing: CGFloat = side ? 22.5 : 16
             let layout = side ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
             ZStack(alignment: .topLeading) {
                 if openDeck || openFilter {
@@ -251,7 +267,7 @@ struct ExploreTab: View {
                             LIcon(settings.autoSpeak ? "speaker.wave.2.fill" : "speaker.slash.fill")
                                 .frame(width: 48, height: 46).contentShape(Rectangle())
                         }
-                        .accessibilityLabel(settings.autoSpeak ? "關閉自動唸單字" : "開啟自動唸單字")
+                        .accessibilityLabel(settings.autoSpeak ? "關閉自動朗讀單字" : "開啟自動朗讀單字")
                         Button { openFilter = true } label: {
                             LIcon(filterIcon).frame(width: 48, height: 46).contentShape(Rectangle())
                         }
@@ -431,7 +447,7 @@ struct ExploreCard: View {
                     .opacity(canPrev ? 1 : 0.35)
                     .accessibilityLabel("上一個單字")
                 Button(action: onToggle) {
-                    Label(isSaved ? "從我的單字移除" : "收進我的單字", pulso: isSaved ? "bookmark.slash" : "bookmark.fill")
+                    Label(isSaved ? "從我的單字移除" : "加入我的單字", pulso: isSaved ? "bookmark.slash" : "bookmark.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PillButtonStyle(fill: isSaved ? nil : .themeAccent, foreground: isSaved ? nil : .onAccent, height: 52))

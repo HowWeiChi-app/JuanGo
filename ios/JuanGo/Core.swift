@@ -47,6 +47,8 @@ import UserNotifications
 
     var primaryMeaning: String { meanings.first ?? "—" }
     var meaningLine: String { meanings.joined(separator: " · ") }
+    /// 還讀得到。同步或登出把字刪掉後，列表可能比 @Query 早一拍重畫；讀已刪除的字會直接崩潰，列要先問這個
+    var isLive: Bool { modelContext != nil && !isDeleted }
     var isNew: Bool { srsLevel == 0 }
     var isDue: Bool { !isNew && (dueDate ?? .distantPast) <= .now }
     var isMastered: Bool { srsLevel >= 5 }
@@ -110,12 +112,12 @@ struct DictEntry: Codable, Hashable, Identifiable {
 }
 
 enum Deck: String, CaseIterable, Identifiable {
-    case recommended = "為你精選", basic = "基礎 2000", middle = "進階 4000", advanced = "學測 6000+"
+    case recommended = "為您精選", basic = "基礎 2000", middle = "進階 4000", advanced = "學測 6000+"
     case elementary = "國中小 1200", toeic = "多益 TOEIC", ielts = "雅思 IELTS", toefl = "托福 TOEFL"
     var id: String { rawValue }
     var subtitle: String {
         switch self {
-        case .recommended: "依你的程度推薦"
+        case .recommended: "依您的程度推薦"
         case .basic: "大考詞彙第 1–2 級"
         case .middle: "大考詞彙第 3–4 級"
         case .advanced: "大考詞彙第 5–6 級"
@@ -311,16 +313,31 @@ enum Dictionary_ {
     static func contains(_ term: String) -> Bool { lookup(term) != nil }
 
 
+    /// 每個條目的小寫字頭，建一次：搜尋每打一個字都要比對，不要每次對一萬多個字做 lowercased()
+    private static let lowered: [String] = all.map { $0.w.lowercased() }
+
     static func suggestions(for query: String, limit: Int = 8) -> [DictEntry] {
         let q = query.lowercased().trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return [] }
         if q.unicodeScalars.contains(where: { $0.value > 0x2E80 }) {
-            let exact = all.filter { $0.zh.contains { $0 == q || $0 == q + "的" } }
-            let partial = all.filter { e in !exact.contains(e) && e.zh.contains { $0.contains(q) } }
+            // 整個字等於的排前面，其次是意思裡含有的；夠 limit 個完全相符就不用再掃
+            var exact: [DictEntry] = [], partial: [DictEntry] = []
+            for e in all {
+                if e.zh.contains(where: { $0 == q || $0 == q + "的" }) {
+                    exact.append(e)
+                    if exact.count >= limit { break }
+                } else if partial.count < limit, e.zh.contains(where: { $0.contains(q) }) {
+                    partial.append(e)
+                }
+            }
             return Array((exact + partial).prefix(limit))
         }
-        let prefix = all.filter { $0.w.lowercased().hasPrefix(q) }.sorted { $0.w.count < $1.w.count }
-        let inner = all.filter { !$0.w.lowercased().hasPrefix(q) && $0.w.lowercased().contains(q) }
+        var prefix: [DictEntry] = [], inner: [DictEntry] = []
+        for (i, w) in lowered.enumerated() {
+            if w.hasPrefix(q) { prefix.append(all[i]) }
+            else if inner.count < limit, w.contains(q) { inner.append(all[i]) }
+        }
+        prefix.sort { $0.w.count < $1.w.count }
         return Array((prefix + inner).prefix(limit))
     }
 
@@ -639,6 +656,25 @@ struct AppTheme: Identifiable, Hashable {
         })
     }
 
+    /// 課文句子標記（螢光筆）：色相取主題色的對面，淺色用淡粉彩、深色用壓暗的同色，7 個主題 × 淺深各一組。
+    /// 灰階主題（石墨）沒有色相可轉，固定用暖黃。標記色半透明蓋在紙上，字色（主題色、天藍、紫紅）照樣讀得出來。
+    private func markColor(_ t: UITraitCollection, alpha: CGFloat) -> UIColor {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(Color(hex: accentHex)).getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        let hue = s < 0.2 ? 0.12 : (h + 0.5).truncatingRemainder(dividingBy: 1)
+        return t.userInterfaceStyle == .dark
+            ? UIColor(hue: hue, saturation: 0.50, brightness: 0.70, alpha: alpha)
+            : UIColor(hue: hue, saturation: 0.30, brightness: 1.00, alpha: alpha)
+    }
+    var markFill: Color { Color(UIColor { self.markColor($0, alpha: $0.userInterfaceStyle == .dark ? 0.30 : 0.55) }) }
+    /// 文法卡片的底：一定要不透明（半透明會讓墨線硬陰影從底下透出來，整張卡變黑），
+    /// 取這個主題的卡片面，再混入一成多的標記色
+    var markCard: Color {
+        Color(UIColor { t in
+            UIColor(self.section).resolvedColor(with: t).mix(with: self.markColor(t, alpha: 1), by: t.userInterfaceStyle == .dark ? 0.16 : 0.22)
+        })
+    }
+
     /// JuanGo's own palette, built around the phoenix-red logo.
     static let all: [AppTheme] = [
         .init(id: "phoenix", name: "鳳凰紅", accentHex: 0xA3162E, bgHex: 0xF8F2EA),
@@ -669,6 +705,23 @@ extension Color {
     /// 鳳凰紅色系專屬的同款暖黃跳色點綴（其他色系先維持原色）
     static var phoenixPop: Color? {
         AppSettings.shared.theme.id == "phoenix" ? Color(red: 1.0, green: 0.92, blue: 0.55) : nil
+    }
+    /// 例句文字後方淡淡錯位的字影，7 個主題 × 淺深各一色。
+    /// 淺色要跟 section 底色（主題色相的粉彩）錯開色相，同色相疊上去會看不見；深色用比底色亮一階的主題色。
+    static var sentenceEcho: Color {
+        let pair: (light: UInt32, dark: UInt32) = switch AppSettings.shared.theme.id {
+        case "amber": (0x8CC8EE, 0x543010)
+        case "pine": (0xFFE27A, 0x1F5A3E)
+        case "ink": (0xFFE07A, 0x16264A)
+        case "plum": (0xFFE07A, 0x451834)
+        case "graphite": (0xFFE07A, 0x504E4A)
+        case "action": (0xFFE07A, 0x0A3057)
+        default: (0xFFEB8C, 0x5A1420)
+        }
+        return Color(UIColor { t in
+            let dark = t.userInterfaceStyle == .dark
+            return UIColor(Color(hex: dark ? pair.dark : pair.light)).withAlphaComponent(dark ? 0.75 : 0.5)
+        })
     }
     static let knowGreen = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.17, green: 0.33, blue: 0.25, alpha: 1) : UIColor(red: 0.84, green: 0.92, blue: 0.86, alpha: 1) })
     static let unsureYellow = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.38, green: 0.29, blue: 0.13, alpha: 1) : UIColor(red: 0.98, green: 0.90, blue: 0.74, alpha: 1) })
@@ -762,6 +815,17 @@ extension View {
     func sectionRow() -> some View {
         padding(.vertical, 8)
             .frame(minHeight: 48)
+            .labelStyle(SectionLabelStyle())
+    }
+}
+
+/// 區塊列裡的 icon＋文字：icon 一律佔同樣寬度，各列的文字才會從同一條線開始（SF Symbol 本身寬度不一）
+struct SectionLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 14) {
+            configuration.icon.frame(width: 24)
+            configuration.title
+        }
     }
 }
 
@@ -774,13 +838,16 @@ struct SectionBox<Content: View>: View {
     var horizontalPadding: CGFloat = 16
     @ViewBuilder let content: () -> Content
 
+    /// 標題與腳註的左右縮排：和卡片內文（預設 16）對齊，不再各差 2pt
+    private var labelInset: CGFloat { max(horizontalPadding, 16) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let header {
                 Text(header)
                     .font(.app(.subheadline, .semibold))
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, labelInset)
             }
             content()
                 .padding(.horizontal, horizontalPadding)
@@ -791,10 +858,16 @@ struct SectionBox<Content: View>: View {
                 Text(footer)
                     .font(.app(.footnote))
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, labelInset)
             }
         }
     }
+}
+
+/// 一次只開一列：開始拖某一列就把其他已展開的收起來（和系統清單的滑動操作一樣）
+@MainActor @Observable final class SwipeRowHub {
+    static let shared = SwipeRowHub()
+    var openID: UUID?
 }
 
 /// 同風格（粗墨線外框＋硬邊位移陰影）的左滑刪除列，供 ScrollView 內的單字列表使用
@@ -807,6 +880,7 @@ struct SwipeToDeleteRow<Content: View>: View {
     @State private var offsetX: CGFloat = 0
     @State private var revealed = false
     @State private var dragging = false
+    @State private var rowID = UUID()
 
     private let revealWidth: CGFloat = 72
 
@@ -837,27 +911,19 @@ struct SwipeToDeleteRow<Content: View>: View {
             content()
                 .padding(.horizontal, edgeInset)
                 .background(Color.cardFill)
-                .offset(x: offsetX)
+                // 手勢要在位移之前：放在位移之後，點擊範圍還是原位整列的寬度，會蓋住露出來的垃圾桶
                 .contentShape(Rectangle())
-                .onTapGesture {
-                    guard !dragging else { return }
-                    if revealed {
-                        withAnimation(.snappy(duration: 0.22)) {
-                            revealed = false
-                            offsetX = 0
-                        }
-                    } else {
-                        onTap?()
-                    }
-                }
-                .highPriorityGesture(
-                    DragGesture(minimumDistance: 16)
+                // simultaneous：和系統的右滑返回、清單捲動並存，不把觸控整個搶走
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 16, coordinateSpace: .global)
                         .onChanged { value in
                             guard enabled else { return }
                             let dx = value.translation.width
                             let dy = value.translation.height
                             guard dragging || revealed || abs(dx) > abs(dy) * 1.3 else { return }
-                            if !dragging { dragging = true }
+                            // 往右（沒展開時）是返回手勢，不動這一列
+                            guard dragging || revealed || dx < 0 else { return }
+                            if !dragging { dragging = true; SwipeRowHub.shared.openID = rowID }
                             let base = revealed ? -revealWidth : 0
                             offsetX = min(0, max(-revealWidth - 14, base + dx))
                         }
@@ -875,8 +941,25 @@ struct SwipeToDeleteRow<Content: View>: View {
                             }
                         }
                 )
+                .onTapGesture {
+                    guard !dragging else { return }
+                    if revealed {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            revealed = false
+                            offsetX = 0
+                        }
+                    } else {
+                        onTap?()
+                    }
+                }
+                .offset(x: offsetX)
         }
         .clipped()
+        .onChange(of: SwipeRowHub.shared.openID) { _, now in
+            if now != rowID, offsetX != 0 {
+                withAnimation(.snappy(duration: 0.22)) { offsetX = 0; revealed = false }
+            }
+        }
         .onChange(of: enabled) { _, now in
             if !now, offsetX != 0 {
                 withAnimation(.snappy(duration: 0.2)) { offsetX = 0; revealed = false }
@@ -1190,6 +1273,14 @@ extension View {
 // MARK: - Library helpers
 
 enum Library {
+    /// 這幾個字裡已經存過的（小寫字頭）：一次查詢，不要一列查一次
+    static func savedTerms(_ terms: [String], in ctx: ModelContext) -> Set<String> {
+        let lowered = Array(Set(terms.map { $0.lowercased() }))
+        guard !lowered.isEmpty else { return [] }
+        let fd = FetchDescriptor<Word>(predicate: #Predicate { lowered.contains($0.term) })
+        return Set(((try? ctx.fetch(fd)) ?? []).map(\.term))
+    }
+
     static func word(_ term: String, in ctx: ModelContext) -> Word? {
         let t = term.lowercased()
         var fd = FetchDescriptor<Word>(predicate: #Predicate { $0.term == t })

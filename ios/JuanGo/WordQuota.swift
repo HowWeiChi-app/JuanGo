@@ -68,10 +68,10 @@ enum WordQuota {
     /// Which of the three warnings is due: 1 on going over, 2 with 7 days left, 3 with 1 day left.
     static func warning(daysLeft: Int) -> Int { daysLeft <= 1 ? 3 : daysLeft <= 7 ? 2 : 1 }
 
-    static let overMessage = "單字都會保留，可以照常瀏覽和複習；僅暫停新增；刪減至 1000 個以內或訂閱 Pro 後即可繼續新增。"
+    static let overMessage = "所有單字均會保留，仍可瀏覽與複習，僅暫停新增；刪減至 1000 個以內或訂閱 Pro 後即可繼續新增。"
 
     /// `date` is the day adding stops, e.g. 「12/28」.
     static func graceMessage(date: String) -> String {
-        "\(date) 起超過 1000 個會暫停新增，存好的字不會刪除。"
+        "\(date) 起超過 1000 個會暫停新增，已儲存的單字不會刪除。"
     }
 }

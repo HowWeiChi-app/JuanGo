@@ -99,7 +99,7 @@ struct FlashcardQuestion: View {
                     if !word.ipa.isEmpty { Text("/\(word.ipa)/").foregroundStyle(.secondary) }
                 }.font(.app(.subheadline))
             }
-            .accessibilityLabel(word.ipa.isEmpty ? "念出來" : "念出來，音標 \(word.ipa)")
+            .accessibilityLabel(word.ipa.isEmpty ? "念出來" : "朗讀，音標 \(word.ipa)")
             .buttonStyle(.plain)
             if back {
                 Divider().padding(.vertical, 4)
@@ -153,7 +153,7 @@ struct FlashcardQuestion: View {
                     } else {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text("正在寫例句…").font(.app(.subheadline)).foregroundStyle(.secondary)
+                            Text("正在產生例句…").font(.app(.subheadline)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -287,7 +287,7 @@ struct ChoiceQuestion: View {
             Text(word.meanings.prefix(maxMeanings).joined(separator: " · ")).font(.app(size: 32, .bold)).multilineTextAlignment(.center)
             if !word.pos.isEmpty { Text(word.pos).font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
         case .cloze:
-            Text("選出填入空格的字").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+            Text("選出填入空格的單字").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
             TappableSentence(sentence: clozeSentence, font: .app(.title3, .semibold)) { lookup = LookupTerm(term: $0) }
                 .frame(maxWidth: .infinity, alignment: .leading)
         default:
@@ -473,12 +473,12 @@ struct SpellingQuestion: View {
                 .accessibilityAddTraits(.isButton)
                 .modifier(StaggerIn(index: 0))
             if let checked {
-                Label(checked ? (hints > 0 ? "拼寫正確，使用 \(hints) 次提示" : Self.sameWord(text.lowercased(), word.term.lowercased()) ? "拼寫正確。另一種拼法為 \(word.term)" : "拼寫正確") : nearMiss ? "差一點！答案是 \(word.term)" : "答案是 \(word.term)",
+                Label(checked ? (hints > 0 ? "拼寫正確，使用 \(hints) 次提示" : Self.sameWord(text.lowercased(), word.term.lowercased()) ? "拼寫正確。另一種拼法為 \(word.term)" : "拼寫正確") : nearMiss ? "接近正確。答案為 \(word.term)" : "答案是 \(word.term)",
                       pulso: checked ? "checkmark.circle.fill" : nearMiss ? "exclamationmark.circle.fill" : "xmark.circle.fill")
                     .font(.app(.headline)).foregroundStyle(checked ? Color.knowInk : nearMiss ? Color.unsureInk : Color.themeAccent)
             } else {
                 if retypeGrade != nil {
-                    Text("照著拼一次：\(word.term)").font(.app(.headline)).foregroundStyle(.secondary)
+                    Text("請依正確拼法輸入一次：\(word.term)").font(.app(.headline)).foregroundStyle(.secondary)
                 }
                 HStack(spacing: 12) {
                     Button("想不起來", pulso: "questionmark") { gaveUp = true; checked = false; Speech.say(word.term) }

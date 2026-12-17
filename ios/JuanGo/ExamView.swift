@@ -156,7 +156,7 @@ struct ExamView: View {
                               ?? "整份作答・\(exam.questionCount) 題", pulso: "doc.text.fill")
                     }
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
-                    Text("只收錄大考中心公布試題的選擇題。")
+                    Text("僅收錄大考中心公布試題的選擇題。")
                         .font(.app(.footnote)).foregroundStyle(.secondary)
                         .padding(.horizontal, 14)
                 }
@@ -170,7 +170,7 @@ struct ExamView: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(s).foregroundStyle(.primary)
-                                        Text("\(n) 題" + (ExamStore.progress(exam.year, s).map { "・做到一半，已答 \($0.picks.count) 題" }
+                                        Text("\(n) 題" + (ExamStore.progress(exam.year, s).map { "・作答中，已答 \($0.picks.count) 題" }
                                                            ?? ExamStore.score(exam.year, s).map { "・上次答對 \($0)" } ?? ""))
                                             .font(.app(.caption)).foregroundStyle(.secondary)
                                     }

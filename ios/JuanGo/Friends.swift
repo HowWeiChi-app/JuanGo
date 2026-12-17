@@ -211,13 +211,13 @@ struct FriendsView: View {
     private var cloud: Cloud { .shared }
     private var myCode: String? { (pid ?? myPid).map { $0.uppercased() } }
     private var cleanCode: String { code.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) } }
-    private static let hint = "用相機掃 QR code，或在捲字「單字對戰 › 好友」輸入代碼"
+    private static let hint = "以相機掃描 QR code，或於捲字「單字對戰 › 好友」輸入代碼"
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if !cloud.signedIn {
-                    SectionBox { Text("登入後就能加好友、邀請好友對戰。").foregroundStyle(.secondary).sectionRow() }
+                    SectionBox { Text("登入後即可新增好友並邀請好友對戰。").foregroundStyle(.secondary).sectionRow() }
                 } else {
                     profile
                     addFriend
@@ -251,14 +251,14 @@ struct FriendsView: View {
                         Spacer()
                         Text(tierText(p.tierName, p.tier)).font(.app(.subheadline, .semibold)).foregroundStyle(Color.themeAccent)
                     }
-                    Text(verbatim: String(p.rating)).font(.app(size: 44, .bold)).monospacedDigit()
+                    Text(verbatim: String(p.rating)).font(.app(size: 44, .bold))
                     Text("\(p.wins) 勝　\(p.losses) 敗　\(p.draws) 和").font(.app(.subheadline)).foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 8)
                 .accessibilityElement(children: .combine)
             } else if model.meFailed {
                 Button { Task { await model.load() } } label: {
-                    HStack { Text("讀不到個人資料，再試一次").foregroundStyle(Color.themeAccent); Spacer() }
+                    HStack { Text("無法讀取個人資料，請再試一次").foregroundStyle(Color.themeAccent); Spacer() }
                         .sectionRow().contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -327,7 +327,7 @@ struct FriendsView: View {
     @ViewBuilder private var list: some View {
         let items = friends ?? []
         SectionBox(header: friends.map { "好友 \($0.count)" } ?? "好友",
-                   footer: items.isEmpty ? nil : "點好友可加入房間或刪除。") {
+                   footer: items.isEmpty ? nil : "點選好友可加入房間或刪除。") {
             VStack(spacing: 0) {
                 if friends == nil && failed == nil {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16)
@@ -389,11 +389,11 @@ struct FriendsView: View {
                 let f = try await Social.add(c)
                 code = ""
                 await loadFriends()
-                notice = "已加 \(f.name) 為好友"
+                notice = "已將 \(f.name) 加為好友"
             } catch {
-                // the server's own message may already say 無法加好友; don't show it twice
+                // the server's own message may already say 無法新增好友; don't show it twice
                 let m = BattleModel.clean(error)
-                notice = m.hasPrefix("無法加好友") ? m : "無法加好友：\(m)"
+                notice = m.hasPrefix("無法新增好友") ? m : "無法新增好友：\(m)"
             }
         }
     }
@@ -472,7 +472,7 @@ struct BattleRoomOptions: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Label(model.roomPublic ? "公開房間" : "私人房間", systemImage: model.roomPublic ? "globe" : "lock.fill")
                         .font(.app(.headline)) // same size as the 加入電腦 button below
-                    Text(model.roomPublic ? "所有人都能加入" : "知道代碼的人才能加入")
+                    Text(model.roomPublic ? "所有人都能加入" : "僅持有代碼者可加入")
                         .font(.app(.footnote)).foregroundStyle(.secondary)
                 }
             }

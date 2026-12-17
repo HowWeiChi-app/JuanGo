@@ -65,7 +65,7 @@ struct TierDetailView: View {
                     SectionBox {
                         VStack(alignment: .leading, spacing: 0) {
                             Button { Task { await load() } } label: {
-                                HStack { Text("讀不到段位資料，再試一次").foregroundStyle(Color.themeAccent); Spacer() }
+                                HStack { Text("無法讀取段位資料，請再試一次").foregroundStyle(Color.themeAccent); Spacer() }
                                     .sectionRow().contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -170,7 +170,7 @@ struct TierDetailView: View {
     private func stat(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.app(.footnote)).foregroundStyle(.secondary)
-            Text(verbatim: value).font(.app(size: 28, .bold)).monospacedDigit()
+            Text(verbatim: value).font(.app(size: 28, .bold))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

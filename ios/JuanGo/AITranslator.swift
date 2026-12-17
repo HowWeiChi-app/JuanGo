@@ -214,12 +214,13 @@ nonisolated enum ChatAPI {
         guard status == 200 else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
                 .flatMap { ($0["error"] as? [String: Any])?["message"] as? String }
-            throw Failure(message: cloud ? (msg ?? "雲端 AI 暫時不能用（HTTP \(status)）")
+            if cloud, let msg { await Cloud.shared.noteAIFailure(msg) }
+            throw Failure(message: cloud ? (msg ?? "雲端 AI 暫時無法使用（HTTP \(status)）")
                           : status == 401 ? "API key 無效" : status == 429 ? "請求過於頻繁，請稍後再試" : (msg ?? "HTTP \(status)"))
         }
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let content = ((root["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])?["content"] as? String
-        else { throw Failure(message: "回應格式不對") }
+        else { throw Failure(message: "回應格式錯誤") }
         return content
     }
 

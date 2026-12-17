@@ -7,6 +7,7 @@ import SwiftUI
 struct ContrastQuizView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppSettings.self) private var appSettings
+    @AppStorage("ownBar") private var ownBar = true
 
     struct Question: Identifiable {
         let id = UUID()
@@ -52,7 +53,7 @@ struct ContrastQuizView: View {
                 if !loaded {
                     ProgressView()
                 } else if questions.isEmpty {
-                    ContentUnavailableNote(text: "目前沒有可以練習的對照字。")
+                    ContentUnavailableNote(text: "目前沒有可練習的對照字。")
                 } else if index >= questions.count {
                     resultView
                 } else {
@@ -64,7 +65,8 @@ struct ContrastQuizView: View {
             .themedBackground(title: "對照字練習")
             .navigationTitle("對照字練習")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+            .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
+            .toolbar { if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } } }
         }
         .presentationBackground(appSettings.theme.background)
         .task {

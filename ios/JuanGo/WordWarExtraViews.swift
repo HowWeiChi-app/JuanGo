@@ -39,7 +39,7 @@ struct WWDex: View {
                 SectionBox {
                     VStack(spacing: 0) {
                         if records.isEmpty {
-                            Text("還沒有紀錄，打一局就有了。").foregroundStyle(.secondary).sectionRow()
+                            Text("尚無紀錄，完成一局後將顯示於此。").foregroundStyle(.secondary).sectionRow()
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         ForEach(Array(records.enumerated()), id: \.element.key) { i, pair in

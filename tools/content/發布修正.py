@@ -10,7 +10,7 @@ import json, os, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "../..")
-FIELDS = ["ipa", "pos", "zh", "def", "ex", "exZh", "lv"]
+FIELDS = ["ipa", "pos", "zh", "def", "ex", "exZh", "ex2", "ex2Zh", "lv"]
 
 def build(base, now, previous):
     old = {e["w"]: e for e in reversed(base)}

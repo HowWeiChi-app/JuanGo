@@ -102,7 +102,7 @@ private struct WelcomeLogin: View {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("登入").font(.app(size: 34, .bold))
-                        Text(sentTo.map { "驗證碼已寄到 \($0)。若未收到，請查看垃圾郵件。" } ?? "登入後可雲端同步和單字對戰。之後也能在設定裡登入。")
+                        Text(sentTo.map { "驗證碼已寄至 \($0)。若未收到，請查看垃圾郵件。" } ?? "登入後可使用雲端同步與單字對戰。之後亦可於設定中登入。")
                             .font(.app(.subheadline)).foregroundStyle(.secondary)
                     }
                     if sentTo == nil {
@@ -113,7 +113,7 @@ private struct WelcomeLogin: View {
                             .outlinedHardShadow()
                     } else {
                         CodeBoxes(code: $code).onChange(of: code) { _, c in if c.count == 6 { Task { await verify() } } }
-                        Button("換一個 Email") { sentTo = nil; code = "" }.font(.app(.subheadline, .semibold))
+                        Button("使用其他 Email") { sentTo = nil; code = "" }.font(.app(.subheadline, .semibold))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,7 +155,7 @@ private struct WelcomeLogin: View {
         let result = (try? await cloud.sync(ctx)) ?? ""
         settings.welcomed = true
         if result.hasPrefix("已同步") {
-            cloud.notice = "已登入 \(cloud.session?.email ?? "")，\(result)"
+            cloud.notice = "已登入 \(cloud.session?.email ?? "")，已完成同步"
             settings.onboarded = true
         }
     }

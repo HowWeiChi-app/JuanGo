@@ -42,7 +42,7 @@ struct BattleState: Decodable {
     var last: Last?
     var result: Outcome?
     var rounds: Int? = nil, roundMs: Int? = nil
-    /// shown on the countdown, e.g. 你們今天已經對戰 3 場，這場不計分
+    /// shown on the countdown, e.g. 你們今天已經對戰 3 場，本場不計分
     var note: String? = nil
     /// the hidden computer's opening line; set only when it is the opponent
     var boss: String? = nil
@@ -739,7 +739,7 @@ struct BattleView: View {
                 if let i = await Social.nextInvite(fromBattleHome: true), !placing, model?.phase == .home { invite = i }
             }
         }
-        .appAlert("\(invite?.name ?? "") 邀請你對戰", isPresented: Binding(get: { invite != nil }, set: { if !$0 { invite = nil } }),
+        .appAlert("\(invite?.name ?? "") 邀請您對戰", isPresented: Binding(get: { invite != nil }, set: { if !$0 { invite = nil } }),
                presenting: invite) { i in
             Button("加入") { if model?.phase == .home { model?.join(i.code) } }
             Button("不要", role: .cancel) {}
@@ -752,13 +752,13 @@ struct BattleView: View {
     private var placement: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Text(settings.levelRetest ? "重新做 18 題，這一季的積分會從新的程度重新開始。" : "做完 18 題，積分會從你的程度開始。")
+                Text(settings.levelRetest ? "重新作答 18 題，本季積分將依新的程度重新起算。" : "完成 18 題後，積分將依您的程度起算。")
                     .font(.app(.subheadline)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
                 OnboardingView(testOnly: true) { _ in placing = false; start() }
             }
-            .columnTitle("對戰前先測程度")
+            .columnTitle("對戰前請先完成程度測驗")
             .readableColumn().hingeCentered()
             .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
             .toolbar { if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } } }
@@ -979,8 +979,8 @@ private struct BattleHome: View {
             .overlay {
                 if !LocalBattle.offline && (model.error != nil || (cloud.signedIn && model.me == nil && model.meFailed)) {
                     VStack(spacing: 16) {
-                        Text("連不上伺服器").font(.app(.headline)).multilineTextAlignment(.center)
-                        Text("要開始離線模式嗎？離線時對手是電腦、題目來自 App 內建字典，不計段位和排行。")
+                        Text("無法連線至伺服器").font(.app(.headline)).multilineTextAlignment(.center)
+                        Text("是否開始離線模式？離線時對手為電腦，題目取自 App 內建字典，不計段位與排行。")
                             .font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button("開始離線模式") { model.goOffline() }
                             .buttonStyle(CompactPillButtonStyle(prominent: true))
@@ -1001,7 +1001,7 @@ private struct BattleHome: View {
         let pack = BattleBalance.current
         let base = "一局 \(pack.rounds) 題，每題 \(Int(pack.roundMs / 1000)) 秒，答錯不扣分。"
         guard let left = model.me?.freeLeft else { return base }
-        return base + "\n" + (left > 0 ? "今日尚可對戰 \(left) 場。" : "今天的免費場次已用完。")
+        return base + "\n" + (left > 0 ? "今日尚可對戰 \(left) 場。" : "今日免費場次已用盡。")
     }
 
     @ViewBuilder private var playerCard: some View {
@@ -1027,14 +1027,14 @@ private struct BattleHome: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("\(tierText(p.tierName, p.tier))，查看段位詳細")
                 }
-                Text(verbatim: String(p.rating)).font(.app(size: 44, .bold)).monospacedDigit()
+                Text(verbatim: String(p.rating)).font(.app(size: 44, .bold))   // 不用等寬數字：「1」會在格子裡置中，左邊對不齊
                 TierProgress(rating: p.rating, from: p.tierFrom, next: p.tierNext, nextName: p.nextName)
                 Text("\(p.wins) 勝　\(p.losses) 敗　\(p.draws) 和").font(.app(.subheadline)).foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
             .accessibilityElement(children: .contain)
         } else if model.meFailed {
-            Button("讀不到積分，再試一次") { Task { await model.load() } }
+            Button("無法讀取積分，請再試一次") { Task { await model.load() } }
         } else {
             HStack { Spacer(); ProgressView(); Spacer() }.padding(.vertical, 24)
         }
@@ -1194,7 +1194,7 @@ private struct BattleRoom: View {
     private var other: BattleState.Side? { model.roomGuest || !host ? model.state?.opponent : nil }
     private var status: String {
         if !host { return model.guestReady ? "已準備完成，等待房主開始" : "準備完成後請按「準備」" }
-        guard let o = other else { return "等朋友加入" }
+        guard let o = other else { return "等待朋友加入" }
         return model.guestReady ? "\(o.name) 已準備" : "等 \(o.name) 按準備"
     }
 
@@ -1223,7 +1223,7 @@ private struct BattleRoom: View {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(model.roomPublic ? "公開房間" : "私人房間")
-                                    Text(model.roomPublic ? "所有人都能加入" : "知道代碼的人才能加入")
+                                    Text(model.roomPublic ? "所有人都能加入" : "僅持有代碼者可加入")
                                         .font(.app(.footnote)).foregroundStyle(.secondary)
                                 }
                             } icon: {
@@ -1271,7 +1271,7 @@ private struct BattleRoom: View {
                             .appAlert("請 \(o.name) 離開房間？", isPresented: $kicking) {
                                 Button("請他離開", role: .destructive) { model.kickGuest() }
                                 Button("取消", role: .cancel) {}
-                            } message: { Text("他之後不能再加入這個房間。") }
+                            } message: { Text("對方之後將無法再加入此房間。") }
                         }
                     }
                 }
@@ -1382,8 +1382,8 @@ private struct BattleRematchWait: View {
         VStack(spacing: 16) {
             Spacer()
             ProgressView()
-            Text("等朋友按「再來一場」").font(.app(.title3, .semibold))
-            Text("朋友按下後立刻開始。朋友對戰不影響積分。")
+            Text("等待朋友按「再來一場」").font(.app(.title3, .semibold))
+            Text("朋友按下後即開始。朋友對戰不影響積分。")
                 .font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Spacer()
             Button("取消") { model.leaveRoom("") }.buttonStyle(PillButtonStyle())
@@ -1438,10 +1438,10 @@ private struct BattleGame: View {
                     .id(s.id)
             }
         }
-        .appAlert("離開這場對戰？", isPresented: $confirmLeave) {
+        .appAlert("離開此場對戰？", isPresented: $confirmLeave) {
             Button("繼續對戰", role: .cancel) {}
             Button("離開並判負", role: .destructive) { model.leave() }
-        } message: { Text("對戰進行中離開會算輸。") }
+        } message: { Text("對戰進行中離開將判定落敗。") }
         .sensoryFeedback(trigger: model.state?.last?.n) { _, _ in
             guard settings.haptics, let l = model.state?.last else { return nil }
             return l.pick == l.answer ? .success : .error
@@ -1571,7 +1571,7 @@ private struct BattleGame: View {
     }
 
     private func waitingLine(_ s: BattleState, timeUp: Bool, picked: Bool) -> some View {
-        Text(timeUp ? "時間到" : picked ? "等對手作答" : " ")
+        Text(timeUp ? "時間到" : picked ? "等待對手作答" : " ")
             .font(.app(.subheadline)).foregroundStyle(.secondary)
             .frame(maxHeight: .infinity)
     }
@@ -1616,7 +1616,7 @@ private struct BattleResult: View {
                         .frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
                     if s.rated, let parts = r.breakdown, !parts.isEmpty {
-                        SectionBox(header: "這局的積分") {
+                        SectionBox(header: "本局積分") {
                             VStack(spacing: 0) {
                                 ForEach(parts, id: \.self) { p in
                                     LabeledContent(p.label, value: signed(p.value)).monospacedDigit().sectionRow()
@@ -1633,7 +1633,7 @@ private struct BattleResult: View {
                         }
                     }
                     if !r.words.isEmpty {
-                        SectionBox(header: "這場的單字") {
+                        SectionBox(header: "本場單字") {
                             VStack(spacing: 0) {
                                 ForEach(Array(r.words.enumerated()), id: \.element.id) { i, w in
                                     if i > 0 { Divider() }
@@ -1665,7 +1665,7 @@ private struct BattleResult: View {
         return VStack(spacing: 10) {
             if !missed.isEmpty {
                 HStack(spacing: 10) {
-                    Button("只練答錯的字") {
+                    Button("僅練習答錯的單字") {
                         // the words go into 我的單字 so the practice keeps their progress
                         let words = missed.compactMap { w in Dictionary_.lookup(w.term).flatMap { Library.add($0, in: ctx) } }
                         try? ctx.save()
@@ -1702,7 +1702,7 @@ private struct BattleResult: View {
     }
 
     private func ratingLine(_ s: BattleState, _ r: BattleState.Outcome) -> String {
-        guard s.rated else { return s.note ?? "這場不計分" }
+        guard s.rated else { return s.note ?? "本場不計分" }
         return "積分 \(s.you.rating)（\(signed(r.delta))）・\(tierText(s.you.tierName, s.you.tier))"
     }
 
@@ -2019,12 +2019,12 @@ private struct TierProgress: View {
                     .font(.app(.caption)).foregroundStyle(.secondary).monospacedDigit()
             }
         } else if from != nil {
-            Text("已經是最高段位").font(.app(.caption)).foregroundStyle(.secondary)
+            Text("已達最高段位").font(.app(.caption)).foregroundStyle(.secondary)
         }
     }
 }
 
-/// Long press on a player's name: 檢舉暱稱 (four reasons, then an offer to block too) or 封鎖這位玩家.
+/// Long press on a player's name: 檢舉暱稱 (four reasons, then an offer to block too) or 封鎖此玩家.
 struct PlayerMenu: ViewModifier {   // 字庫戰爭排行也用
     let pid: String?
     let name: String
@@ -2039,7 +2039,7 @@ struct PlayerMenu: ViewModifier {   // 字庫戰爭排行也用
                 // the reasons replace the first two rows in the same pop-up
                 .appContextMenu(onOpen: { reporting = false }) {
                     if reporting {
-                        AppMenuHeader("檢舉「\(name)」這個暱稱")
+                        AppMenuHeader("檢舉「\(name)」此暱稱")
                         ForEach(BattleModel.reportReasons, id: \.0) { r in
                             AppMenuRow(title: r.1, icon: "exclamationmark.bubble") {
                                 Task {
@@ -2049,10 +2049,10 @@ struct PlayerMenu: ViewModifier {   // 字庫戰爭排行也用
                         }
                     } else {
                         AppMenuRow(title: "檢舉暱稱", icon: "exclamationmark.bubble", closes: false) { reporting = true }
-                        AppMenuRow(title: "封鎖這位玩家", icon: "hand.raised", destructive: true) { block(pid) }
+                        AppMenuRow(title: "封鎖此玩家", icon: "hand.raised", destructive: true) { block(pid) }
                     }
                 }
-                .appAlert("謝謝，我們會處理", isPresented: $askBlock) {
+                .appAlert("感謝回報，我們將儘速處理", isPresented: $askBlock) {
                     Button("一併封鎖", role: .destructive) { block(pid) }
                     Button("不用", role: .cancel) {}
                 } message: { Text("是否一併封鎖此玩家？") }
@@ -2065,7 +2065,7 @@ struct PlayerMenu: ViewModifier {   // 字庫戰爭排行也用
     }
 
     private func block(_ pid: String) {
-        Task { message = await model.block(pid) ?? "已封鎖。之後不會再配到對方，排行榜上也會顯示成匿名玩家。" }
+        Task { message = await model.block(pid) ?? "已封鎖。之後不會再與對方配對，排行榜上亦會顯示為匿名玩家。" }
     }
 }
 
@@ -2118,7 +2118,7 @@ struct BattleBoardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if let b = board {
-                    SectionBox(header: "\(b.season) 即時排名", footer: "長按暱稱可以檢舉或封鎖。", horizontalPadding: 0) {
+                    SectionBox(header: "\(b.season) 即時排名", footer: "長按暱稱可檢舉或封鎖。", horizontalPadding: 0) {
                         VStack(spacing: 0) {
                             rows(b.current, min: b.liveMinGames, empty: "尚無玩家完成 \(b.liveMinGames) 場排名賽")
                         }
@@ -2135,7 +2135,7 @@ struct BattleBoardView: View {
                     SectionBox {
                         VStack(alignment: .leading, spacing: 6) {
                             Button { Task { await load() } } label: {
-                                HStack { Text("讀不到排行，再試一次").foregroundStyle(Color.themeAccent); Spacer() }
+                                HStack { Text("無法讀取排行，請再試一次").foregroundStyle(Color.themeAccent); Spacer() }
                                     .sectionRow().contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -2177,7 +2177,7 @@ struct BattleBoardView: View {
     }
 
     @ViewBuilder private func row(_ r: BattleBoard.Row, mine: Bool = false, min: Int) -> some View {
-        let name = mine ? (model.me?.name ?? "你") : (r.name ?? "匿名玩家")
+        let name = mine ? (model.me?.name ?? "您") : (r.name ?? "匿名玩家")
         HStack(spacing: 12) {
             Text(r.rank.map(String.init) ?? "–").font(.app(.headline)).monospacedDigit()
                 .frame(minWidth: 28, alignment: .leading)

@@ -58,7 +58,7 @@ struct WordsTab: View {
             .sheet(item: $shelfLookup) { WordConfirmSheet(term: $0.term) }
             .overlay {
                 if segment == 0, !search.isEmpty, filtered.isEmpty, shelfHits.isEmpty, !words.isEmpty {
-                    EmptyState("沒有「\(search)」", icon: "magnifyingglass", message: "請至「新增」查詢字典單字。")
+                    EmptyState("查無「\(search)」", icon: "magnifyingglass", message: "請至「新增」查詢字典單字。")
                 }
             }
             .task(id: "\(words.count)|\(dismissedDuplicates)") { duplicates = scanDuplicates }
@@ -108,7 +108,7 @@ struct WordsTab: View {
             .appAlert("刪除 \(selection.count) 個單字？", isPresented: $confirmBulkDelete) {
                 Button("刪除", role: .destructive) { deleteSelected() }
                 Button("取消", role: .cancel) {}
-            } message: { Text("這些字的學習進度會一起刪除；每天的練習紀錄會保留。") }
+            } message: { Text("這些單字的學習進度將一併刪除；每日練習紀錄會保留。") }
             .navigationDestination(item: $debugWord) { WordDetailView(word: $0) }
             .navigationDestination(item: $openRoute) { ListWordsView(route: $0) }
             .task {   // simulator testing: SIMCTL_CHILD_JUANGO_WORD=reduce opens that word's page
@@ -285,7 +285,7 @@ struct WordsTab: View {
     private func duplicateNotice(_ dups: [(junk: Word, keep: Word)]) -> some View {
         SectionBox {
             VStack(alignment: .leading, spacing: 10) {
-                Label("\(dups.count) 個掃描時黏到音標的重複字", pulso: "doc.on.doc")
+                Label("\(dups.count) 個因掃描時與音標相連而重複的單字", pulso: "doc.on.doc")
                     .font(.app(.headline)).foregroundStyle(.primary)
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(dups, id: \.junk.persistentModelID) { d in
@@ -298,14 +298,14 @@ struct WordsTab: View {
                 }
                 .buttonStyle(PillButtonStyle(foreground: .themeAccent, height: 44))
                 .frame(maxWidth: 110)
-                Button("合併到正確的字") { confirmMerge = true }
+                Button("合併至正確的單字") { confirmMerge = true }
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 44, glass: true))
                     // on the button, so the confirmation points at it rather than at the top of the screen
                     .appAlert("合併 \(dups.count) 個重複字？", isPresented: $confirmMerge) {
                         Button("合併並刪除重複的 \(dups.count) 筆", role: .destructive) { merge(dups) }
                         Button("取消", role: .cancel) {}
                     } message: {
-                        Text("清單、收藏、中文意思和練習紀錄會移到正確的字上，再刪掉黏到音標的那一筆。")
+                        Text("清單、收藏、中文意思與練習紀錄將移至正確的單字，並刪除與音標相連的項目。")
                     }
                 }
             }
@@ -330,7 +330,11 @@ struct WordsTab: View {
         try? ctx.save()
     }
 
-    private func row(_ w: Word) -> some View {
+    @ViewBuilder private func row(_ w: Word) -> some View {
+        if w.isLive { liveRow(w) }
+    }
+
+    private func liveRow(_ w: Word) -> some View {
         HStack {
             if selecting {
                 LIcon(selection.contains(w.persistentModelID) ? "checkmark.circle.fill" : "circle")
@@ -558,7 +562,7 @@ struct ListWordsView: View {
                 case .deck, .level:
                     let shown = onlyNew ? entries.filter { !have.contains($0.w) } : entries
                     if onlyNew && shown.isEmpty {
-                        EmptyState(query.isEmpty ? "此字庫單字已全部加入" : "沒有未加入的字", icon: "checkmark.circle")
+                        EmptyState(query.isEmpty ? "此字庫單字已全部加入" : "沒有尚未加入的單字", icon: "checkmark.circle")
                             .frame(maxWidth: .infinity).padding(.top, 40)
                     } else if !shown.isEmpty {
                         SectionBox(horizontalPadding: 0) {
@@ -588,7 +592,7 @@ struct ListWordsView: View {
                     }
                 default:
                     if routeWords.isEmpty {
-                        EmptyState("清單是空的", icon: "tray")
+                        EmptyState("清單內尚無內容", icon: "tray")
                             .frame(maxWidth: .infinity).padding(.top, 40)
                     } else {
                         SectionBox(horizontalPadding: 0) {
@@ -597,7 +601,7 @@ struct ListWordsView: View {
                                     if i > 0 { Divider().padding(.horizontal, 16) }
                                     NavigationLink(value: w) {
                                         SwipeToDeleteRow(edgeInset: 16, onDelete: { removeFromRoute(w) }) {
-                                            HStack {
+                                            if w.isLive { HStack {
                                                 VStack(alignment: .leading) {
                                                     Text(w.term).font(.app(.headline)).foregroundStyle(.primary)
                                                     Text(w.meaningLine).font(.app(.subheadline)).foregroundStyle(.secondary)
@@ -605,7 +609,7 @@ struct ListWordsView: View {
                                                 Spacer()
                                                 LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
                                             }
-                                            .sectionRow()
+                                            .sectionRow() }
                                         }
                                     }
                                     .buttonStyle(.plain)
@@ -625,13 +629,13 @@ struct ListWordsView: View {
                isPresented: Binding(get: { shareResult != nil }, set: { if !$0 { shareResult = nil; shareCodeValue = nil } })) {
             if let c = shareCodeValue {
                 Button("拷貝代碼") { UIPasteboard.general.string = c }
-                Button("傳給朋友") { presentShareSheet(["用 JuanGo 輸入分享代碼 \(c)，加入我的單字清單「\(title)」"]) }
+                Button("傳給朋友") { presentShareSheet(["於 JuanGo 輸入分享代碼 \(c)，加入我的單字清單「\(title)」"]) }
             }
             Button("好") {}
         } message: { Text(shareResult ?? "") }
         .fullScreenCover(item: $practice) { StudyFlow(request: $0) }
         .scrollDismissesKeyboard(.immediately)
-        .ownBarItems((isDeck ? [OwnBarButton(title: onlyNew ? "顯示全部" : "只看未加入", icon: onlyNew ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") { withAnimation { onlyNew.toggle() } }] : [])
+        .ownBarItems((isDeck ? [OwnBarButton(title: onlyNew ? "顯示全部" : "僅顯示未加入", icon: onlyNew ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") { withAnimation { onlyNew.toggle() } }] : [])
                      + (routeWords.isEmpty ? [] : [OwnBarButton(title: "練習", icon: "play.fill") { practice = StudyRequest(title: title, words: routeWords.shuffled()) }]),
                      menu: customList != nil ? ("清單選項", "ellipsis.circle")
                          : routeWords.isEmpty ? nil : ("分享清單", "square.and.arrow.up")) { menuItems }
@@ -640,7 +644,7 @@ struct ListWordsView: View {
             if !ownBar {
             if isDeck {
                 ToolbarItem {
-                    Button(onlyNew ? "顯示全部" : "只看未加入", pulso: onlyNew ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
+                    Button(onlyNew ? "顯示全部" : "僅顯示未加入", pulso: onlyNew ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
                         withAnimation { onlyNew.toggle() }
                     }
                 }
@@ -823,7 +827,7 @@ private struct FolderRow: View {
                 try? ctx.save()
             }
             Button("取消", role: .cancel) {}
-        } message: { Text("裡面的清單和單字都會保留。") }
+        } message: { Text("其中的清單與單字均會保留。") }
     }
 }
 
@@ -853,7 +857,7 @@ private struct MoveToFolderSheet: View {
                     }
                     SectionBox {
                         VStack(spacing: 0) {
-                            row("不放資料夾", "")
+                            row("不放入資料夾", "")
                             ForEach(lists.folderNames, id: \.self) { folder in
                                 Divider()
                                 row(folder, folder)
@@ -917,7 +921,7 @@ struct FolderEditor: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    SectionBox(footer: taken ? "已經有同名的資料夾。" : nil) {
+                    SectionBox(footer: taken ? "已有同名資料夾。" : nil) {
                         TextField("資料夾名稱", text: $name).sectionRow()
                     }
                     SectionBox(header: "放入的清單") {
@@ -993,7 +997,7 @@ struct FolderView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if inside.isEmpty {
-                    EmptyState("資料夾是空的", icon: "tray").frame(maxWidth: .infinity).padding(.top, 40)
+                    EmptyState("資料夾內尚無內容", icon: "tray").frame(maxWidth: .infinity).padding(.top, 40)
                 } else {
                     SectionBox {
                         VStack(spacing: 0) {
@@ -1018,7 +1022,7 @@ struct FolderView: View {
                 dismiss()
             }
             Button("取消", role: .cancel) {}
-        } message: { Text("裡面的清單和單字都會保留。") }
+        } message: { Text("其中的清單與單字均會保留。") }
         .ownBarItems([], menu: ("資料夾選項", "ellipsis.circle")) { menuItems }
         .toolbar {
             if !ownBar { ToolbarItem { AppPopMenu { menuItems } label: { Label("資料夾選項", pulso: "ellipsis.circle") } } }
@@ -1124,7 +1128,7 @@ struct WordDetailView: View {
                         }
                         VStack(alignment: .leading, spacing: 6) {
                             TappableSentence(sentence: word.example, highlight: word.term, font: .app(.callout, .semibold)) { lookup = LookupTerm(term: $0) }
-                                .shadow(color: (Color.phoenixPop ?? .clear).opacity(0.45), radius: 0, x: 1, y: 1.5)
+                                .shadow(color: .sentenceEcho, radius: 0, x: 1, y: 1.5)
                             if showTranslation, !word.exampleZh.isEmpty { Text(word.exampleZh).font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
                         }.card(radius: Radius.section)
                     }
@@ -1184,7 +1188,7 @@ struct WordDetailView: View {
         .appAlert("刪除「\(word.term)」？", isPresented: $confirmDelete) {
             Button("刪除", role: .destructive) { dismiss(); Library.remove(word, in: ctx) }
             Button("取消", role: .cancel) {}
-        } message: { Text("這個字的學習進度會一起刪除；每天的練習紀錄會保留。") }
+        } message: { Text("此單字的學習進度將一併刪除；每日練習紀錄會保留。") }
         .appAlert("改用字典的解釋？", isPresented: $confirmDictMeaning) {
             Button("改用") { if let d = dictMeanings { word.meanings = d; try? ctx.save() } }
             Button("取消", role: .cancel) {}
@@ -1194,7 +1198,7 @@ struct WordDetailView: View {
         .appAlert("重設「\(word.term)」的學習進度？", isPresented: $confirmReset) {
             Button("重設", role: .destructive) { word.srsLevel = 0; word.dueDate = nil; word.reviewCount = 0; try? ctx.save() }
             Button("取消", role: .cancel) {}
-        } message: { Text("這個字會回到「未學」，之後當作新字重新練習。") }
+        } message: { Text("此單字將回到「未學」狀態，之後視為新單字重新練習。") }
     }
 
     /// The dictionary's meanings when they differ from the saved copy (the dictionary gets corrected; a saved

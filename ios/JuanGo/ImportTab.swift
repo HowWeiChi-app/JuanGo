@@ -46,7 +46,7 @@ struct ImportTab: View {
                             VStack(spacing: 0) {
                                 sourceRow("拍照掃描", "camera.viewfinder") { showCamera = true }
                                 Divider().padding(.leading, 38)
-                                sourceRow("從相簿選照片", "photo.stack") { showPhotoPicker = true }
+                                sourceRow("從相簿選取照片", "photo.stack") { showPhotoPicker = true }
                                 Divider().padding(.leading, 38)
                                 sourceRow("匯入檔案", "doc.text") { showFileImporter = true }
                                 Divider().padding(.leading, 38)
@@ -184,7 +184,7 @@ struct ImportTab: View {
         .buttonStyle(.plain)
     }
 
-    /// 搜尋時的對照字、片語結果：片語整段、句子裡的片語、同拼字的兩個意思、中文意思對應的字。
+    /// 搜尋時的對照字、片語結果：片語整段、句中片語、同形異義字、中文意思對應的字。
     /// 每個結果各自一個區塊（同組只有第一個區塊放標題）。
     @ViewBuilder private var senseSections: some View {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -198,7 +198,7 @@ struct ImportTab: View {
             // 整段就是片語時，上面已經顯示過，不再列一次
             let found = store.matches(in: q).filter { $0.phrase.phraseKey != exact?.phraseKey }
             ForEach(Array(found.enumerated()), id: \.element.id) { i, m in
-                SectionBox(header: i == 0 ? "句子裡的片語" : nil, verticalPadding: 12) {
+                SectionBox(header: i == 0 ? "句中片語" : nil, verticalPadding: 12) {
                     PhraseCard(phrase: m.phrase, matched: m.matched)
                 }
             }
@@ -207,8 +207,8 @@ struct ImportTab: View {
             let term = q.lowercased()
             let same = store.senses(for: term)
             if same.count >= 2 {
-                SectionBox(header: "同拼字的兩個意思",
-                           footer: "每個意思的讀音照資料庫念。收進單字時選一個意思；同拼字只會留下最後選的那個。",
+                SectionBox(header: "同形異義字",
+                           footer: "各意思的讀音依資料庫朗讀。加入單字時請選擇一個意思；同形異義字僅保留最後選擇的意思。",
                            verticalPadding: 12) {
                     ContrastCard(term: term, senses: same) { s in lookup = LookupTerm(term: term, preset: s.dictEntry(term: term)) }
                 }
@@ -244,24 +244,26 @@ struct ImportTab: View {
 
     @ViewBuilder private var suggestionList: some View {
         senseSections
+        let list = suggestions                      // 一次：這個畫面重算一次不要掃好幾遍字典
+        let saved = Library.savedTerms(list.map(\.w), in: ctx)
         SectionBox {
             VStack(spacing: 0) {
-                ForEach(Array(suggestions.enumerated()), id: \.element.id) { i, e in
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, e in
                     if i > 0 { Divider() }
                     Button { lookup = LookupTerm(term: e.w) } label: {
                         HStack {
                             Text(e.w).font(.app(.headline)).foregroundStyle(.primary)
                             Text(e.zh.first ?? "").foregroundStyle(.secondary).lineLimit(1)
                             Spacer()
-                            if Library.word(e.w, in: ctx) != nil { LIcon("checkmark.circle.fill").foregroundStyle(Color.knowInk).accessibilityLabel("已收藏") }
+                            if saved.contains(e.w.lowercased()) { LIcon("checkmark.circle.fill").foregroundStyle(Color.knowInk).accessibilityLabel("已收藏") }
                         }
                         .sectionRow()
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
-                if suggestions.first?.w != query.lowercased() {
-                    if !suggestions.isEmpty { Divider() }
+                if list.first?.w != query.lowercased() {
+                    if !list.isEmpty { Divider() }
                     Button(action: submit) {
                         HStack {
                             Label { Text("查詢「\(query)」") } icon: { LIcon("magnifyingglass") }
@@ -287,12 +289,14 @@ struct ImportTab: View {
                 ForEach(Array(recent.prefix(60).enumerated()), id: \.element.id) { i, w in
                     if i > 0 { Divider().padding(.horizontal, 16) }
                     SwipeToDeleteRow(edgeInset: 16, onTap: { detail = w }, onDelete: { Library.remove(w, in: ctx) }) {
-                        LabeledContent {
-                            Text(w.primaryMeaning).lineLimit(1)
-                        } label: {
-                            Text(w.term).foregroundStyle(.primary)
+                        if w.isLive {
+                            LabeledContent {
+                                Text(w.primaryMeaning).lineLimit(1)
+                            } label: {
+                                Text(w.term).foregroundStyle(.primary)
+                            }
+                            .sectionRow()
                         }
-                        .sectionRow()
                     }
                     .appContextMenu {
                         AppMenuRow(title: "念出來", icon: "speaker.wave.2") { Speech.say(w.term) }
@@ -409,11 +413,11 @@ struct OCRPickerView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if candidates.known.isEmpty && candidates.unknown.isEmpty {
-                        EmptyState("未找到英文單字", icon: "text.viewfinder", message: "換一張更清楚的照片再試一次。")
+                        EmptyState("未找到英文單字", icon: "text.viewfinder", message: "請改用更清晰的照片後再試一次。")
                             .frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     if !contrastKnown.isEmpty {
-                        SectionBox(header: "同拼字要選意思", footer: "這些字有兩個意思，請點一下選要加入的那個。") {
+                        SectionBox(header: "同形異義字需選擇意思", footer: "這些單字有兩種意思，請選擇要加入的詞義。") {
                             VStack(spacing: 0) {
                                 ForEach(Array(contrastKnown.enumerated()), id: \.element) { i, term in
                                     if i > 0 { Divider() }
@@ -433,7 +437,7 @@ struct OCRPickerView: View {
                         }
                     }
                     if !plainKnown.isEmpty {
-                        SectionBox(header: "字典裡有的單字") {
+                        SectionBox(header: "字典已收錄的單字") {
                             VStack(spacing: 0) {
                                 ForEach(Array(plainKnown.enumerated()), id: \.element.id) { i, e in
                                     if i > 0 { Divider() }
@@ -444,7 +448,7 @@ struct OCRPickerView: View {
                     }
                     if !candidates.unknown.isEmpty {
                         SectionBox(header: "其他字",
-                                   footer: WordTranslator.shared.provider != .none ? "加入後用 AI 翻譯。" : nil) {
+                                   footer: WordTranslator.shared.provider != .none ? "加入後以 AI 翻譯。" : nil) {
                             VStack(spacing: 0) {
                                 ForEach(Array(candidates.unknown.enumerated()), id: \.element.term) { i, u in
                                     if i > 0 { Divider() }
@@ -457,11 +461,11 @@ struct OCRPickerView: View {
                 .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
             }
             .themedBackground()
-            .navigationTitle("選擇要加入的字")
+            .navigationTitle("選擇要加入的單字")
             .navigationBarTitleDisplayMode(.inline)
             .ownLeadingButton(icon: "xmark", label: "取消") { dismiss() }
             .ownBarItems([
-                OwnBarButton(title: selected.count == candidates.known.count ? "全不選" : "選取字典字",
+                OwnBarButton(title: selected.count == candidates.known.count ? "全不選" : "選取字典收錄的單字",
                              icon: selected.count == candidates.known.count ? "checklist.unchecked" : "checklist.checked") {
                     selected = selected.count == candidates.known.count ? [] : Set(candidates.known.map(\.w))
                 },
@@ -473,7 +477,7 @@ struct OCRPickerView: View {
                         Button("加入 \(selected.count) 個") { tryAdd() }.disabled(selected.isEmpty)
                     }
                     ToolbarItem(placement: .bottomBar) {
-                        Button(selected.count == candidates.known.count ? "全不選" : "選取字典字") {
+                        Button(selected.count == candidates.known.count ? "全不選" : "選取字典收錄的單字") {
                             selected = selected.count == candidates.known.count ? [] : Set(candidates.known.map(\.w))
                         }
                     }

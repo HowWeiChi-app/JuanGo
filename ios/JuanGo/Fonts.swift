@@ -358,13 +358,7 @@ struct SearchRow<AccessoryMenu: View>: View {
                 .onSubmit(onSubmit)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-            if !text.isEmpty {
-                Button { text = "" } label: {
-                    LIcon("xmark.circle.fill").foregroundStyle(.tertiary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("清除")
-            }
+            // 框裡不放清除鈕：有字時右邊一定有關閉鈕，它就會清字
         }
         .font(.app(.body))
         .padding(.horizontal, 16)

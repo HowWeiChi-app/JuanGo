@@ -95,7 +95,7 @@ struct SessionView: View {
             Button("繼續練", role: .cancel) {}
             Button("離開") { onClose() }
         } message: {
-            Text(engine.endless ? "已完成 \(engine.answered) 題，答過的字都已記錄。" : "已完成的進度會保留，未測驗的單字下次再練習。")
+            Text(engine.endless ? "已完成 \(engine.answered) 題，已作答的單字均已記錄。" : "已完成的進度會保留，未測驗的單字下次再練習。")
         }
     }
 
@@ -151,30 +151,30 @@ struct RulesSheet: View {
                 VStack(alignment: .leading, spacing: 20) {
                     SectionBox(header: "使用提示") {
                         VStack(alignment: .leading, spacing: 0) {
-                            rule("checkmark.circle", "右滑：會", "安排到下次到期再出現。")
+                            rule("checkmark.circle", "右滑：會", "將於下次到期時再出現。")
                             Divider()
-                            rule("xmark.circle", "左滑：不會", "約 20 分鐘後再出現，本輪也會再考一次。")
+                            rule("xmark.circle", "左滑：不會", "約 20 分鐘後再出現，本輪亦會再次測驗。")
                             Divider()
                             rule("questionmark.circle", "不確定", "明天再複習一次。")
                             Divider()
-                            rule("hand.tap", "點按：查看解釋", "卡片會翻到解釋面。")
+                            rule("hand.tap", "點選：查看解釋", "卡片將翻至解釋面。")
                             Divider()
                             rule("heart", "愛心：加入喜歡", "喜歡的單字會進入「喜歡」清單。")
                             Divider()
-                            rule("arrow.uturn.backward", "復原", "收回上一個答案。")
+                            rule("arrow.uturn.backward", "復原", "復原上一個答案。")
                         }
                     }
                     SectionBox(header: "選擇題與拼字") {
                         VStack(alignment: .leading, spacing: 0) {
-                            rule("questionmark.circle", "不知道", "直接看答案，算作不會；比用猜的更準。")
+                            rule("questionmark.circle", "不知道", "直接查看答案，記為不會；結果較猜測更準確。")
                             Divider()
                             rule("lightbulb", "提示", "拼字時補上下一個字母。使用提示後答對，記為不確定。")
                             Divider()
-                            rule("tortoise", "慢速再聽", "聽力題用較慢的速度再念一次。")
+                            rule("tortoise", "慢速再聽", "聽力題以較慢速度再次朗讀。")
                             Divider()
-                            rule("exclamationmark.circle", "差一點", "拼錯一個字母算不確定，不算不會。")
+                            rule("exclamationmark.circle", "差一點", "拼錯一個字母記為不確定，而非不會。")
                             Divider()
-                            rule("keyboard", "再打一次", "拼錯後照著正確拼法打一遍，成績仍照第一次。")
+                            rule("keyboard", "再打一次", "拼錯後請依正確拼法輸入一次，成績仍以第一次為準。")
                         }
                     }
                 }

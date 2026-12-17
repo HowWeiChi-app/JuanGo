@@ -97,8 +97,16 @@ struct PhraseMatch: Identifiable {
 final class SenseStore {
     static let shared = SenseStore()
 
-    /// phrase_key → 片語
+    /// phrase_key → 片語（App 內建的＋伺服器的，同一個 key 以伺服器為準）
     private(set) var phraseByKey: [String: PhraseEntry] = [:]
+    /// 伺服器給的片語，只有這些會存進本機檔案
+    private var remote: [String: PhraseEntry] = [:]
+    /// 隨 App 附的片語（phrases.json，一個一行）。不存檔，所以新版刪掉哪一個，它就真的消失
+    private static let bundled: [PhraseEntry] = {
+        guard let url = Bundle.main.url(forResource: "phrases", withExtension: "json"),
+              let data = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([PhraseEntry].self, from: data)) ?? []
+    }()
     /// 小寫拼字 → 這個拼字的所有意思（只有對照字會有兩筆以上）
     private(set) var wordSenses: [String: [Sense]] = [:]
     /// 小寫變化形 → phrase_key（最長匹配用）
@@ -123,7 +131,10 @@ final class SenseStore {
 
     private init() {
         guard let data = try? Data(contentsOf: Self.file),
-              let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else { return }
+              let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else {
+            index(phrases: [], words: [])
+            return
+        }
         syncedAt = snap.syncedAt
         index(phrases: snap.phrases, words: snap.words)
     }
@@ -206,7 +217,7 @@ final class SenseStore {
 
     /// 啟動與超過 6 小時時向伺服器要新資料；失敗就沿用本機的
     func refreshIfNeeded() {
-        if let syncedAt, Date.now.timeIntervalSince(syncedAt) < Self.ttl, !phraseByKey.isEmpty { return }
+        if let syncedAt, Date.now.timeIntervalSince(syncedAt) < Self.ttl, !remote.isEmpty { return }
         Task { await sync() }
     }
 
@@ -228,7 +239,7 @@ final class SenseStore {
             let words = try Self.decoder.decode([Sense].self, from: wData)
 
             // 增量的片語併進舊的；對照字每次整批取回（只有一百多列）
-            var all = phraseByKey
+            var all = remote
             for p in newPhrases { all[p.phraseKey] = p }
             index(phrases: Array(all.values), words: words)
             syncedAt = .now
@@ -239,11 +250,13 @@ final class SenseStore {
     }
 
     private func index(phrases list: [PhraseEntry], words: [Sense]) {
-        phraseByKey = Dictionary(list.map { ($0.phraseKey, $0) }, uniquingKeysWith: { _, b in b })
+        remote = Dictionary(list.map { ($0.phraseKey, $0) }, uniquingKeysWith: { _, b in b })
+        let extra = Self.bundled.filter { remote[$0.phraseKey] == nil }
+        phraseByKey = remote.merging(extra.map { ($0.phraseKey, $0) }) { server, _ in server }
         wordSenses = Dictionary(grouping: words) { ($0.entryKey ?? "").lowercased() }
             .mapValues { $0.sorted { $0.senseId < $1.senseId } }
         var forms: [String: String] = [:]
-        for p in list {
+        for p in extra + list {   // 伺服器的排後面，變化形撞到時以它為準
             forms[Self.normalize(p.phrase)] = p.phraseKey
             for f in p.forms ?? [] { forms[Self.normalize(f.formKey)] = p.phraseKey }
         }
@@ -251,7 +264,7 @@ final class SenseStore {
     }
 
     private func save() {
-        let snap = Snapshot(syncedAt: syncedAt, phrases: Array(phraseByKey.values),
+        let snap = Snapshot(syncedAt: syncedAt, phrases: Array(remote.values),
                             words: wordSenses.values.flatMap { $0 })
         if let data = try? JSONEncoder().encode(snap) { try? data.write(to: Self.file, options: .atomic) }
     }

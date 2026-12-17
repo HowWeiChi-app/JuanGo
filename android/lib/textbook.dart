@@ -1022,6 +1022,28 @@ class PageImporter {
     }
   }
 
+  /// 訓練版面模型用：flutter build apk --dart-define=OCR_DUMP=true 才會開，一般版本整段不會編進去
+  static const ocrDump = bool.fromEnvironment('OCR_DUMP');
+
+  /// 每辨識一頁存一個 JSON（ML Kit 原始的行和框，清理之前），不存照片。見 tools/layout-model/README.md
+  static Future<void> _dump(List<OcrLine> chinese, List<OcrLine> latin, double w, double h) async {
+    List<Map<String, Object?>> rows(List<OcrLine> lines) => [
+          for (final l in lines)
+            {
+              'box': [l.box.left, l.box.top, l.box.width, l.box.height],
+              'words': [for (final x in l.words) {'t': x.t, 'box': x.box, 'conf': x.conf}],
+            }
+        ];
+    try {
+      final dir = Directory('/sdcard/Android/data/${const String.fromEnvironment('OCR_DUMP_PKG', defaultValue: 'me.howweichi.juango')}/files/ocr-dump');
+      await dir.create(recursive: true);
+      await File('${dir.path}/${DateTime.now().millisecondsSinceEpoch}.json')
+          .writeAsString(jsonEncode({'w': w, 'h': h, 'chinese': rows(chinese), 'latin': rows(latin)}));
+    } catch (e) {
+      DevLog.add('textbook', 'OCR dump 失敗：$e');
+    }
+  }
+
   /// 單字表頁，或課文頁（標題、粗體字都標好）。先把不是課文的東西清掉（PageCleaner），再排版
   static Future<TBContent> read(String path, List<int> bytes, double w, double h) async {
     var chinese = <OcrLine>[];
@@ -1031,6 +1053,7 @@ class PageImporter {
       DevLog.add('textbook', '中文辨識失敗：$e');
     }
     final latin = await recognize(path, w, h);
+    if (ocrDump) await _dump(chinese, latin, w, h);
     final words = [for (final l in latin) ...l.words];
     final (strokes, picture) = await compute(PageImage.analyze, (bytes, [for (final word in words) word.box]));
     final vocab = VocabPage.read(PageCleaner.clean(chinese, picture, CleanMode.list));

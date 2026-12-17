@@ -194,7 +194,7 @@ struct SessionSetupView: View {
                 LIcon("infinity", size: 34, play: true).fontWeight(.semibold).foregroundStyle(Color.themeAccent)
                 Text("無盡模式").font(.app(size: 34, .semibold))
             }
-            Text("從 \(request.words.count) 個字裡隨機抽考，一輪考完會重新洗牌再抽，隨時按左上角結束。")
+            Text("從 \(request.words.count) 個單字中隨機抽考，一輪結束後重新抽選，可隨時按左上角結束。")
                 .font(.app(.subheadline)).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

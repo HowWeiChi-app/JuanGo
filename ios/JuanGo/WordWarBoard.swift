@@ -21,11 +21,11 @@ struct WWBoard: View {
             VStack(alignment: .leading, spacing: 20) {
                 if let b = board {
                     SectionBox(header: "\(seasonName(b.season)) 即時排名",
-                               footer: b.rows.contains(where: \.mine) ? "長按暱稱可以檢舉或封鎖。" : "通過第一關就會上榜。長按暱稱可以檢舉或封鎖。",
+                               footer: b.rows.contains(where: \.mine) ? "長按暱稱可檢舉或封鎖。" : "通過第一關即可上榜。長按暱稱可檢舉或封鎖。",
                                horizontalPadding: 0) {
                         VStack(spacing: 0) {
                             if b.rows.isEmpty {
-                                Text("這一季還沒有人上榜").foregroundStyle(.secondary).sectionRow().padding(.horizontal, 16)
+                                Text("本季尚無人上榜").foregroundStyle(.secondary).sectionRow().padding(.horizontal, 16)
                             }
                             ForEach(Array(b.rows.enumerated()), id: \.element.rank) { i, r in
                                 if i > 0 { Divider().padding(.horizontal, 16) }
@@ -47,7 +47,7 @@ struct WWBoard: View {
                     SectionBox {
                         VStack(alignment: .leading, spacing: 0) {
                             Button { Task { await load() } } label: {
-                                HStack { Text("讀不到排行，再試一次").foregroundStyle(Color.themeAccent); Spacer() }
+                                HStack { Text("無法讀取排行，請再試一次").foregroundStyle(Color.themeAccent); Spacer() }
                                     .sectionRow().contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -106,7 +106,7 @@ struct WWBoard: View {
     }
 
     private func load() async {
-        guard Cloud.shared.signedIn else { error = "請先登入才能看排行榜"; return }
+        guard Cloud.shared.signedIn else { error = "請先登入以查看排行榜"; return }
         do {
             let data = try await Cloud.shared.rpc("wordwar_board", ["p_passed": progress], timeout: 10)
             board = try JSONDecoder().decode(Reply.self, from: data)

@@ -73,10 +73,24 @@ struct StoreRelease: Identifiable, Decodable {
 
     /// TestFlight: Apple has no way to ask, so the table also says which build is newest.
     static func newerBeta() async -> StoreRelease? {
+        // 送審的版本也跑在 sandbox，但還沒登記在表裡：不在表裡就不提示，審查員才不會被叫去裝 TestFlight
+        guard await isListed() else { return nil }
         let all = await rows()
         guard let r = all.first else { return nil }
         return StoreRelease(version: "\(r.version) (\(r.build))", releaseNotes: joined(all),
                             trackViewUrl: URL(string: "https://testflight.apple.com/join/Wwah5fEA")!)
+    }
+
+    private static func isListed() async -> Bool {
+        var c = URLComponents(url: CloudConfig.url.appendingPathComponent("rest/v1/juango_testflight"), resolvingAgainstBaseURL: false)!
+        c.query = "select=build&version=eq.\(WhatsNew.version)&build=eq.\(WhatsNew.build)&limit=1"
+        guard let url = c.url else { return false }
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.setValue(CloudConfig.key, forHTTPHeaderField: "apikey")
+        struct Hit: Decodable { let build: Int }
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let hits = try? JSONDecoder().decode([Hit].self, from: data) else { return false }
+        return !hits.isEmpty
     }
 
     /// TestFlight installs (and Xcode runs) buy in the sandbox; the App Store's don't.
@@ -189,7 +203,7 @@ private struct UpdateSheet: View {
         VStack(spacing: 16) {
             Text("有新版本 \(release.version)").font(.app(.title2, .bold)).padding(.top, 28)
             ScrollView {
-                Text(release.releaseNotes ?? "修正問題、改善體驗。")
+                Text(release.releaseNotes ?? "修正問題並改善使用體驗。")
                     .font(.app(.body)).frame(maxWidth: .infinity, alignment: .leading)
             }
             Button { openURL(release.trackViewUrl); dismiss() } label: { Text("前往更新") }

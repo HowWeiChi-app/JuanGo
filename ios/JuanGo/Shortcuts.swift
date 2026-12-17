@@ -16,7 +16,7 @@ final class AppRouter {
 /// 「開始今日學習」 from Siri, Spotlight, the Shortcuts app or the Action button.
 struct StartTodayIntent: AppIntent {
     static var title: LocalizedStringResource { "開始今日學習" }
-    static var description: IntentDescription { IntentDescription("打開 JuanGo，開始今天要複習的字和新字。") }
+    static var description: IntentDescription { IntentDescription("開啟 JuanGo，開始今日的複習與新單字學習。") }
     static var openAppWhenRun: Bool { true }
 
     @MainActor

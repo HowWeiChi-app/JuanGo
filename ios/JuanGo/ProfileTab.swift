@@ -7,6 +7,9 @@ struct ProfileTab: View {
     @Query(sort: \ReviewLog.date) private var logs: [ReviewLog]
     @State private var selectedDay: Date?
     @State private var showSettings = false
+    #if DEBUG
+    @State private var debugPaywall = false   // 截圖用：JUANGO_PAYWALL=1 直接打開付費頁
+    #endif
     @State private var dayLogs: DayLogs?
     struct DayLogs: Identifiable { let id = UUID(); let logs: [ReviewLog] }
 
@@ -47,10 +50,14 @@ struct ProfileTab: View {
             .themedBackground(title: "我的")
             .ownBarItems([OwnBarButton(title: "設定", icon: "slider.horizontal.3") { showSettings = true }], back: false)
             .toolbar { if !ownBar { ToolbarItem(placement: isDuo ? .topBarLeading : .automatic) { Button("設定", pulso: "slider.horizontal.3") { showSettings = true } } } }
-            .sheet(isPresented: $showSettings) { SettingsView() }
+            // Duo 的 sheet 四邊內縮：右上角會繞著時間那欄切一個弧，✓ 也對不上側欄，改全螢幕
+            .sheet(isPresented: Binding(get: { showSettings && !isDuo }, set: { showSettings = $0 })) { SettingsView() }
+            .fullScreenCover(isPresented: Binding(get: { showSettings && isDuo }, set: { showSettings = $0 })) { SettingsView() }
             .sheet(item: $dayLogs) { HistoryView(logs: $0.logs) }
             #if DEBUG
             .task { if ProcessInfo.processInfo.environment["JUANGO_SETTINGS"] != nil { showSettings = true } }   // simulator testing
+            .task { if ProcessInfo.processInfo.environment["JUANGO_PAYWALL"] != nil { debugPaywall = true } }
+            .sheet(isPresented: $debugPaywall) { ProPaywall() }
             #endif
         }
     }
@@ -69,7 +76,7 @@ struct ProfileTab: View {
                     Text("\(stats.streak)").font(.app(size: 40, .bold))
                     Text("天連續學習").font(.app(.headline))
                 }
-                Text(stats.studiedToday > 0 ? "今日練習已完成，明天見。" : "今日尚未練習，請維持連續紀錄。")
+                Text(stats.studiedToday > 0 ? "今日練習已完成。" : "今日尚未練習，請維持連續紀錄。")
                     .font(.app(.subheadline)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -197,7 +204,7 @@ struct SettingsView: View {
                     SectionBox(header: "帳號", verticalPadding: 6) {
                         VStack(spacing: 0) {
                             settingsLink(AccountView(), "person.crop.circle.fill", "帳號",
-                                         Cloud.shared.session.map { "已登入 \($0.email)" } ?? "登入後可雲端備份和單字對戰")
+                                         Cloud.shared.session.map { "已登入 \($0.email)" } ?? "登入後可使用雲端備份與單字對戰")
                             Divider().padding(.leading, 42)
                             settingsLink(ProSettingsView(), "sparkles", "捲字 Pro",
                                          ProStore.shared.plan.map { $0.name + (ProStore.shared.devUnlocked ? "・開發版" : "") } ?? "免費版")
@@ -253,12 +260,12 @@ struct SettingsView: View {
                             Divider()
                             settingsButton("重看學習教學") {
                                 settings.studyRulesSeen = false; settings.exploreTipsDone = false
-                                message = "下次開始練習、回到探索時會再顯示教學。"
+                                message = "下次開始練習或回到探索時將再次顯示教學。"
                             }
                             Divider()
                             LabeledContent("字典", value: "\(Dictionary_.all.count) 個內建單字").sectionRow()
                             Divider()
-                            LabeledContent("版本", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")(\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").sectionRow()
+                            LabeledContent("版本", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")").sectionRow()
                             Divider()
                             NavigationLink { AboutView() } label: {
                                 HStack {
@@ -310,7 +317,7 @@ struct SettingsView: View {
             .appAlert("重看新手導覽？", isPresented: $confirmReplay) {
                 Button("開始") { settings.welcomed = true; settings.onboarded = false; dismiss() }
                 Button("取消", role: .cancel) {}
-            } message: { Text("單字和學習紀錄會保留。") }
+            } message: { Text("單字與學習紀錄將保留。") }
             .appAlert("重設所有學習進度？", isPresented: $confirmReset) {
                 Button("重設", role: .destructive) { resetProgress() }
                 Button("取消", role: .cancel) {}
@@ -318,7 +325,7 @@ struct SettingsView: View {
             .appAlert("清除所有單字與紀錄？", isPresented: $confirmWipe) {
                 Button("全部清除", role: .destructive) { wipe() }
                 Button("取消", role: .cancel) {}
-            } message: { Text("單字、清單和紀錄會全部刪除，包含雲端和其他裝置，無法復原。") }
+            } message: { Text("單字、清單與紀錄將全部刪除，包含雲端及其他裝置，且無法復原。") }
         }
         // 打開設定、或從系統設定回來時，看一下通知有沒有被關掉
         .task { await NotificationAccess.shared.refresh() }
@@ -352,7 +359,7 @@ struct SettingsView: View {
 
     private var appearanceFooter: String? {
         if let d = AppFont.shared.downloading { return "正在下載\(d)…" }
-        if let f = AppFont.shared.failed { return "\(f)下載失敗，連上網路後再選一次。" }
+        if let f = AppFont.shared.failed { return "\(f)下載失敗，請連接網路後重新選擇。" }
         return nil
     }
 
@@ -406,7 +413,7 @@ struct DailyPlanSettings: View {
         let plan = ExamPlan(settings: settings, words: words, newToday: Stats(logs: logs, words: words).newToday)
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                SectionBox(header: "考前倒數", footer: "自動計算每天的新字量，不夠時從大考詞彙補進「我的單字」。") {
+                SectionBox(header: "考前倒數", footer: "自動計算每天的新字量，不足時將從大考詞彙補入「我的單字」。") {
                     VStack(spacing: 0) {
                         Toggle("考前倒數", isOn: $settings.examOn).sectionRow()
                         if settings.examOn {
@@ -458,7 +465,7 @@ struct DailyPlanSettings: View {
     }
 
     private func note(_ plan: ExamPlan) -> String {
-        let why = plan.reviewOnly ? "考前兩週只複習，不加新字。"
+        let why = plan.reviewOnly ? "考前兩週僅複習，不新增單字。"
             : plan.perDay == 0 ? "目標單字均已學習，不再新增。"
             : plan.capped ? "時間較緊迫，暫以每日上限 100 個安排。" : ""
         return why + "由考前倒數自動決定。"
@@ -475,7 +482,7 @@ struct ReminderSettings: View {
         let blocked = settings.reminderOn && NotificationAccess.shared.denied
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                SectionBox(footer: blocked ? "通知未開啟，收不到提醒。" : nil) {
+                SectionBox(footer: blocked ? "通知未開啟，將無法收到提醒。" : nil) {
                     VStack(spacing: 0) {
                         Toggle("每日提醒", isOn: $settings.reminderOn).sectionRow()
                         if settings.reminderOn {
@@ -512,9 +519,9 @@ struct SoundSettings: View {
             VStack(alignment: .leading, spacing: 20) {
                 SectionBox(header: "自動發音") {
                     VStack(spacing: 0) {
-                        Toggle("練習和探索時自動唸", isOn: $settings.autoSpeak).sectionRow()
+                        Toggle("練習與探索時自動朗讀", isOn: $settings.autoSpeak).sectionRow()
                         Divider()
-                        Toggle("打開單字詳情時自動唸", isOn: $settings.detailAutoSpeak).sectionRow()
+                        Toggle("開啟單字詳情時自動朗讀", isOn: $settings.detailAutoSpeak).sectionRow()
                     }
                 }
                 SectionBox(header: "發音速度") {
@@ -599,7 +606,7 @@ struct AITranslationSettings: View {
                     }
                 }
                 if settings.aiTranslate {
-                    SectionBox(footer: "選填。key 只存在這台裝置。") {
+                    SectionBox(footer: "選填。Key 僅儲存於此裝置。") {
                         DisclosureGroup("進階：自訂 API") {
                             VStack(spacing: 0) {
                                 TextField("API 網址（https://…/v1）", text: $settings.apiBaseURL)
@@ -686,14 +693,14 @@ struct AccountView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if let s = cloud.session {
-                    SectionBox(footer: "同一個 Email 的裝置會自動同步。點使用者 ID 可拷貝。") {
+                    SectionBox(footer: "使用相同 Email 的裝置會自動同步。點選使用者 ID 可拷貝。") {
                         VStack(spacing: 0) {
                             LabeledContent("Email", value: s.email).sectionRow()
                             Divider()
                             LabeledContent("上次同步", value: cloud.lastSync?.formatted(date: .abbreviated, time: .shortened) ?? "尚未同步").sectionRow()
                             Divider()
                             Button {
-                                Task { do { message = try await cloud.sync(ctx) } catch { message = error.localizedDescription } }
+                                Task { do { _ = try await cloud.sync(ctx); message = "已完成同步" } catch { message = error.localizedDescription } }
                             } label: {
                                 HStack { Text(cloud.syncing ? "同步中…" : "立即同步").foregroundStyle(Color.themeAccent); Spacer() }
                                     .sectionRow().contentShape(Rectangle())
@@ -712,7 +719,7 @@ struct AccountView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    SectionBox(header: "我分享的清單", footer: "代碼 72 小時後失效。點按可拷貝或停止分享。", horizontalPadding: 0) {
+                    SectionBox(header: "我分享的清單", footer: "代碼 72 小時後失效。點選可拷貝或停止分享。", horizontalPadding: 0) {
                         let active = lists.filter { $0.hoursLeft > 0 }
                         if active.isEmpty {
                             Text("目前沒有分享中的清單").foregroundStyle(.secondary).sectionRow().padding(.horizontal, 16)
@@ -754,7 +761,7 @@ struct AccountView: View {
                         }
                     }
                 } else {
-                    SectionBox(header: "登入", footer: "登入後可雲端同步和單字對戰。") {
+                    SectionBox(header: "登入", footer: "登入後可使用雲端同步與單字對戰。") {
                         VStack(spacing: 0) {
                             TextField("Email", text: $email)
                                 .keyboardType(.emailAddress).textContentType(.emailAddress)
@@ -773,7 +780,7 @@ struct AccountView: View {
                         }
                     }
                     if let sentTo {
-                        SectionBox(header: "輸入驗證碼", footer: "已寄到 \(sentTo)。若未收到，請查看垃圾郵件。") {
+                        SectionBox(header: "輸入驗證碼", footer: "已寄至 \(sentTo)。若未收到，請查看垃圾郵件。") {
                             VStack(spacing: 0) {
                                 CodeBoxes(code: $code).onChange(of: code) { _, c in if c.count == 6 { Task { await verify() } } }
                                     .padding(.vertical, 8)
@@ -785,13 +792,13 @@ struct AccountView: View {
                                 .buttonStyle(.plain).disabled(verifying || code.count != 6)
                                 Divider()
                                 Button { Task { await sendCode() } } label: {
-                                    HStack { Text("重新寄驗證碼").foregroundStyle(Color.themeAccent); Spacer() }
+                                    HStack { Text("重新寄送驗證碼").foregroundStyle(Color.themeAccent); Spacer() }
                                         .sectionRow().contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain).disabled(sending)
                                 Divider()
                                 Button { self.sentTo = nil; code = "" } label: {
-                                    HStack { Text("換一個 Email").foregroundStyle(Color.themeAccent); Spacer() }
+                                    HStack { Text("使用其他 Email").foregroundStyle(Color.themeAccent); Spacer() }
                                         .sectionRow().contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -836,7 +843,7 @@ struct AccountView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("會永久刪除這個帳號和雲端上的所有資料，無法復原。這台裝置上的單字和進度會保留。有訂閱的話，要另外到 App Store 取消。")
+            Text("將永久刪除此帳號與雲端上的所有資料，且無法復原。此裝置上的單字與進度會保留。若有訂閱，需另行至 App Store 取消。")
         }
         .appAlert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("好") { message = nil }
@@ -868,8 +875,8 @@ struct AccountView: View {
         do {
             try await cloud.verify(email: sentTo, code: code)
             self.sentTo = nil; code = ""
-            let r = (try? await cloud.sync(ctx)) ?? ""
-            message = "已登入 \(cloud.session?.email ?? "")\(r.isEmpty ? "" : "，\(r)")"
+            let synced = (try? await cloud.sync(ctx)) != nil
+            message = "已登入 \(cloud.session?.email ?? "")\(synced ? "，已完成同步" : "")"
         } catch { code = ""; message = error.localizedDescription }
     }
 }

@@ -69,7 +69,7 @@ struct WWItem: Hashable, Codable, RawRepresentable, CaseIterable {
         case .armor: "生命 +\(sub("armorHp"))，自帶護盾 \(Int(value))"
         case .omni: "裝備者加入動詞、名詞、形容詞、副詞羈絆"
         case .vault: "每過一關金幣 +\(Int(value))"
-        default: custom?.effectText ?? "（需要更新才看得到）"
+        default: custom?.effectText ?? "（更新後方可查看）"
         }
     }
     var price: Int { WWBalance.current.itemPrices?[rawValue] ?? custom?.price ?? (self == .piggy || self == .coupon ? 4 : self == .omni || self == .vault ? 7 : 5) }
@@ -128,7 +128,7 @@ struct WWStrategy: Hashable, Codable, RawRepresentable, CaseIterable {
         case .scholar: "學霸的挑釁：難度 +\(n("scholarShift"))、每關 +\(n("scholarGold")) 金幣、必有升星題"
         case .hell: "地獄特訓班：難度 +\(n("hellShift"))、商店 Lv.\(n("hellLevel"))、升星 \(WWBalance.list("hellStars").map { "\(Int($0))" }.joined(separator: "／"))"
         case .steady: "穩健防禦：難度 \(n("steadyShift"))、生命 ×\(WWBalance.v("steadyHealth").formatted())、答錯不罰"
-        default: custom?.title ?? "（需要更新才看得到）"
+        default: custom?.title ?? "（更新後方可查看）"
         }
     }
     var shift: Int { self == .scholar ? WWBalance.i("scholarShift") : self == .hell ? WWBalance.i("hellShift") : self == .steady ? WWBalance.i("steadyShift") : custom?.shift ?? 0 }

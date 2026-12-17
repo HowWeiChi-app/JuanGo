@@ -215,7 +215,7 @@ final class Shelf {
     @ObservationIgnored var marking = Set<UUID>()
     @ObservationIgnored var wordsCache: [UUID: (key: String, words: [LessonWord])] = [:]
 
-    private struct File: Codable {
+    private struct File: Codable, Sendable {
         var books: [TBBook]
         var lessons: [TBLesson]
         var pages: [TBPage]
@@ -242,9 +242,17 @@ final class Shelf {
         #if DEBUG
         if ephemeral { return }
         #endif
+        // 值的快照在主執行緒拿（便宜），編碼和寫檔丟到背景的序列佇列：書一多，整份 JSON 編碼會讓翻頁、同步時掉幀。
+        // 序列佇列保證後存的一定後寫入；寫完前先向系統借一小段背景時間，免得剛存完就被關掉。
         let f = File(books: books, lessons: lessons, pages: pages, cursor: cursor)
-        if let d = try? JSONEncoder().encode(f) { try? d.write(to: fileURL, options: .atomic) }
+        let url = fileURL
+        let task = UIApplication.shared.beginBackgroundTask(withName: "textbook-save")
+        Self.writer.async {
+            if let d = try? JSONEncoder().encode(f) { try? d.write(to: url, options: .atomic) }
+            DispatchQueue.main.async { UIApplication.shared.endBackgroundTask(task) }
+        }
     }
+    private nonisolated static let writer = DispatchQueue(label: "juango.textbook.save", qos: .utility)
 
     // MARK: reading
 
@@ -466,9 +474,9 @@ final class Shelf {
             let text = error.localizedDescription
             DevLog.add("textbook", "sync failed: \(text)")
             if text.contains("textbook_free_limit") {
-                syncMessage = "免費版只能同步 1 課、3 頁，升級 Pro 可同步全部。"
+                syncMessage = "免費版僅可同步 1 課、3 頁，升級 Pro 可同步全部內容。"
             } else if text.contains("textbook_page_limit") {
-                syncMessage = "已經到 1000 頁的上限，刪掉一些頁面才能再上傳。"
+                syncMessage = "已達 1,000 頁上限，請刪除部分頁面後再上傳。"
             } else if text.contains("Could not find the table") || text.contains("relation") {
                 syncMessage = "課文書架雲端尚未開通，資料暫存於此裝置。"
             } else {

@@ -15,8 +15,8 @@ struct ContentPatch: Decodable {
         /// nil = 新增的字
         var was: Old?
     }
-    struct Fields: Decodable { var ipa, pos, def, ex, exZh, lv: String?; var zh: [String]? }
-    struct Old: Decodable { var ipa, pos, def, ex, exZh, lv: [String]?; var zh: [[String]]? }
+    struct Fields: Decodable { var ipa, pos, def, ex, exZh, ex2, ex2Zh, lv: String?; var zh: [String]? }
+    struct Old: Decodable { var ipa, pos, def, ex, exZh, ex2, ex2Zh, lv: [String]?; var zh: [[String]]? }
 
     var version: Int
     var entries: [Entry]
@@ -44,7 +44,8 @@ struct ContentPatch: Decodable {
             guard let i = index[p.w] else {
                 if p.was == nil, let zh = p.set.zh {
                     out.append(DictEntry(w: p.w, ipa: p.set.ipa ?? "", pos: p.set.pos ?? "", zh: zh, def: p.set.def ?? "",
-                                         ex: p.set.ex ?? "", exZh: p.set.exZh ?? "", lv: p.set.lv ?? "—"))
+                                         ex: p.set.ex ?? "", exZh: p.set.exZh ?? "", ex2: p.set.ex2, ex2Zh: p.set.ex2Zh,
+                                         lv: p.set.lv ?? "—"))
                 }
                 continue
             }
@@ -56,6 +57,9 @@ struct ContentPatch: Decodable {
             swap(&out[i].def, p.set.def, p.was?.def)
             swap(&out[i].ex, p.set.ex, p.was?.ex)
             swap(&out[i].exZh, p.set.exZh, p.was?.exZh)
+            // 第二句可以沒有：沒有當成空字串比，才補得上
+            if let new = p.set.ex2, p.was?.ex2?.contains(out[i].ex2 ?? "") == true { out[i].ex2 = new }
+            if let new = p.set.ex2Zh, p.was?.ex2Zh?.contains(out[i].ex2Zh ?? "") == true { out[i].ex2Zh = new }
             swap(&out[i].lv, p.set.lv, p.was?.lv)
             swap(&out[i].zh, p.set.zh, p.was?.zh)
         }
@@ -87,13 +91,19 @@ struct ContentPatch: Decodable {
     static func updateSaved(_ ctx: ModelContext) {
         guard let patch = saved else { return }
         var changes: [String: (old: [String], ex: String, exZh: String)] = [:]
+        var second: [String: (old: [String], ex: String, exZh: String)] = [:]
         for p in patch.entries {
+            if let old = p.was?.ex2, let ex = p.set.ex2 { second[p.w] = (old, ex, p.set.ex2Zh ?? "") }
             if let old = p.was?.ex, let ex = p.set.ex { changes[p.w] = (old, ex, p.set.exZh ?? "") }
         }
-        guard !changes.isEmpty, let words = try? ctx.fetch(FetchDescriptor<Word>()) else { return }
+        guard !changes.isEmpty || !second.isEmpty, let words = try? ctx.fetch(FetchDescriptor<Word>()) else { return }
         var changed = false
         let overwrite = (patch.reset ?? 0) > UserDefaults.standard.integer(forKey: resetKey)
         for w in words {
+            // 按「換一句」換成第二句的字，跟著第二句的修正走
+            if !overwrite, let c = second[w.term], !w.example.isEmpty, w.example != c.ex, c.old.contains(w.example) {
+                w.example = c.ex; w.exampleZh = c.exZh; changed = true; continue
+            }
             guard let c = changes[w.term], w.example != c.ex,
                   overwrite || (!w.example.isEmpty && c.old.contains(w.example)) else { continue }
             w.example = c.ex; w.exampleZh = c.exZh; changed = true
@@ -107,7 +117,7 @@ struct ContentPatch: Decodable {
         let size: Int64
         let summary: String
         var message: String {
-            (summary.isEmpty ? "有新的內容" : summary) + (size > 0 ? "\n大小約 \(size.formatted(.byteCount(style: .file)))" : "")
+            (summary.isEmpty ? "有新內容" : summary) + (size > 0 ? "\n大小約 \(size.formatted(.byteCount(style: .file)))" : "")
         }
     }
 

@@ -40,8 +40,8 @@ struct OnboardingView: View {
         // Debug hook: `SIMCTL_CHILD_JUANGO_ONBOARD=3` opens onboarding on that page.
         .task { if let p = Int(ProcessInfo.processInfo.environment["JUANGO_ONBOARD"] ?? ""), (0...4).contains(p) { page = p } }
         #endif
-        .appAlert("目前只支援繁體中文解釋", isPresented: $unsupportedLanguage) { Button("好") {} } message: {
-            Text("其他語言的解釋會在之後的版本加入。")
+        .appAlert("目前僅支援繁體中文解釋", isPresented: $unsupportedLanguage) { Button("好") {} } message: {
+            Text("其他語言的解釋將於後續版本推出。")
         }
     }
 
@@ -68,7 +68,7 @@ struct OnboardingView: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("解釋語言").font(.app(size: 34, .bold))
-                    Text("單字的意思會用這個語言顯示。").font(.app(.subheadline)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("單字的意思將以此語言顯示。").font(.app(.subheadline)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 IllusStamp(name: "IllusLanguage", size: 42)
@@ -158,7 +158,7 @@ struct OnboardingView: View {
             .frame(minHeight: 120)
         case .cloze:
             VStack(alignment: .leading, spacing: 8) {
-                Text("選出最適合填入空格的字").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                Text("選出最適合填入空格的單字").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
                 Text(item.sentence).font(.app(.title3, .semibold)).fixedSize(horizontal: false, vertical: true)
             }
             .padding(14)
@@ -210,15 +210,15 @@ struct OnboardingView: View {
     private var resultPage: some View {
         VStack(spacing: 12) {
             IllusStamp(name: "IllusLevel", size: 52, tint: .hsnuNavy, filled: true)
-            Text("你的推定程度").font(.app(.title2, .bold))
+            Text("您的推定程度").font(.app(.title2, .bold))
             Text(levelLabel(test.estimate)).font(.app(size: 64, .semibold)).foregroundStyle(Color.hsnuNavy)
             Text(LevelTest.blurb(test.estimate)).font(.app(.headline))
             VStack(spacing: 8) {
                 AnswerStrip(test: test, live: false)
-                Text("答對 \(test.correctCount) / \(test.picks.count) 題・最高答到第\(test.hardestRight)級").font(.app(.subheadline)).foregroundStyle(.secondary)
+                Text("答對 \(test.correctCount) / \(test.picks.count) 題・最高答對至第\(test.hardestRight)級").font(.app(.subheadline)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 20).padding(.top, 4)
-            Text("會從接近你程度的單字開始。").font(.app(.subheadline)).foregroundStyle(.secondary)
+            Text("將從接近您程度的單字開始。").font(.app(.subheadline)).foregroundStyle(.secondary)
             Button("重新測驗") { test = LevelTest(); page = 1 }
                 .font(.app(.subheadline, .semibold)).frame(minHeight: 44)
         }
@@ -229,7 +229,7 @@ struct OnboardingView: View {
         @Bindable var settings = settings
         let goal = settings.dailyGoal
         return VStack(alignment: .leading, spacing: 18) {
-            header("每日新字", "每天學幾個新字？要複習的字會另外排進來，之後隨時能改。")
+            header("每日新字", "每天要學習幾個新單字？待複習的單字會另行安排，之後可隨時調整。")
             VStack(spacing: 14) {
                 HStack(spacing: 20) {
                     stepButton("minus", "少一個", -1)
@@ -380,9 +380,13 @@ struct ThemeGrid: View {
                     }
                     .frame(height: 76)
                     .background(t.swatch)
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                        .strokeBorder(selection == t.id ? Color.primary : .clear, lineWidth: 2))
+                    // 每張色票同一個圓角、同一圈墨線；選中的只加一圈主題色在外面，不改形狀
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.md + 7, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.md + 7, style: .continuous)
+                        .strokeBorder(Color.inkOutline, lineWidth: 1.5))
+                    .padding(3)
+                    .overlay(RoundedRectangle(cornerRadius: Radius.md + 10, style: .continuous)
+                        .strokeBorder(selection == t.id ? t.accent : .clear, lineWidth: 2))
                 }.buttonStyle(.plain)
                 .accessibilityAddTraits(selection == t.id ? .isSelected : [])
         }
@@ -581,7 +585,7 @@ struct LevelTest {
 
     static func blurb(_ lv: String) -> String {
         switch lv {
-        case "1": "國中基礎字，從最常用的開始"
+        case "1": "國中基礎字，從最常用者開始"
         case "2": "累積日常生活情境的單字"
         case "3": "高一程度・校園與生活常用字"
         case "4": "高二程度・挑戰抽象詞彙"

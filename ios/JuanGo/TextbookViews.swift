@@ -103,23 +103,8 @@ struct BookshelfView: View {
     private func add() { if shelf.canAddBook { newBook = true } else { paywall = true } }
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !shelf.isPro {
-                Text("免費版可試用 1 課，最多 3 頁。AI 修正和更多課需要 Pro。")
-            } else if shelf.pageCount >= Shelf.warnPages {
-                Text("已用 \(shelf.pageCount) / \(Shelf.proPages) 頁，即將達到上限，建議刪除已讀完的課程。")
-                    .foregroundStyle(Color.againInk)
-            } else if shelf.pageCount > 0 {
-                Text("已用 \(shelf.pageCount) / \(Shelf.proPages) 頁")
-            }
-            if !OCRFixer.aiAvailable {
-                Text("開啟 Apple Intelligence 後修正會更準，現在用字典比對找出掃錯的字。")
-            }
-            Text("照片只用來辨識，存下來的是整理好的電子版，不保留原圖。")
-            Text(Cloud.shared.signedIn ? "電子版會同步到你的其他裝置。" : "登入後即可於其他裝置閱讀。")
-            Text("課文有著作權，書架只給自己看，不能分享或匯出。")
-        }
-        .font(.app(.footnote)).foregroundStyle(.secondary)
+        Text("課文受著作權保護，書架僅供本人閱覽，無法分享或匯出。")
+            .font(.app(.footnote)).foregroundStyle(.secondary)
     }
 }
 
@@ -164,13 +149,13 @@ private struct BookMenu: ViewModifier {
         content
             .appContextMenu {
                 AppMenuRow(title: "編輯書名", icon: "pencil") { editing = true }
-                AppMenuRow(title: "刪除這本書", icon: "trash", destructive: true) { confirmDelete = true }
+                AppMenuRow(title: "刪除此書", icon: "trash", destructive: true) { confirmDelete = true }
             }
             .sheet(isPresented: $editing) { BookEditor(bookID: book.id) }
             .appAlert("刪除「\(book.title)」？", isPresented: $confirmDelete) {
-                Button("刪除這本書和所有課", role: .destructive) { Shelf.shared.deleteBook(book.id) }
+                Button("刪除此書與所有課次", role: .destructive) { Shelf.shared.deleteBook(book.id) }
                 Button("取消", role: .cancel) {}
-            } message: { Text("所有裝置上的這本書都會刪掉，無法復原。") }
+            } message: { Text("所有裝置上的此書都將刪除，且無法復原。") }
     }
 }
 
@@ -249,7 +234,7 @@ struct BookView: View {
     @AppStorage("ownBar") private var ownBar = true
     @ViewBuilder private var bookItems: some View {
         AppMenuRow(title: "編輯書名", icon: "pencil") { editing = true }
-        AppMenuRow(title: "刪除這本書", icon: "trash", destructive: true) { confirmDelete = true }
+        AppMenuRow(title: "刪除此書", icon: "trash", destructive: true) { confirmDelete = true }
     }
 
     var body: some View {
@@ -260,17 +245,15 @@ struct BookView: View {
                     VStack(spacing: 0) {
                         ForEach(Array(lessons.enumerated()), id: \.element.id) { i, l in
                             if i > 0 { Divider().padding(.horizontal, 16) }
-                            NavigationLink { LessonReader(lessonID: l.id) } label: {
-                                SwipeToDeleteRow(edgeInset: 16, onDelete: { shelf.deleteLesson(l.id) }) {
-                                    HStack {
-                                        row(l)
-                                        Spacer()
-                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
-                                    }
-                                    .sectionRow()
+                            // 列本身會吃掉點擊（SwipeToDeleteRow 的 onTapGesture），所以用 onTap 導航，不放 NavigationLink
+                            SwipeToDeleteRow(edgeInset: 16, onTap: { open = l.id }, onDelete: { shelf.deleteLesson(l.id) }) {
+                                HStack {
+                                    row(l)
+                                    Spacer()
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
                                 }
+                                .sectionRow()
                             }
-                            .buttonStyle(.plain)
                             .appContextMenu {
                                 AppMenuRow(title: "重新命名", icon: "pencil") { name = l.title; naming = .some(l.id) }
                                 AppMenuRow(title: "刪除", icon: "trash", destructive: true) { shelf.deleteLesson(l.id) }
@@ -315,16 +298,16 @@ struct BookView: View {
             }
         } message: { Text(naming == .some(nil) ? "留白時，將以拍攝頁面上的標題自動命名。標題可於日後修改。" : "標題可於日後修改。") }
         .appAlert("刪除「\(shelf.book(bookID)?.title ?? "")」？", isPresented: $confirmDelete) {
-            Button("刪除這本書和所有課", role: .destructive) { shelf.deleteBook(bookID); dismiss() }
+            Button("刪除此書與所有課次", role: .destructive) { shelf.deleteBook(bookID); dismiss() }
             Button("取消", role: .cancel) {}
-        } message: { Text("所有裝置上的這本書都會刪掉，無法復原。") }
+        } message: { Text("所有裝置上的此書都將刪除，且無法復原。") }
     }
 
     private func row(_ l: TBLesson) -> some View {
         let n = shelf.pages(in: l.id).count
         return VStack(alignment: .leading, spacing: 3) {
             Text(l.title).font(.app(.headline))
-            Text(n == 0 ? "尚無頁面" : "\(n) 頁・讀到第 \(min(l.lastReadPage, n - 1) + 1) 頁")
+            Text(n == 0 ? "尚無頁面" : "\(n) 頁・已讀至第 \(min(l.lastReadPage, n - 1) + 1) 頁")
                 .font(.app(.caption)).foregroundStyle(.secondary)
         }
     }
@@ -353,6 +336,7 @@ struct LessonReader: View {
     @State private var renaming = false
     @State private var name = ""
     @State private var notice: String?
+    @AppStorage("ownBar") private var ownBar = true
     private var shelf: Shelf { .shared }
 
     var body: some View {
@@ -372,7 +356,8 @@ struct LessonReader: View {
         // the pager scrolls sideways: the wide-window side margins go on each page instead (readableColumn)
         .themedBackground(insetsScrollContent: false)
         .columnTitle(shelf.lesson(lessonID)?.title ?? "", subtitle: pages.isEmpty ? "" : pageLabel(pages))
-        .toolbar { ToolbarItem(placement: .primaryAction) { menu(pages) } }
+        .ownBarItems([], menu: ("更多", "ellipsis")) { menuItems(pages) }
+        .toolbar { if !ownBar { ToolbarItem(placement: .primaryAction) { menu(pages) } } }
         .liquidProgress(progress) { "正在整理第 \($0) / \($1) 頁…" }
         .onAppear { if let l = shelf.lesson(lessonID) { index = min(l.lastReadPage, max(0, pages.count - 1)) } }
         .task { await shelf.markGrammar(lessonID) }
@@ -436,7 +421,7 @@ struct LessonReader: View {
         VStack(spacing: 10) {
             Button { start { camera = true } } label: { Label("拍照", pulso: "camera.viewfinder") }
                 .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
-            Button { start { photos = true } } label: { Label("從相簿選照片", pulso: "photo.stack") }
+            Button { start { photos = true } } label: { Label("從相簿選取照片", pulso: "photo.stack") }
                 .buttonStyle(PillButtonStyle())
             Button { start { files = true } } label: { Label("匯入 PDF 或圖片檔", pulso: "doc") }
                 .buttonStyle(PillButtonStyle())
@@ -444,7 +429,12 @@ struct LessonReader: View {
     }
 
     private func menu(_ pages: [TBPage]) -> some View {
-        AppPopMenu {
+        AppPopMenu { menuItems(pages) } label: { LIcon("ellipsis.circle") }
+            .accessibilityLabel("更多")
+    }
+
+    @ViewBuilder private func menuItems(_ pages: [TBPage]) -> some View {
+        Group {
             AppMenuHeader("字級")
             AppMenuRow(title: "放大字", icon: "textformat.size.larger") { scale = min(2, scale + 0.1) }
             AppMenuRow(title: "縮小字", icon: "textformat.size.smaller") { scale = max(0.8, scale - 0.1) }
@@ -452,22 +442,21 @@ struct LessonReader: View {
             AppMenuRow(title: "顯示大考等級顏色", on: levels) { levels.toggle() }
             AppMenuHeader("新增頁面")
             AppMenuRow(title: "拍照", icon: "camera.viewfinder") { start { camera = true } }
-            AppMenuRow(title: "從相簿選照片", icon: "photo.stack") { start { photos = true } }
+            AppMenuRow(title: "從相簿選取照片", icon: "photo.stack") { start { photos = true } }
             AppMenuRow(title: "匯入 PDF 或圖片檔", icon: "doc") { start { files = true } }
             Divider()
-            AppMenuRow(title: "重新命名這課", icon: "pencil") { name = shelf.lesson(lessonID)?.title ?? ""; renaming = true }
+            AppMenuRow(title: "重新命名此課", icon: "pencil") { name = shelf.lesson(lessonID)?.title ?? ""; renaming = true }
             if index < pages.count {
-                AppMenuRow(title: "刪除這一頁", icon: "trash", destructive: true) {
+                AppMenuRow(title: "刪除此頁", icon: "trash", destructive: true) {
                     shelf.deletePage(pages[index].id)
                     index = max(0, index - 1)
                 }
             }
-        } label: { LIcon("ellipsis.circle") }
-        .accessibilityLabel("更多")
+        }
     }
 
     private func pageLabel(_ pages: [TBPage]) -> String {
-        index < pages.count ? "第 \(index + 1) / \(pages.count) 頁\(pages[index].content.isVocab ? "・單字表" : "")" : "這課的生字"
+        index < pages.count ? "第 \(index + 1) / \(pages.count) 頁\(pages[index].content.isVocab ? "・單字表" : "")" : "本課生字"
     }
 
     /// The pages side by side. A paging TabView cut them off above the tab bar (a hard strip behind its glass)
@@ -529,7 +518,7 @@ struct LessonReader: View {
             progress = nil
             if added > 0 { index = before }
             if added < images.count {
-                if shelf.isPro { notice = "已經到 \(Shelf.proPages) 頁的上限，僅加入 \(added) 頁。" }
+                if shelf.isPro { notice = "已達 \(Shelf.proPages) 頁上限，僅加入 \(added) 頁。" }
                 else { paywall = true }
             }
         }
@@ -554,7 +543,9 @@ enum TBStyle {
         default: Color.themeAccent
         }
     }
-    static let grammarFill = Color.knowInk.opacity(0.13)
+    /// 句子標記與文法卡片的底色，跟著主題與深淺色（見 AppTheme.markFill／markCard）
+    static var grammarFill: Color { AppSettings.shared.theme.markFill }
+    static var grammarCard: Color { AppSettings.shared.theme.markCard }
 }
 
 private struct PageView: View {
@@ -658,13 +649,13 @@ private struct PageView: View {
                     let text = page.sentence(p: p, s: s)
                     AppMenuRow(title: "聽：\(text.prefix(28))\(text.count > 28 ? "…" : "")", icon: "speaker.wave.2") { Speech.say(text) }
                 }
-                AppMenuHeader("這段的格式")
+                AppMenuHeader("此段格式")
                 ForEach([("標題", "title"), ("副標題", "subtitle"), ("內文", "")], id: \.0) { name, style in
                     AppMenuRow(title: name, on: (para.style ?? "") == style) {
                         shelf.setStyle(page: page.id, paragraph: p, style.isEmpty ? nil : style)
                     }
                 }
-                AppMenuRow(title: "刪除這一段", icon: "trash", destructive: true) { shelf.deleteParagraph(page: page.id, p) }
+                AppMenuRow(title: "刪除此段", icon: "trash", destructive: true) { shelf.deleteParagraph(page: page.id, p) }
                 Divider()
                 AppMenuRow(title: "翻譯這段", icon: "translate") {
                     translateText = para.sentences.indices.map { page.sentence(p: p, s: $0) }.joined(separator: " ")
@@ -676,19 +667,20 @@ private struct PageView: View {
     private func attributed(_ page: TBPage, _ p: Int, saved: Set<String>,
                             found: (kinds: [TBPos: String], phrase: Set<TBPos>), grammar: Set<String>, size: CGFloat) -> AttributedString {
         var out = AttributedString()
+        let mark = TBStyle.grammarFill          // 整段只取一次
         let isBody = page.content.paragraphs[p].style == nil
         for (s, sen) in page.content.paragraphs[p].sentences.enumerated() {
             let marked = grammar.contains("\(p)-\(s)")
             for (w, word) in sen.words.enumerated() {
                 if s > 0 || w > 0 {
                     var space = AttributedString(" ")
-                    if marked && w > 0 { space.backgroundColor = TBStyle.grammarFill }
+                    if marked && w > 0 { space.backgroundColor = mark }
                     out += space
                 }
                 let pos = TBPos(p: p, s: s, w: w)
                 let fix = page.correction(at: pos)
                 var run = AttributedString(TBText.apply(fix, to: word.t))
-                if marked { run.backgroundColor = TBStyle.grammarFill }
+                if marked { run.backgroundColor = mark }
                 if word.isBold && isBody { run.font = .app(size: size, .bold) }
                 let core = page.shown(pos)
                 guard core.contains(where: \.isLetter) else { out += run; continue }
@@ -713,27 +705,27 @@ private struct PageView: View {
         return out
     }
 
-    /// 這頁的文法重點: each marked sentence with the point it uses
+    /// 本頁文法重點: each marked sentence with the point it uses
     private func grammarList(_ page: TBPage, _ marks: [TBMark], _ index: LessonIndex) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("這頁的文法重點").font(.app(.headline)).padding(.top, 8)
+            Text("本頁文法重點").font(.app(.headline)).padding(.top, 8)
             ForEach(marks) { m in
                 VStack(alignment: .leading, spacing: 5) {
                     Text(m.g).font(.app(.subheadline, .semibold)).foregroundStyle(TBStyle.color("grammar"))
                     Text(page.sentence(p: m.p, s: m.s)).font(.app(.subheadline))
                     if let why = m.why, !why.isEmpty {
-                        Text("用到：\(why)").font(.app(.caption)).foregroundStyle(.secondary)
+                        Text("用到：\(why)").font(.app(.footnote)).foregroundStyle(.secondary)
                     }
                     if let note = index.grammar.first(where: { $0.title == m.g })?.note {
-                        Text(note).font(.app(.caption)).foregroundStyle(.secondary).lineLimit(4)
+                        Text(note).font(.app(.footnote)).foregroundStyle(.secondary).lineLimit(4)
                     }
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(TBStyle.grammarFill))
+                .outlinedHardShadow(radius: Radius.md + 7, fill: TBStyle.grammarCard)
                 .accessibilityElement(children: .combine)
             }
-            Text(page.content.checkedBy == "ai" ? "由 Apple Intelligence 對照這課單字表的文法重點找出。" : "依這課單字表文法重點的句型找出。")
+            Text(page.content.checkedBy == "ai" ? "由 Apple Intelligence 對照本課單字表的文法重點找出。" : "依本課單字表文法重點的句型找出。")
                 .font(.app(.caption)).foregroundStyle(.secondary)
         }
     }
@@ -781,9 +773,9 @@ private struct VocabPageView: View {
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).fill(TBStyle.grammarFill))
+                        .outlinedHardShadow(radius: Radius.md + 7, fill: TBStyle.grammarCard)
                     }
-                    Text("課文裡用到這些文法的句子會標出來。").font(.app(.caption)).foregroundStyle(.secondary)
+                    Text("課文中使用這些文法的句子會加以標示。").font(.app(.caption)).foregroundStyle(.secondary)
                 }
             }
             if (page.content.entries ?? []).isEmpty && (page.content.grammar ?? []).isEmpty {
@@ -878,7 +870,7 @@ private struct TBWordSheet: View {
                 }
                 if let fix, fix.isPending { suggestion(fix) }
                 else if let fix, fix.status == "accepted" {
-                    Text("原本辨識成「\(fix.original)」，已改成「\(fix.suggestion)」（\(fix.sourceName)）")
+                    Text("原辨識為「\(fix.original)」，已修改為「\(fix.suggestion)」（\(fix.sourceName)）")
                         .font(.app(.footnote)).foregroundStyle(.secondary)
                 }
                 if let saved, saved.inMyWords {
@@ -904,7 +896,7 @@ private struct TBWordSheet: View {
             TextField("正確的字", text: $editText).autocorrectionDisabled().textInputAutocapitalization(.never)
             Button("取消", role: .cancel) {}
             Button("儲存") { manual(page) }
-        } message: { Text("只改這一個字，課文的其他地方不會動。") }
+        } message: { Text("僅修改此單字，課文其他內容不受影響。") }
     }
 
     @ViewBuilder private var repairSection: some View {
@@ -912,7 +904,7 @@ private struct TBWordSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Apple Intelligence 建議").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
                 Text(repaired).font(.app(.subheadline))
-                Text("它看不到照片，請對照課本確認。").font(.app(.caption)).foregroundStyle(.secondary)
+                Text("AI 無法查看照片，請對照課本確認。").font(.app(.caption)).foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     Button {
                         shelf.replaceSentence(page: pageID, p: pos.p, s: pos.s, with: repaired)
@@ -933,7 +925,7 @@ private struct TBWordSheet: View {
                     repairing = false
                     if repaired == nil { repairNote = "沒有可確定修正的內容。" }
                 }
-            } label: { Label(repairing ? "修復中…" : "用 Apple Intelligence 修復這一句", pulso: "wand.and.stars") }
+            } label: { Label(repairing ? "修復中…" : "以 Apple Intelligence 修復此句", pulso: "wand.and.stars") }
                 .buttonStyle(PillButtonStyle())
                 .disabled(repairing)
             if let repairNote { Text(repairNote).font(.app(.caption)).foregroundStyle(.secondary) }
@@ -943,7 +935,7 @@ private struct TBWordSheet: View {
     private func suggestion(_ fix: TBCorrection) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("原本：\(fix.original) → 建議：\(fix.suggestion)").font(.app(.headline))
-            Text("由\(fix.sourceName)找出，可能是掃錯的字").font(.app(.caption)).foregroundStyle(.secondary)
+            Text("由\(fix.sourceName)找出，可能為辨識錯誤").font(.app(.caption)).foregroundStyle(.secondary)
             if let page = shelf.page(pageID) {
                 Text(page.sentence(p: pos.p, s: pos.s)).font(.app(.subheadline)).foregroundStyle(.secondary)
             }
@@ -1016,7 +1008,7 @@ private struct LessonWordsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if fresh.isEmpty {
-                    SectionBox(header: "這課的生字") {
+                    SectionBox(header: "本課生字") {
                         Text(all.isEmpty ? "本課尚無大考或多益單字。拍攝課本單字表後，將以課本所列生字為準。"
                              : "本課生字均已收錄於「我的單字」。")
                             .font(.app(.subheadline)).foregroundStyle(.secondary)
@@ -1026,7 +1018,7 @@ private struct LessonWordsView: View {
                 ForEach(["word", "general", "phrase", "dict"], id: \.self) { kind in
                     let list = fresh.filter { $0.kind == kind }
                     if !list.isEmpty {
-                        SectionBox(header: kind == "dict" ? "這課的生字" : LessonIndex.kindName(kind),
+                        SectionBox(header: kind == "dict" ? "本課生字" : LessonIndex.kindName(kind),
                                    footer: kind == "dict" ? "本課尚未收藏的大考字和多益字。" : nil) {
                             VStack(spacing: 0) {
                                 ForEach(Array(list.enumerated()), id: \.element.id) { i, w in
@@ -1095,7 +1087,7 @@ private struct LessonWordsView: View {
                     }
                 }
                 if !ready.isEmpty {
-                    SectionBox(footer: fromList ? "用課本單字表上的意思加入。" : nil) {
+                    SectionBox(footer: fromList ? "將以課本單字表的意思加入。" : nil) {
                         VStack(spacing: 0) {
                             Button { addAll(ready, thenStudy: false) } label: {
                                 HStack {
@@ -1180,7 +1172,7 @@ private struct LessonWordsView: View {
             return word
         }
         try? ctx.save()
-        if thenStudy, !added.isEmpty { practice = StudyRequest(title: shelf.lesson(lessonID)?.title ?? "這課的生字", words: added) }
+        if thenStudy, !added.isEmpty { practice = StudyRequest(title: shelf.lesson(lessonID)?.title ?? "本課生字", words: added) }
     }
 }
 

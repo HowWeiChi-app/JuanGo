@@ -82,6 +82,13 @@ final class Cloud {
     private var refreshing: Task<String, Error>?
     /// set when a sign-in link comes back, so the UI can show what happened
     var notice: String?
+    /// 雲端 AI 回錯誤 067（AI 服務沒回應，未扣次數）時提示；每次開 App 只提示一次，免得背景補例句連續跳
+    @ObservationIgnored private var warned067 = false
+    func noteAIFailure(_ message: String) {
+        guard message.contains("067"), !warned067 else { return }
+        warned067 = true
+        notice = message
+    }
 
     var signedIn: Bool { session != nil }
 
@@ -136,12 +143,12 @@ final class Cloud {
         let d: Data
         do { d = try await send(url, method: "POST", json: body, auth: false) }
         catch let f as Failure where f.status == 400 || f.status == 401 || f.status == 403 {
-            throw Failure(message: "驗證碼錯誤或已過期，請重新寄一次", status: f.status)
+            throw Failure(message: "驗證碼錯誤或已過期，請重新寄送", status: f.status)
         }
         guard let o = try JSONSerialization.jsonObject(with: d) as? [String: Any],
               let access = o["access_token"] as? String, let refresh = o["refresh_token"] as? String,
               let claims = Self.claims(access), let sub = claims["sub"] as? String
-        else { throw Failure(message: "登入失敗：看不懂登入資料") }
+        else { throw Failure(message: "登入失敗：無法辨識登入資料") }
         store(Session(accessToken: access, refreshToken: refresh,
                       expiresAt: .now.addingTimeInterval((o["expires_in"] as? Double ?? 3600) - 60),
                       userID: sub, email: claims["email"] as? String ?? email))
@@ -158,12 +165,12 @@ final class Cloud {
             if kv.count == 2 { p[kv[0]] = kv[1] }
         }
         if let err = p["error_description"] ?? p["error"] {
-            notice = err.contains("expired") ? "登入連結已過期，請重新寄一次" : "登入失敗：\(err)"
+            notice = err.contains("expired") ? "登入連結已過期，請重新寄送" : "登入失敗：\(err)"
             return true
         }
         guard let access = p["access_token"], let refresh = p["refresh_token"] else { return true }
         let expires = Double(p["expires_in"] ?? "") ?? 3600
-        guard let claims = Self.claims(access), let sub = claims["sub"] as? String else { notice = "登入失敗：看不懂登入資料"; return true }
+        guard let claims = Self.claims(access), let sub = claims["sub"] as? String else { notice = "登入失敗：無法辨識登入資料"; return true }
         store(Session(accessToken: access, refreshToken: refresh, expiresAt: .now.addingTimeInterval(expires - 60),
                       userID: sub, email: claims["email"] as? String ?? ""))
         notice = "已登入 \(session?.email ?? "")"
@@ -500,7 +507,7 @@ final class Cloud {
                  timeout: TimeInterval = 30) async throws -> Data {
         guard CloudConfig.configured else { throw Failure(message: "雲端尚未完成設定") }
         #if DEBUG
-        if Self.demoAccount { throw Failure(message: "示範帳號不會連到伺服器") }
+        if Self.demoAccount { throw Failure(message: "示範帳號不會連線至伺服器") }
         #endif
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = method
@@ -514,7 +521,7 @@ final class Cloud {
         do { (data, resp) = try await URLSession.shared.data(for: req) }
         catch {
             DevLog.add("cloud", "\(method) \(url.path) → no reply: \(error.localizedDescription)")
-            throw Failure(message: "連不上伺服器，請重試")
+            throw Failure(message: "無法連線至伺服器，請重試")
         }
         ServerClock.observe((resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date"))
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -536,8 +543,8 @@ final class Cloud {
     private static func decode(_ any: Any) throws -> BackupFile {
         let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
         guard let f = try? d.decode(BackupFile.self, from: JSONSerialization.data(withJSONObject: any)), f.app == "JuanGo"
-        else { throw Failure(message: "雲端資料格式不對") }
-        guard f.format <= 2 else { throw Failure(message: "雲端的備份來自較新版的 JuanGo，請先更新 App") }
+        else { throw Failure(message: "雲端資料格式錯誤") }
+        guard f.format <= 2 else { throw Failure(message: "雲端備份由較新版本的 JuanGo 建立，請先更新 App") }
         return f
     }
 }

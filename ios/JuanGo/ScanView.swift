@@ -454,7 +454,7 @@ struct ScanView: View {
                 // A word list: take every word on it, with the page's own part of speech and meaning.
                 if !result.glossary.isEmpty {
                     selected = pageKeys
-                    flash("單字統整頁：帶入 \(pageKeys.count) 個字的詞性和中文")
+                    flash("單字統整頁：帶入 \(pageKeys.count) 個字的詞性與中文")
                     Task { try? await Task.sleep(for: .milliseconds(900)); showList = true }
                 }
             }
@@ -636,7 +636,7 @@ struct ScanView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 LIcon("wand.and.stars").foregroundStyle(.tint)
-                TextField("告訴我要找哪些字，例如「第5級以上的動詞」", text: $instruction)
+                TextField("輸入要尋找的單字條件，例如「第5級以上的動詞」", text: $instruction)
                     .focused($typing)
                     .submitLabel(.go)
                     .onSubmit(run)
@@ -704,7 +704,7 @@ struct ScanView: View {
             Divider()
             Group {
                 Toggle("僅尋找尚未加入的單字", isOn: $filter.onlyNew)
-                Toggle("包含 7000 單以外的字", isOn: $filter.includeOffList)
+                Toggle("包含 7000 單以外的單字", isOn: $filter.includeOffList)
             }
             .padding(.horizontal, 16).padding(.vertical, 6)
         } label: {
@@ -769,7 +769,7 @@ struct ScanView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    SectionBox(footer: result.glossary.isEmpty ? nil : "偵測到單字統整頁，詞性和中文意思照頁面上的寫法加入。",
+                    SectionBox(footer: result.glossary.isEmpty ? nil : "偵測到單字統整頁，詞性與中文意思將依頁面內容加入。",
                                horizontalPadding: 0) {
                         VStack(spacing: 0) {
                             if selected.isEmpty {
@@ -804,7 +804,7 @@ struct ScanView: View {
                                                 } else if translator.working.contains(key) {
                                                     Text("AI 翻譯中…").font(.app(.subheadline)).foregroundStyle(.secondary)
                                                 } else {
-                                                    Text(translator.provider == .none ? "字典未收錄，加入後可自行填寫意思" : "不在字典裡，加入時用 AI 翻譯")
+                                                    Text(translator.provider == .none ? "字典未收錄，加入後可自行填寫意思" : "字典未收錄，加入時以 AI 翻譯")
                                                         .font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
                                                 }
                                             }
@@ -825,15 +825,22 @@ struct ScanView: View {
             .task(id: unknownKeys) { if !unknownKeys.isEmpty { _ = await translator.translate(unknownKeys) } }
             .navigationTitle("已選 \(selected.count) 個")
             .navigationBarTitleDisplayMode(.inline)
+            // 左上角：墨線硬陰影圓鈕；右上角：自製 ownbar 膠囊「加入」（選了字才出現）。關掉 ownBar 時才用系統按鈕
+            .ownLeadingButton(icon: "chevron.left", label: "返回") { showList = false }
+            .ownBarItems(selected.isEmpty ? [] : [OwnBarButton(title: "加入", icon: "checkmark", showsTitle: true) { addFromList() }], back: false)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("返回", pulso: "chevron.left") { showList = false } }
-                ToolbarItem(placement: .confirmationAction) { Button("加入") {
-                    showList = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { tryAdd() }   // after the list sheet is gone
-                }.disabled(selected.isEmpty) }
+                if !ownBar {
+                    ToolbarItem(placement: .cancellationAction) { Button("返回", pulso: "chevron.left") { showList = false } }
+                    ToolbarItem(placement: .confirmationAction) { Button("加入") { addFromList() }.disabled(selected.isEmpty) }
+                }
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func addFromList() {
+        showList = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { tryAdd() }   // after the list sheet is gone
     }
 
     private var translator: WordTranslator { .shared }

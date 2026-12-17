@@ -18,6 +18,21 @@ void main() {
     expect(list[2]['w'], 'c');
   });
 
+  test('第二句：原本沒有的補得上，已經不一樣的不動', () {
+    final list = <dynamic>[
+      {'w': 'a', 'ex': 'one'},
+      {'w': 'b', 'ex': 'one', 'ex2': 'newer app'},
+      {'w': 'c', 'ex': 'one', 'ex2': 'bad'},
+    ];
+    ContentPatch.apply(list, [
+      {'w': 'a', 'set': {'ex2': 'two'}, 'was': {'ex2': ['']}},
+      {'w': 'b', 'set': {'ex2': 'two'}, 'was': {'ex2': ['']}},
+      {'w': 'c', 'set': {'ex2': 'good'}, 'was': {'ex2': ['bad']}},
+    ]);
+    expect(list.map((e) => e['ex2']), ['two', 'newer app', 'good']);
+    expect(list.map((e) => e['ex']), ['one', 'one', 'one']);
+  });
+
   test('考古題：rev 比較新才換，新年份直接加', () {
     final list = <dynamic>[
       {'year': 114, 'rev': 2, 'title': 'app'},

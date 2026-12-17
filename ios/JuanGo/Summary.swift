@@ -12,7 +12,7 @@ struct StreakView: View {
     var body: some View {
         let streak = stats.streak
         VStack(spacing: 24) {
-            HStack { Spacer(); ShareLink(item: "我在 JuanGo 已經連續學習 \(streak) 天了！") { GlassCircleIcon(systemName: "square.and.arrow.up") }
+            HStack { Spacer(); ShareLink(item: "我在 JuanGo 已連續學習 \(streak) 天了！") { GlassCircleIcon(systemName: "square.and.arrow.up") }
                 .buttonStyle(.plain) }
             Spacer()
             calendarPage(streak)
@@ -99,7 +99,7 @@ struct StreakView: View {
         return HStack(spacing: 14) {
             MedalCoin(tier: all ? tier : tier + 1, symbol: kind.symbol, size: 44).opacity(all ? 1 : 0.55)
             VStack(alignment: .leading, spacing: 8) {
-                Text(all ? "已拿到所有連續勳章" : "再 \(next - streak) 天拿到第 \(tier + 1) 級連續勳章")
+                Text(all ? "已取得所有連續勳章" : "再 \(next - streak) 天可取得第 \(tier + 1) 級連續勳章")
                     .font(.app(.subheadline, .semibold))
                 ProgressView(value: progress).tint(Color.themeAccent)
             }
@@ -166,8 +166,8 @@ struct SummaryView: View {
                 .card(padding: 18)
                 if !settings.reminderAsked && !settings.reminderOn {
                     VStack(alignment: .leading, spacing: 10) {
-                        Label("每天提醒你回來練習？", pulso: "bell.badge.fill").font(.app(.headline))
-                        Text("每天 \(settings.reminderText) 通知你，複習才不會中斷。").font(.app(.subheadline)).foregroundStyle(.secondary)
+                        Label("是否開啟每日練習提醒？", pulso: "bell.badge.fill").font(.app(.headline))
+                        Text("每天 \(settings.reminderText) 通知您，以維持複習不中斷。").font(.app(.subheadline)).foregroundStyle(.secondary)
                         HStack {
                             Button("暫不") { settings.reminderAsked = true }.buttonStyle(PillButtonStyle(height: 44))
                             Button("開啟提醒") { settings.reminderAsked = true; settings.reminderOn = true }
@@ -247,7 +247,7 @@ extension SummaryView {
             // practising just the missed words again is the usual next step; 再練一輪 redoes the whole list
             let missed = results.filter { $0.grade == .again }.map(\.word)
             if !missed.isEmpty {
-                Button { onRetry(missed) } label: { Label("只練答錯的 \(missed.count) 個字", pulso: "arrow.counterclockwise") }
+                Button { onRetry(missed) } label: { Label("僅練習答錯的 \(missed.count) 個單字", pulso: "arrow.counterclockwise") }
                     .buttonStyle(PillButtonStyle(height: 44))
                     .padding(.top, 4)
             }

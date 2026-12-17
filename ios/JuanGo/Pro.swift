@@ -38,7 +38,7 @@ enum ProExtra: String, CaseIterable, Identifiable {
     var name: String { self == .pass180 ? "180 天考前衝刺包" : "火星贊助者" }
     var blurb: String {
         self == .pass180 ? "捲字 Pro 180 天，不自動續訂，無試用期。再次購買時天數累加。"
-                         : "單次贊助，不解鎖功能，獲得「火星贊助者」徽章，可以重複贊助。"
+                         : "單次贊助，不解鎖功能，可獲得「火星贊助者」徽章，並可重複贊助。"
     }
 }
 
@@ -50,9 +50,9 @@ enum ProFeature: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .words: "「我的單字」不限個數"
+        case .words: "「我的單字」不限數量"
         case .battles: "單字對戰不限場次"
-        case .textbook: "課文書架不限課數和 AI 修正"
+        case .textbook: "課文書架不限課數與 AI 修正"
         }
     }
 }
@@ -267,6 +267,14 @@ final class ProStore {
         return info.activeSubscriptions.contains(id)
     }
 
+    /// 這支 Apple 帳號本身是否已有這個自動續訂。跟捲字帳號無關：登出或換帳號後，RevenueCat 那邊會是空的
+    private func appleAccountSubscribes(_ id: String) async -> Bool {
+        for await result in StoreKit.Transaction.currentEntitlements {
+            if case .verified(let t) = result, t.productID == id, t.productType == .autoRenewable { return true }
+        }
+        return false
+    }
+
     /// false when the user cancelled
     private func buy(_ id: String) async throws -> Bool {
         try await ready()
@@ -275,7 +283,7 @@ final class ProStore {
         if id != ProExtra.pass180.productID,
            let info = try? await Purchases.shared.customerInfo(),
            info.activeSubscriptions.contains(id) {
-            throw Failure(message: "你已經訂閱這個方案。要更換或取消，請到 iPhone「設定 > Apple 帳號 > 訂閱項目」。")
+            throw Failure(message: "您已訂閱此方案。如需更換或取消，請至 iPhone「設定 > Apple 帳號 > 訂閱項目」。")
         }
         guard let product = await Purchases.shared.products([id]).first else { throw NotOpen() }
         do {
@@ -287,13 +295,14 @@ final class ProStore {
             return false
         } catch ErrorCode.storeProblemError {
             // 在「你已訂閱過此內容」畫面按取消時，Apple 也回這個錯誤（審查 2.1(b)）。
-            // 重讀購買資訊：這個商品的權益已經有效就當作取消靜默處理，否則才是真的失敗。
+            // 這個商品在捲字帳號或這支 Apple 帳號上已經有效，就當作取消靜默處理，否則才是真的失敗。
             DevLog.add("store", "storeProblemError for \(id)")
+            if await appleAccountSubscribes(id) { return false }
             if let info = try? await Purchases.shared.customerInfo() {
                 apply(info)
                 if owns(id, info) { return false }
             }
-            throw Failure(message: "App Store 暫時沒有完成這次購買，請稍後再試。")
+            throw Failure(message: "App Store 暫時無法完成此次購買，請稍後再試。")
         } catch ErrorCode.paymentPendingError {
             throw Failure(message: "付款處理中，完成後將自動開通 Pro。")
         } catch {
@@ -340,9 +349,9 @@ final class ProStore {
     func purchase(_ extra: ProExtra) async throws -> String? {
         let before = expires
         guard try await buy(extra.productID) else { return nil }
-        if extra == .tipMars { return "謝謝你的贊助！" }
+        if extra == .tipMars { return "感謝您的贊助！" }
         if storeUser == nil { return Self.localDone }
-        return await waitServer { expires != before } ? "衝刺包已經開通。" : "已經付款，Pro 幾分鐘內開通。"
+        return await waitServer { expires != before } ? "衝刺包已開通。" : "已完成付款，Pro 將於數分鐘內開通。"
     }
 
     func restore() async throws -> String {
@@ -350,9 +359,9 @@ final class ProStore {
         do { apply(try await Purchases.shared.restorePurchases()) }
         catch { throw Failure(message: "恢復購買未完成：\(error.localizedDescription)") }
         // the store may know nothing about it: a 衝刺包 or a transferred record is only on the server
-        if plan != nil { return "已經恢復購買。" }
+        if plan != nil { return "已恢復購買。" }
         if storeUser == nil { return "查無可恢復的購買項目。若以 Email 購買，請先登入。" }
-        return await waitServer { plan != nil } ? "已經恢復購買。" : "查無可恢復的購買項目。"
+        return await waitServer { plan != nil } ? "已恢復購買。" : "查無可恢復的購買項目。"
     }
 
     /// what signing in adds; buying works without it
@@ -376,6 +385,8 @@ struct ProPaywall: View {
     @State private var redeeming = false
     @State private var moreOpen = false
     @State private var signingIn = false
+    /// 大標題捲走了：導覽列浮出小標題
+    @State private var scrolled = false
     private var pro: ProStore { .shared }
     /// the plan bought; the dev build's unlock is left out so the paywall shows in full for demos
     private var held: ProPlan? { pro.devUnlocked ? nil : pro.plan }
@@ -406,9 +417,21 @@ struct ProPaywall: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
-                .padding(.top, ownBar ? 58 : 20)
+                .padding(.top, ownBar ? 4 : 20)
+            }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 90 } action: { _, v in
+                withAnimation(.easeInOut(duration: 0.2)) { scrolled = v }
             }
             .themedBackground()
+            // 導覽列上要有標題，系統才會畫跟設定頁一樣的頂部模糊
+            .navigationTitle("捲字 Pro")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("捲字 Pro").font(.app(.headline, .semibold)).opacity(scrolled ? 1 : 0)
+                        .accessibilityHidden(!scrolled)
+                }
+            }
             .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
             .toolbar { if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } } }
             .appAlert("無法完成", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
@@ -429,7 +452,7 @@ struct ProPaywall: View {
         VStack(spacing: 8) {
             LIcon("sparkles").font(.app(size: 40, .bold)).foregroundStyle(Color.themeAccent)
             Text(held == .juango ? "升級到 GOs PRO" : "解鎖捲字 Pro").font(.app(.title, .bold))
-            Text("大考詞彙和考古題永遠免費，捲字 Pro 包含額外進階功能。")
+            Text("大考詞彙與考古題永久免費，捲字 Pro 提供額外進階功能。")
                 .font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(.top, 8)
@@ -437,8 +460,8 @@ struct ProPaywall: View {
 
     private var owned: some View {
         VStack(spacing: 6) {
-            Text("你已經有 GOs PRO").font(.app(.headline))
-            Text(pro.devUnlocked ? "開發版已解鎖所有 Pro 功能。" : "捲字 Pro 與 GOs PRO 合作服務的完整功能都能使用。")
+            Text("您已擁有 GOs PRO").font(.app(.headline))
+            Text(pro.devUnlocked ? "開發版已解鎖所有 Pro 功能。" : "可使用捲字 Pro 與 GOs PRO 合作服務的完整功能。")
                 .font(.app(.subheadline)).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity).padding(18)
@@ -461,7 +484,7 @@ struct ProPaywall: View {
                 }
                 Text(p.blurb).font(.app(.caption)).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
-                Text(pro.price(p.productID(period))).font(.app(size: 26, .bold)).monospacedDigit()
+                Text(pro.price(p.productID(period))).font(.app(size: 26, .bold))
                     .lineLimit(1).minimumScaleFactor(0.6)
                 Text(period == .monthly ? "每月" : product?.localizedPricePerMonth.map { "每年・約 \($0) / 月" } ?? "每年").font(.app(.caption)).foregroundStyle(.secondary)
                 if current {
@@ -481,10 +504,10 @@ struct ProPaywall: View {
 
     private var features: some View {
         VStack(alignment: .leading, spacing: 12) {
-            feature("infinity", "「我的單字」不限個數", "免費版最多 1000 個")
+            feature("infinity", "「我的單字」不限數量", "免費版最多 1000 個")
             feature("character.bubble", "AI 智慧引擎", "智慧例句、掃描校對與免填 Key 翻譯")
             feature("bolt.fill", "單字對戰不限場次", "免費版每天 10 場")
-            feature("books.vertical.fill", "課文書架不限課數", "掃描課文變電子書，免費可試用 1 課（3 頁）")
+            feature("books.vertical.fill", "課文書架不限課數", "將課文掃描為電子書，免費版可試用 1 課（3 頁）")
             feature("chart.bar.xaxis", "進階統計", "每週報告、常錯字、學測詞彙涵蓋率")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -507,7 +530,7 @@ struct ProPaywall: View {
 
     private var signInNote: some View {
         VStack(spacing: 8) {
-            Text("不用登入也能購買").font(.app(.subheadline, .semibold))
+            Text("未登入亦可購買").font(.app(.subheadline, .semibold))
             Text(ProStore.signInReason)
                 .font(.app(.caption)).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button("登入 Email") { signingIn = true }
@@ -533,7 +556,7 @@ struct ProPaywall: View {
             .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
             .disabled(busy)
             let price = pro.price(plan.productID(period))
-            Text(held == .juango ? "改成 \(price) / \(period.unit)，捲字 Pro 剩餘費用由 App Store 按比例退還。"
+            Text(held == .juango ? "改為 \(price) / \(period.unit)，捲字 Pro 剩餘費用由 App Store 按比例退還。"
                  : trial ? "試用 7 天後 \(price) / \(period.unit)，自動續訂。"
                  : "\(price) / \(period.unit)，自動續訂。")
                 .font(.app(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -576,9 +599,9 @@ struct ProPaywall: View {
 
     private var legal: some View {
         VStack(spacing: 8) {
-            Text((trial ? "首次訂閱可免費試用 7 天，試用結束才開始扣款。" : "")
-                 + "月繳和年繳會自動續訂：目前期間結束前 24 小時內自動扣款續訂，可隨時在 iPhone 的「設定 › Apple 帳號 › 訂閱項目」取消。180 天考前衝刺包和火星贊助者不會自動扣款。")
-            Text("Pro 到期後不會刪除任何單字：超過 1000 個時暫停新增，原有單字照常瀏覽和複習。")
+            Text((trial ? "首次訂閱可免費試用 7 天，試用結束後方開始扣款。" : "")
+                 + "月繳與年繳會自動續訂：目前期間結束前 24 小時內自動扣款續訂，可隨時在 iPhone 的「設定 › Apple 帳號 › 訂閱項目」取消。180 天考前衝刺包與火星贊助者不會自動扣款。")
+            Text("Pro 到期後不會刪除任何單字：超過 1000 個時暫停新增，原有單字仍可瀏覽與複習。")
             HStack(spacing: 16) {
                 Link("服務條款", destination: ProStore.termsURL)
                 Link("隱私權政策", destination: ProStore.privacyURL)
@@ -606,7 +629,7 @@ struct ProSettingsView: View {
                     }
                     .padding(.vertical, 8)
                 }
-                SectionBox(footer: "大考詞彙和學測考古題永遠免費。") {
+                SectionBox(footer: "大考詞彙與學測考古題永久免費。") {
                     VStack(spacing: 0) {
                         if pro.plan != .gos || pro.devUnlocked {
                             Button { paywall = true } label: {
@@ -630,7 +653,7 @@ struct ProSettingsView: View {
                         if pro.canMerge {
                             Divider()
                             Button { pro.mergeOffer = true } label: {
-                                HStack { Text("把這支手機的購買合併到帳號").foregroundStyle(Color.themeAccent); Spacer() }
+                                HStack { Text("將此裝置的購買合併至帳號").foregroundStyle(Color.themeAccent); Spacer() }
                                     .sectionRow().contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -638,7 +661,7 @@ struct ProSettingsView: View {
                     }
                 }
                 if pro.devUnlocked {
-                    SectionBox(header: "開發者選項", footer: "關掉的功能照免費版運作。登出後恢復免費版。") {
+                    SectionBox(header: "開發者選項", footer: "關閉的功能依免費版運作。登出後恢復為免費版。") {
                         VStack(spacing: 0) {
                             ForEach(ProFeature.allCases) { f in
                                 Toggle(f.title, isOn: Binding(get: { !pro.devOff.contains(f) }, set: { pro.setDev(f, on: $0) }))
@@ -659,7 +682,7 @@ struct ProSettingsView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    SectionBox(footer: "按「回報問題」才會上傳 Log。") {
+                    SectionBox(footer: "僅在點選「回報問題」時才會上傳 Log。") {
                         VStack(spacing: 0) {
                             NavigationLink { DevLogView() } label: {
                                 HStack {
@@ -695,7 +718,7 @@ struct ProSettingsView: View {
 
     private var status: String {
         if pro.devUnlocked { return "開發版：已解鎖所有 Pro 功能" }
-        guard let plan = pro.plan else { return "「我的單字」最多 1000 個，大考詞彙不算" }
+        guard let plan = pro.plan else { return "「我的單字」最多 1000 個，大考詞彙不計入" }
         let renew = pro.expires.map { "・\($0.formatted(.dateTime.year().month().day().locale(.zh))) 續訂" } ?? ""
         return "\(plan.blurb)\(renew)"
     }
@@ -708,11 +731,11 @@ private struct ProMergePrompt: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .appAlert("把購買合併到帳號？", isPresented: Binding(get: { ProStore.shared.mergeOffer }, set: { ProStore.shared.mergeOffer = $0 })) {
+            .appAlert("將購買合併至帳號？", isPresented: Binding(get: { ProStore.shared.mergeOffer }, set: { ProStore.shared.mergeOffer = $0 })) {
                 Button("合併") { Task { do { try await ProStore.shared.merge() } catch { failed = error.localizedDescription } } }
                 Button("暫不", role: .cancel) { ProStore.shared.keepLocal() }
             } message: {
-                Text("這支手機有登入前的購買紀錄。合併到 \(Cloud.shared.session?.email ?? "這個帳號") 後，換手機也能使用。")
+                Text("此裝置有登入前的購買紀錄。合併至 \(Cloud.shared.session?.email ?? "這個帳號") 後，更換手機仍可使用。")
             }
             .appAlert("無法完成", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } })) {
                 Button("好") {}

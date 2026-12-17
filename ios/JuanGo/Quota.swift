@@ -132,9 +132,9 @@ private struct QuotaFullCard: View {
 }
 
 extension View {
-    /// Asks 「只能加入前 N 個」 before adding a batch that only partly fits; `fits` is set by the caller.
+    /// Asks 「僅能加入前 N 個」 before adding a batch that only partly fits; `fits` is set by the caller.
     func quotaPartial(_ fits: Binding<Int?>, add: @escaping () -> Void) -> some View {
-        alert(fits.wrappedValue.map { "只能加入前 \($0) 個" } ?? "",
+        alert(fits.wrappedValue.map { "僅能加入前 \($0) 個" } ?? "",
                            isPresented: Binding(get: { fits.wrappedValue != nil }, set: { if !$0 { fits.wrappedValue = nil } })
                            ) {
             Button("加入 \(fits.wrappedValue ?? 0) 個") { QuotaGate.shared.quietly(add) }
@@ -312,17 +312,17 @@ struct QuotaOverView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     SectionBox {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("免費版的「我的單字」最多 \(WordQuota.limit) 個，不含大考詞彙和考古題。你現在有 \(used) 個。")
+                            Text("免費版的「我的單字」最多 \(WordQuota.limit) 個，不含大考詞彙和考古題。您目前有 \(used) 個。")
                                 .font(.app(.subheadline))
                             Text(readOnly ? WordQuota.overMessage : WordQuota.graceMessage(date: freezeDay))
                                 .font(.app(.subheadline)).foregroundStyle(.secondary)
                         }
                         .padding(.vertical, 8)
                     }
-                    SectionBox(header: "你可以", footer: "把「我的單字」刪到 \(WordQuota.limit) 個以內亦可。") {
+                    SectionBox(header: "您可以", footer: "亦可將「我的單字」刪減至 \(WordQuota.limit) 個以內。") {
                         Button { paywall = true } label: {
                             HStack {
-                                Label("訂閱 Pro，不限個數", systemImage: "crown.fill").foregroundStyle(Color.themeAccent)
+                                Label("訂閱 Pro，不限數量", systemImage: "crown.fill").foregroundStyle(Color.themeAccent)
                                 Spacer()
                             }
                             .sectionRow()

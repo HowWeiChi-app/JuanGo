@@ -16,7 +16,7 @@ struct PhraseCard: View {
                 Text(phrase.typeLabel).font(.app(.caption, .semibold)).foregroundStyle(.secondary)
             }
             if let matched, matched.lowercased() != phrase.phrase.lowercased() {
-                Text("句中用的是「\(matched)」").font(.app(.footnote)).foregroundStyle(.secondary)
+                Text("句中使用的是「\(matched)」").font(.app(.footnote)).foregroundStyle(.secondary)
             }
             if let comps = phrase.components, !comps.isEmpty {
                 HStack(spacing: 8) {
@@ -32,7 +32,7 @@ struct PhraseCard: View {
             }
             if phrase.separable == true {
                 let ex = phrase.separatedExample.map { "，例如 \($0)" } ?? ""
-                Label("可分離：代名詞要放在中間\(ex)", systemImage: "arrow.left.and.right")
+                Label("可分離：代名詞須置於中間\(ex)", systemImage: "arrow.left.and.right")
                     .font(.app(.footnote)).foregroundStyle(Color.themeAccent)
             }
             ForEach(phrase.senses ?? []) { s in
@@ -108,6 +108,7 @@ struct ContrastCard: View {
 
 /// 要選意思的對照字：每個字列出它的意思，選定一個才能加入（不替使用者猜）
 struct SenseChoiceSheet: View {
+    @AppStorage("ownBar") private var ownBar = true
     let terms: [String]
     var onChoose: ([String: Sense]) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -135,11 +136,15 @@ struct SenseChoiceSheet: View {
             .listStyle(.insetGrouped)
             .navigationTitle("選擇意思")
             .navigationBarTitleDisplayMode(.inline)
+            .ownLeadingButton(icon: "xmark", label: "取消") { dismiss() }
+            .ownBarItems(chosen.count == terms.count ? [OwnBarButton(title: "加入", icon: "checkmark", showsTitle: true) { onChoose(chosen); dismiss() }] : [], back: false)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("加入") { onChoose(chosen); dismiss() }
-                        .disabled(chosen.count != terms.count)
+                if !ownBar {
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("加入") { onChoose(chosen); dismiss() }
+                            .disabled(chosen.count != terms.count)
+                    }
                 }
             }
         }

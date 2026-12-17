@@ -38,6 +38,9 @@ struct WordWarView: View {
     @State private var seenTips: Set<String> = []   // 教學關已經講過的東西
     @State private var tutorial: Int?          // 聚光燈教學目前第幾步
     @State private var spots: [String: CGRect] = [:]
+    @State private var tutorialHeight: CGFloat = 0
+    /// iPhone Duo 右側欄的寬度（一般 iPhone 是 0）：有側欄時血量、金幣、等級、位面直排在欄裡，高度留給棋盤
+    @State private var sideInset: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
 
     static var rules: WWRules { WWBalance.pack?.rules ?? builtInRules }
@@ -235,7 +238,8 @@ struct WordWarView: View {
         .onChange(of: screen) { chosen = nil }
         // 進到新節點時全螢幕過場：放在最外層，選策略、裝備箱、遭遇事件的頁面前也會先出現
         .overlay { if let banner { WWNodeSplash(title: banner).ignoresSafeArea().transition(.opacity) } }
-        .environment(\.wwTutorial, WWTutorial(steps: Self.tutorialSteps, index: menuStep, session: tutorialSession) { next in
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY } action: { tutorialHeight = $0 * 2 }
+        .environment(\.wwTutorial, WWTutorial(steps: Self.tutorialSteps, index: menuStep, session: tutorialSession, height: tutorialHeight) { next in
             if let next {
                 guard tutorial == next - 1 else { return }
                 if next < Self.tutorialSteps.count { tutorial = next } else { tutorial = nil; tutorialDone = true; seenTips.insert("intro") }
@@ -300,6 +304,8 @@ struct WordWarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .themedBackground(insetsScrollContent: false)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { sideInset = $0 }
+        .overlay { if let x = sideRun { sideStatus(x) } }
         .navigationTitle("字庫戰爭")
         .navigationBarTitleDisplayMode(run == nil && replay == nil && clock != nil ? .large : .inline)
         .ownLeadingButton(icon: "xmark", label: "離開") { dismiss() }
@@ -313,7 +319,7 @@ struct WordWarView: View {
             if !ownBar && run != nil && clock != nil && !needsLogin { ToolbarItem(placement: .topBarTrailing) { Button("放棄") { quitting = true } } }
             if !ownBar && run != nil && clock != nil && !needsLogin { ToolbarItem(placement: .topBarTrailing) { Button("教學", systemImage: "questionmark.circle") { helpPage = 0; helpAlert = true } } }
         }
-        .appAlert("放棄這一局？", isPresented: $quitting) {
+        .appAlert("放棄此局？", isPresented: $quitting) {
             Button("放棄", role: .destructive) { if run?.lesson == true { lessonDone = true }; run = nil; replay = nil; save() }
             Button("取消", role: .cancel) {}
         }
@@ -339,7 +345,7 @@ struct WordWarView: View {
                 SectionBox(header: "\(season.name) 闖關", footer: footer) {
                     VStack(spacing: 0) {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(progress < all.count ? next.title : "全部通過").font(.app(size: 44, .bold)).monospacedDigit()
+                            Text(progress < all.count ? next.title : "全部通過").font(.app(size: 44, .bold))
                             ProgressView(value: Double(done), total: Double(tier.count)).tint(Color.themeAccent)
                             Text("J\(next.tier) 還剩 \(tier.count - done) 關・已通過 \(progress) 關")
                                 .font(.app(.caption)).foregroundStyle(.secondary)
@@ -393,7 +399,7 @@ struct WordWarView: View {
         .font(.app(.body))
         // 第一次玩：直接進教學關
         .task { if !lessonDone, progress == 0, run == nil { newRun(0, lesson: true) } }
-        .appAlert("沒辦法開始", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {
+        .appAlert("無法開始", isPresented: Binding(get: { startError != nil }, set: { if !$0 { startError = nil } })) {
             Button("好", role: .cancel) {}
         } message: { Text(startError ?? "") }
         .sheet(isPresented: $paywall) { ProPaywall() }
@@ -413,7 +419,7 @@ struct WordWarView: View {
             do {
                 if let r = try await WWSync.open(season: season.key, run: new) { show(r) } else { paywall = true }
             } catch {
-                startError = "連不上伺服器，請重試"
+                startError = "無法連線至伺服器，請重試"
             }
         }
     }
@@ -468,13 +474,13 @@ struct WordWarView: View {
         let kind = [0: "reward", 3: "reward", 7: "reward", 11: "reward", 1: "battle", 5: "battle", 9: "battle",
                     2: "event", 6: "event", 10: "event", 4: "boss", 8: "boss", 12: "boss"][x.node] ?? "battle"
         let all: [(String, String, String)] = [
-            (x.picksLeft > 0 ? "pick" : "", "投資環境", "每個階段開始先選投資環境，它會改變整個階段的規則，例如敵人更強但獎勵更多。選好就不能換，高階要選兩個。"),
-            (x.tacticOffer != nil ? "tactic" : "", "投資策略", "遭遇節點前會三選一：有的立刻給金幣、補血，有的讓之後某場更強。"),
-            (x.supplyOffer != nil ? "supply" : "", "補給 3 選 1", "每次選一組同時拿到角色和裝備。已有的角色再拿會升星，刷新一次可以換一批。"),
-            (x.supplyOffer == nil && x.tacticOffer == nil && x.picksLeft == 0 && kind == "reward" ? "reward" : "", "獎勵關", "要打一場，但輸了也不扣生命。打贏才拿額外金幣，打不完也沒關係。趁這時候買角色、升星、整理隊伍。"),
-            (x.supplyOffer == nil && x.tacticOffer == nil && x.picksLeft == 0 && kind == "battle" ? "battle" : "", "戰鬥", "按開戰後自動對打，每個回合依行動條出手。打贏拿金幣，輸了扣生命。有些戰鬥分兩波。"),
-            (x.supplyOffer == nil && x.tacticOffer == nil && x.picksLeft == 0 && kind == "event" ? "event" : "", "遭遇事件", "打倒夠多敵人就算達標，沒達標扣生命。點右上角 i 看標準。這裡的敵人比一般戰鬥更強。"),
-            (x.supplyOffer == nil && x.tacticOffer == nil && x.picksLeft == 0 && kind == "boss" ? "boss" : "", "頭目", "每個位面最後一關，血量和傷害都高，還會分擔傷害。打贏才能進下一個位面。"),
+            (x.picksLeft > 0 ? "pick" : "", "投資環境", "每個階段開始時選擇投資環境，它會改變整個階段的規則，例如敵人更強但獎勵更多。選定後無法更換，高階需選擇兩項。"),
+            (x.tacticOffer != nil ? "tactic" : "", "投資策略", "遭遇節點前可三選一：部分選項立即提供金幣或回復生命，部分選項強化後續戰鬥。"),
+            (x.supplyOffer != nil ? "supply" : "", "補給 3 選 1", "每次選擇一組，可同時取得角色與裝備。重複取得已有的角色會升星，刷新可更換選項。"),
+            (x.supplyOffer == nil && x.tacticOffer == nil && x.picksLeft == 0 && kind == "reward" ? "reward" : "", "獎勵關", "此關需進行一場戰鬥，落敗不扣生命，獲勝可得額外金幣。可利用此時購買角色、升星與整理隊伍。"),
+            (x.supplyOffer == nil && x.tacticOffer == nil && x.picksLeft == 0 && kind == "battle" ? "battle" : "", "戰鬥", "按下開戰後自動戰鬥，每回合依行動條出手。獲勝可得金幣，落敗扣除生命。部分戰鬥分為兩波。"),
+            (x.supplyOffer == nil && x.tacticOffer == nil && x.picksLeft == 0 && kind == "event" ? "event" : "", "遭遇事件", "擊倒足夠數量的敵人即為達標，未達標扣除生命。標準可點右上角 i 查看。此處敵人比一般戰鬥更強。"),
+            (x.supplyOffer == nil && x.tacticOffer == nil && x.picksLeft == 0 && kind == "boss" ? "boss" : "", "頭目", "每個位面的最後一關，敵人血量與傷害較高，並會分擔傷害。獲勝後方可進入下一個位面。"),
         ]
         return all.first { !$0.0.isEmpty && !seenTips.contains($0.0) }.map { LessonTip(id: $0.0, title: $0.1, text: $0.2) }
     }
@@ -485,13 +491,13 @@ struct WordWarView: View {
     }
 
     private static let tutorialSteps: [WWSpotStep] = [
-        .init(id: "hud", title: "生命・金幣・商店等級", text: "生命歸零就失敗。金幣用來買角色、裝備和刷新，括號是下一關會加的利息。"),
-        .init(id: "track", title: "節點", text: "每個位面有獎勵、戰鬥、補給、遭遇和最後的頭目，亮起來的是你現在的位置。"),
-        .init(id: "field", title: "場上・後台・備戰席", text: "把單字拖到格子裡：場上的出戰、後台的支援，備戰席放待命的。點一下單字看詳情。"),
-        .init(id: "traits", title: "詞性羈絆", text: "場上同詞性的單字越多，這個詞性的加成越強。"),
-        .init(id: "shop", title: "商店", text: "買新角色、把重複的升星，也能刷新、鎖定貨架或升級商店。"),
-        .init(id: "gear", title: "裝備", text: "買來的裝備放在背包，往上拖到角色身上；點一下看加成。"),
-        .init(id: "go", title: "開戰", text: "準備好就按開戰，打完會結算金幣和生命。"),
+        .init(id: "hud", title: "生命・金幣・商店等級", text: "生命歸零即失敗。金幣用於購買角色、裝備與刷新，括號內為下一關可得的利息。"),
+        .init(id: "track", title: "節點", text: "每個位面包含獎勵、戰鬥、補給、遭遇與最後的頭目，亮起處為您目前的位置。"),
+        .init(id: "field", title: "場上・後台・備戰席", text: "將單字拖至格子中：場上為出戰、後台為支援、備戰席為待命。點選單字可查看詳情。"),
+        .init(id: "traits", title: "詞性羈絆", text: "場上同詞性的單字越多，該詞性的加成越強。"),
+        .init(id: "shop", title: "商店", text: "可購買新角色、將重複角色升星，亦可刷新、鎖定貨架或升級商店。"),
+        .init(id: "gear", title: "裝備", text: "購得的裝備會放入背包，向上拖至角色即可裝備；點選可查看加成。"),
+        .init(id: "go", title: "開戰", text: "準備完成後按開戰，戰鬥結束後結算金幣與生命。"),
     ]
 
     private func phase(_ x: WordWarRun) -> String { x.tacticOffer != nil ? "tactic" : x.supplyOffer != nil ? "supply" : "" }
@@ -581,7 +587,7 @@ struct WordWarView: View {
             .opacity(ready ? 1 : 0.5)
         }
         .padding(.horizontal, 20).padding(.bottom, 12)
-        .safeAreaInset(edge: .top) { hud(x).padding(.horizontal, 20).padding(.vertical, 8) }
+        .safeAreaInset(edge: .top) { if sideInset <= 60 { hud(x).padding(.horizontal, 20).padding(.vertical, 8) } }
     }
 
     private func bigButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -599,8 +605,10 @@ struct WordWarView: View {
 
     private func game(_ x: WordWarRun) -> some View {
         VStack(spacing: 10) {
-            hud(x).modifier(WWSpotFrame(id: "hud", spots: $spots))
-            track(x).modifier(WWSpotFrame(id: "track", spots: $spots))
+            if sideInset <= 60 || x.cleared != nil {
+                hud(x).modifier(WWSpotFrame(id: "hud", spots: $spots))
+                track(x).modifier(WWSpotFrame(id: "track", spots: $spots))
+            }
             if x.cleared == nil {
                 VStack(spacing: 2) {
                     Text(nodeTitle(x)).font(.app(.subheadline, .bold))
@@ -629,7 +637,7 @@ struct WordWarView: View {
                 .padding(.vertical, 32).padding(.horizontal, 16)
                 .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
                 Spacer()
-                bigButton("回開始畫面") {
+                bigButton("返回開始畫面") {
                     if cleared, x.lesson != true, x.practice != true, let i = x.stage { progress = max(progress, WWStage.unlocked(after: i, steps: WWStage.grade(health: x.health, cleared: cleared).steps)) }
                     if x.lesson == true { lessonDone = true }
                     run = nil; save()
@@ -707,23 +715,59 @@ struct WordWarView: View {
     /// 還在投資策略／補給階段（還沒輪到這格的遭遇事件）
     private func supplyPhase(_ x: WordWarRun) -> Bool { x.tacticOffer != nil || x.supplyOffer != nil }
 
-    private func track(_ x: WordWarRun) -> some View {
+    /// Duo（有右側欄）對局中：hud 和位面在右下角空白處直排成兩列，不佔棋盤的高度
+    private var sideRun: WordWarRun? {
+        guard sideInset > 60, let x = run, x.cleared == nil, replay == nil, clock != nil, !needsLogin else { return nil }
+        return x
+    }
+
+    private func sideStatus(_ x: WordWarRun) -> some View {
+        GeometryReader { g in
+            HStack(alignment: .bottom, spacing: 4) {
+                VStack(spacing: 14) {
+                    sideStat("heart.fill", "\(x.health)", .themeAccent)
+                    sideStat("dollarsign.circle.fill", "\(x.gold)", .coinGold, note: "+\(r.interest(on: x.gold))")
+                    sideStat("storefront.fill", "Lv.\(x.level)", .themeAccent)
+                }
+                .frame(width: 46)
+                .modifier(WWSpotFrame(id: "hud", spots: $spots))
+                track(x, vertical: true)
+                    .frame(width: 38)
+                    .modifier(WWSpotFrame(id: "track", spots: $spots))
+            }
+            .frame(width: g.size.width - 12, height: g.size.height - 28, alignment: .bottomTrailing)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    private func sideStat(_ icon: String, _ value: String, _ color: Color, note: String? = nil) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+            Text(value).font(.app(.subheadline, .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+            if let note { Text(note).font(.app(.caption2)).opacity(0.7).lineLimit(1).minimumScaleFactor(0.6) }
+        }
+        .foregroundStyle(color)
+    }
+
+    private func track(_ x: WordWarRun, vertical: Bool = false) -> some View {
         let plane = x.node < 5 ? 0..<5 : x.node < 9 ? 5..<9 : 9..<13
-        return HStack(spacing: 6) {
-            Text("位面 \(x.node < 5 ? 1 : x.node < 9 ? 2 : 3)").font(.app(.caption, .bold))
+        let layout = vertical ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
+            Text(vertical ? "位面\n\(x.node < 5 ? 1 : x.node < 9 ? 2 : 3)" : "位面 \(x.node < 5 ? 1 : x.node < 9 ? 2 : 3)").font(.app(.caption, .bold)).multilineTextAlignment(.center)
             ForEach(Array(plane), id: \.self) { i in
                 // 補給：排在遭遇事件前面，和節點一樣有自己的格子
                 if WordWarRun.eventNodes.contains(i) {
                     let live = i == x.node && (x.tacticOffer != nil || x.supplyOffer != nil)
                     Image(systemName: "shippingbox.fill")
                         .font(.system(size: 11, weight: .bold))
-                        .frame(maxWidth: .infinity, minHeight: 24)
+                        .frame(maxWidth: .infinity, minHeight: 24, maxHeight: vertical ? 24 : nil)
                         .foregroundStyle(live ? Color.onAccent : i < x.node || (i == x.node && !live) ? Color.secondary : .primary)
                         .background(live ? Color.themeAccent : .cardFill, in: .capsule)
                 }
                 Image(systemName: ["reward": "gift.fill", "battle": [4, 8, 12].contains(i) ? "crown.fill" : "bolt.fill", "encounter": "questionmark"][r.nodes[i], default: "circle"])
                     .font(.system(size: 11, weight: .bold))
-                    .frame(maxWidth: .infinity, minHeight: 24)
+                    .frame(maxWidth: .infinity, minHeight: 24, maxHeight: vertical ? 24 : nil)
                     .foregroundStyle(i == x.node && !supplyPhase(x) ? Color.onAccent : i < x.node || (i == x.node && supplyPhase(x) == false) ? Color.secondary : .primary)
                     .background(i == x.node && !supplyPhase(x) ? Color.themeAccent : .cardFill, in: .capsule)
             }
@@ -973,7 +1017,7 @@ struct WordWarView: View {
             .allowsHitTesting(shopOpen)
             gearRow(x).frame(height: 46).modifier(WWSpotFrame(id: "gear", spots: $spots))
             let empty = x.count(0) == 0
-            Button { advance(x) } label: { Text(empty ? "場上要有角色才能前進" : "開戰") }
+            Button { advance(x) } label: { Text(empty ? "場上需有角色才能前進" : "開戰") }
             // 和「開始今日學習」同一套主按鈕：主題色、墨線外框、硬陰影
             .buttonStyle(PillButtonStyle(glass: true))
             .disabled(empty)
@@ -999,9 +1043,9 @@ struct WordWarView: View {
                             AppMenuHeader(i.name)
                             WWMenuLine(i.effect, on: true)
                             if x.gold >= i.price { AppMenuRow(title: "購買　$\(i.price)", icon: "bag", bare: true) { act { $0.buyItem(rules: r) } } }
-                            else { WWMenuLine("金幣不足，要 $\(i.price)", on: false) }
+                            else { WWMenuLine("金幣不足，需要 $\(i.price)", on: false) }
                         } else {
-                            AppMenuHeader("這次已經買過了")
+                            AppMenuHeader("本次已購買")
                         }
                     } label: {
                         // 跟背包裡的裝備標籤同一套寫法，只是不能拖
@@ -1345,8 +1389,8 @@ private struct WWClockMask: View {
     var body: some View {
         VStack(spacing: 16) {
             if failed {
-                Text("連不上伺服器").font(.app(.headline))
-                Text("要開始離線模式嗎？離線的局只是練習：不計通關進度、不耗每日場次、不上排行。")
+                Text("無法連線至伺服器").font(.app(.headline))
+                Text("是否開始離線模式？離線對局僅供練習：不計通關進度、不消耗每日場次、不列入排行。")
                     .font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Button("開始離線模式", action: offline).buttonStyle(CompactPillButtonStyle(prominent: true))
                 Button("重試", action: retry).font(.app(.headline))
@@ -1478,6 +1522,7 @@ private struct WWReplayView: View {
     var rules: WWRules
     var done: () -> Void
     @State private var paused = false   // 看詳情時暫停
+    @AppStorage("ownBar") private var ownBar = true
     @State private var hp: [Double] = []
     @State private var step = 0
     @State private var showResult = false   // 最後一下播完停一下才換結算
@@ -1685,7 +1730,8 @@ private struct WWReplayView: View {
             .font(.app(.body))
             .navigationTitle("戰鬥暫停")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("繼續") { paused = false } } }
+            .ownBarItems([OwnBarButton(title: "繼續", icon: "play.fill", showsTitle: true) { paused = false }], back: false)
+            .toolbar { if !ownBar { ToolbarItem(placement: .confirmationAction) { Button("繼續") { paused = false } } } }
         }
     }
 
@@ -2011,6 +2057,7 @@ struct WWTutorial {
     var steps: [WWSpotStep] = []
     var index: Int?
     var session = ""
+    var height: CGFloat = 0
     var go: (Int?) -> Void = { _ in }
 }
 private struct WWTutorialKey: EnvironmentKey { static let defaultValue = WWTutorial() }
@@ -2022,7 +2069,7 @@ struct WWSpotFrame: ViewModifier {
     @Environment(\.wwTutorial) private var tut
     func body(content: Content) -> some View {
         let here = tut.index.flatMap { tut.steps.indices.contains($0) && tut.steps[$0].id == id ? $0 : nil }
-        let below = (spots[id]?.midY ?? 0) < UIScreen.main.bounds.height / 2
+        let below = (spots[id]?.midY ?? 0) < tut.height / 2
         content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots[id] = $0 }
             // 選單掛在區塊外側的一條細線上，才不會蓋住被打亮的東西
             .overlay(alignment: below ? .bottom : .top) {

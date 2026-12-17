@@ -370,21 +370,31 @@ extension View {
     }
 }
 
+/// 頁面上有自製的關閉鈕：同頁的膠囊要讓出它那一格
+private struct OwnLeadingKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 private struct OwnLeadingButton: ViewModifier {
     let icon: String
     let label: String
     let action: () -> Void
     @AppStorage("ownBar") private var ownBar = true
     @State private var hitRect: CGRect = .zero
+    @State private var model = LiquidMenuModel()
 
     func body(content: Content) -> some View {
-        content.background {
+        content.onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { model.page = $0 }
+        .preference(key: OwnLeadingKey.self, value: ownBar)
+        .background {
             if ownBar {
                 AboveNavigationBar(hit: { hitRect }) { navTop in
-                    GeometryReader { _ in
+                    GeometryReader { geo in
+                        let at = ownLeadingOffset(width: geo.size.width, page: model.page, navTop: navTop)
                         SearchCircleButton(icon: icon, label: label, action: action)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hitRect = $0 }
-                            .offset(x: 16, y: max(navTop + 2, 10))
+                            .offset(at)
                     }
                     .ignoresSafeArea()
                 }
@@ -398,19 +408,21 @@ private struct OwnBackButton: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     @State private var canPop = false
     @State private var hitRect: CGRect = .zero
+    @State private var model = LiquidMenuModel()
 
     func body(content: Content) -> some View {
         content
+            .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { model.page = $0 }
             .navigationBarBackButtonHidden(ownBar && canPop)
             .background {
                 NavPopObserver { canPop = $0 }
                 if ownBar && canPop {
                     AboveNavigationBar(hit: { hitRect }) { navTop in
-                        GeometryReader { _ in
-                            let top = max(navTop + 2, 10)
+                        GeometryReader { geo in
+                            let at = ownLeadingOffset(width: geo.size.width, page: model.page, navTop: navTop)
                             SearchCircleButton(icon: "chevron.left", label: "返回") { dismiss() }
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hitRect = $0 }
-                                .offset(x: 16, y: top)
+                                .offset(at)
                         }
                         .ignoresSafeArea()
                     }
@@ -444,10 +456,15 @@ private struct NavPopObserver: UIViewControllerRepresentable {
         }
         func report() {
             guard let nav = navigationController else { return }
-            let pushed = nav.viewControllers.count > 1
+            // 看這一頁自己在堆疊的第幾層，不是看堆疊有幾頁：子頁開著時首頁也會重繪（例如剛登入），
+            // 只看頁數的話首頁會長出返回鈕。已經不在堆疊裡（返回中，含右滑到一半）就維持原樣，按鈕留到頁面離開。
+            var page: UIViewController = self
+            while let p = page.parent, p !== nav { page = p }
+            guard let index = nav.viewControllers.firstIndex(where: { $0 === page }) else { return }
+            let pushed = index > 0
             if pushed {
                 // 同步隱藏系統返回鈕，避免 push 過渡的第一幀閃出系統液態玻璃按鈕
-                nav.topViewController?.navigationItem.setHidesBackButton(true, animated: false)
+                page.navigationItem.setHidesBackButton(true, animated: false)
                 parent?.navigationItem.setHidesBackButton(true, animated: false)
                 nav.interactivePopGestureRecognizer?.isEnabled = true
                 nav.interactivePopGestureRecognizer?.delegate = nil
@@ -469,12 +486,14 @@ private struct OwnBarItems<Items: View>: ViewModifier {
     @AppStorage("ownBar") private var ownBar = true
     @State private var open = false
     @State private var model = LiquidMenuModel()
+    @State private var leading = false
 
     func body(content: Content) -> some View {
         // 系統導覽列蓋在頁面上面、會吃掉觸控，所以膠囊掛到導覽控制器的最上層
         // 頁面的安全區域放進 model：掛到導覽控制器上層的那份拿不到側欄那一邊，而且它得自己看得到變化，
         // 第一次出現時量到的值才不會漏掉
         content.onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { model.page = $0 }
+        .onPreferenceChange(OwnLeadingKey.self) { leading = $0 }
         .background {
             if ownBar, !buttons.isEmpty || menu != nil {
                 AboveNavigationBar(hit: { open ? nil : model.panel }) { bar(navTop: $0) }
@@ -484,6 +503,7 @@ private struct OwnBarItems<Items: View>: ViewModifier {
 
     private func bar(navTop: CGFloat) -> some View {
         GeometryReader { geo in
+            let back = self.back || leading
             let insets = geo.safeAreaInsets
             let side = model.page.trailing > 60
             let width = geo.size.width + insets.leading + insets.trailing
@@ -524,7 +544,7 @@ private struct OwnBarItems<Items: View>: ViewModifier {
                     .font(.app(.title3))
                     .foregroundStyle(Color.themeAccent)
                 } items: { items() }
-                .frame(width: level ? width : width - (side ? (open ? model.page.trailing : 24) : 16),
+                .frame(width: level ? width : width - (side ? (open ? model.page.trailing : 22.5) : 16),
                        alignment: level ? .topLeading : .topTrailing)
                 .offset(x: level ? (back ? 84 : 28) : 0, y: top)
                 .animation(.spring(duration: 0.42, bounce: 0.24), value: open)
@@ -545,6 +565,13 @@ private struct OwnBarItems<Items: View>: ViewModifier {
     private func icon(_ name: String) -> some View {
         LIcon(name).frame(width: 48, height: 48).contentShape(Rectangle())
     }
+}
+
+/// 返回／關閉鈕的位置。Duo 的左上角是標題，有側欄時放進側欄第一格（跟右上膠囊、分頁列同一條中線）
+private func ownLeadingOffset(width: CGFloat, page: EdgeInsets, navTop: CGFloat) -> CGSize {
+    page.trailing > 60
+        ? CGSize(width: width - 72, height: width < 600 ? 174 : 124)
+        : CGSize(width: 16, height: max(navTop + 2, 10))
 }
 
 /// 把 SwiftUI 內容放到導覽控制器最上層（導覽列之上）。`hit` 回傳可以點的範圍（window 座標），nil 表示整面都收。
@@ -722,7 +749,7 @@ struct LiquidGlassDemo: View {
                     demoMenu("plus") { addItems }
                 }
                 Spacer()
-                Button("看辨識提示") { run() }.buttonStyle(CompactPillButtonStyle(prominent: true))
+                Button("查看辨識提示") { run() }.buttonStyle(CompactPillButtonStyle(prominent: true))
             }
             .padding(20)
         }
@@ -748,7 +775,7 @@ struct LiquidGlassDemo: View {
 
     @ViewBuilder private var addItems: some View {
         AppMenuRow(title: "拍課本", icon: "doc.viewfinder") { last = "拍課本" }
-        AppMenuRow(title: "從照片挑", icon: "photo") { last = "從照片挑" }
+        AppMenuRow(title: "從照片選取", icon: "photo") { last = "從照片選取" }
         AppMenuRow(title: "刪除", icon: "trash", destructive: true) { last = "刪除" }
     }
 

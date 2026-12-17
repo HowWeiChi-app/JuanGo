@@ -52,7 +52,7 @@ struct StudyTab: View {
                         }
                     }
                     sectionBox(header: "單字遊戲", fill: Color.themeAccent) {
-                        gameRow("單字對戰", "即時配對，比準也比快", ["10 回合", "每題 10 秒", "積分配對"], asset: "IllusBattle") { showBattle = true }
+                        gameRow("單字對戰", "即時配對，比較準確度與速度", ["10 回合", "每題 10 秒", "積分配對"], asset: "IllusBattle") { showBattle = true }
                     }
                     sectionBox(fill: Color.themeAccent) {
                         gameRow("字庫戰爭", "招募單字，組隊闖關", ["J1～J6", "70 層", "回合制"], asset: "IllusWordWar") { showWordWar = true }
@@ -65,7 +65,7 @@ struct StudyTab: View {
                             .disabled(h.studyable.isEmpty)
                             if !SenseStore.shared.contrastTerms.isEmpty {
                                 Divider().padding(.leading, 42)
-                                actionRow("對照字練習", "練習同拼字的兩個意思", icon: { LIcon("checklist").font(.app(.title3)).foregroundStyle(Color.themeAccent) }) {
+                                actionRow("對照字練習", "練習同形異義字", icon: { LIcon("checklist").font(.app(.title3)).foregroundStyle(Color.themeAccent) }) {
                                     showContrastQuiz = true
                                 }
                             }
@@ -130,6 +130,7 @@ struct StudyTab: View {
             // 要掛在清單外面：掛在列上的話，裡面跳題目時整個會被收掉
             .fullScreenCover(isPresented: $showWordWar) { NavigationStack { WordWarView() } }
             #if DEBUG
+            .task { if ProcessInfo.processInfo.environment["JUANGO_WORDWAR"] != nil { showWordWar = true } }   // 截圖用：直接打開字庫戰爭
             .task {   // JUANGO_BATTLE=<step> opens the battle screen with sample data
                 if ProcessInfo.processInfo.environment["JUANGO_BATTLE"] != nil || BattleModel.autoDelay != nil { showBattle = true }
             }
@@ -181,7 +182,7 @@ struct StudyTab: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(p.daysLeft == 0 ? "今天就是\(p.name)" : "距\(p.name)還有 \(p.daysLeft) 天").font(.app(.headline))
                 Text(p.daysLeft == 0 ? "請放鬆心情，您已準備充分。"
-                     : p.reviewOnly ? "最後兩週只複習，不再加新字"
+                     : p.reviewOnly ? "最後兩週僅複習，不再新增單字"
                      : p.remaining == 0 ? "第 1–\(p.top) 級均已學習，請專注複習"
                      : "每天\(p.capped ? "上限" : "") \(p.perDay) 個新字・還剩 \(p.remaining) 字")
                     .font(.app(.caption)).foregroundStyle(.secondary)
@@ -230,7 +231,7 @@ struct StudyTab: View {
             .accessibilityLabel("今天新字 \(stats.newToday) 個，目標 \(goal) 個")
             VStack(alignment: .leading, spacing: 12) {
                 if stats.newToday == 0 {
-                    Text("今天還沒開始").font(.app(.subheadline, .semibold)).foregroundStyle(Color.themeAccent)
+                    Text("今日尚未開始").font(.app(.subheadline, .semibold)).foregroundStyle(Color.themeAccent)
                 }
                 statLine("arrow.triangle.2.circlepath", "待複習", "\(h.due.count) 個")
                 if plan != nil {
@@ -260,7 +261,7 @@ struct StudyTab: View {
             Button {
                 if empty { onFindWords() } else { flow = StudyRequest(title: "今日學習", words: todayWords(h, plan: plan)) }
             } label: {
-                Label(empty ? (newLeft > 0 ? "去探索找新字" : "今日任務已完成") : "開始今日學習",
+                Label(empty ? (newLeft > 0 ? "前往探索新單字" : "今日任務已完成") : "開始今日學習",
                       pulso: empty ? (newLeft > 0 ? "sparkles" : "checkmark") : "play.fill")
             }
             .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
@@ -272,7 +273,7 @@ struct StudyTab: View {
                 let cal = Calendar.current
                 let end = cal.date(byAdding: .day, value: 2, to: cal.startOfDay(for: .now)) ?? .distantFuture
                 let tomorrow = h.studyable.count { !$0.isNew && ($0.dueDate ?? .distantPast) < end }
-                if tomorrow > 0 { Text("明天有 \(tomorrow) 個字要複習").font(.app(.caption)).foregroundStyle(.secondary) }
+                if tomorrow > 0 { Text("明天有 \(tomorrow) 個單字待複習").font(.app(.caption)).foregroundStyle(.secondary) }
             }
         }
         .padding(.bottom, 4)

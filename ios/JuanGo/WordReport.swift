@@ -15,7 +15,7 @@ enum WordReport {
         .init(id: "example", label: "例句錯誤或不通順"),
         .init(id: "example_zh", label: "例句翻譯錯誤"),
         .init(id: "audio", label: "發音錯誤"),
-        .init(id: "similar", label: "相似字詞不對"),
+        .init(id: "similar", label: "相似字詞錯誤"),
         .init(id: "level", label: "分級錯誤"),
         .init(id: "other", label: "其他"),
     ]
@@ -85,7 +85,7 @@ struct WordReportSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    SectionBox(header: "「\(word.term)」哪裡有問題？") {
+                    SectionBox(header: "「\(word.term)」的問題類型") {
                         VStack(spacing: 0) {
                             ForEach(Array(WordReport.kinds.enumerated()), id: \.element.id) { i, k in
                                 if i > 0 { Divider() }
@@ -102,7 +102,7 @@ struct WordReportSheet: View {
                             }
                         }
                     }
-                    SectionBox(footer: "會附上這個字的內容和 App 版本。\(note.count) / \(WordReport.noteLimit)") {
+                    SectionBox(footer: "將附上此單字的內容與 App 版本。\(note.count) / \(WordReport.noteLimit)") {
                         TextField("補充說明，選填", text: $note, axis: .vertical)
                             .lineLimit(2...5)
                             .onChange(of: note) { if note.count > WordReport.noteLimit { note = String(note.prefix(WordReport.noteLimit)) } }
@@ -140,7 +140,7 @@ struct WordReportSheet: View {
         Task {
             let sent = await WordReport.submit(word: word.term, kind: kind.id, note: note, snapshot: snapshot)
             sending = false
-            done = sent ? "已送出，謝謝你的回報" : "目前無網路連線，連線後將自動送出"
+            done = sent ? "已送出，感謝您的回報" : "目前無網路連線，連線後將自動送出"
         }
     }
 }

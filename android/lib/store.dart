@@ -109,9 +109,23 @@ class AppStore extends ChangeNotifier {
     var changed = false;
     for (final p in patch) {
       final set = p['set'] as Map<String, dynamic>;
-      final old = (p['was'] as Map<String, dynamic>?)?['ex'] as List?;
+      final was = p['was'] as Map<String, dynamic>?;
+      final old = was?['ex'] as List?;
       final w = word(p['w'] as String);
-      if (w == null || old == null || set['ex'] == null) continue;
+      if (w == null) continue;
+      // 按「換一句」換成第二句的字，跟著第二句的修正走
+      final old2 = was?['ex2'] as List?;
+      if (!overwrite &&
+          set['ex2'] != null &&
+          w.example.isNotEmpty &&
+          w.example != set['ex2'] &&
+          (old2?.contains(w.example) ?? false)) {
+        w.example = set['ex2'] as String;
+        w.exampleZh = set['ex2Zh'] as String? ?? '';
+        changed = true;
+        continue;
+      }
+      if (old == null || set['ex'] == null) continue;
       if (w.example == set['ex']) continue;
       if (!overwrite && (w.example.isEmpty || !old.contains(w.example)))
         continue;
