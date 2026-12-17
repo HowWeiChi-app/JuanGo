@@ -62,7 +62,7 @@ struct ExploreTab: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .onGeometryChange(for: DeckSize.self) { DeckSize(width: $0.size.width, sideBar: $0.safeAreaInsets.trailing) } action: { deckSize = $0 }
+            .onGeometryChange(for: DeckSize.self) { DeckSize(width: $0.size.width.rounded(), sideBar: $0.safeAreaInsets.trailing.rounded()) } action: { deckSize = $0 }
             .padding(.top, 4).padding(.bottom, tabBarScrollMargin > 0 ? 58 : 12)
             .navigationTitle(deck.rawValue).navigationBarTitleDisplayMode(.inline)
             .hingeCentered()

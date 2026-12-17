@@ -334,7 +334,8 @@ struct ThemedBackground: ViewModifier {
         content.scrollContentBackground(.hidden)
             .ownBackButton()
             .contentMargins(.horizontal, margin, for: .scrollContent)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            // 取整數：Duo 展開時量到的寬度會在 867 和 867.0000000000001 之間跳，原值拿來排版會無限重排
+            .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { width = $0 }
             .background {
                 ZStack {
                     settings.theme.background
@@ -370,7 +371,7 @@ struct HingeCentered: ViewModifier {
                 let i = g.safeAreaInsets, side = i.trailing - i.leading
                 guard side > 40 else { return Edges() }
                 // the outer screen is too narrow to give the room up twice
-                return Edges(lean: g.size.width > 600 ? side : 0, top: max(0, 20 - i.top))
+                return Edges(lean: g.size.width > 600 ? side.rounded() : 0, top: max(0, 20 - i.top).rounded())
             } action: { edges = $0 }
     }
 }
