@@ -11,8 +11,9 @@ import json, random, sys, time
 from pathlib import Path
 DIR = Path(__file__).resolve().parents[2] / "dist/phrase-model"
 ROOT = DIR.parents[1]
-V2 = "v2" in sys.argv   # v2：更嚴格的提示詞（擋掉第一版圈太鬆的）
-OUT, STATE, KEY = DIR / ("haiku_discover2.json" if V2 else "haiku_discover.json"), DIR / ("haiku_discover2_batch.json" if V2 else "haiku_discover_batch.json"), DIR / "api-key.txt"
+V3 = "v3" in sys.argv
+V2 = "v2" in sys.argv or V3   # v2：更嚴格的提示詞（擋掉第一版圈太鬆的）
+OUT, STATE, KEY = DIR / ("haiku_discover3.json" if V3 else "haiku_discover2.json" if V2 else "haiku_discover.json"), DIR / ("haiku_discover3_batch.json" if V3 else "haiku_discover2_batch.json" if V2 else "haiku_discover_batch.json"), DIR / "api-key.txt"
 MODEL, PER_REQUEST, N_SENT = "claude-haiku-5-5", 20, int(next((a.split("=")[1] for a in sys.argv if a.startswith("n=")), 6000))
 
 SYSTEM = """You mark phrases in English sentences for a vocabulary app used by Taiwanese students.
@@ -29,6 +30,13 @@ Be conservative. A wrong phrase is worse than a missed one.
 - Never include subordinators or conjunctions alone (although, despite, because, so that, before, after).
 - A phrase must be one of: (1) phrasal verb / verb+particle, (2) verb or adjective or noun that takes a specific preposition (rely on, afraid of, reason for), (3) a fixed expression or sentence frame (in terms of, a great deal of, when it comes to).
 - Wrong examples you must NOT return: "hire engineers", "saved several lives", "got a boil on", "prepared outside", "largely lost", "refused to eat", "kept any potential conflict confined to", "raised new capital", "act with impunity", "Many of".""" 
+SYSTEM3 = SYSTEM + """
+
+Rules for this batch (be precise, not shy):
+- Return up to 3 phrases per sentence; return [] only when there really is none.
+- Return the SHORTEST contiguous span that is the fixed unit, with no slot words: "rely on" as written ("relied on"), "refused to", "similar to", "find it hard to", "pose a danger to", "take part in", "a great deal of", "as a result", "for example".
+- Linking phrases and sentence frames count (for example, more specifically, what's more, by doing that, in terms of, when it comes to).
+- Do NOT return: single words (despite, although); subordinators alone; passives with by (criticized by); free verb+object (hire engineers, saved several lives); plain place/time phrases (in the future, around the world, in the room); noun+of where "of" just means "的" (importance of, spread of).""" 
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["answers"], "properties": {"answers": {"type": "array", "items": {
     "type": "object", "additionalProperties": False, "required": ["n", "phrases"],
     "properties": {"n": {"type": "integer"}, "phrases": {"type": "array", "items": {"type": "string"}}}}}}}
@@ -38,11 +46,11 @@ def sentences():
     ws = json.load(open(ROOT / "ios/JuanGo/words.json"))
     s = list(dict.fromkeys(w[k] for w in ws for k in ("ex", "ex2") if w.get(k)))
     random.shuffle(s)
-    return s[:N_SENT]
+    return s[6000:6000 + N_SENT] if V3 else s[:N_SENT]   # v3：用 v1/v2 沒標過的句子
 
 def params(chunk):
     text = "\n".join(f"{n}. {s}" for n, s in enumerate(chunk, 1))
-    return {"model": MODEL, "max_tokens": 4000, "system": SYSTEM2 if V2 else SYSTEM,
+    return {"model": MODEL, "max_tokens": 4000, "system": SYSTEM3 if V3 else SYSTEM2 if V2 else SYSTEM,
             "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
             "messages": [{"role": "user", "content": text}]}
 

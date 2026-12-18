@@ -83,7 +83,7 @@ pool = list(by_sent) + [w[k] for w in extra for k in ("ex", "ex2") if w.get(k)] 
 hkmap = {}
 if ARG.get("hk"):   # Haiku 圈的片語（haiku_discover.py）：只留多字、2～4 字、含介系詞／副詞的，擋掉單字和自由「動詞+名詞」
     keep_fw = D.PREPS | {"that"}
-    for s_, phs in json.load(open(DIR / "haiku_discover.json")).items():
+    for s_, phs in json.load(open(DIR / ("haiku_discover2.json" if ARG["hk"] == "2" else "haiku_discover.json"))).items():
         good = [ph for ph in phs if 2 <= len(D.tokens(ph)) <= 4 and any(w in keep_fw for w in D.tokens(ph)[1:])]
         hkmap[s_] = good
     pool += list(hkmap)
@@ -243,3 +243,18 @@ if "dump_exam" in ARG:   # 每個考卷候選的模型分數，給 combine 比�
             for r, pp in zip(rows, p): out[f"{path.stem}-{s['id']}-{r[0]}-{r[1]}"] = float(pp)
     (DIR / "apple/exam-p.json").write_text(json.dumps(out))
     print("dumped", len(out))
+
+if "dump_items" in ARG:   # 逐題：每個標準答案有沒有被標到、以及模型標了但不在答案裡的（固定門檻，三種做法才能比）
+    PEN = 1.0; th = float(ARG.get("thr", 0.12)); rows_out = []; fps = []
+    for path in sorted(DIR.glob("exam-set-*.json")):
+        for s in json.load(open(path))["sentences"]:
+            t_, kept = predict(s["text"], th)
+            gl = D.gold_spans(s); used = set()
+            for sp_, pr in kept:
+                m = next((k for k, (g, _) in enumerate(gl) if k not in used and D.iou(sp_, g) >= 0.5), None)
+                if m is None: fps.append({"set": path.stem[-1], "span": " ".join(t_[sp_[0]:sp_[1]]), "s": s["text"][:110]})
+                else: used.add(m)
+            for k, (g, sp) in enumerate(gl):
+                rows_out.append({"set": path.stem[-1], "surface": sp["surface"], "key": sp["key"], "type": sp["type"], "hit": k in used, "known": sp["key"].lower() in known})
+    Path(ARG["dump_items"]).write_text(json.dumps({"gold": rows_out, "fp": fps}, ensure_ascii=False))
+    print("dumped", len(rows_out), len(fps))
