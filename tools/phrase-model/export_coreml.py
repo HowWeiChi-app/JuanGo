@@ -8,7 +8,7 @@ from transformers import AutoModelForTokenClassification, AutoTokenizer
 from coremltools.optimize.coreml import OpLinearQuantizerConfig, OptimizationConfig, linear_quantize_weights
 
 DIR = Path(__file__).resolve().parents[2] / "dist/phrase-model"
-SRC = DIR / "bert-all-MiniLM-L6-v2"; L = 64
+SRC = DIR / "bert-all-MiniLM-L6-v2"; L = 96
 tok = AutoTokenizer.from_pretrained(SRC)
 m = AutoModelForTokenClassification.from_pretrained(SRC, attn_implementation="eager").eval()
 
@@ -23,8 +23,9 @@ ids = torch.randint(1000, 2000, (1, L)); mask = torch.ones(1, L, dtype=torch.lon
 tr = torch.jit.trace(W(m), (ids, mask))
 ml = ct.convert(tr, inputs=[ct.TensorType("ids", (1, L), dtype=np.int32), ct.TensorType("mask", (1, L), dtype=np.int32)],
                 outputs=[ct.TensorType("logits")], minimum_deployment_target=ct.target.iOS17, convert_to="mlprogram")
-ml = linear_quantize_weights(ml, OptimizationConfig(global_config=OpLinearQuantizerConfig(mode="linear_symmetric", dtype="int8")))
-out = DIR / "PhraseTagger.mlpackage"; ml.save(str(out))
+FP16 = "fp16" in __import__("sys").argv   # 不壓縮的 45MB 版，拿來比準度
+if not FP16: ml = linear_quantize_weights(ml, OptimizationConfig(global_config=OpLinearQuantizerConfig(mode="linear_symmetric", dtype="int8")))
+out = DIR / ("PhraseTagger16.mlpackage" if FP16 else "PhraseTagger.mlpackage"); ml.save(str(out))
 (DIR / "vocab.txt").write_text("\n".join(w for w, _ in sorted(tok.get_vocab().items(), key=lambda x: x[1])) + "\n"); print("saved", out)
 
 # 一致性：同樣的句子，PyTorch 和 CoreML 的逐字答案相同的比例

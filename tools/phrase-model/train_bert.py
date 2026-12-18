@@ -211,3 +211,13 @@ if "label_all" in ARG:
         if (i // 256) % 10 == 0: print(f"{i}/{len(sents_all)}  {time.time()-t0:.0f}s", flush=True)
     (DIR / "labeled-sentences.json").write_text(json.dumps(out, ensure_ascii=False))
     print("完成", len(out), "句，有片語", sum(1 for v in out.values() if v), "句，共", sum(len(v) for v in out.values()), "個")
+
+# ---- 給 Swift 對照用的標準答案（ref_out=檔名）：同一批句子、Python 的分詞與機率與片語
+if "ref_out" in ARG:
+    random.seed(11); pool = list(json.load(open(DIR / "labeled-sentences.json")))
+    pick = random.sample(pool, 300) + ["She can't help but smile.", "It's a café near Zoë's house.", "Don't rely on 'maybe', please."]
+    ref = []
+    for s, ps in zip(pick, predict(model, tok, pick)):
+        ms = list(WORD.finditer(s))
+        ref.append({"s": s, "spans": [{"a": a, "b": b, "score": round(sc, 4), "text": s[ms[a].start():ms[b - 1].end()]} for a, b, sc in ps if sc >= thr and b <= len(ms)]})
+    Path(ARG["ref_out"]).write_text(json.dumps({"thr": thr, "items": ref}, ensure_ascii=False)); print("ref", len(ref), "thr", thr)
