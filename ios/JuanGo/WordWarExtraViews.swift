@@ -39,7 +39,7 @@ struct WWDex: View {
                 SectionBox {
                     VStack(spacing: 0) {
                         if records.isEmpty {
-                            Text("尚無紀錄，完成一局後將顯示於此。").foregroundStyle(.secondary).sectionRow()
+                            Text("尚無紀錄，完成一局後將顯示於此。").foregroundStyle(.textSecondary).sectionRow()
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         ForEach(Array(records.enumerated()), id: \.element.key) { i, pair in
@@ -49,15 +49,15 @@ struct WWDex: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Text(term).font(.app(.headline))
-                                    Text(e?.ipa ?? "").font(.caption).foregroundStyle(.secondary)
+                                    Text(e?.ipa ?? "").font(.caption).foregroundStyle(.textSecondary)
                                     Spacer()
                                     Text(String(repeating: "★", count: x.star)).foregroundStyle(.orange)
                                 }
                                 Text("\(e?.pos ?? "")　\(e?.zh.first ?? "")").font(.app(.subheadline))
-                                if let ex = e?.ex, !ex.isEmpty { Text(ex).font(.app(.caption)).foregroundStyle(.secondary) }
+                                if let ex = e?.ex, !ex.isEmpty { Text(ex).font(.app(.caption)).foregroundStyle(.textSecondary) }
                                 Text("答對率 \(x.right * 100 / max(1, x.right + x.wrong))%（\(x.right)／\(x.right + x.wrong)）"
                                      + (x.gear.isEmpty ? "" : "　用過：" + x.gear.compactMap { WWItem(rawValue: $0)?.name }.sorted().joined(separator: "、")))
-                                    .font(.app(.caption2)).foregroundStyle(.secondary)
+                                    .font(.app(.caption2)).foregroundStyle(.textSecondary)
                             }
                             .sectionRow()
                         }

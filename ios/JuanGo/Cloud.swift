@@ -202,7 +202,12 @@ final class Cloud {
             do { _ = try await runSync(ctx) }
             catch { throw Failure(message: "尚未登出：資料尚未上傳至雲端（\(error.localizedDescription)）。請連接網路後再試一次。") }
         }
+        // the textbook shelf syncs apart from the words: upload it too, then clear it
+        if signedIn, !(await Shelf.shared.syncForSignOut()) {
+            throw Failure(message: "尚未登出：課文書架尚未上傳至雲端。請連接網路後再試一次。")
+        }
         Library.deleteEverything(in: ctx)
+        Shelf.shared.reset()
         SyncRecords.clear()
         AppSettings.shared.resetAccount()
         endSession()

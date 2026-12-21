@@ -25,7 +25,7 @@ struct WWBoard: View {
                                horizontalPadding: 0) {
                         VStack(spacing: 0) {
                             if b.rows.isEmpty {
-                                Text("本季尚無人上榜").foregroundStyle(.secondary).sectionRow().padding(.horizontal, 16)
+                                Text("本季尚無人上榜").foregroundStyle(.textSecondary).sectionRow().padding(.horizontal, 16)
                             }
                             ForEach(Array(b.rows.enumerated()), id: \.element.rank) { i, r in
                                 if i > 0 { Divider().padding(.horizontal, 16) }
@@ -52,7 +52,7 @@ struct WWBoard: View {
                             }
                             .buttonStyle(.plain)
                             Divider()
-                            Text(error).font(.app(.footnote)).foregroundStyle(.secondary).sectionRow()
+                            Text(error).font(.app(.footnote)).foregroundStyle(.textSecondary).sectionRow()
                         }
                     }
                 } else {
@@ -83,7 +83,7 @@ struct WWBoard: View {
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.name).font(.app(.subheadline, .semibold)).lineLimit(1)
-                Text(r.passed > 0 ? "已通過 \(title(r.passed))" : "尚未過關").font(.app(.caption)).foregroundStyle(.secondary)
+                Text(r.passed > 0 ? "已通過 \(title(r.passed))" : "尚未過關").font(.app(.caption)).foregroundStyle(.textSecondary)
             }
             Spacer()
             Text(verbatim: String(r.passed)).font(.app(.headline)).monospacedDigit()

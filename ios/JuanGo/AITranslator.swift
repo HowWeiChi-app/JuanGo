@@ -70,7 +70,7 @@ final class WordTranslator {
     }
 
     var provider: Provider {
-        guard AppSettings.shared.aiTranslate else { return .none }
+        guard !ChunkerMode.on, AppSettings.shared.aiTranslate else { return .none }   // 錄影模式：不做任何 AI 翻譯
         if !APIKey.value.isEmpty { return .api }
         #if canImport(FoundationModels)
         if ExampleStore.onDevice { return .onDevice }

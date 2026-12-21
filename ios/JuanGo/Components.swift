@@ -127,6 +127,19 @@ struct LookupTerm: Identifiable { let term: String; var preset: DictEntry? = nil
 // MARK: - Confirm word sheet
 
 /// "確認單字": shows a term with IPA and meanings; add to My Words / another list / edit details.
+/// 詞性小標籤（n.、v.、adj. …），字庫與相似字詞用，一眼看出是哪種詞性
+struct PosChip: View {
+    let text: String
+    var body: some View {
+        if !text.trimmingCharacters(in: .whitespaces).isEmpty {
+            Text(text).font(.app(.caption2, .bold)).foregroundStyle(Color.themeAccent)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.themeAccent.opacity(0.12)))
+                .fixedSize()
+        }
+    }
+}
+
 struct WordConfirmSheet: View {
     let term: String
     var destination: WordList? = nil
@@ -173,15 +186,15 @@ struct WordConfirmSheet: View {
         VStack(spacing: 18) {
             Text(entry?.w ?? term).font(.app(size: 40, .semibold)).minimumScaleFactor(0.5).lineLimit(1)
             if let spelling, Dictionary_.lookup(term) == nil {
-                Text("您是否要查詢「\(spelling)」？").font(.app(.footnote)).foregroundStyle(.secondary)
+                Text("您是否要查詢「\(spelling)」？").font(.app(.footnote)).foregroundStyle(.textSecondary)
             }
             HStack(spacing: 10) {
-                if let ipa = entry?.ipa, !ipa.isEmpty { Text("/\(ipa)/").foregroundStyle(.secondary) }
+                if let ipa = entry?.ipa, !ipa.isEmpty { Text("/\(ipa)/").foregroundStyle(.textSecondary) }
                 SpeakButton(text: entry?.w ?? term)
             }
             meaningPicker
             if let aiSource, !translating {
-                Text("AI 生成・非內建字庫（\(aiSource)），可能有誤").font(.app(.caption)).foregroundStyle(.tertiary)
+                Text("AI 生成・非內建字庫（\(aiSource)），可能有誤").font(.app(.caption)).foregroundStyle(.textTertiary)
             }
             Spacer(minLength: 0)
             if let saved, saved.inMyWords {
@@ -229,7 +242,7 @@ struct WordConfirmSheet: View {
         if translating {
             ProgressView("正在翻譯…")
         } else if let entry, !entry.pos.isEmpty, entry.zh.count <= 1, let m = chosen.first {
-            Text("\(entry.pos) \(m)").font(.app(.title3, .semibold)).foregroundStyle(.secondary)
+            Text("\(entry.pos) \(m)").font(.app(.title3, .semibold)).foregroundStyle(.textSecondary)
         } else if let entry, entry.zh.count > 1 {
             AppPopMenu {
                 ForEach(entry.zh, id: \.self) { m in
@@ -245,7 +258,7 @@ struct WordConfirmSheet: View {
             }
         } else {
             Text(chosen.first ?? "查無解釋，可自行編輯")
-                .font(.app(.title3, .semibold)).foregroundStyle(.secondary)
+                .font(.app(.title3, .semibold)).foregroundStyle(.textSecondary)
         }
     }
 
@@ -273,7 +286,15 @@ struct WordConfirmSheet: View {
             } else if translator.unknown.contains(term.lowercased()) {
                 translating = false   // not a word: no made-up meaning, and no Apple Translation spelling it out
             } else {
-                config = .init(source: .init(identifier: "en"), target: .init(identifier: "zh-Hant"))
+                // only when the English→Chinese files are already on the device: otherwise translationTask presents
+                // Apple's download sheet over this sheet, which crashed iOS 27.2.1 (_UISceneHostingController
+                // _setSheetConfiguration: unrecognized selector, TestFlight 1.1.0 (11) on an iPhone 12)
+                let from = Locale.Language(identifier: "en"), to = Locale.Language(identifier: "zh-Hant")
+                if await LanguageAvailability().status(from: from, to: to) == .installed {
+                    config = .init(source: from, target: to)
+                } else {
+                    translating = false
+                }
             }
         }
     }
@@ -333,7 +354,7 @@ struct AddToListSheet: View {
                             ForEach(shown) { l in
                                 Divider().padding(.horizontal, 16)
                                 SwipeToDeleteRow(edgeInset: 16, onTap: { onPick(l); dismiss() }, onDelete: { Library.remove([l], in: ctx) }) {
-                                    LabeledContent { Text("\(l.words.count)").foregroundStyle(.secondary).monospacedDigit() } label: {
+                                    LabeledContent { Text("\(l.words.count)").foregroundStyle(.textSecondary).monospacedDigit() } label: {
                                         Label { Text(l.name).foregroundStyle(.primary) } icon: { LIcon("list.bullet.rectangle").foregroundStyle(Color.themeAccent) }
                                     }
                                     .sectionRow()
@@ -394,10 +415,10 @@ struct EditWordSheet: View {
                                             .foregroundStyle(selected.contains(m) ? Color.themeAccent : .secondary).font(.app(.title3))
                                         VStack(alignment: .leading) {
                                             Text(m).font(.app(.headline))
-                                            if !entry.pos.isEmpty { Text(entry.pos).font(.app(.caption)).foregroundStyle(.secondary) }
+                                            if !entry.pos.isEmpty { Text(entry.pos).font(.app(.caption)).foregroundStyle(.textSecondary) }
                                         }
                                         Spacer()
-                                        if i == 0 { Text("最常用").font(.app(.caption)).foregroundStyle(.secondary) }
+                                        if i == 0 { Text("最常用").font(.app(.caption)).foregroundStyle(.textSecondary) }
                                     }
                                     .sectionRow()
                                     .contentShape(Rectangle())
@@ -501,7 +522,7 @@ struct MasteryCard: View {
             HStack {
                 Text("熟練階梯").font(.app(.headline, .bold))
                 Spacer()
-                Button { showInfo = true } label: { LIcon("questionmark.circle") }.accessibilityLabel("說明").buttonStyle(.borderless).foregroundStyle(.secondary)
+                Button { showInfo = true } label: { LIcon("questionmark.circle") }.accessibilityLabel("說明").buttonStyle(.borderless).foregroundStyle(.textSecondary)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 ForEach(0..<6, id: \.self) { i in
@@ -510,7 +531,7 @@ struct MasteryCard: View {
                         RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
                             .fill(i == 0 ? Color.secondary.opacity(0.18) : Color.themeAccent.opacity(0.25 + Double(i) * 0.15))
                             .frame(height: 8 + 62 * CGFloat(distribution[i]) / CGFloat(top))
-                        Text(levelNames[i]).font(.app(.caption2, .semibold)).foregroundStyle(.secondary)
+                        Text(levelNames[i]).font(.app(.caption2, .semibold)).foregroundStyle(.textSecondary)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
@@ -539,7 +560,7 @@ struct BadgeMedal: View {
                     Capsule().fill(i < tier ? MedalCoin.metal(i + 1).mid : Color.secondary.opacity(0.25)).frame(width: 8, height: 3)
                 }
             }
-            Text(kind.title).font(.app(.caption2, .semibold)).foregroundStyle(.secondary)
+            Text(kind.title).font(.app(.caption2, .semibold)).foregroundStyle(.textSecondary)
             Text("\(value) / \(kind.next(for: value))").font(.app(.caption, .bold)).monospacedDigit()
         }
         // one element: "連續天數，第 1 級（共 5 級），1 / 3"
@@ -662,7 +683,7 @@ struct ScoreRing: View {
                     .monospacedDigit()
                 Text("首次即會")
                     .font(.app(.caption, .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.textSecondary)
             }
         }
         .onAppear { withAnimation(.easeOut(duration: 0.85)) { shown = true } }
@@ -1049,7 +1070,7 @@ private struct AppAlertScreen<A: View, M: View>: View {
         let card = VStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.app(.headline))
-                VStack(alignment: .leading, spacing: 4, content: message).font(.app(.subheadline)).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4, content: message).font(.app(.subheadline)).foregroundStyle(.textSecondary)
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1257,7 +1278,7 @@ struct AppMenuHeader: View {
     init(_ title: String) { self.title = title }
 
     var body: some View {
-        Text(title).font(.app(.footnote, .semibold)).foregroundStyle(.secondary)
+        Text(title).font(.app(.footnote, .semibold)).foregroundStyle(.textSecondary)
             .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 2)
             .accessibilityAddTraits(.isHeader)
     }
@@ -1298,7 +1319,7 @@ struct AppMenuRow: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.app(.body))
-                    if let subtitle { Text(subtitle).font(.app(.caption)).foregroundStyle(.secondary) }
+                    if let subtitle { Text(subtitle).font(.app(.caption)).foregroundStyle(.textSecondary) }
                 }
                 Spacer(minLength: 0)
             }

@@ -122,7 +122,7 @@ struct DevReportView: View {
                             HStack {
                                 Text("看看要送出的 log").foregroundStyle(.primary)
                                 Spacer()
-                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                             }
                             .sectionRow().contentShape(Rectangle())
                         }

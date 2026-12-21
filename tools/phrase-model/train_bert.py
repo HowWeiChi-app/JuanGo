@@ -16,8 +16,8 @@ from transformers import AutoModelForTokenClassification, AutoTokenizer
 DIR = Path(__file__).resolve().parents[2] / "dist/phrase-model"
 ARG = {a.split("=")[0]: a.split("=")[1] for a in sys.argv[1:] if "=" in a}
 BASE = ARG.get("base", "distilbert-base-cased")   # 小模型：base=google/bert_uncased_L-4_H-256_A-4
-OUTM = DIR / ("bert" if "base" not in ARG else "bert-" + BASE.split("/")[-1])
-random.seed(7); torch.manual_seed(7)
+OUTM = DIR / ("bert" if "base" not in ARG else "bert-" + BASE.split("/")[-1]) if "tag" not in ARG else DIR / ("bert-" + ARG["tag"])   # tag=：多組實驗各存各的
+SEED = int(ARG.get("seed", 7)); random.seed(SEED); torch.manual_seed(SEED)
 dev = "mps" if torch.backends.mps.is_available() else "cpu"
 
 WORD = re.compile(r"(?:[^\W\d_]|['’])+|[,;:.!?]")
@@ -29,19 +29,40 @@ def find(ws, ph):
         if ws[k:k + len(g)] == g: return k, k + len(g)
 
 # ---- 資料
+FW = set("in on at to for with from by of about as into onto over under up down out off away back through across against between among after before during than that whether along around behind beyond toward towards upon within without".split())
+BOILER = ("appeared first on", "first appeared on", "read more", "click here", "sign up for")
+def news_ok(ph):
+    w = low(words(ph))
+    return 2 <= len(w) <= 4 and any(x in FW for x in w[1:]) and not any(b in " ".join(w) for b in BOILER)
+
+LEVEL_TEST = set(x["text"] for x in json.load(open(DIR / "level-test.json"))) if (DIR / "level-test.json").exists() else set()
+
+def load_clean():
+    """data=clean：只用同一套標準清理過的 5000 句（clean5000.json，沒片語的句子也當反例）"""
+    data = {s: set(phs) for s, phs in json.load(open(DIR / "clean5000.json")).items()}
+    if ARG.get("data") == "clean2" and (DIR / "clean-round2.json").exists():   # 再加第二輪（模型 B 篩過、Opus 盲標的 1639 句）
+        for s, phs in json.load(open(DIR / "clean-round2.json")).items(): data.setdefault(s, set()).update(phs)
+    for s in list(data):
+        if s in LEVEL_TEST: del data[s]
+    return data
+
 def load_haiku():
+    if ARG.get("data") in ("clean", "clean2"): return load_clean()
     data = {}
     keep = lambda ph: 2 <= len(words(ph)) <= 5 and not any(c in ",;:.!?" for c in ph)
-    for name in ("haiku_discover3.json", "haiku_discover2.json"):
+    for name in ("haiku_discover4.json", "haiku_discover3.json", "haiku_discover2.json"):
         f = DIR / name
         if not f.exists(): continue
+        news = name == "haiku_discover4.json" and ARG.get("news_filter", "1") == "1"   # 新聞標得比較鬆：只留 2～4 字、含介系詞／助詞的固定結構，丟掉網站字尾
         for s, phs in json.load(open(f)).items():
-            data.setdefault(s, set()).update(p for p in phs if keep(p))
+            data.setdefault(s, set()).update(p for p in phs if keep(p) and (not news or news_ok(p)))
     cands = json.load(open(DIR / "candidates.json")); hk = json.load(open(DIR / "haiku.json"))
     test_ids = set(json.load(open(DIR / "test_ids.json"))) | set(json.load(open(DIR / "test2_ids.json")))
     for c in cands:
         if c["id"] in test_ids or hk.get(c["id"]) != "y": continue
         data.setdefault(c["sentence"], set()).add(" ".join(c["tokens"][c["start"]:c["end"]]))
+    for s in list(data):
+        if s in LEVEL_TEST: del data[s]   # 分級測試題不進訓練
     return data
 
 def encode(tok, sents, spans_list=None, maxlen=96):
@@ -114,6 +135,7 @@ for s in sents:
     spans_of[s] = sp
 ndev = max(300, len(sents) // 20)
 dev_s, train_s = sents[:ndev], sents[ndev:]
+if "tiny" in ARG: dev_s, train_s = dev_s[:100], train_s[:300]   # 冒煙測試用：幾十秒跑完整條流程
 print(f"{len(train_s)} 句訓練、{ndev} 句留出；有片語的句子 {sum(1 for s in train_s if spans_of[s])}，片語 {sum(len(spans_of[s]) for s in train_s)} 個", flush=True)
 
 if "eval" in ARG:

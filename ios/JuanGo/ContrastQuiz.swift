@@ -77,15 +77,15 @@ struct ContrastQuizView: View {
 
     @ViewBuilder private func questionView(_ q: Question) -> some View {
         VStack(spacing: 22) {
-            Text("\(index + 1) / \(questions.count)").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+            Text("\(index + 1) / \(questions.count)").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
             if q.listen {
-                Text("聽音選意思").font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+                Text("聽音選意思").font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
                 HStack(spacing: 14) {
                     Text(q.term).font(.app(size: 40, .semibold))
                     SpeakButton(text: q.term, ipa: q.sense.speechIPA)
                 }
             } else {
-                Text("選出句中「＿＿＿」的意思").font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+                Text("選出句中「＿＿＿」的意思").font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
                 Text(q.blanked).font(.app(.title3)).multilineTextAlignment(.center)
             }
             VStack(spacing: 10) {
@@ -136,6 +136,6 @@ struct ContrastQuizView: View {
 private struct ContentUnavailableNote: View {
     let text: String
     var body: some View {
-        Text(text).font(.app(.body)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        Text(text).font(.app(.body)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
     }
 }

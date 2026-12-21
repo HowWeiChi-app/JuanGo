@@ -55,7 +55,7 @@ struct ExploreTab: View {
                         )
                     Text("\(idx + 1) / \(feed.count)")
                         .font(.app(.caption, .bold).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.textSecondary)
                 } else {
                     EmptyState("沒有符合的單字", icon: "line.3.horizontal.decrease.circle", message: "請調整篩選條件或選擇其他字庫。")
                         .padding(.horizontal, deckMargin)
@@ -185,7 +185,7 @@ struct ExploreTab: View {
         } label: {
             HStack(spacing: 4) {
                 Text(deck.rawValue).font(.app(.headline, .bold))
-                LIcon("chevron.up.chevron.down").font(.app(.caption, .bold)).foregroundStyle(.secondary)
+                LIcon("chevron.up.chevron.down").font(.app(.caption, .bold)).foregroundStyle(.textSecondary)
             }
             .foregroundStyle(.primary)
         }
@@ -247,7 +247,7 @@ struct ExploreTab: View {
                     Button { openDeck = true } label: {
                         HStack(spacing: 4) {
                             Text(deck.rawValue).font(.app(.subheadline, .bold))
-                            LIcon("chevron.up.chevron.down").font(.app(.caption2, .bold)).foregroundStyle(.secondary)
+                            LIcon("chevron.up.chevron.down").font(.app(.caption2, .bold)).foregroundStyle(.textSecondary)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                     }
@@ -348,18 +348,18 @@ struct ExploreCard: View {
             .frame(height: 56, alignment: .leading)
         HStack(spacing: 8) {
             SpeakButton(text: entry.w)
-            if settings.exploreShowIPA && !entry.ipa.isEmpty { Text("/\(entry.ipa)/").foregroundStyle(.secondary) }
+            if settings.exploreShowIPA && !entry.ipa.isEmpty { Text("/\(entry.ipa)/").foregroundStyle(.textSecondary) }
     }
     .font(.app(.subheadline))
     Text(entry.zh.prefix(3).joined(separator: "；")).font(.app(.title2, .semibold)).lineLimit(2)
     VStack(alignment: .leading, spacing: 6) {
         if let ex = examples.example(for: entry) {
-            TappableSentence(sentence: ex.en, highlight: entry.w, font: .app(.body, .medium), onTap: onLookup)
-            if settings.showTranslation { Text(ex.zh).font(.app(.subheadline)).foregroundStyle(.secondary) }
+            TappableSentence(sentence: ex.en, highlight: entry.w, font: .app(.title3, .medium), onTap: onLookup)
+            if settings.showTranslation { Text(ex.zh).font(.app(.subheadline)).foregroundStyle(.textSecondary) }
         } else if let p = examples.partial(for: entry) {
             // streaming in from the on-device model
             Text(p.en).font(.app(.body, .medium))
-            if settings.showTranslation && !p.zh.isEmpty { Text(p.zh).font(.app(.subheadline)).foregroundStyle(.secondary) }
+            if settings.showTranslation && !p.zh.isEmpty { Text(p.zh).font(.app(.subheadline)).foregroundStyle(.textSecondary) }
         } else if examples.isGenerating(entry) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("The teacher discussed the issue of recycling with the whole class.")
@@ -369,10 +369,10 @@ struct ExploreCard: View {
             .phaseAnimator([0.35, 0.8]) { v, p in v.opacity(p) } animation: { _ in .easeInOut(duration: 0.8) }
         } else if !entry.def.isEmpty {
             TappableSentence(sentence: entry.def, highlight: "", font: .app(.subheadline), onTap: onLookup)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.textSecondary)
         }
         if let alt = entry.alt, !alt.isEmpty {
-            Text("也寫作：\(alt.joined(separator: ", "))").font(.app(.caption)).foregroundStyle(.secondary)
+            Text("也寫作：\(alt.joined(separator: ", "))").font(.app(.caption)).foregroundStyle(.textSecondary)
         }
     }
     .padding(12)
@@ -388,14 +388,15 @@ struct ExploreCard: View {
         let similar = Dictionary_.similar(to: entry.w, meanings: entry.zh, pos: entry.pos)
         if !similar.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("相似字詞").font(.app(.caption, .bold)).foregroundStyle(.secondary)
+                Text("相似字詞").font(.app(.caption, .bold)).foregroundStyle(.textSecondary)
                 FlowLayout(spacing: 8, lineSpacing: 8) {
                     ForEach(similar) { s in
                         let meaning = Dictionary_.matchingMeaning(of: s, for: entry.zh)
                         Button { onLookup(s.w) } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 5) {
                                 Text(s.w).font(.app(.subheadline, .semibold)).foregroundStyle(.primary)
-                                Text(meaning).font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                                PosChip(text: s.pos)
+                                Text(meaning).font(.app(.caption)).foregroundStyle(.textSecondary).lineLimit(1)
                             }
                             .padding(.horizontal, 12).padding(.vertical, 7)
                         }
@@ -459,7 +460,7 @@ struct ExploreCard: View {
                     .accessibilityLabel("下一個單字")
             }
         }
-        .card(padding: 22, radius: Radius.section)
+        .card(padding: 16, radius: Radius.section)
         .sensoryFeedback(.success, trigger: isSaved) { _, new in new && settings.haptics }
         .task(id: entry.w) { examples.request(entry, urgent: true) }
     }

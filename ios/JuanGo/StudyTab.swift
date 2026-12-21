@@ -96,7 +96,7 @@ struct StudyTab: View {
                             }
                         }
                         QuotaUsage(words: words)
-                            .font(.app(.footnote)).foregroundStyle(.secondary)
+                            .font(.app(.footnote)).foregroundStyle(.textSecondary)
                             .padding(.horizontal, 14)
                     }
                     sectionBox(header: "大考考古題", footer: "題目取自大考中心公布試題。") {
@@ -122,6 +122,7 @@ struct StudyTab: View {
                 .padding(.bottom, 28)
                 .hingeCentered()
             }
+            .scrollsToTopOnReselect(.study)
             .navigationTitle("主頁")
             .themedBackground(title: "主頁")
             .fullScreenCover(item: $flow) { StudyFlow(request: $0) }
@@ -176,7 +177,7 @@ struct StudyTab: View {
         HStack(spacing: 16) {
             VStack(spacing: 0) {
                 Text("\(p.daysLeft)").font(.app(size: 34, .bold)).monospacedDigit().foregroundStyle(Color.themeAccent)
-                Text("天").font(.app(.caption, .bold)).foregroundStyle(.secondary)
+                Text("天").font(.app(.caption, .bold)).foregroundStyle(.textSecondary)
             }
             .frame(minWidth: 64)
             VStack(alignment: .leading, spacing: 3) {
@@ -185,7 +186,7 @@ struct StudyTab: View {
                      : p.reviewOnly ? "最後兩週僅複習，不再新增單字"
                      : p.remaining == 0 ? "第 1–\(p.top) 級均已學習，請專注複習"
                      : "每天\(p.capped ? "上限" : "") \(p.perDay) 個新字・還剩 \(p.remaining) 字")
-                    .font(.app(.caption)).foregroundStyle(.secondary)
+                    .font(.app(.caption)).foregroundStyle(.textSecondary)
             }
             Spacer(minLength: 0)
         }
@@ -223,7 +224,7 @@ struct StudyTab: View {
                     .animation(.spring(duration: 0.8), value: progress)
                 VStack(spacing: 0) {
                     Text("\(stats.newToday)").font(.app(size: 34, .bold)).contentTransition(.numericText())
-                    Text("/ \(goal) 新字").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                    Text("/ \(goal) 新字").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
                 }
             }
             .frame(width: 112, height: 112)
@@ -267,13 +268,13 @@ struct StudyTab: View {
             .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
             .disabled(empty && newLeft == 0)
             if h.studyable.isEmpty && empty {
-                Text("請先至「新增」或「探索」加入單字。").font(.app(.caption)).foregroundStyle(.secondary)
+                Text("請先至「新增」或「探索」加入單字。").font(.app(.caption)).foregroundStyle(.textSecondary)
             } else if empty {
                 // with today done, say what tomorrow holds
                 let cal = Calendar.current
                 let end = cal.date(byAdding: .day, value: 2, to: cal.startOfDay(for: .now)) ?? .distantFuture
                 let tomorrow = h.studyable.count { !$0.isNew && ($0.dueDate ?? .distantPast) < end }
-                if tomorrow > 0 { Text("明天有 \(tomorrow) 個單字待複習").font(.app(.caption)).foregroundStyle(.secondary) }
+                if tomorrow > 0 { Text("明天有 \(tomorrow) 個單字待複習").font(.app(.caption)).foregroundStyle(.textSecondary) }
             }
         }
         .padding(.bottom, 4)
@@ -295,7 +296,7 @@ struct StudyTab: View {
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(title).font(.app(.title2, .bold))
-                    Text(sub).font(.app(.subheadline)).opacity(0.85).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(sub).font(.app(.subheadline)).opacity(0.85).lineLimit(2).fixedSize(horizontal: false, vertical: true)   // 手寫字體較寬：一行放不下就換行，不要截成「…」
                     HStack(spacing: 6) {
                         ForEach(tags, id: \.self) { t in
                             Text(t).font(.app(.caption, .semibold)).lineLimit(1).fixedSize()
@@ -305,6 +306,8 @@ struct StudyTab: View {
                     }
                     .padding(.top, 2)
                 }
+                .multilineTextAlignment(.leading)   // a Button centres wrapped lines
+                .layoutPriority(1)   // the text gets the width first; the Spacer used to take half and wrap it early
                 Spacer(minLength: 0)
                 ZStack {
                     Circle()
@@ -349,7 +352,7 @@ struct StudyTab: View {
                     Text(sub).font(.app(.caption)).foregroundStyle(Color.secondary)
                 }
                 Spacer()
-                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
             }
             .padding(.vertical, 8)
             .contentShape(Rectangle())
@@ -408,7 +411,7 @@ struct StudyTab: View {
                         Text("\(entries.count) 個單字・\(d.subtitle)").font(.app(.caption)).foregroundStyle(Color.secondary).lineLimit(1)
                     }
                     Spacer()
-                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                 }
                 .padding(.vertical, 8)
                 .contentShape(Rectangle())

@@ -211,6 +211,8 @@ final class Shelf {
     var syncMessage: String?
     /// newest server updated_at already pulled
     private var cursor: String?
+    /// the account whose rows these are (set at the first sync): a different account signing in must not push them (RLS rejects another user's user_id)
+    private var owner: String?
     @ObservationIgnored var indexCache: [UUID: (key: String, index: LessonIndex)] = [:]
     @ObservationIgnored var marking = Set<UUID>()
     @ObservationIgnored var wordsCache: [UUID: (key: String, words: [LessonWord])] = [:]
@@ -220,6 +222,7 @@ final class Shelf {
         var lessons: [TBLesson]
         var pages: [TBPage]
         var cursor: String?
+        var owner: String?
     }
 
     private let folder: URL = {
@@ -232,7 +235,7 @@ final class Shelf {
 
     private init() {
         if let d = try? Data(contentsOf: fileURL), let f = try? JSONDecoder().decode(File.self, from: d) {
-            books = f.books; lessons = f.lessons; pages = f.pages; cursor = f.cursor
+            books = f.books; lessons = f.lessons; pages = f.pages; cursor = f.cursor; owner = f.owner
         }
         // pages are kept as text only: photos saved by earlier builds go
         try? FileManager.default.removeItem(at: folder.appendingPathComponent("images"))
@@ -244,7 +247,7 @@ final class Shelf {
         #endif
         // 值的快照在主執行緒拿（便宜），編碼和寫檔丟到背景的序列佇列：書一多，整份 JSON 編碼會讓翻頁、同步時掉幀。
         // 序列佇列保證後存的一定後寫入；寫完前先向系統借一小段背景時間，免得剛存完就被關掉。
-        let f = File(books: books, lessons: lessons, pages: pages, cursor: cursor)
+        let f = File(books: books, lessons: lessons, pages: pages, cursor: cursor, owner: owner)
         let url = fileURL
         let task = UIApplication.shared.beginBackgroundTask(withName: "textbook-save")
         Self.writer.async {
@@ -252,6 +255,23 @@ final class Shelf {
             DispatchQueue.main.async { UIApplication.shared.endBackgroundTask(task) }
         }
     }
+    /// Signing out: the next person starts with an empty shelf (the words are cleared the same way).
+    func reset() {
+        pushTask?.cancel()
+        books = []; lessons = []; pages = []; cursor = nil; owner = nil
+        indexCache = [:]; wordsCache = [:]; marking = []; syncMessage = nil
+        save()
+    }
+    /// anything not yet uploaded (a sign-out must not throw it away)
+    var hasUnsynced: Bool { books.contains(where: \.dirty) || lessons.contains(where: \.dirty) || pages.contains(where: \.dirty) }
+    /// sync that reports failure instead of only showing a message
+    func syncForSignOut() async -> Bool {
+        await sync()
+        // over the free/page limit the server will never take the rest: that must not trap the user in the account
+        let limit = syncMessage.map { $0.hasPrefix("免費版僅可同步") || $0.hasPrefix("已達 1,000") } ?? false
+        return !hasUnsynced || limit
+    }
+
     private nonisolated static let writer = DispatchQueue(label: "juango.textbook.save", qos: .utility)
 
     // MARK: reading
@@ -462,6 +482,9 @@ final class Shelf {
         if ephemeral { return }
         #endif
         guard Cloud.shared.signedIn, !syncing, let uid = Cloud.shared.session?.userID.lowercased() else { return }
+        // shelf left by a different account: drop it before anything is pulled or pushed
+        if let owner, owner != uid { reset() }
+        owner = uid
         syncing = true
         defer { syncing = false }
         do {

@@ -365,7 +365,7 @@ final class ProStore {
     }
 
     /// what signing in adds; buying works without it
-    static let signInReason = "未登入亦可購買，紀錄儲存於此裝置的 Apple 帳號。登入後可合併至捲字帳號，以便更換手機或於 Android 使用；AI 與對戰等雲端功能亦需登入。"
+    static let signInReason = "未登入亦可購買，紀錄儲存於此裝置的 Apple 帳號。登入後可合併至捲字帳號，以便更換手機或在其他裝置使用；AI 與對戰等雲端功能亦需登入。"
 
     static let termsURL = URL(string: "https://howweichi.me/terms/")!
     static let privacyURL = URL(string: "https://howweichi.me/privacy/")!
@@ -406,7 +406,7 @@ struct ProPaywall: View {
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         Text("解鎖捲字 Pro 與 GOs PRO 合作服務完整功能。")
-                            .font(.app(.footnote)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                            .font(.app(.footnote)).foregroundStyle(.textSecondary).frame(maxWidth: .infinity, alignment: .leading)
                     }
                     features
                     if !Cloud.shared.signedIn { signInNote }
@@ -453,7 +453,7 @@ struct ProPaywall: View {
             LIcon("sparkles").font(.app(size: 40, .bold)).foregroundStyle(Color.themeAccent)
             Text(held == .juango ? "升級到 GOs PRO" : "解鎖捲字 Pro").font(.app(.title, .bold))
             Text("大考詞彙與考古題永久免費，捲字 Pro 提供額外進階功能。")
-                .font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .font(.app(.subheadline)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
         }
         .padding(.top, 8)
     }
@@ -462,7 +462,7 @@ struct ProPaywall: View {
         VStack(spacing: 6) {
             Text("您已擁有 GOs PRO").font(.app(.headline))
             Text(pro.devUnlocked ? "開發版已解鎖所有 Pro 功能。" : "可使用捲字 Pro 與 GOs PRO 合作服務的完整功能。")
-                .font(.app(.subheadline)).foregroundStyle(.secondary)
+                .font(.app(.subheadline)).foregroundStyle(.textSecondary)
         }
         .frame(maxWidth: .infinity).padding(18)
         .outlinedHardShadow()
@@ -482,11 +482,11 @@ struct ProPaywall: View {
                             .padding(.horizontal, 7).padding(.vertical, 3).background(Capsule().fill(Color.themeAccent))
                     }
                 }
-                Text(p.blurb).font(.app(.caption)).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Text(p.blurb).font(.app(.caption)).foregroundStyle(.textSecondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
                 Text(pro.price(p.productID(period))).font(.app(size: 26, .bold))
                     .lineLimit(1).minimumScaleFactor(0.6)
-                Text(period == .monthly ? "每月" : product?.localizedPricePerMonth.map { "每年・約 \($0) / 月" } ?? "每年").font(.app(.caption)).foregroundStyle(.secondary)
+                Text(period == .monthly ? "每月" : product?.localizedPricePerMonth.map { "每年・約 \($0) / 月" } ?? "每年").font(.app(.caption)).foregroundStyle(.textSecondary)
                 if current {
                     Text("目前方案").font(.app(.caption, .bold)).foregroundStyle(Color.themeAccent)
                 } else if trial {
@@ -521,7 +521,7 @@ struct ProPaywall: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.app(.subheadline, .semibold)).lineLimit(1)
                 if !sub.isEmpty {
-                    Text(sub).font(.app(.caption)).foregroundStyle(.secondary)
+                    Text(sub).font(.app(.caption)).foregroundStyle(.textSecondary)
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
@@ -532,7 +532,7 @@ struct ProPaywall: View {
         VStack(spacing: 8) {
             Text("未登入亦可購買").font(.app(.subheadline, .semibold))
             Text(ProStore.signInReason)
-                .font(.app(.caption)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .font(.app(.caption)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
             Button("登入 Email") { signingIn = true }
                 .buttonStyle(CompactPillButtonStyle())
         }
@@ -559,7 +559,7 @@ struct ProPaywall: View {
             Text(held == .juango ? "改為 \(price) / \(period.unit)，捲字 Pro 剩餘費用由 App Store 按比例退還。"
                  : trial ? "試用 7 天後 \(price) / \(period.unit)，自動續訂。"
                  : "\(price) / \(period.unit)，自動續訂。")
-                .font(.app(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .font(.app(.footnote)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
         }
     }
 
@@ -571,7 +571,7 @@ struct ProPaywall: View {
                     HStack(alignment: .center, spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(e.name).font(.app(.subheadline, .semibold))
-                            Text(e.blurb).font(.app(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Text(e.blurb).font(.app(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 8)
                         Button(pro.price(e.productID)) { run { try await pro.purchase(e) } }
@@ -608,7 +608,7 @@ struct ProPaywall: View {
             }
             .font(.app(.footnote, .semibold))
         }
-        .font(.app(.caption)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        .font(.app(.caption)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
     }
 }
 
@@ -625,7 +625,7 @@ struct ProSettingsView: View {
                 SectionBox {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(pro.plan?.name ?? "免費版").font(.app(.title2, .bold))
-                        Text(status).font(.app(.subheadline)).foregroundStyle(.secondary)
+                        Text(status).font(.app(.subheadline)).foregroundStyle(.textSecondary)
                     }
                     .padding(.vertical, 8)
                 }
@@ -688,7 +688,7 @@ struct ProSettingsView: View {
                                 HStack {
                                     Label("Log 紀錄", pulso: "doc.text.magnifyingglass").foregroundStyle(.primary)
                                     Spacer()
-                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                                 }
                                 .sectionRow().contentShape(Rectangle())
                             }
@@ -698,7 +698,7 @@ struct ProSettingsView: View {
                                 HStack {
                                     Label("回報問題", pulso: "exclamationmark.bubble").foregroundStyle(.primary)
                                     Spacer()
-                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                                 }
                                 .sectionRow().contentShape(Rectangle())
                             }

@@ -176,7 +176,7 @@ private struct WhatsNewTour: View {
                     VStack(spacing: 14) {
                         Image(systemName: item.icon).font(.system(size: 52)).foregroundStyle(Color.themeAccent)
                         Text(item.title).font(.app(.title3, .semibold))
-                        Text(item.body).font(.app(.body)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Text(item.body).font(.app(.body)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
                     }
                     .padding(.horizontal, 32).padding(.bottom, 36)
                     .tag(i)

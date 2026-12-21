@@ -23,7 +23,7 @@ struct BookshelfView: View {
                 if let m = shelf.syncMessage {
                     SectionBox {
                         Label { Text(m) } icon: { LIcon("exclamationmark.icloud") }
-                            .font(.app(.footnote)).foregroundStyle(.secondary)
+                            .font(.app(.footnote)).foregroundStyle(.textSecondary)
                             .sectionRow()
                     }
                 }
@@ -37,7 +37,7 @@ struct BookshelfView: View {
                         }
                         .padding(.vertical, 12)
                     }
-                    footer.font(.app(.footnote)).foregroundStyle(.secondary).padding(.horizontal, 14)
+                    footer.font(.app(.footnote)).foregroundStyle(.textSecondary).padding(.horizontal, 14)
                 } else {
                     SectionBox {
                         VStack(spacing: 0) {
@@ -48,10 +48,10 @@ struct BookshelfView: View {
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(b.title).font(.app(.headline)).foregroundStyle(.primary)
                                             Text([b.subject, "\(shelf.lessons(in: b.id).count) 課"].compactMap { $0 }.joined(separator: "・"))
-                                                .font(.app(.caption)).foregroundStyle(.secondary)
+                                                .font(.app(.caption)).foregroundStyle(.textSecondary)
                                         }
                                         Spacer()
-                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                                     }
                                     .sectionRow().contentShape(Rectangle())
                                 }
@@ -60,7 +60,7 @@ struct BookshelfView: View {
                             }
                         }
                     }
-                    footer.font(.app(.footnote)).foregroundStyle(.secondary).padding(.horizontal, 14)
+                    footer.font(.app(.footnote)).foregroundStyle(.textSecondary).padding(.horizontal, 14)
                 }
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
@@ -104,7 +104,7 @@ struct BookshelfView: View {
 
     private var footer: some View {
         Text("課文受著作權保護，書架僅供本人閱覽，無法分享或匯出。")
-            .font(.app(.footnote)).foregroundStyle(.secondary)
+            .font(.app(.footnote)).foregroundStyle(.textSecondary)
     }
 }
 
@@ -127,9 +127,9 @@ struct BookCover: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(book.title).font(.app(.headline)).lineLimit(1)
                 Text([book.subject, "\(lessons.count) 課"].compactMap { $0 }.joined(separator: "・"))
-                    .font(.app(.caption)).foregroundStyle(.secondary)
+                    .font(.app(.caption)).foregroundStyle(.textSecondary)
                 if let last {
-                    Text("讀到 \(last.title) 第 \(last.lastReadPage + 1) 頁").font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                    Text("讀到 \(last.title) 第 \(last.lastReadPage + 1) 頁").font(.app(.caption)).foregroundStyle(.textSecondary).lineLimit(1)
                 }
             }
             .padding(.leading, 3)
@@ -250,7 +250,7 @@ struct BookView: View {
                                 HStack {
                                     row(l)
                                     Spacer()
-                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                                 }
                                 .sectionRow()
                             }
@@ -308,7 +308,7 @@ struct BookView: View {
         return VStack(alignment: .leading, spacing: 3) {
             Text(l.title).font(.app(.headline))
             Text(n == 0 ? "尚無頁面" : "\(n) 頁・已讀至第 \(min(l.lastReadPage, n - 1) + 1) 頁")
-                .font(.app(.caption)).foregroundStyle(.secondary)
+                .font(.app(.caption)).foregroundStyle(.textSecondary)
         }
     }
 
@@ -558,6 +558,8 @@ private struct PageView: View {
     @State private var lookup: LookupTerm?
     @State private var translating = false
     @State private var translateText = ""
+    /// HWC Chunker 在本頁找到的片語位置（單字表的片語之外）；key 是頁面內容，改過字會重跑
+    @State private var chunker: (key: String, at: Set<TBPos>) = ("", [])
     private var shelf: Shelf { .shared }
 
     var body: some View {
@@ -594,28 +596,55 @@ private struct PageView: View {
         let found = index.marks(page)
         let marks = page.content.marks ?? []
         let grammarSentences = Set(marks.map { "\($0.p)-\($0.s)" })
+        let key = chunkerKey(page)
+        let model = chunker.key == key && !key.isEmpty ? chunker.at.subtracting(found.phrase) : []
         VStack(alignment: .leading, spacing: 18) {
             if page.content.isEmpty {
-                Text("本頁未辨識到英文，建議刪除後重新拍攝。").font(.app(.body)).foregroundStyle(.secondary)
+                Text("本頁未辨識到英文，建議刪除後重新拍攝。").font(.app(.body)).foregroundStyle(.textSecondary)
             }
-            legend(kinds: Set(found.kinds.values), phrase: !found.phrase.isEmpty, grammar: !marks.isEmpty)
+            legend(kinds: Set(found.kinds.values), phrase: !found.phrase.isEmpty, grammar: !marks.isEmpty, chunker: !model.isEmpty)
             ForEach(page.content.paragraphs.indices, id: \.self) { p in
-                paragraph(page, p, saved: saved, found: found, grammar: grammarSentences)
+                paragraph(page, p, saved: saved, found: found, model: model, grammar: grammarSentences)
             }
             if !marks.isEmpty { grammarList(page, marks, index) }
         }
+        .task(id: key) {
+            guard !key.isEmpty else { return }
+            var at = Set<TBPos>()
+            for (p, para) in page.content.paragraphs.enumerated() where para.style == nil {
+                for s in para.sentences.indices {
+                    let words = para.sentences[s].words.indices.map { page.shown(TBPos(p: p, s: s, w: $0)) }
+                    for span in await DevPhrases.confident(in: page.sentence(p: p, s: s)) {
+                        for w in DevPhrases.positions(of: span.text, in: words) { at.insert(TBPos(p: p, s: s, w: w)) }
+                    }
+                    if Task.isCancelled { return }
+                }
+            }
+            chunker = (key, at)
+        }
+    }
+
+    /// 本頁內文（含已接受的修正）；Chunker 沒開就是空的，不跑模型
+    private func chunkerKey(_ page: TBPage) -> String {
+        guard DevPhrases.enabled else { return "" }
+        return page.content.paragraphs.indices.filter { page.content.paragraphs[$0].style == nil }
+            .flatMap { p in page.content.paragraphs[p].sentences.indices.map { page.sentence(p: p, s: $0) } }
+            .joined(separator: "\n")
     }
 
     /// what the colours mean, for the ones on this page
-    @ViewBuilder private func legend(kinds: Set<String>, phrase: Bool, grammar: Bool) -> some View {
+    @ViewBuilder private func legend(kinds: Set<String>, phrase: Bool, grammar: Bool, chunker: Bool) -> some View {
         let items: [(String, String)] = ["word", "general"].filter(kinds.contains).map { ($0, LessonIndex.kindName($0)) }
-            + (phrase ? [("phrase", "片語")] : []) + (grammar ? [("grammar", "文法重點")] : [])
+            + (phrase ? [("phrase", "片語")] : []) + (chunker ? [("chunker", "Chunker 片語")] : []) + (grammar ? [("grammar", "文法重點")] : [])
         if !items.isEmpty {
             HStack(spacing: 12) {
                 ForEach(items, id: \.0) { kind, name in
                     HStack(spacing: 5) {
                         switch kind {
                         case "phrase": Rectangle().fill(TBStyle.color(kind)).frame(width: 14, height: 2)
+                        case "chunker":
+                            HStack(spacing: 2) { ForEach(0..<3, id: \.self) { _ in Rectangle().fill(TBStyle.color("phrase")).frame(width: 3.5, height: 2) } }
+                                .frame(width: 14)
                         case "grammar": RoundedRectangle(cornerRadius: 3).fill(TBStyle.grammarFill).frame(width: 14, height: 12)
                         default: Circle().fill(TBStyle.color(kind)).frame(width: 8, height: 8)
                         }
@@ -623,17 +652,17 @@ private struct PageView: View {
                     }
                 }
             }
-            .font(.app(.caption)).foregroundStyle(.secondary)
+            .font(.app(.caption)).foregroundStyle(.textSecondary)
             .accessibilityElement(children: .combine)
         }
     }
 
     private func paragraph(_ page: TBPage, _ p: Int, saved: Set<String>,
-                           found: (kinds: [TBPos: String], phrase: Set<TBPos>), grammar: Set<String>) -> some View {
+                           found: (kinds: [TBPos: String], phrase: Set<TBPos>), model: Set<TBPos>, grammar: Set<String>) -> some View {
         let para = page.content.paragraphs[p]
         let size = para.style == "title" ? fontSize * 1.55 : para.style == "subtitle" ? fontSize * 1.25 : fontSize
         let weight: Font.Weight? = para.style == "title" ? .bold : para.style == "subtitle" ? .semibold : nil
-        return Text(attributed(page, p, saved: saved, found: found, grammar: grammar, size: size))
+        return Text(attributed(page, p, saved: saved, found: found, model: model, grammar: grammar, size: size))
             .font(.app(size: size, weight))
             .lineSpacing(size * (para.style == nil ? 0.12 : 0.05))
             .fixedSize(horizontal: false, vertical: true)
@@ -665,7 +694,7 @@ private struct PageView: View {
     }
 
     private func attributed(_ page: TBPage, _ p: Int, saved: Set<String>,
-                            found: (kinds: [TBPos: String], phrase: Set<TBPos>), grammar: Set<String>, size: CGFloat) -> AttributedString {
+                            found: (kinds: [TBPos: String], phrase: Set<TBPos>), model: Set<TBPos>, grammar: Set<String>, size: CGFloat) -> AttributedString {
         var out = AttributedString()
         let mark = TBStyle.grammarFill          // 整段只取一次
         let isBody = page.content.paragraphs[p].style == nil
@@ -698,6 +727,8 @@ private struct PageView: View {
                     run.underlineStyle = Text.LineStyle(pattern: .dash, color: .orange)
                 } else if found.phrase.contains(pos) {
                     run.underlineStyle = Text.LineStyle(pattern: .solid, color: TBStyle.color("phrase"))
+                } else if model.contains(pos) {   // HWC Chunker 找到、單字表沒有的片語：虛線
+                    run.underlineStyle = Text.LineStyle(pattern: .dash, color: TBStyle.color("phrase"))
                 }
                 out += run
             }
@@ -714,10 +745,10 @@ private struct PageView: View {
                     Text(m.g).font(.app(.subheadline, .semibold)).foregroundStyle(TBStyle.color("grammar"))
                     Text(page.sentence(p: m.p, s: m.s)).font(.app(.subheadline))
                     if let why = m.why, !why.isEmpty {
-                        Text("用到：\(why)").font(.app(.footnote)).foregroundStyle(.secondary)
+                        Text("用到：\(why)").font(.app(.footnote)).foregroundStyle(.textSecondary)
                     }
                     if let note = index.grammar.first(where: { $0.title == m.g })?.note {
-                        Text(note).font(.app(.footnote)).foregroundStyle(.secondary).lineLimit(4)
+                        Text(note).font(.app(.footnote)).foregroundStyle(.textSecondary).lineLimit(4)
                     }
                 }
                 .padding(12)
@@ -726,7 +757,7 @@ private struct PageView: View {
                 .accessibilityElement(children: .combine)
             }
             Text(page.content.checkedBy == "ai" ? "由 Apple Intelligence 對照本課單字表的文法重點找出。" : "依本課單字表文法重點的句型找出。")
-                .font(.app(.caption)).foregroundStyle(.secondary)
+                .font(.app(.caption)).foregroundStyle(.textSecondary)
         }
     }
 
@@ -769,17 +800,17 @@ private struct VocabPageView: View {
                     ForEach(Array(grammar.enumerated()), id: \.offset) { i, g in
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(i + 1). \(g.title)").font(.app(size: fontSize, .semibold))
-                            if let note = g.note { Text(note).font(.app(.subheadline)).foregroundStyle(.secondary) }
+                            if let note = g.note { Text(note).font(.app(.subheadline)).foregroundStyle(.textSecondary) }
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .outlinedHardShadow(radius: Radius.md + 7, fill: TBStyle.grammarCard)
                     }
-                    Text("課文中使用這些文法的句子會加以標示。").font(.app(.caption)).foregroundStyle(.secondary)
+                    Text("課文中使用這些文法的句子會加以標示。").font(.app(.caption)).foregroundStyle(.textSecondary)
                 }
             }
             if (page.content.entries ?? []).isEmpty && (page.content.grammar ?? []).isEmpty {
-                Text("本頁未辨識到單字。").font(.app(.body)).foregroundStyle(.secondary)
+                Text("本頁未辨識到單字。").font(.app(.body)).foregroundStyle(.textSecondary)
             }
         }
     }
@@ -788,7 +819,7 @@ private struct VocabPageView: View {
         VStack(alignment: .leading, spacing: 4) {
             line(e)
             if let ex = e.ex {
-                Text(ex).font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                Text(ex).font(.app(.subheadline)).foregroundStyle(.textSecondary).multilineTextAlignment(.leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -799,9 +830,9 @@ private struct VocabPageView: View {
     private func line(_ e: TBEntry) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(e.t).font(.app(size: fontSize, .semibold)).foregroundStyle(.primary)
-            if let pos = e.pos { Text(pos).font(.app(.subheadline)).italic().foregroundStyle(.secondary) }
+            if let pos = e.pos { Text(pos).font(.app(.subheadline)).italic().foregroundStyle(.textSecondary) }
             Spacer(minLength: 8)
-            Text(e.meaning).font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            Text(e.meaning).font(.app(.subheadline)).foregroundStyle(.textSecondary).multilineTextAlignment(.trailing)
             if saved.contains(Dictionary_.lookup(e.t)?.w ?? e.t) {
                 LIcon("checkmark.circle.fill").font(.app(.subheadline)).foregroundStyle(Color.knowInk).accessibilityLabel("已在我的單字")
             }
@@ -852,7 +883,7 @@ private struct TBWordSheet: View {
                     Spacer()
                 }
                 HStack(spacing: 8) {
-                    if let ipa = entry?.ipa, !ipa.isEmpty { Text("/\(ipa)/").foregroundStyle(.secondary) }
+                    if let ipa = entry?.ipa, !ipa.isEmpty { Text("/\(ipa)/").foregroundStyle(.textSecondary) }
                     if let listed { Chip(text: "這課的\(LessonIndex.kindName(listed.kind))") }
                     if let lv = entry?.lv, Int(lv) != nil { Chip(text: "大考 \(lv) 級") }
                     else if entry?.tags?.contains("toeic") == true { Chip(text: "多益") }
@@ -860,18 +891,18 @@ private struct TBWordSheet: View {
                 .font(.app(.subheadline))
                 if let listed, !listed.meaning.isEmpty {
                     Text([listed.pos, listed.meaning].compactMap { $0 }.joined(separator: " "))
-                        .font(.app(.title3, .semibold)).foregroundStyle(.secondary)
-                    Text("課本單字表的意思").font(.app(.caption)).foregroundStyle(.secondary)
+                        .font(.app(.title3, .semibold)).foregroundStyle(.textSecondary)
+                    Text("課本單字表的意思").font(.app(.caption)).foregroundStyle(.textSecondary)
                 } else if let entry, !entry.zh.isEmpty {
                     Text([entry.pos, entry.zh.prefix(3).joined(separator: "；")].filter { !$0.isEmpty }.joined(separator: " "))
-                        .font(.app(.title3, .semibold)).foregroundStyle(.secondary)
+                        .font(.app(.title3, .semibold)).foregroundStyle(.textSecondary)
                 } else {
-                    Text("字典未收錄此單字，加入時將自動翻譯。").font(.app(.subheadline)).foregroundStyle(.secondary)
+                    Text("字典未收錄此單字，加入時將自動翻譯。").font(.app(.subheadline)).foregroundStyle(.textSecondary)
                 }
                 if let fix, fix.isPending { suggestion(fix) }
                 else if let fix, fix.status == "accepted" {
                     Text("原辨識為「\(fix.original)」，已修改為「\(fix.suggestion)」（\(fix.sourceName)）")
-                        .font(.app(.footnote)).foregroundStyle(.secondary)
+                        .font(.app(.footnote)).foregroundStyle(.textSecondary)
                 }
                 if let saved, saved.inMyWords {
                     Label("已在我的單字", pulso: "checkmark.circle.fill").font(.app(.subheadline, .semibold)).foregroundStyle(Color.knowInk)
@@ -902,9 +933,9 @@ private struct TBWordSheet: View {
     @ViewBuilder private var repairSection: some View {
         if let repaired {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Apple Intelligence 建議").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                Text("Apple Intelligence 建議").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
                 Text(repaired).font(.app(.subheadline))
-                Text("AI 無法查看照片，請對照課本確認。").font(.app(.caption)).foregroundStyle(.secondary)
+                Text("AI 無法查看照片，請對照課本確認。").font(.app(.caption)).foregroundStyle(.textSecondary)
                 HStack(spacing: 10) {
                     Button {
                         shelf.replaceSentence(page: pageID, p: pos.p, s: pos.s, with: repaired)
@@ -928,16 +959,16 @@ private struct TBWordSheet: View {
             } label: { Label(repairing ? "修復中…" : "以 Apple Intelligence 修復此句", pulso: "wand.and.stars") }
                 .buttonStyle(PillButtonStyle())
                 .disabled(repairing)
-            if let repairNote { Text(repairNote).font(.app(.caption)).foregroundStyle(.secondary) }
+            if let repairNote { Text(repairNote).font(.app(.caption)).foregroundStyle(.textSecondary) }
         }
     }
 
     private func suggestion(_ fix: TBCorrection) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("原本：\(fix.original) → 建議：\(fix.suggestion)").font(.app(.headline))
-            Text("由\(fix.sourceName)找出，可能為辨識錯誤").font(.app(.caption)).foregroundStyle(.secondary)
+            Text("由\(fix.sourceName)找出，可能為辨識錯誤").font(.app(.caption)).foregroundStyle(.textSecondary)
             if let page = shelf.page(pageID) {
-                Text(page.sentence(p: pos.p, s: pos.s)).font(.app(.subheadline)).foregroundStyle(.secondary)
+                Text(page.sentence(p: pos.p, s: pos.s)).font(.app(.subheadline)).foregroundStyle(.textSecondary)
             }
             HStack(spacing: 10) {
                 Button { decide(fix, "accepted") } label: { Text("接受") }
@@ -1011,7 +1042,7 @@ private struct LessonWordsView: View {
                     SectionBox(header: "本課生字") {
                         Text(all.isEmpty ? "本課尚無大考或多益單字。拍攝課本單字表後，將以課本所列生字為準。"
                              : "本課生字均已收錄於「我的單字」。")
-                            .font(.app(.subheadline)).foregroundStyle(.secondary)
+                            .font(.app(.subheadline)).foregroundStyle(.textSecondary)
                             .padding(.vertical, 8)
                     }
                 }
@@ -1120,10 +1151,10 @@ private struct LessonWordsView: View {
     private func row(_ w: LessonWord) -> some View {
         HStack {
             Text(w.entry.w).font(.app(.headline)).foregroundStyle(.primary)
-            Text(w.meanings?.first ?? w.entry.zh.first ?? "").font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+            Text(w.meanings?.first ?? w.entry.zh.first ?? "").font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
             Spacer()
-            if Int(w.entry.lv) != nil { Text("\(w.entry.lv) 級").font(.app(.caption)).foregroundStyle(.secondary) }
-            else if w.entry.tags?.contains("toeic") == true { Text("多益").font(.app(.caption)).foregroundStyle(.secondary) }
+            if Int(w.entry.lv) != nil { Text("\(w.entry.lv) 級").font(.app(.caption)).foregroundStyle(.textSecondary) }
+            else if w.entry.tags?.contains("toeic") == true { Text("多益").font(.app(.caption)).foregroundStyle(.textSecondary) }
         }
     }
 
@@ -1134,12 +1165,12 @@ private struct LessonWordsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(w.entry.w).font(.app(.headline)).foregroundStyle(.primary)
-                        Text(w.entry.pos).font(.app(.caption)).italic().foregroundStyle(.secondary)
+                        Text(w.entry.pos).font(.app(.caption)).italic().foregroundStyle(.textSecondary)
                         if filled[w.entry.w] != nil { Text("AI 補充").font(.app(.caption, .semibold)).foregroundStyle(.orange) }
                         if w.unsure { Text("辨識待確認").font(.app(.caption, .semibold)).foregroundStyle(.orange) }
                     }
-                    Text(meaning.isEmpty ? "中文待確認" : meaning).font(.app(.subheadline)).foregroundStyle(.secondary)
-                    if let ex = w.example { Text(ex).font(.app(.caption)).foregroundStyle(.secondary).lineLimit(3) }
+                    Text(meaning.isEmpty ? "中文待確認" : meaning).font(.app(.subheadline)).foregroundStyle(.textSecondary)
+                    if let ex = w.example { Text(ex).font(.app(.caption)).foregroundStyle(.textSecondary).lineLimit(3) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

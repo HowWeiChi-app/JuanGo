@@ -8,7 +8,7 @@ from transformers import AutoModelForTokenClassification, AutoTokenizer
 from coremltools.optimize.coreml import OpLinearQuantizerConfig, OptimizationConfig, linear_quantize_weights
 
 DIR = Path(__file__).resolve().parents[2] / "dist/phrase-model"
-SRC = DIR / "bert-all-MiniLM-L6-v2"; L = 96
+SRC = DIR / __import__("os").environ.get("SRC", "bert-all-MiniLM-L6-v2"); L = 96   # SRC=bert-clean-ft 可換模型資料夾
 tok = AutoTokenizer.from_pretrained(SRC)
 m = AutoModelForTokenClassification.from_pretrained(SRC, attn_implementation="eager").eval()
 

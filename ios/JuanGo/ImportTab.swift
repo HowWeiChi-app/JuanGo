@@ -11,6 +11,8 @@ struct ImportTab: View {
 
     @State private var query = ""
     @State private var lookup: LookupTerm?
+    /// HWC Chunker 在搜尋的整句裡找到、內建清單沒有的片語
+    @State private var chunkerHits: (query: String, terms: [String]) = ("", [])
     @State private var sharedFile: BackupFile?
     @State private var askCode = false
     @State private var codeInput = ""
@@ -38,6 +40,16 @@ struct ImportTab: View {
                         Color.clear.appMenuOpen($openDestination) {
                             AppChoices(selection: $destination, options: [("我的單字", nil)] + lists.map { ($0.name, $0) })
                         }
+                    }
+                    // 整句（三個字以上的英文）才跑 HWC Chunker；打字中途換了就丟掉舊的
+                    .task(id: chunkerQuery) {
+                        let q = chunkerQuery
+                        guard !q.isEmpty else { return }
+                        try? await Task.sleep(for: .milliseconds(300))
+                        guard !Task.isCancelled else { return }
+                        let spans = await DevPhrases.confident(in: q)
+                        guard !Task.isCancelled else { return }
+                        chunkerHits = (q, spans.map { SenseStore.normalize($0.text) })
                     }
                     if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                         suggestionList
@@ -70,9 +82,9 @@ struct ImportTab: View {
                                     Spacer()
                                     if !ProStore.shared.has(.textbook) {
                                         Label("Pro", pulso: "lock.fill").labelStyle(.titleAndIcon)
-                                            .font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                                            .font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
                                     }
-                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                                 }
                                 .sectionRow()
                                 .contentShape(Rectangle())
@@ -87,6 +99,7 @@ struct ImportTab: View {
                 .padding(.bottom, 28)
                 .hingeCentered()
             }
+            .scrollsToTopOnReselect(.importing)
             .scrollDismissesKeyboard(.immediately)
             // 加入結果、錯誤一律用 alert（以前是畫面下方自己跳出來的提示）
             .appAlert(toast ?? "", isPresented: Binding(get: { toast != nil }, set: { if !$0 { toast = nil } })) {
@@ -184,6 +197,11 @@ struct ImportTab: View {
         .buttonStyle(.plain)
     }
 
+    private var chunkerQuery: String {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return DevPhrases.enabled && q.allSatisfy(\.isASCII) && q.split(whereSeparator: \.isWhitespace).count >= 3 ? q : ""
+    }
+
     /// 搜尋時的對照字、片語結果：片語整段、句中片語、同形異義字、中文意思對應的字。
     /// 每個結果各自一個區塊（同組只有第一個區塊放標題）。
     @ViewBuilder private var senseSections: some View {
@@ -200,6 +218,28 @@ struct ImportTab: View {
             ForEach(Array(found.enumerated()), id: \.element.id) { i, m in
                 SectionBox(header: i == 0 ? "句中片語" : nil, verticalPadding: 12) {
                     PhraseCard(phrase: m.phrase, matched: m.matched)
+                }
+            }
+            let listed = Set(found.map { m in SenseStore.normalize(m.matched) } + (exact == nil ? [] : [SenseStore.normalize(q)]))
+            let extra = chunkerHits.query == q ? chunkerHits.terms.filter { !listed.contains($0) && store.phrase(matching: $0) == nil } : []
+            if !extra.isEmpty {
+                SectionBox(header: "Chunker 1.0 (Beta)") {
+                    VStack(spacing: 0) {
+                        ForEach(Array(extra.enumerated()), id: \.element) { i, t in
+                            if i > 0 { Divider() }
+                            Button { lookup = LookupTerm(term: t) } label: {
+                                HStack {
+                                    Text(t).font(.app(.headline)).foregroundStyle(.primary)
+                                    Text(Dictionary_.lookup(t)?.zh.first ?? WordTranslator.shared.cached(t)?.meanings.first ?? "")
+                                        .foregroundStyle(.textSecondary).lineLimit(1)
+                                    Spacer()
+                                }
+                                .sectionRow()
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
             }
         }
@@ -228,7 +268,7 @@ struct ImportTab: View {
                             Button { lookup = LookupTerm(term: hit.term, preset: hit.sense.dictEntry(term: hit.term)) } label: {
                                 HStack {
                                     Text(hit.term).font(.app(.headline)).foregroundStyle(.primary)
-                                    Text(hit.sense.meaningZh).foregroundStyle(.secondary).lineLimit(1)
+                                    Text(hit.sense.meaningZh).foregroundStyle(.textSecondary).lineLimit(1)
                                     Spacer()
                                 }
                                 .sectionRow()
@@ -253,7 +293,7 @@ struct ImportTab: View {
                     Button { lookup = LookupTerm(term: e.w) } label: {
                         HStack {
                             Text(e.w).font(.app(.headline)).foregroundStyle(.primary)
-                            Text(e.zh.first ?? "").foregroundStyle(.secondary).lineLimit(1)
+                            Text(e.zh.first ?? "").foregroundStyle(.textSecondary).lineLimit(1)
                             Spacer()
                             if saved.contains(e.w.lowercased()) { LIcon("checkmark.circle.fill").foregroundStyle(Color.knowInk).accessibilityLabel("已收藏") }
                         }
@@ -282,7 +322,7 @@ struct ImportTab: View {
     @ViewBuilder private var recentList: some View {
         if recent.isEmpty {
             Text("尚未新增任何單字。請於上方搜尋，或拍攝課本、講義、螢幕截圖。")
-                .font(.app(.subheadline)).foregroundStyle(.secondary)
+                .font(.app(.subheadline)).foregroundStyle(.textSecondary)
                 .padding(.horizontal, 16)
         } else {
             LazyVStack(spacing: 0) {
@@ -310,7 +350,7 @@ struct ImportTab: View {
     /// Opens the clipboard's text in the word picker. For text from another app iOS asks the reader first;
     /// answering 不允許 reads the same as an empty clipboard.
     private func paste() {
-        let text = UIPasteboard.general.strings?.joined(separator: "\n") ?? ""
+        let text = ChunkerMode.on ? ChunkerMode.article : (UIPasteboard.general.strings?.joined(separator: "\n") ?? "")
         if text.isEmpty { toast = "未讀取到可貼上的文字" }
         else { candidates = OCRCandidates(text: text, fromFile: true) }
     }
@@ -360,6 +400,7 @@ struct OCRCandidates: Identifiable {
     let id = UUID()
     var known: [DictEntry] = []
     var unknown: [(term: String, meaning: String)] = []
+    var text = ""   // 原文，Dev 版用來找片語
 
     static let stopwords: Set<String> = ["the", "and", "for", "are", "was", "were", "with", "that", "this", "from", "have", "has",
         "you", "your", "his", "her", "its", "our", "their", "they", "them", "she", "him", "but", "not", "all", "can", "will",
@@ -369,9 +410,16 @@ struct OCRCandidates: Identifiable {
         "i", "he", "no", "up", "go", "many", "much", "every", "make"]
 
     init(text: String, fromFile: Bool) {
+        self.text = fromFile ? text : ""
         var seen = Set<String>()
+        // 「單字,意思」清單的每一行都很短；只要有一行又長又有逗號，整份就是文章，逗號不是分欄
+        let hasProse = text.components(separatedBy: .newlines).contains { l in
+            guard l.contains(",") || l.contains("\t") else { return false }
+            let first = l.components(separatedBy: CharacterSet(charactersIn: ",\t"))[0].trimmingCharacters(in: .whitespaces)
+            return l.count > 80 || first.split(separator: " ").count > 3
+        }
         for rawLine in text.components(separatedBy: .newlines) {
-            if fromFile, rawLine.contains(",") || rawLine.contains("\t") {
+            if fromFile, !hasProse, rawLine.contains(",") || rawLine.contains("\t") {
                 let parts = rawLine.components(separatedBy: CharacterSet(charactersIn: ",\t"))
                 let term = parts[0].trimmingCharacters(in: .whitespaces).lowercased()
                 let meaning = parts.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
@@ -403,6 +451,9 @@ struct OCRPickerView: View {
     @AppStorage("ownBar") private var ownBar = true
     @State private var senseChoice: [String: Sense] = [:]
     @State private var choosing: [String]?
+    @State private var shownMeanings: Set<String> = []   // 錄影模式：已經出現中文意思的片語
+    @State private var phrases: [DevPhrases.Found] = []   // Dev 版：模型從文章裡找到的片語
+    @State private var phrasesLoading = false
 
     /// 同拼字的對照字：要使用者選意思，不替他猜
     private var contrastKnown: [String] { candidates.known.map(\.w).filter { SenseStore.shared.isContrast($0) } }
@@ -416,6 +467,18 @@ struct OCRPickerView: View {
                         EmptyState("未找到英文單字", icon: "text.viewfinder", message: "請改用更清晰的照片後再試一次。")
                             .frame(maxWidth: .infinity).padding(.top, 40)
                     }
+                    // 片語放最上面：下面的單字清單很長，錄影／截圖才拍得到
+                    if DevPhrases.enabled || ChunkerMode.on, phrasesLoading || !phrases.isEmpty {
+                        SectionBox(header: "Chunker 1.0 (Beta)", footer: phrasesLoading ? "分析文章中⋯" : "不看清單、由模型從文章裡認出的片語；括號是出現次數。") {
+                            VStack(spacing: 0) {
+                                ForEach(Array(phrases.enumerated()), id: \.element.id) { i, p in
+                                    if i > 0 { Divider() }
+                                    row(p.term, ChunkerMode.on ? (shownMeanings.contains(p.term) ? ChunkerMode.meanings[p.term] ?? "" : "")
+                                         : (Dictionary_.lookup(p.term)?.zh.first ?? WordTranslator.shared.cached(p.term)?.meanings.first ?? "") + (p.count > 1 ? "（×\(p.count)）" : ""), level: nil)
+                                }
+                            }
+                        }
+                    }
                     if !contrastKnown.isEmpty {
                         SectionBox(header: "同形異義字需選擇意思", footer: "這些單字有兩種意思，請選擇要加入的詞義。") {
                             VStack(spacing: 0) {
@@ -426,7 +489,7 @@ struct OCRPickerView: View {
                                             LIcon(senseChoice[term] != nil ? "checkmark.circle.fill" : "circle")
                                                 .foregroundStyle(senseChoice[term] != nil ? Color.themeAccent : .secondary)
                                             Text(term).font(.app(.headline)).foregroundStyle(.primary)
-                                            Text(senseChoice[term]?.meaningZh ?? "請選意思").foregroundStyle(.secondary)
+                                            Text(senseChoice[term]?.meaningZh ?? "請選意思").foregroundStyle(.textSecondary)
                                             Spacer()
                                         }
                                         .sectionRow().contentShape(Rectangle())
@@ -484,6 +547,13 @@ struct OCRPickerView: View {
                 }
             }
             .onAppear { selected = Set(plainKnown.map(\.w)) }
+            .task {
+                guard DevPhrases.enabled || ChunkerMode.on, !candidates.text.isEmpty else { return }
+                phrasesLoading = true
+                phrases = await DevPhrases.found(in: candidates.text, onUpdate: { r in withAnimation(.snappy(duration: 0.25)) { phrases = r } },
+                                                 onMeaning: { t in withAnimation(.easeOut(duration: 0.2)) { _ = shownMeanings.insert(t) } })
+                phrasesLoading = false
+            }
             .sheet(isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } })) {
                 if let terms = choosing {
                     SenseChoiceSheet(terms: terms) { chosen in
@@ -503,9 +573,9 @@ struct OCRPickerView: View {
                 LIcon(selected.contains(term) ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(selected.contains(term) ? Color.themeAccent : .secondary)
                 Text(term).font(.app(.headline))
-                Text(meaning).foregroundStyle(.secondary)
+                Text(meaning).foregroundStyle(.textSecondary)
                 Spacer()
-                if let level { Text(level).font(.app(.caption, .bold)).foregroundStyle(.secondary) }
+                if let level { Text(level).font(.app(.caption, .bold)).foregroundStyle(.textSecondary) }
             }
             .sectionRow()
             .contentShape(Rectangle())
@@ -517,6 +587,7 @@ struct OCRPickerView: View {
     private func tryAdd() {
         let entries = candidates.known.filter { selected.contains($0.w) }.map { senseChoice[$0.w]?.dictEntry(term: $0.w) ?? $0 }
             + candidates.unknown.filter { selected.contains($0.term) }.map { DictEntry.custom($0.term, meaning: $0.meaning) }
+            + phrases.filter { selected.contains($0.term) }.map { Dictionary_.lookup($0.term) ?? DictEntry.custom($0.term, meaning: ChunkerMode.on ? ChunkerMode.meanings[$0.term] ?? "" : "") }
         partial = WordQuota.batch(entries, list: destination, in: ctx) { addSelected() }
     }
 
@@ -535,6 +606,14 @@ struct OCRPickerView: View {
                 w = Library.add(.custom(u.term, meaning: u.meaning), to: destination, in: ctx)
                 if let w, u.meaning.isEmpty { untranslated.append(w) }
             }
+            if w != nil { n += 1 }
+        }
+        for p in phrases where selected.contains(p.term) {
+            let w: Word?
+            if let e = Dictionary_.lookup(p.term) { w = Library.add(e, to: destination, in: ctx) }
+            else if ChunkerMode.on, let zh = ChunkerMode.meanings[p.term] { w = Library.add(.custom(p.term, meaning: zh), to: destination, in: ctx) }   // 錄影模式：寫死的意思，「最近新增」才有翻譯
+            else if let ai = WordTranslator.shared.cached(p.term) { w = Library.add(ai.entry(for: p.term), to: destination, in: ctx) }
+            else { w = Library.add(.custom(p.term, meaning: ""), to: destination, in: ctx); if let w { untranslated.append(w) } }
             if w != nil { n += 1 }
         }
         WordTranslator.shared.fill(untranslated, in: ctx)

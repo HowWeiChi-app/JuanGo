@@ -246,7 +246,7 @@ private struct ContentPatchDownload: View {
                         Text("\(Int64(progress * Double(size)).formatted(.byteCount(style: .file))) / \(size.formatted(.byteCount(style: .file)))")
                     }
                 }
-                .font(.app(.footnote)).foregroundStyle(.secondary).monospacedDigit()
+                .font(.app(.footnote)).foregroundStyle(.textSecondary).monospacedDigit()
                 .contentTransition(.numericText())
             }
             .frame(maxWidth: .infinity, alignment: .leading)

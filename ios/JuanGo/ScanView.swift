@@ -667,7 +667,7 @@ struct ScanView: View {
                         Text(selected.isEmpty ? "點按單字或畫圈選取" : "已選 \(selected.count) 個").font(.app(.headline))
                         Text(selected.isEmpty ? "黃色虛線框：符合「\(filter.summary)」的 \(matchKeys.count) 個字"
                              : selected.prefix(6).joined(separator: ", ") + (selected.count > 6 ? "…" : ""))
-                            .font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                            .font(.app(.caption)).foregroundStyle(.textSecondary).lineLimit(1)
                     }
                 }.buttonStyle(.plain)
                 Spacer()
@@ -773,7 +773,7 @@ struct ScanView: View {
                                horizontalPadding: 0) {
                         VStack(spacing: 0) {
                             if selected.isEmpty {
-                                Text("尚未選取任何單字").foregroundStyle(.secondary).sectionRow().padding(.horizontal, 16)
+                                Text("尚未選取任何單字").foregroundStyle(.textSecondary).sectionRow().padding(.horizontal, 16)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             ForEach(Array(selected.enumerated()), id: \.element) { i, key in
@@ -794,23 +794,23 @@ struct ScanView: View {
                                                 }
                                             }
                                             if let g = pageEntries[key] {
-                                                Text(g.meanings.joined(separator: "・")).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                                                Text(g.meanings.joined(separator: "・")).font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
                                             } else {
                                                 if let e {
-                                                    Text(e.zh.joined(separator: "・")).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                                                    Text(e.zh.joined(separator: "・")).font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
                                                 } else if let ai = translator.cached(key) {
                                                     Text((ai.pos.isEmpty ? "" : ai.pos + " ") + ai.meanings.joined(separator: "・") + "（AI）")
-                                                        .font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                                                        .font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
                                                 } else if translator.working.contains(key) {
-                                                    Text("AI 翻譯中…").font(.app(.subheadline)).foregroundStyle(.secondary)
+                                                    Text("AI 翻譯中…").font(.app(.subheadline)).foregroundStyle(.textSecondary)
                                                 } else {
                                                     Text(translator.provider == .none ? "字典未收錄，加入後可自行填寫意思" : "字典未收錄，加入時以 AI 翻譯")
-                                                        .font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                                                        .font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
                                                 }
                                             }
                                         }
                                         Spacer()
-                                        if let e { Text(levelLabel(e.lv)).font(.app(.caption, .bold)).foregroundStyle(.secondary) }
+                                        if let e { Text(levelLabel(e.lv)).font(.app(.caption, .bold)).foregroundStyle(.textSecondary) }
                                         if saved.contains(key) { LIcon("checkmark.circle.fill").foregroundStyle(Color.knowInk).accessibilityLabel("已收藏") }
                                     }
                                     .sectionRow()

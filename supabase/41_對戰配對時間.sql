@@ -86,7 +86,7 @@ begin
             greatest((rules->>'min_rating')::int, mine.rating + floor(random() * (2 * (rules->'bot'->>'rating_spread')::int + 1))::int
                      - (rules->'bot'->>'rating_spread')::int))
     returning id into mid;
-    if (random() < 0.01 and not exists (select 1 from juango_battle_blocks b where b.blocker = me.user_id and b.bot_name = battle_boss_name()))
+    if (random() < 0.05 and not exists (select 1 from juango_battle_blocks b where b.blocker = me.user_id and b.bot_name = battle_boss_name()))
        or exists (select 1 from juango_battle_unlimited u where u.user_id = me.user_id and u.boss_next) then
       update juango_battle_unlimited set boss_next = false where user_id = me.user_id;
       update juango_battle_matches set bot_name = battle_boss_name(), bot_rating = round(bot_rating * 1.1)::int,

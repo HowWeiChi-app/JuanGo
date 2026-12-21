@@ -52,7 +52,7 @@ private struct IntroView: View {
             }
             Capsule().fill(Color.themeAccent).frame(width: shown ? 120 : 0, height: 5)
                 .animation(.easeOut(duration: 0.5).delay(0.55), value: shown)
-            Text("JuanGo").font(.app(.headline)).foregroundStyle(.secondary)
+            Text("JuanGo").font(.app(.headline)).foregroundStyle(.textSecondary)
                 .opacity(shown ? 1 : 0)
                 .animation(.easeOut(duration: 0.4).delay(0.8), value: shown)
         }
@@ -103,7 +103,7 @@ private struct WelcomeLogin: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("登入").font(.app(size: 34, .bold))
                         Text(sentTo.map { "驗證碼已寄至 \($0)。若未收到，請查看垃圾郵件。" } ?? "登入後可使用雲端同步與單字對戰。之後亦可於設定中登入。")
-                            .font(.app(.subheadline)).foregroundStyle(.secondary)
+                            .font(.app(.subheadline)).foregroundStyle(.textSecondary)
                     }
                     if sentTo == nil {
                         TextField("Email", text: $email)

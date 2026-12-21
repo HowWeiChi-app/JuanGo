@@ -48,7 +48,7 @@ struct FlashcardQuestion: View {
                     .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
                 // no speaker here: the one beside the phonetics on the card already says the word
             }
-            .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+            .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
             .padding(.horizontal, 6)
             GradeButtons(onGrade: onGrade)
         }
@@ -88,7 +88,7 @@ struct FlashcardQuestion: View {
                 }
                 Spacer()
                 // says "this turns over" without a line of instructions
-                LIcon("arrow.triangle.2.circlepath").font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+                LIcon("arrow.triangle.2.circlepath").font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
                     .accessibilityHidden(true)
             }
             if !back { Spacer(minLength: 0) }
@@ -96,7 +96,7 @@ struct FlashcardQuestion: View {
             Button { Speech.say(word.term) } label: {
                 HStack(spacing: 6) {
                     LIcon("speaker.wave.2.fill").foregroundStyle(.tint)
-                    if !word.ipa.isEmpty { Text("/\(word.ipa)/").foregroundStyle(.secondary) }
+                    if !word.ipa.isEmpty { Text("/\(word.ipa)/").foregroundStyle(.textSecondary) }
                 }.font(.app(.subheadline))
             }
             .accessibilityLabel(word.ipa.isEmpty ? "念出來" : "朗讀，音標 \(word.ipa)")
@@ -105,7 +105,7 @@ struct FlashcardQuestion: View {
                 Divider().padding(.vertical, 4)
                 Text(word.primaryMeaning).font(.app(size: 28, .bold))
                 if word.meanings.count > 1 {
-                    Text("也有：" + word.meanings.dropFirst().prefix(3).joined(separator: "、")).font(.app(.subheadline)).foregroundStyle(.secondary)
+                    Text("也有：" + word.meanings.dropFirst().prefix(3).joined(separator: "、")).font(.app(.subheadline)).foregroundStyle(.textSecondary)
                 }
             }
             exampleBlock(back: back)
@@ -132,7 +132,7 @@ struct FlashcardQuestion: View {
                     TappableSentence(sentence: word.example, highlight: word.term, font: .app(.body, .medium)) { lookup = LookupTerm(term: $0) }
                     if back {
                         HStack(alignment: .firstTextBaseline) {
-                            if settings.showTranslation { Text(word.exampleZh).font(.app(.subheadline)).foregroundStyle(.secondary) }
+                            if settings.showTranslation { Text(word.exampleZh).font(.app(.subheadline)).foregroundStyle(.textSecondary) }
                             Spacer(minLength: 0)
                             Button { Speech.say(word.example) } label: { LIcon("speaker.wave.2.fill").font(.app(.subheadline)) }
                                 .buttonStyle(.borderless).foregroundStyle(.tint)
@@ -149,11 +149,11 @@ struct FlashcardQuestion: View {
                     if let p = ExampleStore.shared.partial(for: word) {
                         // the sentence as the on-device model writes it; it becomes tappable once finished
                         Text(p.en).font(.app(.body, .medium))
-                        if back && settings.showTranslation && !p.zh.isEmpty { Text(p.zh).font(.app(.subheadline)).foregroundStyle(.secondary) }
+                        if back && settings.showTranslation && !p.zh.isEmpty { Text(p.zh).font(.app(.subheadline)).foregroundStyle(.textSecondary) }
                     } else {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text("正在產生例句…").font(.app(.subheadline)).foregroundStyle(.secondary)
+                            Text("正在產生例句…").font(.app(.subheadline)).foregroundStyle(.textSecondary)
                         }
                     }
                 }
@@ -161,7 +161,7 @@ struct FlashcardQuestion: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: Radius.md).fill(Color.themeAccent.opacity(0.06)))
             } else if back && !word.definition.isEmpty {
-                Text(word.definition).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(3)
+                Text(word.definition).font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(3)
             }
     }
 }
@@ -224,7 +224,7 @@ struct ChoiceQuestion: View {
                             Text(o).font(.app(.headline)).lineLimit(2).minimumScaleFactor(0.8).foregroundStyle(.primary)
                                 .fixedSize(horizontal: false, vertical: true)
                             if picked == o, o != correct, let other = otherSide[o] {
-                                Text(other).font(.app(.subheadline, .semibold)).foregroundStyle(.secondary).lineLimit(1)
+                                Text(other).font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary).lineLimit(1)
                             }
                         }
                         Spacer()
@@ -260,7 +260,7 @@ struct ChoiceQuestion: View {
                         .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(maxWidth: hideUndo ? .infinity : 120)
                 }
             }
-            .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+            .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
             .frame(minHeight: 46)
         }
         .padding(.top, 12).padding(.bottom, 8)
@@ -280,14 +280,14 @@ struct ChoiceQuestion: View {
         case .enToZh:
             Text(word.term).font(.app(size: 44, .bold)).lineLimit(1).minimumScaleFactor(0.5)
             HStack(spacing: 10) {
-                if !word.ipa.isEmpty { Text("/\(word.ipa)/").font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
+                if !word.ipa.isEmpty { Text("/\(word.ipa)/").font(.app(.footnote, .semibold)).foregroundStyle(.textSecondary) }
                 SpeakButton(text: word.term).font(.app(.footnote))
             }
         case .zhToEn:
             Text(word.meanings.prefix(maxMeanings).joined(separator: " · ")).font(.app(size: 32, .bold)).multilineTextAlignment(.center)
-            if !word.pos.isEmpty { Text(word.pos).font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
+            if !word.pos.isEmpty { Text(word.pos).font(.app(.footnote, .semibold)).foregroundStyle(.textSecondary) }
         case .cloze:
-            Text("選出填入空格的單字").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+            Text("選出填入空格的單字").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
             TappableSentence(sentence: clozeSentence, font: .app(.title3, .semibold)) { lookup = LookupTerm(term: $0) }
                 .frame(maxWidth: .infinity, alignment: .leading)
         default:
@@ -298,7 +298,7 @@ struct ChoiceQuestion: View {
             .foregroundStyle(Color.themeAccent)
             .accessibilityLabel("再聽一次")
             SlowReplay(term: word.term)
-            Text(type == .listenZh ? "聽發音，選出中文意思" : "聽發音，選出正確的英文").font(.app(.caption)).foregroundStyle(.secondary)
+            Text(type == .listenZh ? "聽發音，選出中文意思" : "聽發音，選出正確的英文").font(.app(.caption)).foregroundStyle(.textSecondary)
         }
     }
 
@@ -451,7 +451,7 @@ struct SpellingQuestion: View {
                     SlowReplay(term: word.term)
                 } else {
                     Text(word.meanings.prefix(maxMeanings).joined(separator: " · ")).font(.app(size: 28, .bold)).multilineTextAlignment(.center)
-                    if !word.pos.isEmpty { Text(word.pos).font(.app(.subheadline, .semibold)).foregroundStyle(.secondary) }
+                    if !word.pos.isEmpty { Text(word.pos).font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary) }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 150)
@@ -478,7 +478,7 @@ struct SpellingQuestion: View {
                     .font(.app(.headline)).foregroundStyle(checked ? Color.knowInk : nearMiss ? Color.unsureInk : Color.themeAccent)
             } else {
                 if retypeGrade != nil {
-                    Text("請依正確拼法輸入一次：\(word.term)").font(.app(.headline)).foregroundStyle(.secondary)
+                    Text("請依正確拼法輸入一次：\(word.term)").font(.app(.headline)).foregroundStyle(.textSecondary)
                 }
                 HStack(spacing: 12) {
                     Button("想不起來", pulso: "questionmark") { gaveUp = true; checked = false; Speech.say(word.term) }
@@ -517,7 +517,7 @@ struct SpellingQuestion: View {
                         .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(maxWidth: hideUndo ? .infinity : 110)
                 }
             }
-            .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+            .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
             .frame(minHeight: 46)
         }
         .padding(.top, 12).padding(.bottom, 8)

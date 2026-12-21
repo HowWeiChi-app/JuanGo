@@ -72,7 +72,7 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
               const SizedBox(height: 2),
               Text(
-                s.studiedToday > 0 ? '今日練習已完成，明天見。' : '今日尚未練習，請維持連續紀錄。',
+                s.studiedToday > 0 ? '今日練習已完成。' : '今日尚未練習，請維持連續紀錄。',
                 style: ts(F.sub, c: p.sec),
               ),
             ],
@@ -82,12 +82,12 @@ class _ProfileTabState extends State<ProfileTab> {
     ),
   );
 
-  Widget _statRow(Palette p, String title, int n, IconData icon) => RowTile(
-    leading: Icon(icon, size: 22, color: p.accent),
+  Widget _statRow(Palette p, String title, int n, Widget icon) => RowTile(
+    leading: icon,
     title: title,
     trailing: Text(
       '$n',
-      style: ts(F.body, w: w6, c: p.ink),
+      style: ts(F.body, w: w6, c: p.sec),
     ),
   );
 
@@ -214,7 +214,7 @@ class _ProfileTabState extends State<ProfileTab> {
             ),
           ),
           child: Text(
-            '${d.day}',
+            '${d.day}日',
             style: ts(10, w: w6, c: strong ? p.onAccent : p.sec),
           ),
         ),
@@ -280,10 +280,10 @@ class _ProfileTabState extends State<ProfileTab> {
             Sec(
               header: '統計',
               children: [
-                _statRow(p, '今天練習', s.studiedToday, SFIcons.checklist),
-                _statRow(p, '學過的字', s.learnedTotal, SFIcons.book),
-                _statRow(p, '精通', s.masteredTotal, SFIcons.crownFill),
-                _statRow(p, '待複習', s.dueCount, SFIcons.arrow2Circlepath),
+                _statRow(p, '今天練習', s.studiedToday, Icon(SFIcons.checklist, size: 22, color: p.accent)),
+                _statRow(p, '學過的字', s.learnedTotal, Icon(SFIcons.book, size: 22, color: p.accent)),
+                _statRow(p, '精通', s.masteredTotal, SymbolIcon('crown', size: 22, color: p.accent)),
+                _statRow(p, '待複習', s.dueCount, Icon(SFIcons.arrow2Circlepath, size: 22, color: p.accent)),
               ],
             ),
             Sec(children: [_calendar(context, p, s)]),

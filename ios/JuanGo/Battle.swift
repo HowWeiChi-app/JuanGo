@@ -753,7 +753,7 @@ struct BattleView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Text(settings.levelRetest ? "重新作答 18 題，本季積分將依新的程度重新起算。" : "完成 18 題後，積分將依您的程度起算。")
-                    .font(.app(.subheadline)).foregroundStyle(.secondary)
+                    .font(.app(.subheadline)).foregroundStyle(.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
                 OnboardingView(testOnly: true) { _ in placing = false; start() }
@@ -886,7 +886,7 @@ private struct BattleHome: View {
                                     HStack {
                                         Label { Text("賽季排行").foregroundStyle(.primary) } icon: { LIcon("list.number").foregroundStyle(Color.themeAccent) }
                                         Spacer()
-                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                                     }
                                     .sectionRow().contentShape(Rectangle())
                                 }
@@ -908,7 +908,7 @@ private struct BattleHome: View {
                                     HStack {
                                         Label { Text("公開房間").foregroundStyle(.primary) } icon: { LIcon("globe").foregroundStyle(Color.themeAccent) }
                                         Spacer()
-                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                                     }
                                     .sectionRow().contentShape(Rectangle())
                                 }
@@ -918,7 +918,7 @@ private struct BattleHome: View {
                                     HStack {
                                         Label { Text("好友").foregroundStyle(.primary) } icon: { LIcon("person.badge.plus").foregroundStyle(Color.themeAccent) }
                                         Spacer()
-                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                                     }
                                     .sectionRow().contentShape(Rectangle())
                                 }
@@ -942,7 +942,7 @@ private struct BattleHome: View {
                                 HStack {
                                     Text("登入後即可對戰").foregroundStyle(.primary)
                                     Spacer()
-                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                                 }
                                 .sectionRow().contentShape(Rectangle())
                             }
@@ -981,7 +981,7 @@ private struct BattleHome: View {
                     VStack(spacing: 16) {
                         Text("無法連線至伺服器").font(.app(.headline)).multilineTextAlignment(.center)
                         Text("是否開始離線模式？離線時對手為電腦，題目取自 App 內建字典，不計段位與排行。")
-                            .font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .font(.app(.subheadline)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
                         Button("開始離線模式") { model.goOffline() }
                             .buttonStyle(CompactPillButtonStyle(prominent: true))
                         Button("重試") { model.error = nil; Task { await model.load() } }
@@ -1029,7 +1029,7 @@ private struct BattleHome: View {
                 }
                 Text(verbatim: String(p.rating)).font(.app(size: 44, .bold))   // 不用等寬數字：「1」會在格子裡置中，左邊對不齊
                 TierProgress(rating: p.rating, from: p.tierFrom, next: p.tierNext, nextName: p.nextName)
-                Text("\(p.wins) 勝　\(p.losses) 敗　\(p.draws) 和").font(.app(.subheadline)).foregroundStyle(.secondary)
+                Text("\(p.wins) 勝　\(p.losses) 敗　\(p.draws) 和").font(.app(.subheadline)).foregroundStyle(.textSecondary)
             }
             .padding(.vertical, 4)
             .accessibilityElement(children: .contain)
@@ -1172,7 +1172,7 @@ private struct BattleSearching: View {
                 Text("尋找積分相近的對手")
             }
         }
-        .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+        .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
         .padding(.horizontal, 14).padding(.vertical, 7)
         .background(Capsule().fill(Color.cardFill))
         .animation(.snappy, value: s)
@@ -1205,7 +1205,7 @@ private struct BattleRoom: View {
                     HStack(spacing: 16) {
                         QRCodeView(text: BattleLink.roomURL(code), size: 96)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("房間代碼").font(.app(.subheadline)).foregroundStyle(.secondary)
+                            Text("房間代碼").font(.app(.subheadline)).foregroundStyle(.textSecondary)
                             Text(code).font(.app(size: 36, .bold)).monospaced().kerning(4).textSelection(.enabled)
                             ShareLink(item: "來捲字 JuanGo 和我對戰，房間代碼：\(code)\n\(BattleLink.roomURL(code))") {
                                 Label("分享", pulso: "square.and.arrow.up").font(.app(.subheadline, .semibold))
@@ -1224,7 +1224,7 @@ private struct BattleRoom: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(model.roomPublic ? "公開房間" : "私人房間")
                                     Text(model.roomPublic ? "所有人都能加入" : "僅持有代碼者可加入")
-                                        .font(.app(.footnote)).foregroundStyle(.secondary)
+                                        .font(.app(.footnote)).foregroundStyle(.textSecondary)
                                 }
                             } icon: {
                                 LIcon(model.roomPublic ? "globe" : "lock.fill").foregroundStyle(Color.themeAccent)
@@ -1281,7 +1281,7 @@ private struct BattleRoom: View {
                         VStack(spacing: 0) {
                             if let friends {
                                 if friends.isEmpty {
-                                    Label("目前沒有好友", pulso: "person.slash").foregroundStyle(.secondary).sectionRow()
+                                    Label("目前沒有好友", pulso: "person.slash").foregroundStyle(.textSecondary).sectionRow()
                                 }
                                 ForEach(Array(friends.enumerated()), id: \.element.id) { i, f in
                                     if i > 0 { Divider() }
@@ -1360,14 +1360,14 @@ private struct RoomSeat: View {
                         .overlay { Text(String(s.name.first ?? "?")).font(.app(size: 24, .bold)).foregroundStyle(mine ? Color.onAccent : .primary) }
                 } else {
                     Circle().strokeBorder(Color.secondary.opacity(0.5), lineWidth: 1.5)
-                        .overlay { Text("?").font(.app(size: 24, .bold)).foregroundStyle(.secondary) }
+                        .overlay { Text("?").font(.app(size: 24, .bold)).foregroundStyle(.textSecondary) }
                 }
             }
             .frame(width: 56, height: 56)
             Text(side?.name ?? "等待加入").font(.app(.subheadline, .semibold)).lineLimit(1).minimumScaleFactor(0.7)
                 .foregroundStyle(side == nil ? .secondary : .primary)
             Text(verbatim: side.map { "\(tierText($0.tierName, $0.tier))・\($0.rating)" } ?? " ")
-                .font(.app(.caption)).foregroundStyle(.secondary).monospacedDigit()
+                .font(.app(.caption)).foregroundStyle(.textSecondary).monospacedDigit()
             Text(verbatim: side == nil ? " " : tag).font(.app(.caption, .semibold))
                 .foregroundStyle(on ? Color.themeAccent : .secondary)
         }
@@ -1384,7 +1384,7 @@ private struct BattleRematchWait: View {
             ProgressView()
             Text("等待朋友按「再來一場」").font(.app(.title3, .semibold))
             Text("朋友按下後即開始。朋友對戰不影響積分。")
-                .font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .font(.app(.subheadline)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
             Spacer()
             Button("取消") { model.leaveRoom("") }.buttonStyle(PillButtonStyle())
         }
@@ -1470,7 +1470,7 @@ private struct BattleGame: View {
                         .transition(reduceMotion ? .opacity : .scale(scale: 1.8).combined(with: .opacity))
                 }
                 .animation(.spring(duration: 0.35, bounce: 0.4), value: left)
-                Text(s.round == 1 ? "準備開始" : "下一題").font(.app(.headline)).foregroundStyle(.secondary)
+                Text(s.round == 1 ? "準備開始" : "下一題").font(.app(.headline)).foregroundStyle(.textSecondary)
                 if s.round == 1, s.last == nil, let note = s.note {
                     Text(note).font(.app(.subheadline, .semibold)).foregroundStyle(Color.themeAccent)
                         .multilineTextAlignment(.center).padding(.top, 8)
@@ -1490,7 +1490,7 @@ private struct BattleGame: View {
     private func scoreboard(_ s: BattleState) -> some View {
         HStack(alignment: .top, spacing: 12) {
             side(s.you, trailing: false, done: false)
-            Text("VS").font(.app(.caption, .bold)).foregroundStyle(.tertiary).padding(.top, 8)
+            Text("VS").font(.app(.caption, .bold)).foregroundStyle(.textTertiary).padding(.top, 8)
             if let o = s.opponent {
                 side(o, trailing: true, done: s.opponentAnswered == true && s.last?.n != s.round, landing: bossPlaying(s))
             }
@@ -1535,7 +1535,7 @@ private struct BattleGame: View {
                 Text(q.prompt).font(.app(size: q.toZh ? 40 : 32, .bold)).lineLimit(2).minimumScaleFactor(0.5)
                     .multilineTextAlignment(.center)
                 if let pos = q.pos, !pos.isEmpty {
-                    Text(pos).font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+                    Text(pos).font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
                         .accessibilityLabel("詞性 \(pos)")
                 }
             }
@@ -1565,14 +1565,14 @@ private struct BattleGame: View {
                     .font(.app(.title2, .bold)).foregroundStyle(l.points > 0 ? Color.hsnuSky : Color.hsnuMagenta)
                     .monospacedDigit().lineLimit(1).fixedSize()   // "+83" was cut to "+…"
             }
-            Text("對手 +\(l.opponentPoints)").font(.app(.subheadline)).foregroundStyle(.secondary)
+            Text("對手 +\(l.opponentPoints)").font(.app(.subheadline)).foregroundStyle(.textSecondary)
         }
         .frame(maxHeight: .infinity)
     }
 
     private func waitingLine(_ s: BattleState, timeUp: Bool, picked: Bool) -> some View {
         Text(timeUp ? "時間到" : picked ? "等待對手作答" : " ")
-            .font(.app(.subheadline)).foregroundStyle(.secondary)
+            .font(.app(.subheadline)).foregroundStyle(.textSecondary)
             .frame(maxHeight: .infinity)
     }
 }
@@ -1582,6 +1582,7 @@ private struct BattleResult: View {
     @Environment(\.modelContext) private var ctx
     @State private var saved = false
     @State private var practice: StudyRequest?
+    @State private var lookup: LookupTerm?
 
     var body: some View {
         if let s = model.state, let r = s.result {
@@ -1597,10 +1598,10 @@ private struct BattleResult: View {
                                     Text(title(r)).font(.app(size: 36, .bold))
                                 }
                             }
-                            if r.reason == "left" { Text(r.outcome == "win" ? "對手已離開" : "您已離開本場對戰").font(.app(.subheadline)).foregroundStyle(.secondary) }
+                            if r.reason == "left" { Text(r.outcome == "win" ? "對手已離開" : "您已離開本場對戰").font(.app(.subheadline)).foregroundStyle(.textSecondary) }
                             HStack(spacing: 18) {
                                 Text("\(s.you.score)").font(.app(size: 40, .bold)).foregroundStyle(Color.themeAccent)
-                                Text(":").font(.app(.title2)).foregroundStyle(.tertiary)
+                                Text(":").font(.app(.title2)).foregroundStyle(.textTertiary)
                                 Text("\(s.opponent?.score ?? 0)").font(.app(size: 40, .bold))
                             }.monospacedDigit()
                             if let o = s.opponent {
@@ -1608,7 +1609,7 @@ private struct BattleResult: View {
                                     Text(o.name)
                                     if o.pid != nil { LIcon("ellipsis.circle") }
                                 }
-                                .font(.app(.caption)).foregroundStyle(.secondary)
+                                .font(.app(.caption)).foregroundStyle(.textSecondary)
                                 .modifier(PlayerMenu(pid: o.pid, name: o.name, model: model))
                             }
                             Text(ratingLine(s, r)).font(.app(.subheadline, .semibold)).monospacedDigit()
@@ -1637,15 +1638,21 @@ private struct BattleResult: View {
                             VStack(spacing: 0) {
                                 ForEach(Array(r.words.enumerated()), id: \.element.id) { i, w in
                                     if i > 0 { Divider() }
-                                    HStack(spacing: 12) {
-                                        LIcon(w.right ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                            .foregroundStyle(w.right ? Color.hsnuSky : Color.hsnuMagenta)
-                                            .accessibilityLabel(w.right ? "答對" : "答錯")
-                                        Text(w.term).font(.app(.headline))
-                                        Spacer()
-                                        Text(w.zh).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                                    // 點一個字看詳情（同查詢的確認單字頁，可直接加入）
+                                    Button { lookup = LookupTerm(term: w.term) } label: {
+                                        HStack(spacing: 12) {
+                                            LIcon(w.right ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                                .foregroundStyle(w.right ? Color.hsnuSky : Color.hsnuMagenta)
+                                                .accessibilityLabel(w.right ? "答對" : "答錯")
+                                            Text(w.term).font(.app(.headline)).foregroundStyle(.primary)
+                                            Spacer()
+                                            Text(w.zh).font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
+                                            LIcon("chevron.right").font(.app(.caption, .semibold)).foregroundStyle(.textTertiary)
+                                        }
+                                        .sectionRow()
+                                        .contentShape(Rectangle())
                                     }
-                                    .sectionRow()
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -1656,6 +1663,7 @@ private struct BattleResult: View {
             .font(.app(.body))
             .safeAreaInset(edge: .bottom) { actions(r).padding(.horizontal, 20).padding(.bottom, 8) }
             .fullScreenCover(item: $practice) { StudyFlow(request: $0) }
+            .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) }
             .sensoryFeedback(r.outcome == "win" ? .success : .warning, trigger: true)
         }
     }
@@ -1740,7 +1748,7 @@ private struct BattleIntro: View {
                 .geometryGroup()
                 .bossSpot(.avatar, active: !leading).opacity(!leading && bossLanding ? 0 : 1)
             Text(p.name).font(.app(.subheadline, .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-            Text(verbatim: "\(tierText(p.tierName, p.tier))・\(p.rating)").font(.app(.caption)).foregroundStyle(.secondary).monospacedDigit()
+            Text(verbatim: "\(tierText(p.tierName, p.tier))・\(p.rating)").font(.app(.caption)).foregroundStyle(.textSecondary).monospacedDigit()
         }
         .frame(maxWidth: .infinity).padding(.vertical, 14)
         .outlinedHardShadow()
@@ -2016,10 +2024,10 @@ private struct TierProgress: View {
             VStack(alignment: .leading, spacing: 6) {
                 ProgressView(value: min(1, max(0, Double(rating - from) / Double(next - from)))).tint(Color.themeAccent)
                 Text("離\(nextName ?? "下一段")還差 \(max(0, next - rating)) 分")
-                    .font(.app(.caption)).foregroundStyle(.secondary).monospacedDigit()
+                    .font(.app(.caption)).foregroundStyle(.textSecondary).monospacedDigit()
             }
         } else if from != nil {
-            Text("已達最高段位").font(.app(.caption)).foregroundStyle(.secondary)
+            Text("已達最高段位").font(.app(.caption)).foregroundStyle(.textSecondary)
         }
     }
 }
@@ -2140,7 +2148,7 @@ struct BattleBoardView: View {
                             }
                             .buttonStyle(.plain)
                             Divider()
-                            Text(failed).font(.app(.footnote)).foregroundStyle(.secondary).sectionRow()
+                            Text(failed).font(.app(.footnote)).foregroundStyle(.textSecondary).sectionRow()
                         }
                     }
                 } else {
@@ -2164,7 +2172,7 @@ struct BattleBoardView: View {
 
     @ViewBuilder private func rows(_ s: BattleBoard.Season, min: Int, empty: String) -> some View {
         if s.top.isEmpty {
-            Text(empty).foregroundStyle(.secondary).sectionRow().padding(.horizontal, 16)
+            Text(empty).foregroundStyle(.textSecondary).sectionRow().padding(.horizontal, 16)
         }
         ForEach(Array(s.top.enumerated()), id: \.element.id) { i, r in
             if i > 0 { Divider().padding(.horizontal, 16) }
@@ -2193,7 +2201,7 @@ struct BattleBoardView: View {
                 Text(mine && r.rank == nil
                      ? "場數不足 \(r.games ?? 0) / \(min)"
                      : "\(r.tierName)・勝率 \(Int((r.winRate * 100).rounded()))%")
-                    .font(.app(.caption)).foregroundStyle(.secondary)
+                    .font(.app(.caption)).foregroundStyle(.textSecondary)
             }
             Spacer()
             Text(verbatim: String(r.rating)).font(.app(.headline)).monospacedDigit()
@@ -2231,7 +2239,7 @@ struct BattleSettingsView: View {
                 SectionBox(header: "已封鎖的玩家", footer: "向左滑可解除封鎖。", horizontalPadding: 0) {
                     if let blocked {
                         if blocked.isEmpty {
-                            Text("尚未封鎖任何玩家").foregroundStyle(.secondary).sectionRow().padding(.horizontal, 16)
+                            Text("尚未封鎖任何玩家").foregroundStyle(.textSecondary).sectionRow().padding(.horizontal, 16)
                         } else {
                             VStack(spacing: 0) {
                                 ForEach(Array(blocked.enumerated()), id: \.element.id) { i, b in
@@ -2246,7 +2254,7 @@ struct BattleSettingsView: View {
                         HStack { Spacer(); ProgressView(); Spacer() }.sectionRow()
                     }
                 }
-                if let error { Text(error).font(.app(.footnote)).foregroundStyle(.secondary).padding(.horizontal, 14) }
+                if let error { Text(error).font(.app(.footnote)).foregroundStyle(.textSecondary).padding(.horizontal, 14) }
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }

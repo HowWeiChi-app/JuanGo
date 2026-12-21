@@ -218,7 +218,7 @@ class _WordsTabState extends State<WordsTab> {
           ),
           if (!_selecting) ...[
             const SizedBox(width: 4),
-            Icon(SFIcons.chevronRight, size: 20, color: p.sec),
+            Icon(SFIcons.chevronRight, size: 16, color: p.sec.withValues(alpha: .6)),
           ],
         ],
       ),

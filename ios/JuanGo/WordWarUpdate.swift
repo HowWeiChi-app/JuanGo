@@ -75,7 +75,7 @@ struct WWUpdateGate: View {
         VStack(spacing: 16) {
             Image(systemName: "arrow.down.circle.fill").font(.system(size: 52)).foregroundStyle(Color.themeAccent)
             Text("需先下載遊戲更新").font(.app(.title2, .bold))
-            Text(offer.message).font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(offer.message).font(.app(.subheadline)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
             if loading {
                 ProgressView()
             } else {

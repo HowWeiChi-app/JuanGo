@@ -43,7 +43,7 @@ struct StreakView: View {
             VStack(spacing: 0) {
                 Text("\(streak)").font(.app(size: 96, .bold)).monospacedDigit()
                     .minimumScaleFactor(0.5).lineLimit(1).contentTransition(.numericText())
-                Text("天").font(.app(.title3, .semibold)).foregroundStyle(.secondary)
+                Text("天").font(.app(.title3, .semibold)).foregroundStyle(.textSecondary)
             }
             .padding(.vertical, 18).padding(.horizontal, 16)
             .frame(maxWidth: .infinity)
@@ -68,7 +68,7 @@ struct StreakView: View {
             ForEach(days, id: \.self) { d in
                 let done = stats.activeDays.contains(d)
                 VStack(spacing: 6) {
-                    Text(d.formatted(fmt)).font(.app(.caption2, .bold)).foregroundStyle(.secondary)
+                    Text(d.formatted(fmt)).font(.app(.caption2, .bold)).foregroundStyle(.textSecondary)
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(done ? Color.themeAccent : Color.secondary.opacity(0.12))
                         .overlay {
@@ -128,7 +128,7 @@ struct SummaryView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("本輪已完成").font(.app(.largeTitle, .bold))
                         Text("共 \(roundCount) 個字・今天新學 \(stats.newToday) 個・連續 \(stats.streak) 天")
-                            .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+                            .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
                     }
                     Spacer(minLength: 0)
                     IllusStamp(name: "IllusCelebrate", size: 48, filled: true)
@@ -167,7 +167,7 @@ struct SummaryView: View {
                 if !settings.reminderAsked && !settings.reminderOn {
                     VStack(alignment: .leading, spacing: 10) {
                         Label("是否開啟每日練習提醒？", pulso: "bell.badge.fill").font(.app(.headline))
-                        Text("每天 \(settings.reminderText) 通知您，以維持複習不中斷。").font(.app(.subheadline)).foregroundStyle(.secondary)
+                        Text("每天 \(settings.reminderText) 通知您，以維持複習不中斷。").font(.app(.subheadline)).foregroundStyle(.textSecondary)
                         HStack {
                             Button("暫不") { settings.reminderAsked = true }.buttonStyle(PillButtonStyle(height: 44))
                             Button("開啟提醒") { settings.reminderAsked = true; settings.reminderOn = true }
@@ -228,7 +228,7 @@ extension SummaryView {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(r.word.term).font(.app(.headline)).foregroundStyle(.primary)
-                            Text(r.word.primaryMeaning).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                            Text(r.word.primaryMeaning).font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
                         }
                         Spacer()
                         Text(levelNames[max(0, min(5, r.word.srsLevel))]).font(.app(.caption, .bold)).foregroundStyle(.tint)
@@ -237,7 +237,7 @@ extension SummaryView {
                             .overlay(Circle().strokeBorder(Color.inkOutline, lineWidth: 1))
                             .frame(width: 11, height: 11)
                             .accessibilityLabel(r.grade.label)
-                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -303,9 +303,9 @@ struct HistoryView: View {
                                                 if let g = Grade(rawValue: l.result) {
                                                     Text(g.label).font(.app(.subheadline, .semibold)).foregroundStyle(g.ink)
                                                 }
-                                                Text(l.date.formatted(.dateTime.hour().minute().locale(.zh))).font(.app(.caption)).foregroundStyle(.secondary)
+                                                Text(l.date.formatted(.dateTime.hour().minute().locale(.zh))).font(.app(.caption)).foregroundStyle(.textSecondary)
                                                 if w != nil {
-                                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                                                 }
                                             }
                                             .sectionRow().contentShape(Rectangle())

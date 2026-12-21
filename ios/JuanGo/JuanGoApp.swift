@@ -18,6 +18,7 @@ struct JuanGoApp: App {
     }()
 
     init() {
+        if ChunkerMode.measure { DispatchQueue.main.async { FPSProbe.shared.start() } }
         AppFont.shared.applyAppearance()   // before the first screen, so its segmented controls pick it up
         #if DEBUG
         if ProcessInfo.processInfo.environment["JUANGO_BACKUP_SELFTEST"] != nil { Backup.selfTest() }
@@ -167,7 +168,7 @@ struct MainTabs: View {
         case "words": .words
         case "profile": .profile
         case "import": .importing
-        default: nil
+        default: ChunkerMode.on ? .importing : nil
         }
     }
 
@@ -389,7 +390,7 @@ struct ColumnTitle: ViewModifier {
             // drawn as a toolbar item: `navigationSubtitle` ignores the app's font
             .toolbar {
                 if !subtitle.isEmpty, sizeClass != .regular {
-                    ToolbarItem(placement: .subtitle) { Text(subtitle).font(.app(.caption)).foregroundStyle(.secondary) }
+                    ToolbarItem(placement: .subtitle) { Text(subtitle).font(.app(.caption)).foregroundStyle(.textSecondary) }
                 }
             }
             .toolbar(removing: sizeClass == .regular ? .title : nil)
@@ -397,7 +398,7 @@ struct ColumnTitle: ViewModifier {
                 if sizeClass == .regular {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title).font(.app(.title2, .bold)).accessibilityAddTraits(.isHeader)
-                        if !subtitle.isEmpty { Text(subtitle).font(.app(.subheadline)).foregroundStyle(.secondary) }
+                        if !subtitle.isEmpty { Text(subtitle).font(.app(.subheadline)).foregroundStyle(.textSecondary) }
                     }
                     .padding(.horizontal, 20)
                     .frame(maxWidth: readableWidth, alignment: .leading)

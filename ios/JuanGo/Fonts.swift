@@ -351,7 +351,7 @@ struct SearchRow<AccessoryMenu: View>: View {
 
     private var field: some View {
         HStack(spacing: 8) {
-            LIcon("magnifyingglass").foregroundStyle(.secondary)
+            LIcon("magnifyingglass").foregroundStyle(.textSecondary)
             TextField(prompt, text: $text)
                 .focused($focused)
                 .submitLabel(.search)

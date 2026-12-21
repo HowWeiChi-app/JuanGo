@@ -619,11 +619,14 @@ struct AppTheme: Identifiable, Hashable {
     let accentHex: UInt32
     let bgHex: UInt32
 
+    /// 深色模式把強調色往白色提亮的比例：全部主題在頁底與卡面上都要有 4.5:1 的對比
+    /// （琥珀本來就夠亮；石墨本色最暗，要提得更多）。
+    private var darkLift: CGFloat { id == "amber" ? 0.38 : (id == "graphite" ? 0.55 : 0.46) }
     /// In dark mode the accent is lifted towards white so it stays readable on the dark paper.
     var accent: Color {
         Color(UIColor { t in
             let base = UIColor(Color(hex: accentHex))
-            return t.userInterfaceStyle == .dark ? base.mix(with: .white, by: 0.38) : base
+            return t.userInterfaceStyle == .dark ? base.mix(with: .white, by: darkLift) : base
         })
     }
     /// Swatch paper colour, only used to preview the theme in the theme picker.
@@ -678,12 +681,12 @@ struct AppTheme: Identifiable, Hashable {
     /// JuanGo's own palette, built around the phoenix-red logo.
     static let all: [AppTheme] = [
         .init(id: "phoenix", name: "鳳凰紅", accentHex: 0xA3162E, bgHex: 0xF8F2EA),
-        .init(id: "amber", name: "琥珀", accentHex: 0xB0661A, bgHex: 0xF9F1E3),
+        .init(id: "amber", name: "琥珀", accentHex: 0x8E5010, bgHex: 0xF9F1E3),
         .init(id: "pine", name: "松針", accentHex: 0x2F6B4F, bgHex: 0xF1F3EA),
         .init(id: "ink", name: "墨藍", accentHex: 0x24407A, bgHex: 0xF1F1F0),
         .init(id: "plum", name: "梅子", accentHex: 0x7A2C5C, bgHex: 0xF7EFF0),
         .init(id: "graphite", name: "石墨", accentHex: 0x3B3A38, bgHex: 0xF4F2EE),
-        .init(id: "action", name: "天空藍", accentHex: 0x0066CC, bgHex: 0xF5F5F7),
+        .init(id: "action", name: "天空藍", accentHex: 0x0059B3, bgHex: 0xF5F5F7),
     ]
 }
 
@@ -846,7 +849,7 @@ struct SectionBox<Content: View>: View {
             if let header {
                 Text(header)
                     .font(.app(.subheadline, .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.textSecondary)
                     .padding(.horizontal, labelInset)
             }
             content()
@@ -857,7 +860,7 @@ struct SectionBox<Content: View>: View {
             if let footer {
                 Text(footer)
                     .font(.app(.footnote))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.textSecondary)
                     .padding(.horizontal, labelInset)
             }
         }
@@ -1490,6 +1493,10 @@ extension ShapeStyle where Self == Color {
     /// The current theme's accent. `Color.accentColor` only reflects the asset catalog
     /// colour inside presented screens, so views read the theme directly instead.
     static var themeAccent: Color { AppSettings.shared.theme.accent }
+    /// 次要文字：系統的 secondaryLabel 在淺色卡面上只有約 3:1（測試者回報對比不足），淺色加深到 4.5:1 以上；深色本來就夠，沿用系統值。
+    static var textSecondary: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 0x56 / 255, green: 0x56 / 255, blue: 0x5B / 255, alpha: 1) }) }
+    /// 第三級文字（箭頭、佔位等）：淺色至少 3:1，深色略提亮。
+    static var textTertiary: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 235 / 255, green: 235 / 255, blue: 245 / 255, alpha: 0.46) : UIColor(red: 0x72 / 255, green: 0x72 / 255, blue: 0x7A / 255, alpha: 1) }) }
     /// Text on an accent fill: white on the deep light-mode accent, near-black on the pastel dark-mode one.
     static var onAccent: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.08, alpha: 1) : .white }) }
 }

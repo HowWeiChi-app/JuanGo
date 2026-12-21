@@ -135,10 +135,10 @@ struct SessionSetupView: View {
                 } label: {
                     HStack(spacing: 10) {
                         LIcon(endless ? "infinity" : "list.number", size: 20, play: endless).fontWeight(.semibold).foregroundStyle(Color.themeAccent)
-                        Text("題數").foregroundStyle(.secondary)
+                        Text("題數").foregroundStyle(.textSecondary)
                         Spacer()
                         Text(drawLabel).fontWeight(.bold)
-                        LIcon("chevron.up.chevron.down").font(.app(.caption)).foregroundStyle(.secondary)
+                        LIcon("chevron.up.chevron.down").font(.app(.caption)).foregroundStyle(.textSecondary)
                     }
                     .font(.app(.subheadline)).foregroundStyle(.primary)
                     .card(padding: 14)
@@ -195,7 +195,7 @@ struct SessionSetupView: View {
                 Text("無盡模式").font(.app(size: 34, .semibold))
             }
             Text("從 \(request.words.count) 個單字中隨機抽考，一輪結束後重新抽選，可隨時按左上角結束。")
-                .font(.app(.subheadline)).foregroundStyle(.secondary)
+                .font(.app(.subheadline)).foregroundStyle(.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
@@ -209,7 +209,7 @@ struct SessionSetupView: View {
             if endless { endlessCard } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(words.count) 個字").font(.app(size: 34, .semibold))
-                Text("複習 \(review)・新字 \(fresh)・約 \(max(1, words.count / 2)) 分鐘").foregroundStyle(.secondary)
+                Text("複習 \(review)・新字 \(fresh)・約 \(max(1, words.count / 2)) 分鐘").foregroundStyle(.textSecondary)
                 Divider().padding(.vertical, 6)
                 ForEach(QType.allCases.filter { breakdown[$0] != nil }) { t in
                     let n = breakdown[t]!.count
@@ -225,14 +225,14 @@ struct SessionSetupView: View {
             }
             Toggle(isOn: $listening) { Label("包含聽力題", pulso: "headphones").font(.app(.headline)) }.card()
             Text("自動安排會依熟練階梯出題：初見單字以翻卡片練習，熟練度越高則改考中翻英、克漏字與拼字。僅練習部分單字時，優先安排待複習者。")
-                .font(.app(.caption)).foregroundStyle(.secondary)
+                .font(.app(.caption)).foregroundStyle(.textSecondary)
         }
     }
 
     private func heading(_ title: String, _ subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.app(.title3, .bold))
-            Text(subtitle).font(.app(.footnote)).foregroundStyle(.secondary)
+            Text(subtitle).font(.app(.footnote)).foregroundStyle(.textSecondary)
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -282,7 +282,7 @@ struct SessionSetupView: View {
 
     private func detail(_ name: String, _ modes: [QType]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(name).font(.app(.footnote, .bold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            Text(name).font(.app(.footnote, .bold)).foregroundStyle(.textSecondary).accessibilityAddTraits(.isHeader)
             ForEach(modes) { t in
                 let on = types.contains(t)
                 if t != modes.first { Divider() }

@@ -303,17 +303,16 @@ struct WordWarView: View {
             await verifyClock()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .themedBackground(insetsScrollContent: false)
+        // 比照單字對戰：自繪的靠左大標題，關閉鈕在右上角（對戰中沒有大標題，交給系統的小標題）
+        .themedBackground(insetsScrollContent: false, title: run == nil && replay == nil ? "字庫戰爭" : nil)
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.trailing } action: { sideInset = $0 }
         .overlay { if let x = sideRun { sideStatus(x) } }
         .navigationTitle("字庫戰爭")
-        .navigationBarTitleDisplayMode(run == nil && replay == nil && clock != nil ? .large : .inline)
-        .ownLeadingButton(icon: "xmark", label: "離開") { dismiss() }
-        // 右上角：和其他頁面一樣用自製的墨線硬陰影膠囊（關掉 ownBar 時才用系統按鈕）
+        // 右上角：和單字對戰一樣用自製的墨線硬陰影膠囊（關掉 ownBar 時才用系統按鈕）。對戰中「放棄」就是離開
         .ownBarItems(run != nil && clock != nil && !needsLogin ? [
             OwnBarButton(title: "放棄", icon: "flag") { quitting = true },
             OwnBarButton(title: "教學", icon: "questionmark") { helpPage = 0; helpAlert = true },
-        ] : [], back: false)
+        ] : [OwnBarButton(title: "關閉", icon: "xmark") { dismiss() }], back: false)
         .toolbar {
             if !ownBar { ToolbarItem(placement: .topBarLeading) { Button("離開", systemImage: "xmark") { dismiss() } } }
             if !ownBar && run != nil && clock != nil && !needsLogin { ToolbarItem(placement: .topBarTrailing) { Button("放棄") { quitting = true } } }
@@ -348,7 +347,7 @@ struct WordWarView: View {
                             Text(progress < all.count ? next.title : "全部通過").font(.app(size: 44, .bold))
                             ProgressView(value: Double(done), total: Double(tier.count)).tint(Color.themeAccent)
                             Text("J\(next.tier) 還剩 \(tier.count - done) 關・已通過 \(progress) 關")
-                                .font(.app(.caption)).foregroundStyle(.secondary)
+                                .font(.app(.caption)).foregroundStyle(.textSecondary)
                         }
                         .padding(.vertical, 8)
                         Divider()
@@ -361,7 +360,7 @@ struct WordWarView: View {
                             HStack {
                                 Label { Text("賽季排行").foregroundStyle(.primary) } icon: { LIcon("list.number").foregroundStyle(Color.themeAccent) }
                                 Spacer()
-                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                             }
                             .sectionRow().contentShape(Rectangle())
                         }
@@ -374,7 +373,7 @@ struct WordWarView: View {
                             HStack {
                                 Label { Text("單字圖鑑").foregroundStyle(.primary) } icon: { LIcon("book.closed.fill").foregroundStyle(Color.themeAccent) }
                                 Spacer()
-                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                             }
                             .sectionRow().contentShape(Rectangle())
                         }
@@ -384,7 +383,7 @@ struct WordWarView: View {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("個人複習牌庫")
-                                    Text("待複習、答錯過的字優先").font(.app(.caption)).foregroundStyle(.secondary)
+                                    Text("待複習、答錯過的字優先").font(.app(.caption)).foregroundStyle(.textSecondary)
                                 }
                             } icon: { LIcon("rectangle.stack.fill").foregroundStyle(Color.themeAccent) }
                         }
@@ -558,7 +557,7 @@ struct WordWarView: View {
         }
         return VStack(spacing: 12) {
             Text(title).font(.app(.headline))
-            if let hint { Text(hint).font(.app(.caption)).foregroundStyle(.secondary) }
+            if let hint { Text(hint).font(.app(.caption)).foregroundStyle(.textSecondary) }
             ForEach(options.indices, id: \.self) { k in
                 WWOption(text: options[k].text, off: options[k].off, selected: chosen == k, art: arts.indices.contains(k) ? arts[k] : nil) { chosen = k }
                     .modifier(StaggerIn(index: k, key: x.rerolled == key ? 1 : 0))
@@ -791,7 +790,7 @@ struct WordWarView: View {
                 // 整塊裝在一個會縮高的框裡，展開商店時往上推出去（不是淡出）
                 VStack(spacing: 10) {
                 if foes.isEmpty {
-                    Text("遭遇節點").font(.app(.headline)).foregroundStyle(.secondary)
+                    Text("遭遇節點").font(.app(.headline)).foregroundStyle(.textSecondary)
                         .frame(height: 44)
                 } else {
                     do {
@@ -819,7 +818,7 @@ struct WordWarView: View {
                         }
                         if last > 0 {
                             Label("第 \(shown + 1)／\(last + 1) 波", systemImage: "arrow.left.arrow.right")
-                                .font(.app(.caption, .bold)).foregroundStyle(.secondary)
+                                .font(.app(.caption, .bold)).foregroundStyle(.textSecondary)
                         }
                     }
                     // 有兩波以上：點一下切換看另一波敵人的屬性
@@ -867,7 +866,7 @@ struct WordWarView: View {
         let spare = z == 2 ? x.recruited.flatMap { Array(repeating: $0, count: x.spares($0, r)) } : []
         let empty = (0..<slots).filter { x.occupant(z, $0) == nil }
         return VStack(alignment: .leading, spacing: 4) {
-            Text("\(title) \(x.count(z) + spare.count)／\(slots)").font(.app(.caption, .bold)).foregroundStyle(.secondary)
+            Text("\(title) \(x.count(z) + spare.count)／\(slots)").font(.app(.caption, .bold)).foregroundStyle(.textSecondary)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 4) {
                 ForEach(0..<slots, id: \.self) { s in
                     ZStack {
@@ -913,7 +912,7 @@ struct WordWarView: View {
                             .accessibilityLabel("\(name)，重複卡，湊齊自動升星")
                         } else {
                             RoundedRectangle(cornerRadius: Radius.section).strokeBorder(.secondary.opacity(0.3), style: .init(dash: [5]))
-                                .overlay { Text("\(s + 1)").font(.app(.caption2)).foregroundStyle(.tertiary) }
+                                .overlay { Text("\(s + 1)").font(.app(.caption2)).foregroundStyle(.textTertiary) }
                         }
                     }
                     .frame(height: height)
@@ -1236,7 +1235,7 @@ struct WWMenuField: View {
     init(_ label: String, _ value: String) { (self.label, self.value) = (label, value) }
     var body: some View {
         HStack(spacing: 4) {
-            Text(label).foregroundStyle(.secondary)
+            Text(label).foregroundStyle(.textSecondary)
             Spacer(minLength: 16)
             Text(value).monospacedDigit().multilineTextAlignment(.trailing)
         }
@@ -1283,10 +1282,10 @@ struct WWMenuGear: View {
     var body: some View {
         VStack(spacing: 2) {
             HStack(alignment: .top, spacing: 4) {
-                Text("裝備").foregroundStyle(.secondary)
+                Text("裝備").foregroundStyle(.textSecondary)
                 Spacer(minLength: 16)
                 VStack(alignment: .trailing, spacing: 6) {
-                    if gear.isEmpty { Text("無").foregroundStyle(.secondary) }
+                    if gear.isEmpty { Text("無").foregroundStyle(.textSecondary) }
                     ForEach(Array(gear.enumerated()), id: \.offset) { k, i in
                         Button { withAnimation(.snappy) { open = open == k ? nil : k } } label: {
                             Text(i.name).font(.app(.subheadline, .bold)).foregroundStyle(Color.themeAccent)
@@ -1295,7 +1294,7 @@ struct WWMenuGear: View {
                 }
             }
             if let k = open, gear.indices.contains(k) {
-                Text(gear[k].effect).font(.app(.footnote)).foregroundStyle(.secondary)
+                Text(gear[k].effect).font(.app(.footnote)).foregroundStyle(.textSecondary)
                     .multilineTextAlignment(.trailing).frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
@@ -1311,7 +1310,7 @@ struct WWMenuPair: View {
     init(_ title: String, _ value: String) { self.title = title; self.value = value }
     var body: some View {
         HStack {
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(.textSecondary)
             Spacer(minLength: 16)
             Text(value).font(.app(.subheadline, .bold)).foregroundStyle(Color.themeAccent).monospacedDigit()
         }
@@ -1362,7 +1361,7 @@ private struct WWRankUp: View {
                     .opacity(shown ? 1 : 0)
             }
             HStack(spacing: 14) {
-                Text(from).foregroundStyle(.secondary)
+                Text(from).foregroundStyle(.textSecondary)
                 Image(systemName: "chevron.right.2").foregroundStyle(Color.themeAccent)
                     .offset(x: shown || reduceMotion ? 0 : -12).opacity(shown ? 1 : 0)
                 Text(to).foregroundStyle(Color.themeAccent)
@@ -1391,7 +1390,7 @@ private struct WWClockMask: View {
             if failed {
                 Text("無法連線至伺服器").font(.app(.headline))
                 Text("是否開始離線模式？離線對局僅供練習：不計通關進度、不消耗每日場次、不列入排行。")
-                    .font(.app(.subheadline)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .font(.app(.subheadline)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
                 Button("開始離線模式", action: offline).buttonStyle(CompactPillButtonStyle(prominent: true))
                 Button("重試", action: retry).font(.app(.headline))
             }
@@ -1691,7 +1690,7 @@ private struct WWReplayView: View {
                                     let n = (team + back).filter { $0.counts(t.pos) }.count
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("\(t.name) \(n)").foregroundStyle(WWStyle.color(t.pos)).font(.app(.headline))
-                                        Text(WWStyle.effects(t.pos)[min(3, max(1, n / 2)) - 1]).font(.app(.caption)).foregroundStyle(.secondary)
+                                        Text(WWStyle.effects(t.pos)[min(3, max(1, n / 2)) - 1]).font(.app(.caption)).foregroundStyle(.textSecondary)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .sectionRow()
@@ -1747,7 +1746,7 @@ private struct WWReplayView: View {
                             Spacer()
                             Text("\(WWStyle.name(u.pos))詞" + (u.extra ?? []).map { "＋\(WWStyle.name($0))" }.joined() + (u.puller == true ? "・拉條手" : "")).foregroundStyle(WWStyle.color(u.pos))
                         }
-                        Text("攻 \(Int(u.atk))　血 \(Int(u.hp))　速 \(Int(u.spd))").font(.app(.caption)).foregroundStyle(.secondary).monospacedDigit()
+                        Text("攻 \(Int(u.atk))　血 \(Int(u.hp))　速 \(Int(u.spd))").font(.app(.caption)).foregroundStyle(.textSecondary).monospacedDigit()
                         let gear = run.gear(u.name)
                         if !gear.isEmpty { Text("裝備：" + gear.map(\.name).joined(separator: "、")).font(.app(.caption)) }
                     }
@@ -1765,11 +1764,11 @@ private struct WWReplayView: View {
                 HStack(spacing: 32) {
                     VStack(spacing: 2) {
                         Label("\(result.health)", systemImage: "heart.fill").font(.app(.title, .bold)).foregroundStyle(.pink)
-                        Text(result.healthChange == 0 ? "生命不變" : String(format: "%+d", result.healthChange)).font(.app(.caption)).foregroundStyle(.secondary)
+                        Text(result.healthChange == 0 ? "生命不變" : String(format: "%+d", result.healthChange)).font(.app(.caption)).foregroundStyle(.textSecondary)
                     }
                     VStack(spacing: 2) {
                         Text("Lv.\(result.level)").font(.app(.title, .bold)).foregroundStyle(.cyan)
-                        Text("商店等級").font(.app(.caption)).foregroundStyle(.secondary)
+                        Text("商店等級").font(.app(.caption)).foregroundStyle(.textSecondary)
                     }
                 }
                 .monospacedDigit()
@@ -1911,7 +1910,7 @@ private struct WWReplayView: View {
         let rows = ours + (base..<total.count).filter { total[$0] > 0 }
         let top = max(1, rows.map { total[$0] }.max() ?? 1)
         return VStack(alignment: .leading, spacing: 4) {
-            Text("傷害排行").font(.app(.caption, .bold)).foregroundStyle(.secondary)
+            Text("傷害排行").font(.app(.caption, .bold)).foregroundStyle(.textSecondary)
             ForEach(rows.sorted { total[$0] > total[$1] }, id: \.self) { i in
                 HStack(spacing: 8) {
                     Text(fighter(i).name).lineLimit(1).frame(width: 90, alignment: .leading)
@@ -1920,7 +1919,7 @@ private struct WWReplayView: View {
                     }
                     .frame(height: 6)
                     Text("\(total[i])").monospacedDigit().frame(width: 64, alignment: .trailing)
-                    Text("\(total[i] * 100 / max(1, rows.reduce(0) { $0 + total[$1] }))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 36, alignment: .trailing)
+                    Text("\(total[i] * 100 / max(1, rows.reduce(0) { $0 + total[$1] }))%").monospacedDigit().foregroundStyle(.textSecondary).frame(width: 36, alignment: .trailing)
                 }
                 .font(.app(.caption))
             }

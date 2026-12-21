@@ -119,7 +119,7 @@ private struct QuotaFullCard: View {
         VStack(spacing: 14) {
             LIcon("tray.full.fill").font(.app(.title)).foregroundStyle(.tint)
             Text("單字已達上限").font(.app(.headline))
-            Text(WordQuota.fullMessage).font(.app(.subheadline)).foregroundStyle(.secondary)
+            Text(WordQuota.fullMessage).font(.app(.subheadline)).foregroundStyle(.textSecondary)
                 .multilineTextAlignment(.center)
             Button("升級 Pro") { paywall = true }.buttonStyle(PillButtonStyle())
             Button("好") { dismiss() }.font(.app(.subheadline, .semibold))
@@ -275,15 +275,15 @@ struct QuotaBanner: View {
                         if case .grace(let days) = status {
                             Text("單字超過上限 \(WordQuota.over(used)) 個，還有 \(days) 天").font(.app(.subheadline, .bold))
                             Text(WordQuota.graceMessage(date: freezeDay))
-                                .font(.app(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                                .font(.app(.footnote)).foregroundStyle(.textSecondary).multilineTextAlignment(.leading)
                         } else {
                             Text("單字超過上限 \(WordQuota.over(used)) 個，暫停新增").font(.app(.subheadline, .bold))
                             Text(WordQuota.overMessage)
-                                .font(.app(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                                .font(.app(.footnote)).foregroundStyle(.textSecondary).multilineTextAlignment(.leading)
                         }
                     }
                     Spacer(minLength: 0)
-                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                 }
                 .padding(14)
                 .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.hsnuMagentaFill))
@@ -315,7 +315,7 @@ struct QuotaOverView: View {
                             Text("免費版的「我的單字」最多 \(WordQuota.limit) 個，不含大考詞彙和考古題。您目前有 \(used) 個。")
                                 .font(.app(.subheadline))
                             Text(readOnly ? WordQuota.overMessage : WordQuota.graceMessage(date: freezeDay))
-                                .font(.app(.subheadline)).foregroundStyle(.secondary)
+                                .font(.app(.subheadline)).foregroundStyle(.textSecondary)
                         }
                         .padding(.vertical, 8)
                     }

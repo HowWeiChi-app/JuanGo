@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoSwitch;
 
 import '../ink.dart';
 import '../account_page.dart';
@@ -604,7 +605,7 @@ class _WordWarPageState extends State<WordWarPage> {
         Positioned.fill(
           child: Scaffold(
             backgroundColor: p.bg,
-            appBar: (rules != null && offer == null && r == null && !needsLogin)
+            appBar: (rules != null && offer == null && (r == null || needsLogin))
                 ? null
                 : PreferredSize(
                     // 和 NavPage 的頁首一樣：狀態列 + 8、44 高的圓鈕，右側按鈕離邊 16
@@ -745,21 +746,36 @@ class _WordWarPageState extends State<WordWarPage> {
     show();
   }
 
-  Widget _loginGate(Palette p) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '登入後即可遊玩',
-            style: ts(F.headline, w: w6, c: p.ink),
-          ),
-          const SizedBox(height: 16),
-          _compactPill(p, '登入', () => pushPage(context, const AccountPage())),
-        ],
+  // 照 iOS：未登入也是大標題在左、紅色 × 在右上角，內容置中
+  Widget _loginGate(Palette p) => LargePage(
+    title: '字庫戰爭',
+    actions: [
+      CircleBtn(
+        icon: SFIcons.xmark,
+        size: 44,
+        label: '關閉',
+        color: p.accent,
+        onTap: () => Navigator.of(context).maybePop(),
       ),
-    ),
+    ],
+    slivers: [
+      SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '登入後即可遊玩',
+                style: ts(F.headline, w: w6, c: p.ink),
+              ),
+              const SizedBox(height: 16),
+              _compactPill(p, '登入', () => pushPage(context, const AccountPage())),
+            ],
+          ),
+        ),
+      ),
+    ],
   );
 
   /// iOS CompactPillButtonStyle：小膠囊（內距 14／8，最矮 36，副標題字級半粗）
@@ -997,8 +1013,9 @@ class _WordWarPageState extends State<WordWarPage> {
                   Text('待複習、答錯過的字優先', style: ts(F.cap, c: p.sec)),
                 ],
               ),
-              trailing: Switch(
+              trailing: CupertinoSwitch(
                 value: prefs?.getBool('wordwar.review') == true,
+                activeTrackColor: p.accent,
                 onChanged: (v) =>
                     setState(() => prefs?.setBool('wordwar.review', v)),
               ),

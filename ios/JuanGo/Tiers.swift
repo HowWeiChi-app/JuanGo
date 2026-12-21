@@ -70,7 +70,7 @@ struct TierDetailView: View {
                             }
                             .buttonStyle(.plain)
                             Divider()
-                            Text(failed).font(.app(.footnote)).foregroundStyle(.secondary).sectionRow()
+                            Text(failed).font(.app(.footnote)).foregroundStyle(.textSecondary).sectionRow()
                         }
                     }
                 } else {
@@ -122,7 +122,7 @@ struct TierDetailView: View {
                 }
                 if let reset = mine?.reset {
                     Text(verbatim: "下賽季從 \(reset) 分開始")
-                        .font(.app(.subheadline)).foregroundStyle(.secondary)
+                        .font(.app(.subheadline)).foregroundStyle(.textSecondary)
                         .padding(.top, 10)
                 }
             }
@@ -139,11 +139,11 @@ struct TierDetailView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.name).foregroundStyle(t.index == myTier ? Color.themeAccent : .primary)
                             Text(verbatim: "\(t.next.map { "\(t.from)–\($0 - 1) 分" } ?? "\(t.from) 分以上")・占 \(d.players == 0 ? "—" : Self.pct(Double(t.players) / Double(d.players)))")
-                                .font(.app(.footnote)).foregroundStyle(.secondary)
+                                .font(.app(.footnote)).foregroundStyle(.textSecondary)
                         }
                         Spacer()
                         Text(verbatim: "勝率 \(t.estimated == true ? "約 " : "")\(Self.pct(t.winRate))")
-                            .foregroundStyle(.secondary).monospacedDigit()
+                            .foregroundStyle(.textSecondary).monospacedDigit()
                     }
                     .sectionRow()
                 }
@@ -159,7 +159,7 @@ struct TierDetailView: View {
                     HStack {
                         Text(t.name).foregroundStyle(t.index == myTier ? Color.themeAccent : .primary)
                         Spacer()
-                        Text(verbatim: "\(t.reset ?? 0) 分").foregroundStyle(.secondary).monospacedDigit()
+                        Text(verbatim: "\(t.reset ?? 0) 分").foregroundStyle(.textSecondary).monospacedDigit()
                     }
                     .sectionRow()
                 }
@@ -169,7 +169,7 @@ struct TierDetailView: View {
 
     private func stat(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.app(.footnote)).foregroundStyle(.secondary)
+            Text(label).font(.app(.footnote)).foregroundStyle(.textSecondary)
             Text(verbatim: value).font(.app(size: 28, .bold))
         }
         .frame(maxWidth: .infinity, alignment: .leading)

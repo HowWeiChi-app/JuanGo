@@ -110,7 +110,7 @@ struct EmptyState: View {
                 if let assetName {
                     IllusStamp(name: assetName, size: 68)
                 } else {
-                    LIcon(icon, size: 44).foregroundStyle(.secondary)
+                    LIcon(icon, size: 44).foregroundStyle(.textSecondary)
                 }
                 Text(title).font(.app(.title3, .bold))
             }

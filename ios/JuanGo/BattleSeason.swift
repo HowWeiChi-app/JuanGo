@@ -165,7 +165,7 @@ struct BattleSeasonBanner: View {
                 }
             }
             if let d = bundle.info.description, !d.isEmpty {
-                Text(d).font(.app(.subheadline)).foregroundStyle(.secondary)
+                Text(d).font(.app(.subheadline)).foregroundStyle(.textSecondary)
             }
             if let badge = bundle.badgeName, !badge.isEmpty {
                 Label("本季結算徽章：\(badge)", systemImage: "rosette")

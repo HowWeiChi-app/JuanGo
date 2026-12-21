@@ -46,6 +46,7 @@ struct ProfileTab: View {
                 .padding(.bottom, 28)
                 .hingeCentered()
             }
+            .scrollsToTopOnReselect(.profile)
             .navigationTitle("我的")
             .themedBackground(title: "我的")
             .ownBarItems([OwnBarButton(title: "設定", icon: "slider.horizontal.3") { showSettings = true }], back: false)
@@ -77,7 +78,7 @@ struct ProfileTab: View {
                     Text("天連續學習").font(.app(.headline))
                 }
                 Text(stats.studiedToday > 0 ? "今日練習已完成。" : "今日尚未練習，請維持連續紀錄。")
-                    .font(.app(.subheadline)).foregroundStyle(.secondary)
+                    .font(.app(.subheadline)).foregroundStyle(.textSecondary)
             }
             Spacer(minLength: 0)
         }
@@ -110,12 +111,12 @@ struct ProfileTab: View {
             HStack {
                 Text("學習日曆").font(.app(.headline, .bold))
                 Spacer()
-                Text("近 5 週・\(counts.filter { $0 > 0 }.count) 天有練習").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                Text("近 5 週・\(counts.filter { $0 > 0 }.count) 天有練習").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
             }
             VStack(spacing: 6) {
                 HStack(spacing: 6) {
                     ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) {
-                        Text($0).font(.app(.caption2, .bold)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                        Text($0).font(.app(.caption2, .bold)).foregroundStyle(.textSecondary).frame(maxWidth: .infinity)
                     }
                 }
                 ForEach(0..<5, id: \.self) { week in
@@ -150,7 +151,7 @@ struct ProfileTab: View {
                     Text(chosen.formatted(.dateTime.month().day().weekday().locale(.zh))).foregroundStyle(.primary)
                     Spacer()
                     Text("練習 \(stats.count(on: chosen)) 個單字").fontWeight(.bold).foregroundStyle(.primary)
-                    if stats.count(on: chosen) > 0 { LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary) }
+                    if stats.count(on: chosen) > 0 { LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary) }
                 }
                 .contentShape(Rectangle())
             }
@@ -167,7 +168,7 @@ struct ProfileTab: View {
             HStack {
                 Text("成就").font(.app(.headline, .bold))
                 Spacer()
-                Text("已解鎖 \(earned) 枚").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                Text("已解鎖 \(earned) 枚").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
             }
             HStack(alignment: .top) {
                 ForEach(BadgeKind.all) { k in
@@ -228,7 +229,7 @@ struct SettingsView: View {
                             Divider().padding(.leading, 42)
                             settingsLink(DisplaySettings(), "text.book.closed.fill", "顯示內容", displaySummary)
                             Divider().padding(.leading, 42)
-                            settingsLink(AITranslationSettings(), "sparkles", "AI 翻譯", WordTranslator.shared.providerName)
+                            settingsLink(AITranslationSettings(), "sparkles", "AI 功能", WordTranslator.shared.providerName)
                         }
                     }
                     SectionBox(header: "外觀", footer: appearanceFooter, verticalPadding: 6) {
@@ -271,7 +272,7 @@ struct SettingsView: View {
                                 HStack {
                                     Text("關於與授權").foregroundStyle(.primary)
                                     Spacer()
-                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                                 }
                                 .sectionRow()
                                 .contentShape(Rectangle())
@@ -368,7 +369,7 @@ struct SettingsView: View {
             HStack(spacing: 12) {
                 row(icon, title, sub)
                 Spacer(minLength: 0)
-                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
             }
             .contentShape(Rectangle())
         }
@@ -391,7 +392,7 @@ struct SettingsView: View {
         HStack(alignment: .center, spacing: 12) {
             LIcon(icon).font(.app(.subheadline, .semibold)).foregroundStyle(Color.onAccent)
                 .frame(width: 30, height: 30).background(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).fill(Color.themeAccent))
-            VStack(alignment: .leading, spacing: 2) { Text(title).font(.app(.headline)).foregroundStyle(.primary); Text(sub).font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
+            VStack(alignment: .leading, spacing: 2) { Text(title).font(.app(.headline)).foregroundStyle(.primary); Text(sub).font(.app(.footnote, .semibold)).foregroundStyle(.textSecondary) }
         }
         .padding(.vertical, 10)
     }
@@ -572,7 +573,7 @@ struct DisplaySettings: View {
     }
 }
 
-/// 設定 › AI 翻譯: translate words the dictionary doesn't know with a language model (on by default).
+/// 設定 › AI 功能: AI 翻譯（字典沒有的字用語言模型翻，預設開）和 Chunker 1.0 (Beta)（開了才下載模型）
 struct AITranslationSettings: View {
     @Environment(AppSettings.self) private var settings
     @State private var key = APIKey.value
@@ -580,6 +581,7 @@ struct AITranslationSettings: View {
     @State private var testing = false
     @State private var testResult: String?
     private var translator: WordTranslator { .shared }
+    private var chunker: ChunkerModel { .shared }
 
     var body: some View {
         @Bindable var settings = settings
@@ -594,6 +596,24 @@ struct AITranslationSettings: View {
                         }
                     }
                 }
+                SectionBox(footer: chunker.on && chunker.ready ? "辨識匯入文章中的片語。"
+                           : "辨識匯入文章中的片語。開啟時下載模型（約 \(ChunkerModel.size.formatted(.byteCount(style: .file)))）。") {
+                    VStack(spacing: 0) {
+                        Toggle("HWC Chunker 1.0 (Beta)", isOn: Binding(get: { chunker.on }, set: { chunker.set($0) })).sectionRow()
+                        if let p = chunker.progress {
+                            Divider()
+                            ProgressView(value: p) { Text("下載中 \(Int(p * 100))%").font(.app(.footnote)) }.sectionRow()
+                        } else if chunker.on, let f = chunker.failure {
+                            Divider()
+                            Button { Task { await chunker.download() } } label: {
+                                HStack { Text(f).foregroundStyle(.textSecondary); Spacer(); Text("重試").foregroundStyle(Color.themeAccent) }
+                                    .font(.app(.footnote)).sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .onAppear { chunker.ensure() }
                 if ProStore.shared.isPro {
                     // Apple Intelligence answers on the device, so there the cloud is never asked
                     let usable = Cloud.shared.signedIn && !ExampleStore.onDevice
@@ -638,7 +658,7 @@ struct AITranslationSettings: View {
                                     .buttonStyle(.plain).disabled(testing)
                                     if let testResult {
                                         Divider()
-                                        Text(testResult).font(.app(.footnote)).foregroundStyle(.secondary).sectionRow()
+                                        Text(testResult).font(.app(.footnote)).foregroundStyle(.textSecondary).sectionRow()
                                     }
                                     Divider()
                                     Button { APIKey.value = ""; key = ""; saved = false; testResult = nil } label: {
@@ -658,8 +678,8 @@ struct AITranslationSettings: View {
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
-        .themedBackground(title: "AI 翻譯")
-        .navigationTitle("AI 翻譯")
+        .themedBackground(title: "AI 功能")
+        .navigationTitle("AI 功能")
     }
 
     private func test() async {
@@ -722,7 +742,7 @@ struct AccountView: View {
                     SectionBox(header: "我分享的清單", footer: "代碼 72 小時後失效。點選可拷貝或停止分享。", horizontalPadding: 0) {
                         let active = lists.filter { $0.hoursLeft > 0 }
                         if active.isEmpty {
-                            Text("目前沒有分享中的清單").foregroundStyle(.secondary).sectionRow().padding(.horizontal, 16)
+                            Text("目前沒有分享中的清單").foregroundStyle(.textSecondary).sectionRow().padding(.horizontal, 16)
                         } else {
                             VStack(spacing: 0) {
                                 ForEach(Array(active.enumerated()), id: \.element.id) { i, l in
@@ -731,7 +751,7 @@ struct AccountView: View {
                                         HStack {
                                             VStack(alignment: .leading) {
                                                 Text(l.name).font(.app(.headline)).foregroundStyle(.primary)
-                                                Text("\(l.word_count) 個字・剩 \(l.hoursLeft) 小時").font(.app(.footnote)).foregroundStyle(.secondary)
+                                                Text("\(l.word_count) 個字・剩 \(l.hoursLeft) 小時").font(.app(.footnote)).foregroundStyle(.textSecondary)
                                             }
                                             Spacer()
                                             Text(Cloud.pretty(l.code)).font(.body.monospaced()).foregroundStyle(.primary)

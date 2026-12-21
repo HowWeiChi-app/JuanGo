@@ -23,6 +23,102 @@ enum TabIcons {
     }
 }
 
+extension Notification.Name {
+    /// 再點一次已選取的分頁（object 是 AppTab）：該分頁的主捲動畫面回到最上方，像 IG
+    static let tabReselected = Notification.Name("juango.tabReselected")
+}
+
+private struct ScrollsToTopOnReselect: ViewModifier {
+    let tab: AppTab
+    /// 大標題完全展開時上方的高度（量到的：展開 160、縮小 116）。SwiftUI 的 scrollTo 只到「目前」的頂端 -116，
+    /// 大標題不會跟著展開；UIKit 的 setContentOffset 不夾限，直接設到 -展開高度，導覽列自己會展開。
+    @State private var restInset: CGFloat = 0
+    @State private var settle: Task<Void, Never>?
+    @State private var finder = ScrollFinder()
+    func body(content: Content) -> some View {
+        content
+            .background(ScrollFinderView(finder: finder))
+            .onScrollGeometryChange(for: [CGFloat].self) { [$0.contentInsets.top, $0.contentOffset.y] } action: { _, n in
+                // 靜止在最頂端（offset = -inset）才算數；剛出現時 inset 會先跳到 170 再落到 160，所以要穩定 0.4 秒才採用
+                guard abs(n[0] + n[1]) < 1, n[0] > restInset, n[0] < 300 else { return }
+                settle?.cancel()
+                settle = Task {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    if !Task.isCancelled { restInset = max(restInset, n[0]) }
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .tabReselected)) { note in
+                guard (note.object as? AppTab) == tab, let sv = finder.scrollView else { return }
+                // 一次到位：不用 SwiftUI scrollTo（只到縮小的頂端）、也不用 UIKit animated（長清單會被惰性排版推過頭）。
+                // 自己用顯示器同步逐幀設 contentOffset（減速曲線、不回彈），直接落在大標題展開的頂端 -top，一段式。
+                let adj = sv.adjustedContentInset.top
+                let top = max(restInset, adj)
+                TopScroller.shared.run(sv, to: -top)
+            }
+    }
+}
+
+/// 逐幀把 UIScrollView 捲到指定 offset（減速、不回彈）。使用者一碰畫面就中止。
+@MainActor final class TopScroller: NSObject {
+    static let shared = TopScroller()
+    private var link: CADisplayLink?
+    private weak var sv: UIScrollView?
+    private var from: CGFloat = 0, to: CGFloat = 0, start: CFTimeInterval = 0
+    private var last: CGFloat = 0, e0: Double = 0, eased: Double = 0
+    private var duration: CFTimeInterval = 0.45
+    func run(_ sv: UIScrollView, to target: CGFloat) {
+        link?.invalidate()
+        sv.setContentOffset(sv.contentOffset, animated: false)   // stop the fling still coasting from the user's swipe: it fought the scroll
+        self.sv = sv; from = sv.contentOffset.y; to = target; last = from; e0 = 0; eased = 0
+        guard abs(from - to) > 0.5 else { return }
+        start = CACurrentMediaTime()
+        let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        l.add(to: .main, forMode: .common); link = l
+    }
+    @objc private func tick(_ l: CADisplayLink) {
+        guard let sv, !sv.isTracking else { l.invalidate(); link = nil; return }
+        let p = min(1, (CACurrentMediaTime() - start) / duration)
+        let e = 1 - pow(1 - p, 3)   // easeOutCubic
+        let before = sv.contentOffset.y
+        // UIKit moved it (the large title growing back shifts the offset ~54pt): carry on from there, not back along the old path
+        if abs(before - last) > 0.5 { from = before; e0 = eased }
+        let want = e0 >= 1 ? to : from + (to - from) * CGFloat((e - e0) / (1 - e0))
+        sv.contentOffset = CGPoint(x: sv.contentOffset.x, y: want)
+        last = sv.contentOffset.y; eased = e
+        if p >= 1 { l.invalidate(); link = nil }
+    }
+}
+
+/// 找到這個分頁主 ScrollView 背後的 UIScrollView
+final class ScrollFinder { weak var scrollView: UIScrollView? }
+
+private struct ScrollFinderView: UIViewRepresentable {
+    let finder: ScrollFinder
+    func makeUIView(context: Context) -> UIView { let v = UIView(); v.isUserInteractionEnabled = false; return v }
+    func updateUIView(_ v: UIView, context: Context) {
+        DispatchQueue.main.async {
+            guard finder.scrollView == nil || finder.scrollView?.window == nil else { return }
+            var up: UIView? = v
+            for _ in 0..<8 {
+                up = up?.superview
+                guard let up else { return }
+                var best: UIScrollView?
+                var queue = up.subviews
+                while !queue.isEmpty {
+                    let u = queue.removeFirst()
+                    if let sv = u as? UIScrollView, sv.bounds.height > 300, best == nil || sv.contentSize.height > best!.contentSize.height { best = sv }
+                    queue += u.subviews
+                }
+                if let best { finder.scrollView = best; return }
+            }
+        }
+    }
+}
+
+extension View {
+    func scrollsToTopOnReselect(_ tab: AppTab) -> some View { modifier(ScrollsToTopOnReselect(tab: tab)) }
+}
+
 struct TabBarStyler: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> StylerController { StylerController() }
     func updateUIViewController(_ vc: StylerController, context: Context) { vc.apply() }
@@ -54,7 +150,44 @@ struct TabBarStyler: UIViewControllerRepresentable {
             timer?.invalidate()
         }
 
+        /// 分頁列的點擊偵測：按下去前的選取分頁和放開後一樣，就是「再點一次目前的分頁」，通知該分頁回到最上方
+        private final class ReselectTap: UITapGestureRecognizer, UIGestureRecognizerDelegate {
+            weak var controller: UITabBarController?
+            var startIndex = -1
+            override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+                startIndex = controller?.selectedIndex ?? -1
+                super.touchesBegan(touches, with: event)
+            }
+            func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+        }
+        private static let order: [AppTab] = [.study, .explore, .importing, .words, .profile]   // 和 MainTabs 的 Tab 順序一致
+        private weak var reselectBar: UITabBar?
+        private func installReselect() {
+            guard let tbc = tabBarController ?? Self.findTabBarController(view.window?.rootViewController),
+                  reselectBar == nil || reselectBar !== tbc.tabBar else { return }
+            let tap = ReselectTap(target: nil, action: nil)
+            tap.controller = tbc; tap.cancelsTouchesInView = false; tap.delaysTouchesEnded = false; tap.delegate = tap
+            tap.addTarget(self, action: #selector(tapped(_:)))
+            tbc.tabBar.addGestureRecognizer(tap); reselectBar = tbc.tabBar
+        }
+        /// SwiftUI 的 TabView 在 iOS 26 裡不一定是這個畫面的父層：從視窗根往下找 UITabBarController
+        private static func findTabBarController(_ vc: UIViewController?) -> UITabBarController? {
+            guard let vc else { return nil }
+            if let t = vc as? UITabBarController { return t }
+            for c in vc.children { if let t = findTabBarController(c) { return t } }
+            return findTabBarController(vc.presentedViewController)
+        }
+        @objc private func tapped(_ g: ReselectTap) {
+            guard g.state == .ended, let tbc = g.controller else { return }
+            let start = g.startIndex
+            DispatchQueue.main.async {   // 系統換分頁比放開手指晚一拍：下一輪再比，沒換才算「再點一次」
+                guard start >= 0, tbc.selectedIndex == start, Self.order.indices.contains(start) else { return }
+                NotificationCenter.default.post(name: .tabReselected, object: Self.order[start])
+            }
+        }
+
         func apply() {
+            installReselect()
             guard let window = view.window else { return }
             if platter?.window == nil {
                 applied = nil

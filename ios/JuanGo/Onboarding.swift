@@ -51,7 +51,7 @@ struct OnboardingView: View {
     private func header(_ title: String, _ note: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.app(size: 34, .bold))
-            Text(note).font(.app(.subheadline)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(note).font(.app(.subheadline)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 24).padding(.top, 36)
@@ -68,7 +68,7 @@ struct OnboardingView: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("解釋語言").font(.app(size: 34, .bold))
-                    Text("單字的意思將以此語言顯示。").font(.app(.subheadline)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("單字的意思將以此語言顯示。").font(.app(.subheadline)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 IllusStamp(name: "IllusLanguage", size: 42)
@@ -87,7 +87,7 @@ struct OnboardingView: View {
                                     Text(l.name).font(.app(.headline))
                                     if !ready { SoonTag() }
                                 }
-                                Text("resilient  \(l.sample)").font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                                Text("resilient  \(l.sample)").font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
                             }
                             Spacer(minLength: 0)
                         }
@@ -113,9 +113,9 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("第 \(min(test.index + 1, LevelTest.length)) 題").font(.app(.headline)).foregroundStyle(Color.hsnuNavy)
-                    Text("/ \(LevelTest.length)").font(.app(.subheadline).monospacedDigit()).foregroundStyle(.secondary)
+                    Text("/ \(LevelTest.length)").font(.app(.subheadline).monospacedDigit()).foregroundStyle(.textSecondary)
                     Spacer()
-                    Text("單字程度測驗").font(.app(.caption, .bold)).foregroundStyle(.secondary)
+                    Text("單字程度測驗").font(.app(.caption, .bold)).foregroundStyle(.textSecondary)
                 }
                 AnswerStrip(test: test, live: true)
             }
@@ -126,7 +126,7 @@ struct OnboardingView: View {
                         ForEach(Array(item.options.enumerated()), id: \.offset) { i, o in optionRow(item, i, o).modifier(StaggerIn(index: i)) }
                     }
                     Button("不知道") { choose(-1, item) }
-                        .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+                        .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
                         .frame(minHeight: 44)
                         .allowsHitTesting(shown == nil)
                 }
@@ -148,17 +148,17 @@ struct OnboardingView: View {
         switch item.kind {
         case .meaning:
             VStack(spacing: 6) {
-                Text("選出正確的中文意思").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                Text("選出正確的中文意思").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
                 Text(item.entry.w).font(.app(size: 40, .semibold)).lineLimit(1).minimumScaleFactor(0.5)
                 HStack(spacing: 8) {
-                    if !item.entry.ipa.isEmpty { Text("/\(item.entry.ipa)/").font(.app(.footnote)).foregroundStyle(.secondary) }
+                    if !item.entry.ipa.isEmpty { Text("/\(item.entry.ipa)/").font(.app(.footnote)).foregroundStyle(.textSecondary) }
                     SpeakButton(text: item.entry.w).font(.app(.footnote))
                 }
             }
             .frame(minHeight: 120)
         case .cloze:
             VStack(alignment: .leading, spacing: 8) {
-                Text("選出最適合填入空格的單字").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                Text("選出最適合填入空格的單字").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
                 Text(item.sentence).font(.app(.title3, .semibold)).fixedSize(horizontal: false, vertical: true)
             }
             .padding(14)
@@ -215,10 +215,10 @@ struct OnboardingView: View {
             Text(LevelTest.blurb(test.estimate)).font(.app(.headline))
             VStack(spacing: 8) {
                 AnswerStrip(test: test, live: false)
-                Text("答對 \(test.correctCount) / \(test.picks.count) 題・最高答對至第\(test.hardestRight)級").font(.app(.subheadline)).foregroundStyle(.secondary)
+                Text("答對 \(test.correctCount) / \(test.picks.count) 題・最高答對至第\(test.hardestRight)級").font(.app(.subheadline)).foregroundStyle(.textSecondary)
             }
             .padding(.horizontal, 20).padding(.top, 4)
-            Text("將從接近您程度的單字開始。").font(.app(.subheadline)).foregroundStyle(.secondary)
+            Text("將從接近您程度的單字開始。").font(.app(.subheadline)).foregroundStyle(.textSecondary)
             Button("重新測驗") { test = LevelTest(); page = 1 }
                 .font(.app(.subheadline, .semibold)).frame(minHeight: 44)
         }
@@ -236,7 +236,7 @@ struct OnboardingView: View {
                     VStack(spacing: 0) {
                         Text("\(goal)").font(.app(size: 64, .bold)).monospacedDigit()
                             .contentTransition(.numericText(value: Double(goal)))
-                        Text("個新字／天").font(.app(.subheadline)).foregroundStyle(.secondary)
+                        Text("個新字／天").font(.app(.subheadline)).foregroundStyle(.textSecondary)
                     }
                     .frame(minWidth: 120)
                     .accessibilityElement(children: .ignore)
@@ -399,7 +399,7 @@ struct ThemePreview: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text("resilient").font(.app(size: 28, .bold)).lineLimit(1).minimumScaleFactor(0.6)
-                Text("adj.").font(.app(.caption)).foregroundStyle(.secondary)
+                Text("adj.").font(.app(.caption)).foregroundStyle(.textSecondary)
                 Spacer()
                 Text("第 3 級").font(.app(.caption, .bold)).foregroundStyle(Color.themeAccent)
             }
@@ -412,7 +412,7 @@ struct ThemePreview: View {
                     }
                 }
                 .frame(height: 6)
-                Text("今天 6 / 10").font(.app(.caption).monospacedDigit()).foregroundStyle(.secondary)
+                Text("今天 6 / 10").font(.app(.caption).monospacedDigit()).foregroundStyle(.textSecondary)
             }
         }
         .padding(18).padding(.leading, 5)
@@ -444,7 +444,7 @@ struct MarkBox: View {
 
 struct SoonTag: View {
     var body: some View {
-        Text("之後推出").font(.app(.caption2, .bold)).foregroundStyle(.secondary)
+        Text("之後推出").font(.app(.caption2, .bold)).foregroundStyle(.textSecondary)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(Capsule().fill(Color.secondary.opacity(0.14)))
     }

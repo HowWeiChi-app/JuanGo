@@ -54,6 +54,7 @@ struct WordsTab: View {
                 .padding(.bottom, 28)
                 .hingeCentered()
             }
+            .scrollsToTopOnReselect(.words)
             .task(id: search) { shelfHits = ShelfHit.search(search) }
             .sheet(item: $shelfLookup) { WordConfirmSheet(term: $0.term) }
             .overlay {
@@ -152,11 +153,11 @@ struct WordsTab: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(h.term).font(.app(.headline)).foregroundStyle(.primary)
-                                if !h.meaning.isEmpty { Text(h.meaning).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1) }
-                                Text(h.place).font(.app(.caption)).foregroundStyle(.tertiary)
+                                if !h.meaning.isEmpty { Text(h.meaning).font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1) }
+                                Text(h.place).font(.app(.caption)).foregroundStyle(.textTertiary)
                             }
                             Spacer()
-                            LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                            LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                         }
                         .padding(.vertical, 8)
                         .contentShape(Rectangle())
@@ -289,7 +290,7 @@ struct WordsTab: View {
                     .font(.app(.headline)).foregroundStyle(.primary)
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(dups, id: \.junk.persistentModelID) { d in
-                        Text("\(d.junk.term) → \(d.keep.term)").font(.app(.subheadline)).foregroundStyle(.secondary)
+                        Text("\(d.junk.term) → \(d.keep.term)").font(.app(.subheadline)).foregroundStyle(.textSecondary)
                     }
                 }
                 HStack(spacing: 10) {
@@ -347,18 +348,18 @@ struct WordsTab: View {
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(w.term).font(.app(.headline, .bold)).foregroundStyle(.primary)
+                HStack(spacing: 6) { Text(w.term).font(.app(.headline, .bold)).foregroundStyle(.primary); PosChip(text: w.pos) }
                 if AppSettings.shared.listShowMeaning {
-                    Text(w.meaningLine).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(w.meaningLine).font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if w.favorite { LIcon("heart.fill").font(.app(.caption)).foregroundStyle(Color.themeAccent).accessibilityLabel("喜歡") }
             // sorted by 下次複習, the row says when rather than the level
             Text(sort == .due && !w.isNew ? w.dueDate.map(dueText) ?? "已到期" : levelNames[max(0, min(5, w.srsLevel))])
-                .font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                .font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
             if !selecting {
-                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
             }
         }
         .sectionRow()
@@ -437,8 +438,8 @@ struct WordsTab: View {
                             LIcon("list.bullet.rectangle").foregroundStyle(Color.themeAccent).frame(width: 24)
                             Text(l.name).foregroundStyle(.primary)
                             Spacer()
-                            Text("\(l.words.count)").foregroundStyle(.secondary).monospacedDigit()
-                            LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                            Text("\(l.words.count)").foregroundStyle(.textSecondary).monospacedDigit()
+                            LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                         }
                         .sectionRow()
                     }
@@ -482,10 +483,10 @@ struct WordsTab: View {
                     VStack(alignment: .leading) {
                         Text(d.rawValue).font(.app(.headline)).foregroundStyle(.primary)
                         Text("\(all.count) 個單字\(added > 0 ? "・已加入 \(added)" : "")・\(d.subtitle)")
-                            .font(.app(.caption)).foregroundStyle(.secondary)
+                            .font(.app(.caption)).foregroundStyle(.textSecondary)
                     }
                     Spacer()
-                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                 }
                 .sectionRow()
                 .contentShape(Rectangle())
@@ -499,8 +500,8 @@ struct WordsTab: View {
             LIcon(icon).foregroundStyle(Color.themeAccent).frame(width: 24)
             Text(name).foregroundStyle(.primary)
             Spacer()
-            Text("\(n)").foregroundStyle(.secondary).monospacedDigit()
-            LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+            Text("\(n)").foregroundStyle(.textSecondary).monospacedDigit()
+            LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
         }
         .sectionRow()
         .contentShape(Rectangle())
@@ -572,11 +573,11 @@ struct ListWordsView: View {
                                     let saved = have.contains(e.w)
                                     HStack {
                                         VStack(alignment: .leading) {
-                                            Text(e.w).font(.app(.headline))
-                                            Text("\(e.pos) \(e.zh.joined(separator: "・"))").font(.app(.subheadline)).foregroundStyle(.secondary)
+                                            HStack(spacing: 6) { Text(e.w).font(.app(.headline)); PosChip(text: e.pos) }
+                                            Text(e.zh.joined(separator: "・")).font(.app(.subheadline)).foregroundStyle(.textSecondary)
                                         }
                                         Spacer()
-                                        Text(levelLabel(e.lv)).font(.app(.caption, .bold)).foregroundStyle(.secondary)
+                                        Text(levelLabel(e.lv)).font(.app(.caption, .bold)).foregroundStyle(.textSecondary)
                                         Button { if !saved { Library.add(e, in: ctx) } } label: {
                                             LIcon(saved ? "checkmark.circle.fill" : "plus.circle.fill").font(.app(.title2))
                                         }.buttonStyle(.plain).foregroundStyle(saved ? Color.knowInk : .themeAccent)
@@ -603,11 +604,11 @@ struct ListWordsView: View {
                                         SwipeToDeleteRow(edgeInset: 16, onDelete: { removeFromRoute(w) }) {
                                             if w.isLive { HStack {
                                                 VStack(alignment: .leading) {
-                                                    Text(w.term).font(.app(.headline)).foregroundStyle(.primary)
-                                                    Text(w.meaningLine).font(.app(.subheadline)).foregroundStyle(.secondary)
+                                                    HStack(spacing: 6) { Text(w.term).font(.app(.headline)).foregroundStyle(.primary); PosChip(text: w.pos) }
+                                                    Text(w.meaningLine).font(.app(.subheadline)).foregroundStyle(.textSecondary)
                                                 }
                                                 Spacer()
-                                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                                             }
                                             .sectionRow() }
                                         }
@@ -779,8 +780,8 @@ private struct ListRow: View {
                 LIcon("list.bullet.rectangle").foregroundStyle(Color.themeAccent).frame(width: 24)
                 Text(list.name).foregroundStyle(.primary)
                 Spacer()
-                Text("\(list.words.count)").foregroundStyle(.secondary).monospacedDigit()
-                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                Text("\(list.words.count)").foregroundStyle(.textSecondary).monospacedDigit()
+                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
             }
             .sectionRow()
             .contentShape(Rectangle())
@@ -809,8 +810,8 @@ private struct FolderRow: View {
                 LIcon("folder.fill").foregroundStyle(Color.themeAccent).frame(width: 24)
                 Text(name).foregroundStyle(.primary)
                 Spacer()
-                Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
-                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                Text("\(count)").foregroundStyle(.textSecondary).monospacedDigit()
+                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
             }
             .sectionRow()
             .contentShape(Rectangle())
@@ -934,7 +935,7 @@ struct FolderEditor: View {
                                         LIcon(on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Color.themeAccent : .secondary)
                                         VStack(alignment: .leading) {
                                             Text(l.name).foregroundStyle(.primary)
-                                            if !l.folder.isEmpty, l.folder != folder { Text("目前在「\(l.folder)」").font(.app(.caption)).foregroundStyle(.secondary) }
+                                            if !l.folder.isEmpty, l.folder != folder { Text("目前在「\(l.folder)」").font(.app(.caption)).foregroundStyle(.textSecondary) }
                                         }
                                         Spacer()
                                     }
@@ -1083,7 +1084,7 @@ struct WordDetailView: View {
                     Text(word.term).font(.app(size: 42, .bold)).minimumScaleFactor(0.5).lineLimit(1)
                     HStack(spacing: 8) {
                         SpeakButton(text: word.term)
-                        if !word.ipa.isEmpty { Text("/\(word.ipa)/").foregroundStyle(.secondary) }
+                        if !word.ipa.isEmpty { Text("/\(word.ipa)/").foregroundStyle(.textSecondary) }
                     }.font(.app(.subheadline))
                     FlowLayout(spacing: 6, lineSpacing: 6) {
                         if !word.pos.isEmpty { detailTag(word.pos) }
@@ -1117,20 +1118,21 @@ struct WordDetailView: View {
                                 } else {
                                     Button { ExampleStore.shared.rewrite(word) } label: {
                                         Label("換一句", pulso: "arrow.triangle.2.circlepath").font(.app(.caption, .bold))
-                                    }.foregroundStyle(.secondary).buttonStyle(.borderless)
+                                    }.foregroundStyle(.textSecondary).buttonStyle(.borderless)
                                 }
                             }
                             if !word.exampleZh.isEmpty {
                                 Button { withAnimation { showTranslation.toggle() } } label: {
                                     Label("翻譯", pulso: showTranslation ? "chevron.up" : "chevron.down").font(.app(.caption, .bold))
-                                }.foregroundStyle(.secondary)
+                                }.foregroundStyle(.textSecondary)
                             }
                         }
                         VStack(alignment: .leading, spacing: 6) {
                             TappableSentence(sentence: word.example, highlight: word.term, font: .app(.callout, .semibold)) { lookup = LookupTerm(term: $0) }
                                 .shadow(color: .sentenceEcho, radius: 0, x: 1, y: 1.5)
-                            if showTranslation, !word.exampleZh.isEmpty { Text(word.exampleZh).font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
+                            if showTranslation, !word.exampleZh.isEmpty { Text(word.exampleZh).font(.app(.footnote, .semibold)).foregroundStyle(.textSecondary) }
                         }.card(radius: Radius.section)
+                        DevPhraseRow(sentence: word.example)
                     }
                 }
                 if !synonyms.isEmpty { wordGrid("同義字", synonyms, matchMeanings: wordMeanings) }
@@ -1230,8 +1232,8 @@ struct WordDetailView: View {
                     HStack(spacing: 4) {
                         Button { lookup = LookupTerm(term: e.w) } label: {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(e.w).font(.app(.subheadline, .bold))
-                                Text(meaning).font(.app(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                                HStack(spacing: 5) { Text(e.w).font(.app(.subheadline, .bold)); PosChip(text: e.pos) }
+                                Text(meaning).font(.app(.caption)).foregroundStyle(.textSecondary).lineLimit(1)
                             }
                             .padding(.leading, 12).padding(.vertical, 8)
                             .contentShape(Rectangle())
@@ -1311,7 +1313,7 @@ private struct ShelfCovers: View {
             .padding(.bottom, 8)
             .task { await shelf.sync() }
             Text("課文受著作權保護，僅供本人閱讀，無法分享或匯出。")
-                .font(.app(.footnote)).foregroundStyle(.secondary)
+                .font(.app(.footnote)).foregroundStyle(.textSecondary)
                 .padding(.horizontal, 14)
         }
     }

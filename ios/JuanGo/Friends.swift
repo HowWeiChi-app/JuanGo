@@ -217,7 +217,7 @@ struct FriendsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if !cloud.signedIn {
-                    SectionBox { Text("登入後即可新增好友並邀請好友對戰。").foregroundStyle(.secondary).sectionRow() }
+                    SectionBox { Text("登入後即可新增好友並邀請好友對戰。").foregroundStyle(.textSecondary).sectionRow() }
                 } else {
                     profile
                     addFriend
@@ -252,7 +252,7 @@ struct FriendsView: View {
                         Text(tierText(p.tierName, p.tier)).font(.app(.subheadline, .semibold)).foregroundStyle(Color.themeAccent)
                     }
                     Text(verbatim: String(p.rating)).font(.app(size: 44, .bold))
-                    Text("\(p.wins) 勝　\(p.losses) 敗　\(p.draws) 和").font(.app(.subheadline)).foregroundStyle(.secondary)
+                    Text("\(p.wins) 勝　\(p.losses) 敗　\(p.draws) 和").font(.app(.subheadline)).foregroundStyle(.textSecondary)
                 }
                 .padding(.vertical, 8)
                 .accessibilityElement(children: .combine)
@@ -332,7 +332,7 @@ struct FriendsView: View {
                 if friends == nil && failed == nil {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16)
                 } else if items.isEmpty {
-                    Text(failed ?? "尚無好友。").foregroundStyle(.secondary).sectionRow()
+                    Text(failed ?? "尚無好友。").foregroundStyle(.textSecondary).sectionRow()
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     ForEach(Array(items.enumerated()), id: \.element.id) { i, f in
@@ -345,7 +345,7 @@ struct FriendsView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(f.name).foregroundStyle(.primary)
-                                    Text("\(f.tierText)・\(f.rating)").font(.app(.footnote)).foregroundStyle(.secondary)
+                                    Text("\(f.tierText)・\(f.rating)").font(.app(.footnote)).foregroundStyle(.textSecondary)
                                 }
                                 Spacer()
                                 if f.room != nil {
@@ -423,7 +423,7 @@ struct PublicRoomsView: View {
                         if rooms == nil && failed == nil {
                             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16)
                         } else if items.isEmpty {
-                            Text(failed ?? "目前沒有公開房間。").foregroundStyle(.secondary).sectionRow()
+                            Text(failed ?? "目前沒有公開房間。").foregroundStyle(.textSecondary).sectionRow()
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         } else {
                             ForEach(Array(items.enumerated()), id: \.element.id) { i, r in
@@ -432,7 +432,7 @@ struct PublicRoomsView: View {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(r.name).foregroundStyle(.primary)
-                                            Text("\(r.tierText)・\(r.rating)").font(.app(.footnote)).foregroundStyle(.secondary)
+                                            Text("\(r.tierText)・\(r.rating)").font(.app(.footnote)).foregroundStyle(.textSecondary)
                                         }
                                         Spacer()
                                         Text("加入").font(.app(.body, .semibold)).foregroundStyle(Color.themeAccent)
@@ -473,7 +473,7 @@ struct BattleRoomOptions: View {
                     Label(model.roomPublic ? "公開房間" : "私人房間", systemImage: model.roomPublic ? "globe" : "lock.fill")
                         .font(.app(.headline)) // same size as the 加入電腦 button below
                     Text(model.roomPublic ? "所有人都能加入" : "僅持有代碼者可加入")
-                        .font(.app(.footnote)).foregroundStyle(.secondary)
+                        .font(.app(.footnote)).foregroundStyle(.textSecondary)
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
@@ -484,7 +484,7 @@ struct BattleRoomOptions: View {
             }
             .buttonStyle(PillButtonStyle())
             .disabled(model.addingBot || model.roomID == nil)
-            Text("好友未上線時，可與電腦對戰").font(.app(.footnote)).foregroundStyle(.secondary)
+            Text("好友未上線時，可與電腦對戰").font(.app(.footnote)).foregroundStyle(.textSecondary)
         }
     }
 }

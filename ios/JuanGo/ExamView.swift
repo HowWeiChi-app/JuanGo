@@ -157,7 +157,7 @@ struct ExamView: View {
                     }
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
                     Text("僅收錄大考中心公布試題的選擇題。")
-                        .font(.app(.footnote)).foregroundStyle(.secondary)
+                        .font(.app(.footnote)).foregroundStyle(.textSecondary)
                         .padding(.horizontal, 14)
                 }
                 SectionBox(header: "依題型練習") {
@@ -172,10 +172,10 @@ struct ExamView: View {
                                         Text(s).foregroundStyle(.primary)
                                         Text("\(n) 題" + (ExamStore.progress(exam.year, s).map { "・作答中，已答 \($0.picks.count) 題" }
                                                            ?? ExamStore.score(exam.year, s).map { "・上次答對 \($0)" } ?? ""))
-                                            .font(.app(.caption)).foregroundStyle(.secondary)
+                                            .font(.app(.caption)).foregroundStyle(.textSecondary)
                                     }
                                     Spacer()
-                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                                 }
                                 .sectionRow().contentShape(Rectangle())
                             }
@@ -286,7 +286,7 @@ struct ExamView: View {
         }
         if picked == nil {
             Button("不知道") { choose(-1, item) }
-                .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+                .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
     }
@@ -351,10 +351,10 @@ struct ExamView: View {
         return ScrollView {
             VStack(spacing: 18) {
                 VStack(spacing: 4) {
-                    Text(section == "整份" ? "整份作答" : section).font(.app(.headline)).foregroundStyle(.secondary)
+                    Text(section == "整份" ? "整份作答" : section).font(.app(.headline)).foregroundStyle(.textSecondary)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(right)").font(.app(size: 64, .semibold)).foregroundStyle(Color.hsnuNavy)
-                        Text("/ \(run.count) 題").font(.app(.title3, .semibold)).foregroundStyle(.secondary)
+                        Text("/ \(run.count) 題").font(.app(.title3, .semibold)).foregroundStyle(.textSecondary)
                     }
                 }
                 .padding(.top, 20)
@@ -373,7 +373,7 @@ struct ExamView: View {
                             HStack {
                                 Text(s)
                                 Spacer()
-                                Text("\(part.count { picks[$0.q.n] == $0.q.answer }) / \(part.count)").monospacedDigit().foregroundStyle(.secondary)
+                                Text("\(part.count { picks[$0.q.n] == $0.q.answer }) / \(part.count)").monospacedDigit().foregroundStyle(.textSecondary)
                             }
                             .font(.app(.body)).padding(.vertical, 10)
                             Divider()
@@ -388,7 +388,7 @@ struct ExamView: View {
                                 Button { lookup = LookupTerm(term: e.w) } label: {
                                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                                         Text(e.w).font(.app(.subheadline, .semibold)).foregroundStyle(.primary)
-                                        Text(e.zh.first ?? "").font(.app(.caption)).foregroundStyle(.secondary)
+                                        Text(e.zh.first ?? "").font(.app(.caption)).foregroundStyle(.textSecondary)
                                     }
                                     .padding(.horizontal, 10).padding(.vertical, 6)
                                     .background(Capsule().fill(Color.hsnuMagentaFill))

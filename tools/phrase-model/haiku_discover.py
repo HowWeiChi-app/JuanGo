@@ -11,9 +11,10 @@ import json, random, sys, time
 from pathlib import Path
 DIR = Path(__file__).resolve().parents[2] / "dist/phrase-model"
 ROOT = DIR.parents[1]
-V3 = "v3" in sys.argv
+V4 = "v4" in sys.argv   # v4：同 v3 提示詞，但句子改用真實新聞（corpus.txt）
+V3 = "v3" in sys.argv or V4
 V2 = "v2" in sys.argv or V3   # v2：更嚴格的提示詞（擋掉第一版圈太鬆的）
-OUT, STATE, KEY = DIR / ("haiku_discover3.json" if V3 else "haiku_discover2.json" if V2 else "haiku_discover.json"), DIR / ("haiku_discover3_batch.json" if V3 else "haiku_discover2_batch.json" if V2 else "haiku_discover_batch.json"), DIR / "api-key.txt"
+OUT, STATE, KEY = DIR / ("haiku_discover4.json" if V4 else "haiku_discover3.json" if V3 else "haiku_discover2.json" if V2 else "haiku_discover.json"), DIR / ("haiku_discover4_batch.json" if V4 else "haiku_discover3_batch.json" if V3 else "haiku_discover2_batch.json" if V2 else "haiku_discover_batch.json"), DIR / "api-key.txt"
 MODEL, PER_REQUEST, N_SENT = "claude-haiku-5-5", 20, int(next((a.split("=")[1] for a in sys.argv if a.startswith("n=")), 6000))
 
 SYSTEM = """You mark phrases in English sentences for a vocabulary app used by Taiwanese students.
@@ -42,6 +43,7 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["answers
     "properties": {"n": {"type": "integer"}, "phrases": {"type": "array", "items": {"type": "string"}}}}}}}
 
 def sentences():
+    if V4: return open(DIR / "corpus.txt").read().split("\n")[:N_SENT]
     random.seed(3)
     ws = json.load(open(ROOT / "ios/JuanGo/words.json"))
     s = list(dict.fromkeys(w[k] for w in ws for k in ("ex", "ex2") if w.get(k)))

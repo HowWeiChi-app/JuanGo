@@ -13,17 +13,17 @@ struct PhraseCard: View {
                 Text(phrase.phrase).font(.app(.title3, .bold))
                 SpeakButton(text: phrase.phrase)
                 Spacer()
-                Text(phrase.typeLabel).font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+                Text(phrase.typeLabel).font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
             }
             if let matched, matched.lowercased() != phrase.phrase.lowercased() {
-                Text("句中使用的是「\(matched)」").font(.app(.footnote)).foregroundStyle(.secondary)
+                Text("句中使用的是「\(matched)」").font(.app(.footnote)).foregroundStyle(.textSecondary)
             }
             if let comps = phrase.components, !comps.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(Array(comps.enumerated()), id: \.offset) { _, c in
                         VStack(spacing: 2) {
                             Text(c.text).font(.app(.subheadline, .semibold))
-                            Text(Self.roleLabel(c.role)).font(.app(.caption2)).foregroundStyle(.secondary)
+                            Text(Self.roleLabel(c.role)).font(.app(.caption2)).foregroundStyle(.textSecondary)
                         }
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(Capsule().fill(Color.primary.opacity(0.08)))   // 卡片本身已是 cardFill 區塊，膠囊要深一階才看得出來
@@ -38,11 +38,11 @@ struct PhraseCard: View {
             ForEach(phrase.senses ?? []) { s in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.meaningZh).font(.app(.subheadline, .semibold))
-                    if let e = s.exampleEn, !e.isEmpty { Text(e).font(.app(.footnote)).foregroundStyle(.secondary) }
+                    if let e = s.exampleEn, !e.isEmpty { Text(e).font(.app(.footnote)).foregroundStyle(.textSecondary) }
                 }
             }
             if let note = phrase.noteZh, !note.isEmpty {
-                Text(note).font(.app(.footnote)).foregroundStyle(.secondary)
+                Text(note).font(.app(.footnote)).foregroundStyle(.textSecondary)
             }
         }
         .padding(.vertical, 4)
@@ -77,11 +77,11 @@ struct ContrastCard: View {
                         HStack(spacing: 6) {
                             Text(term).font(.app(.headline))
                             if let p = s.pos, !p.isEmpty { Text(Self.posLabel(p)).font(.app(.caption, .semibold)).foregroundStyle(Color.themeAccent) }
-                            if let c = s.contrastType { Text(c == "vowel" ? "母音不同" : "重音不同").font(.app(.caption)).foregroundStyle(.secondary) }
+                            if let c = s.contrastType { Text(c == "vowel" ? "母音不同" : "重音不同").font(.app(.caption)).foregroundStyle(.textSecondary) }
                         }
-                        if let ipa = s.ipaUs, !ipa.isEmpty { Text(ipa).font(.app(.subheadline)).foregroundStyle(.secondary) }
+                        if let ipa = s.ipaUs, !ipa.isEmpty { Text(ipa).font(.app(.subheadline)).foregroundStyle(.textSecondary) }
                         Text(s.meaningZh).font(.app(.subheadline, .semibold))
-                        if let e = s.exampleEn, !e.isEmpty { Text(e).font(.app(.footnote)).foregroundStyle(.secondary) }
+                        if let e = s.exampleEn, !e.isEmpty { Text(e).font(.app(.footnote)).foregroundStyle(.textSecondary) }
                     }
                     Spacer(minLength: 8)
                     VStack(spacing: 10) {

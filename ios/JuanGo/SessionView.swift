@@ -57,7 +57,7 @@ struct SessionView: View {
                                 Circle().fill(i <= w.srsLevel ? Color.themeAccent : Color.secondary.opacity(0.22)).frame(width: 7, height: 7)
                             }
                         }
-                        Text(levelNames[max(0, min(5, w.srsLevel))]).font(.app(.caption, .bold)).foregroundStyle(.secondary)
+                        Text(levelNames[max(0, min(5, w.srsLevel))]).font(.app(.caption, .bold)).foregroundStyle(.textSecondary)
                     }
                 }
             }
@@ -103,7 +103,7 @@ struct SessionView: View {
         if engine.endless {
             HStack(spacing: 8) {
                 LIcon("infinity", size: 18, play: engine.answered > 0).fontWeight(.semibold).foregroundStyle(Color.themeAccent)
-                Text(engine.progressText).font(.app(.subheadline, .semibold).monospacedDigit()).foregroundStyle(.secondary)
+                Text(engine.progressText).font(.app(.subheadline, .semibold).monospacedDigit()).foregroundStyle(.textSecondary)
             }
             .frame(maxWidth: .infinity)
         } else {
@@ -129,7 +129,7 @@ struct SessionView: View {
             .frame(height: 6)
             .frame(maxWidth: .infinity)
             .overlay(alignment: .trailing) {
-                Text(engine.progressText).font(.app(.caption2, .bold).monospacedDigit()).foregroundStyle(.secondary).offset(y: 14)
+                Text(engine.progressText).font(.app(.caption2, .bold).monospacedDigit()).foregroundStyle(.textSecondary).offset(y: 14)
             }
             .animation(.spring(duration: 0.4), value: engine.done.count)
         }
@@ -188,7 +188,7 @@ struct RulesSheet: View {
         .presentationDetents([.medium, .large])
     }
     private func rule(_ icon: String, _ title: String, _ sub: String) -> some View {
-        Label { VStack(alignment: .leading) { Text(title).font(.app(.headline)); Text(sub).font(.app(.caption)).foregroundStyle(.secondary) } }
+        Label { VStack(alignment: .leading) { Text(title).font(.app(.headline)); Text(sub).font(.app(.caption)).foregroundStyle(.textSecondary) } }
             icon: { LIcon(icon).foregroundStyle(Color.themeAccent) }
             .frame(maxWidth: .infinity, alignment: .leading)
             .sectionRow()

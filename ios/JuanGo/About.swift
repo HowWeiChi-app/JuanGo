@@ -45,7 +45,7 @@ struct AboutView: View {
                             if i > 0 { Divider() }
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(s.title).font(.app(.subheadline, .semibold))
-                                Text(s.body).font(.app(.footnote)).foregroundStyle(.secondary)
+                                Text(s.body).font(.app(.footnote)).foregroundStyle(.textSecondary)
                                 if !s.links.isEmpty {
                                     HStack(spacing: 16) {
                                         ForEach(s.links, id: \.0) { Link($0.0, destination: URL(string: $0.1)!) }

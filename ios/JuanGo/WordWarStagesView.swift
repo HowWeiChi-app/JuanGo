@@ -122,7 +122,7 @@ struct WWSupplyArt: View {
                     }
             }
             .frame(maxWidth: .infinity)
-            Image(systemName: "plus").font(.system(size: 18, weight: .bold)).foregroundStyle(.secondary)
+            Image(systemName: "plus").font(.system(size: 18, weight: .bold)).foregroundStyle(.textSecondary)
             // 裝備放進裝備欄的框裡
             VStack(spacing: 4) {
                 WWArtIcon(symbol: item.symbol, tint: item.tint, size: 40)

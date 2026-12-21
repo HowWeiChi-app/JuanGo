@@ -76,8 +76,13 @@ struct WWBalance: Codable {
     }
 
     static var file: URL { URL.applicationSupportDirectory.appending(path: "wordwar_update.json") }
+    /// 下載的和 App 內建的（發版當時線上的那一包，wordwar_pack.json）取版本新的：新安裝不用再下載一次
     private static func read() -> Pack? {
-        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Pack.self, from: $0) }.flatMap { $0.isValid ? $0 : nil }
+        func load(_ url: URL?) -> Pack? {
+            url.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Pack.self, from: $0) }.flatMap { $0.isValid ? $0 : nil }
+        }
+        return [load(file), load(Bundle.main.url(forResource: "wordwar_pack", withExtension: "json"))]
+            .compactMap { $0 }.max { $0.version < $1.version }
     }
     nonisolated(unsafe) static var pack: Pack? = read()
     static func reload() { pack = read() }
