@@ -29,6 +29,8 @@ dependencies:
   qr: ^4.0.1
   purchases_flutter: ^12.1.0
   flutter_svg: ^2.6.0
+  cupertino_icons: ^1.0.9             # 線條圖示字型（SF Symbols 的對應，見 lib/sf_icons.dart）
+  cupertino_ui: ^1.1.8                # 提供 CupertinoIcons 的名稱（flutter/cupertino.dart 已經棄用）
   google_mlkit_translation: ^1.0.3
   flutter_open_chinese_convert: ^1.0.0
 
@@ -49,11 +51,14 @@ flutter:
     - assets/illus/
     - assets/icons/
     - assets/fonts/
-  # 字體：手寫 = 清松手寫體 2 秀氣（OFL 1.1）；圓體 = Huninn 粉圓（OFL 1.1）。授權檔在 assets/fonts/
+  # 字體：手札 = 小賴 Xiaolai（OFL 1.1，取 Big5 字集，英文用 Patrick Hand OFL 1.1 備援）；圓體 = Huninn 粉圓（OFL 1.1）。授權檔在 assets/fonts/
   fonts:
-    - family: JasonHandwriting
+    - family: Xiaolai
       fonts:
-        - asset: assets/fonts/JasonHandwriting2.ttf
+        - asset: assets/fonts/Xiaolai.ttf
+    - family: PatrickHand
+      fonts:
+        - asset: assets/fonts/PatrickHand.ttf
     - family: Huninn
       fonts:
         - asset: assets/fonts/Huninn-Regular.ttf

@@ -11,6 +11,7 @@ import 'study_flow.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'squircle.dart';
+import 'sf_icons.dart';
 
 extension GradeStyle on Grade {
   Color tint(Palette p) => switch (this) {
@@ -18,10 +19,19 @@ extension GradeStyle on Grade {
     Grade.unsure => p.unsureYellow,
     Grade.again => p.againPink,
   };
+
+  /// 強的墨色（分數圈、圓點）
   Color ring(Palette p) => switch (this) {
-    Grade.good => p.green,
-    Grade.unsure => p.orange,
+    Grade.good => p.knowInk,
+    Grade.unsure => p.unsureInk,
     Grade.again => p.accent,
+  };
+
+  /// 文字用的墨色（iOS 的 Grade.ink）
+  Color ink(Palette p) => switch (this) {
+    Grade.good => p.knowInk,
+    Grade.unsure => p.unsureInk,
+    Grade.again => p.againInk,
   };
 }
 
@@ -123,7 +133,7 @@ class StreakView extends StatelessWidget {
         children: [
           for (final d in days)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 2),
               child: Column(
                 children: [
                   Text(
@@ -132,7 +142,7 @@ class StreakView extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Container(
-                    width: 32,
+                    width: 34,
                     height: 40,
                     decoration: BoxDecoration(
                       color: stats.activeDays.contains(d)
@@ -144,7 +154,7 @@ class StreakView extends StatelessWidget {
                           : null,
                     ),
                     child: stats.activeDays.contains(d)
-                        ? Icon(Icons.check_rounded, size: 20, color: p.onAccent)
+                        ? Icon(SFIcons.checkmark, size: 16, color: p.onAccent)
                         : null,
                   ),
                 ],
@@ -187,12 +197,14 @@ class StreakView extends StatelessWidget {
               children: [
                 Text(
                   all
-                      ? '已拿到所有連續勳章'
-                      : '再 ${next - streak} 天拿到第 ${tier + 1} 級連續勳章',
+                      ? '已取得所有連續勳章'
+                      : '再 ${next - streak} 天可取得第 ${tier + 1} 級連續勳章',
                   style: ts(F.sub, w: w6),
                 ),
                 const SizedBox(height: 8),
-                ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 3)), child: Container(
+                ClipPath(
+                  clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 3)),
+                  child: Container(
                     height: 5,
                     color: p.sec.withValues(alpha: .15),
                     alignment: Alignment.centerLeft,
@@ -200,7 +212,8 @@ class StreakView extends StatelessWidget {
                       widthFactor: progress,
                       child: Container(color: p.accent),
                     ),
-                  )),
+                  ),
+                ),
               ],
             ),
           ),
@@ -229,13 +242,13 @@ class StreakView extends StatelessWidget {
                       Align(
                         alignment: Alignment.centerRight,
                         child: CircleBtn(
-                          icon: Icons.ios_share_rounded,
+                          icon: SFIcons.squareArrowUp,
                           label: '分享',
                           size: 44,
                           color: p.ink,
                           fill: p.fill,
                           onTap: () => SharePlus.instance.share(
-                            ShareParams(text: '我在 JuanGo 已經連續學習 $streak 天了！'),
+                            ShareParams(text: '我在 JuanGo 已連續學習 $streak 天了！'),
                           ),
                         ),
                       ),
@@ -301,15 +314,18 @@ class SummaryView extends StatelessWidget {
               for (final g in const [Grade.good, Grade.unsure, Grade.again])
                 if (_count(g) > 0)
                   Container(
-                    margin: const EdgeInsets.only(left: 6),
+                    margin: const EdgeInsets.only(left: 8),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 4,
                     ),
-                    decoration: inkDecoration(p, fill: Color.alphaBlend(g.tint(p), p.card), radius: 14),
+                    decoration: BoxDecoration(
+                      color: g.tint(p),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                     child: Text(
                       '${g.label} ${_count(g)}',
-                      style: ts(F.cap, w: w7),
+                      style: ts(F.cap, w: w7, c: g.ink(p)),
                     ),
                   ),
             ],
@@ -342,26 +358,30 @@ class SummaryView extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Container(
-                    width: 12,
-                    height: 12,
-                    decoration: ShapeDecoration(color: r.grade.ring(p), shape: SquircleBorder(radius: 3, side: BorderSide.none)),
+                    width: 11,
+                    height: 11,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: r.grade.ring(p),
+                      border: Border.all(color: p.inkOutline, width: 1),
+                    ),
                   ),
-                  const SizedBox(width: 6),
-                  Icon(Icons.chevron_right_rounded, size: 20, color: p.ter),
+                  const SizedBox(width: 8),
+                  Icon(SFIcons.chevronRight, size: 14, color: p.ter),
                 ],
               ),
             ),
             if (i < sorted.length - 1)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
+                padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Container(height: .5, color: p.separator),
               ),
           ],
           if (missed.isNotEmpty) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             PillButton(
-              label: '只練答錯的 ${missed.length} 個字',
-              icon: Icons.replay_rounded,
+              label: '僅練習答錯的 ${missed.length} 個單字',
+              icon: SFIcons.arrowCounterclockwise,
               height: 44,
               onTap: () => onRetry(missed),
             ),
@@ -387,7 +407,7 @@ class SummaryView extends StatelessWidget {
               child: ListView(
                 padding: EdgeInsets.fromLTRB(
                   20,
-                  media.padding.top + 30,
+                  media.padding.top + 26,
                   20,
                   20,
                 ),
@@ -398,7 +418,7 @@ class SummaryView extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('這一輪完成了', style: ts(F.largeTitle, w: w7)),
+                            Text('本輪已完成', style: ts(F.largeTitle, w: w7)),
                             const SizedBox(height: 6),
                             Text(
                               '共 $roundCount 個字・今天新學 ${stats.newToday} 個・連續 ${stats.streak} 天',
@@ -408,55 +428,96 @@ class SummaryView extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 14),
-                      const IllusStamp('IllusCelebrate', size: 48, filled: true),
+                      const IllusStamp(
+                        'IllusCelebrate',
+                        size: 48,
+                        filled: true,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 18),
                   CardBox(
-                    padding: 20,
+                    padding: 18,
                     child: Row(
                       children: [
                         SizedBox(
-                          width: 140,
-                          height: 140,
+                          width: 136,
+                          height: 136,
                           child: ScoreRing(
                             good: _count(Grade.good),
                             unsure: _count(Grade.unsure),
                             again: _count(Grade.again),
                           ),
                         ),
-                        const SizedBox(width: 22),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (final g in const [
-                              Grade.good,
-                              Grade.unsure,
-                              Grade.again,
-                            ])
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 5,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 12,
-                                      height: 12,
-                                      decoration: ShapeDecoration(color: g.ring(p), shape: SquircleBorder(radius: 3, side: BorderSide.none)),
+                        const SizedBox(width: 18),
+                        // iOS：三個膠囊圖例，有該等級的字時填色，沒有時淡掉
+                        Expanded(
+                          child: Column(
+                            children: [
+                              for (final (i, g) in const [
+                                Grade.good,
+                                Grade.unsure,
+                                Grade.again,
+                              ].indexed)
+                                Padding(
+                                  padding: EdgeInsets.only(top: i > 0 ? 8 : 0),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
                                     ),
-                                    const SizedBox(width: 8),
-                                    Text(g.label, style: ts(F.sub, c: p.sec)),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      '${_count(g)}',
-                                      style: ts(F.sub, w: w7),
+                                    decoration: BoxDecoration(
+                                      color: _count(g) > 0
+                                          ? g.tint(p)
+                                          : p.sec.withValues(alpha: .08),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: p.inkOutline.withValues(
+                                          alpha: _count(g) > 0 ? .9 : .25,
+                                        ),
+                                        width: 1.2,
+                                      ),
                                     ),
-                                  ],
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 10,
+                                          height: 10,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: g.ring(p),
+                                            border: Border.all(
+                                              color: p.inkOutline,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            g.label,
+                                            style: ts(
+                                              F.sub,
+                                              w: w6,
+                                              c: _count(g) > 0
+                                                  ? g.ink(p)
+                                                  : p.sec,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          '${_count(g)}',
+                                          style: ts(
+                                            F.sub,
+                                            w: w7,
+                                            c: _count(g) > 0 ? g.ink(p) : p.sec,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -470,40 +531,37 @@ class SummaryView extends StatelessWidget {
                           Row(
                             children: [
                               Icon(
-                                Icons.notifications_active_rounded,
+                                SFIcons.bellBadgeFill,
                                 size: 20,
                                 color: p.accent,
                               ),
                               const SizedBox(width: 6),
-                              Text('每天提醒你回來練習？', style: ts(F.headline, w: w6)),
+                              Text('是否開啟每日練習提醒？', style: ts(F.headline, w: w6)),
                             ],
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            '每天 ${s.reminderText} 通知你，複習才不會中斷。',
+                            '每天 ${s.reminderText} 通知您，以維持複習不中斷。',
                             style: ts(F.sub, c: p.sec),
                           ),
                           const SizedBox(height: 10),
+                          // iOS：兩顆按鈕依文字寬度排列（不撐滿），暫不在前
                           Row(
                             children: [
-                              Expanded(
-                                child: PillButton(
-                                  label: '先不要',
-                                  height: 44,
-                                  onTap: () =>
-                                      s.update((x) => x.reminderAsked = true),
-                                ),
+                              PillButton(
+                                label: '暫不',
+                                height: 44,
+                                onTap: () =>
+                                    s.update((x) => x.reminderAsked = true),
                               ),
                               const SizedBox(width: 8),
-                              Expanded(
-                                child: PrimaryButton(
-                                  label: '開啟提醒',
-                                  height: 44,
-                                  onTap: () => s.update((x) {
-                                    x.reminderAsked = true;
-                                    x.reminderOn = true;
-                                  }),
-                                ),
+                              PrimaryButton(
+                                label: '開啟提醒',
+                                height: 44,
+                                onTap: () => s.update((x) {
+                                  x.reminderAsked = true;
+                                  x.reminderOn = true;
+                                }),
                               ),
                             ],
                           ),
@@ -535,7 +593,18 @@ class SummaryView extends StatelessWidget {
               ),
             ),
             Container(
-              color: p.bg,
+              // iOS：底部按鈕列是漸層淡出，不是實心底
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    p.bg.withValues(alpha: 0),
+                    p.bg.withValues(alpha: .88),
+                    p.bg,
+                  ],
+                ),
+              ),
               padding: EdgeInsets.fromLTRB(
                 20,
                 10,

@@ -15,6 +15,7 @@ import 'dev_log.dart';
 import 'pro.dart' show devGosPro;
 import 'settings.dart';
 import 'store.dart';
+import 'textbook.dart';
 
 /// 這把 key 本來就要放在 App 裡，能碰到什麼由 supabase/01_基礎資料表.sql 的資料列權限決定
 class CloudConfig {
@@ -146,10 +147,11 @@ class Cloud extends ChangeNotifier {
   Future<void> load() async {
     try {
       final saved = await _vault.read();
-      if (saved != null)
+      if (saved != null) {
         session = CloudSession.fromJson(
           jsonDecode(saved) as Map<String, dynamic>,
         );
+      }
       final prefs = await SharedPreferences.getInstance();
       final last = prefs.getString(_lastSyncKey);
       lastSync = last == null ? null : DateTime.tryParse(last)?.toLocal();
@@ -210,7 +212,7 @@ class Cloud extends ChangeNotifier {
       );
     } on _HttpFailure catch (e) {
       if (e.status == 400 || e.status == 401 || e.status == 403) {
-        throw const CloudFailure('驗證碼錯誤或已過期，請重新寄一次');
+        throw const CloudFailure('驗證碼錯誤或已過期，請重新寄送');
       }
       rethrow;
     }
@@ -221,7 +223,7 @@ class Cloud extends ChangeNotifier {
     if (access is String) claims = _claims(access);
     final sub = claims == null ? null : claims['sub'];
     if (access is! String || refresh is! String || sub is! String) {
-      throw const CloudFailure('登入失敗：看不懂登入資料');
+      throw const CloudFailure('登入失敗：無法辨識登入資料');
     }
     _store(
       CloudSession(
@@ -233,11 +235,13 @@ class Cloud extends ChangeNotifier {
       ),
     );
     notifyListeners();
+    // 和 iOS 的「輸入驗證碼」一樣：同步成功才說已完成同步，失敗就只說已登入（之後會自動再同步）
+    final signed = session?.email ?? '';
     try {
-      final r = await sync();
-      return '已登入 ${session?.email ?? ''}（$r）';
-    } catch (e) {
-      return '已登入 ${session?.email ?? ''}，但同步失敗：$e';
+      await sync();
+      return '已登入 $signed，已完成同步';
+    } catch (_) {
+      return '已登入 $signed';
     }
   }
 
@@ -260,12 +264,13 @@ class Cloud extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    // 只設一次 notice（iOS 的 RootView 也是先「已登入」再同步；同步成功才改成「已完成同步」），免得跳出兩個視窗
     final email = session?.email ?? '';
     try {
-      final result = await sync();
-      notice = '已登入 $email（$result）';
-    } catch (e) {
-      notice = '已登入 $email，但同步失敗：$e';
+      await sync();
+      notice = '已登入 $email，已完成同步';
+    } catch (_) {
+      notice = '已登入 $email';
     }
     notifyListeners();
   }
@@ -280,12 +285,12 @@ class Cloud extends ChangeNotifier {
         uri.fragment.isNotEmpty ? uri.fragment : uri.query,
       );
     } catch (_) {
-      notice = '登入失敗：看不懂登入資料';
+      notice = '登入失敗：無法辨識登入資料';
       return false;
     }
     final error = p['error_description'] ?? p['error'];
     if (error != null) {
-      notice = error.contains('expired') ? '登入連結已過期，請重新寄一次' : '登入失敗：$error';
+      notice = error.contains('expired') ? '登入連結已過期，請重新寄送' : '登入失敗：$error';
       return false;
     }
     final access = p['access_token'], refresh = p['refresh_token'];
@@ -293,7 +298,7 @@ class Cloud extends ChangeNotifier {
     final claims = _claims(access);
     final sub = claims?['sub'];
     if (sub is! String) {
-      notice = '登入失敗：看不懂登入資料';
+      notice = '登入失敗：無法辨識登入資料';
       return false;
     }
     _store(
@@ -318,9 +323,14 @@ class Cloud extends ChangeNotifier {
         // 正在跑的同步讀到的可能是舊資料：等它結束（成不成功都算），再同步一次
         await _syncTask?.then<void>((_) {}, onError: (_) {});
         await _runSync();
+        // 課文書架也要先上傳，失敗就不登出（和單字一樣）
+        if (!await Shelf.shared.syncForSignOut()) {
+          throw const CloudFailure('尚未登出：課文書架尚未上傳至雲端。請連接網路後再試一次。');
+        }
       }
       AppStore.shared.wipeAccount();
       AppSettings.shared.resetAccount();
+      await Shelf.shared.reset();
       await _endSession();
     } finally {
       _signingOut = false;
@@ -354,7 +364,11 @@ class Cloud extends ChangeNotifier {
 
   /// 刪除帳號和雲端上的所有資料；這台裝置上的單字會保留
   Future<void> deleteAccount() async {
-    await _send(_rest('rpc/delete_my_app_data'), 'POST', json: {'p_app': 'juango'});
+    await _send(
+      _rest('rpc/delete_my_app_data'),
+      'POST',
+      json: {'p_app': 'juango'},
+    );
     _store(null);
     account = null;
     DevLog.on = devGosPro;
@@ -369,8 +383,9 @@ class Cloud extends ChangeNotifier {
 
   void _store(CloudSession? s) {
     final signingIn = s != null && session == null;
-    if ((s == null) != (session == null))
+    if ((s == null) != (session == null)) {
       DevLog.add('cloud', s == null ? '登出' : '登入');
+    }
     // 新的登入（不是更新 token）就算是過期後重新登入，也要先同步過才能在背景上傳
     if (s != null && s.userId != session?.userId) {
       final switched = session != null;
@@ -443,8 +458,9 @@ class Cloud extends ChangeNotifier {
   Future<String> _finishRefresh(CloudSession s, String body) async {
     final j = jsonDecode(body) as Map<String, dynamic>;
     final access = j['access_token'], refresh = j['refresh_token'];
-    if (access is! String || refresh is! String)
+    if (access is! String || refresh is! String) {
       throw const CloudFailure('登入資料更新失敗');
+    }
     s
       ..accessToken = access
       ..refreshToken = refresh
@@ -497,7 +513,7 @@ class Cloud extends ChangeNotifier {
 
   void _stillSignedIn(String owner) {
     if (session?.userId != owner) {
-      throw const CloudFailure('登入狀態變了，這次沒有同步');
+      throw const CloudFailure('登入狀態已變更，本次未同步');
     }
   }
 
@@ -519,8 +535,9 @@ class Cloud extends ChangeNotifier {
         seen == null ||
         syncing ||
         _signingOut ||
-        !s.expiresAt.isAfter(DateTime.now()))
+        !s.expiresAt.isAfter(DateTime.now())) {
       return;
+    }
     try {
       final stamp = _newStamp();
       final rows = jsonDecode(
@@ -601,9 +618,13 @@ class Cloud extends ChangeNotifier {
     try {
       return AppStore.parseMap(data as Map<String, dynamic>?);
     } on FormatException catch (e) {
-      throw CloudFailure(e.message.contains('較新版') ? e.message : '雲端資料格式不對');
+      throw CloudFailure(
+        e.message.contains('較新版')
+            ? '雲端備份由較新版本的 JuanGo 建立，請先更新 App'
+            : '雲端資料格式錯誤',
+      );
     } on TypeError {
-      throw const CloudFailure('雲端資料格式不對');
+      throw const CloudFailure('雲端資料格式錯誤');
     }
   }
 
@@ -636,11 +657,7 @@ class Cloud extends ChangeNotifier {
     Map<String, String> query = const {},
     Duration timeout = const Duration(seconds: 10),
   }) async {
-    final body = await _send(
-      _rest(table, query),
-      'GET',
-      timeout: timeout,
-    );
+    final body = await _send(_rest(table, query), 'GET', timeout: timeout);
     return body.isEmpty ? null : jsonDecode(body);
   }
 
@@ -658,8 +675,9 @@ class Cloud extends ChangeNotifier {
       );
       return body.isEmpty ? null : jsonDecode(body);
     } on _HttpFailure catch (e) {
-      if (e.message.contains('Could not find the function'))
+      if (e.message.contains('Could not find the function')) {
         throw const CloudFailure('對戰伺服器還沒開通');
+      }
       rethrow;
     }
   }
@@ -733,8 +751,9 @@ class Cloud extends ChangeNotifier {
         auth: signedIn,
       ),
     ) as List;
-    if (rows.isEmpty)
-      throw CloudFailure('找不到代碼「${pretty(code)}」的清單，可能打錯了，或已經超過 72 小時');
+    if (rows.isEmpty) {
+      throw CloudFailure('找不到代碼「${pretty(code)}」的清單，代碼可能有誤，或已超過 72 小時');
+    }
     try {
       return AppStore.parseMap(
         (rows.first as Map)['data'] as Map<String, dynamic>?,
@@ -837,17 +856,22 @@ class Cloud extends ChangeNotifier {
       );
     } catch (_) {
       DevLog.add('cloud', '$method ${url.path} → 沒有回應');
-      throw const CloudFailure('連不上伺服器，請重試');
+      throw const CloudFailure('無法連線至伺服器，請重試');
     }
     ServerClock.observe(res.headers['date'] ?? res.headers['Date']);
     if (res.statusCode >= 200 && res.statusCode < 300) return res.bodyBytes;
     final text = utf8.decode(res.bodyBytes, allowMalformed: true);
-    if (res.statusCode == 429) throw _HttpFailure(429, '太頻繁了，請稍後再試');
+    if (res.statusCode == 429) throw _HttpFailure(429, '操作過於頻繁，請稍後再試');
     String? message;
     try {
       final o = jsonDecode(text) as Map<String, dynamic>;
+      // 捲字伺服器的錯誤是 {error: {code, message}}，其他服務是 error 字串，兩種都要讀
+      final err = o['error'];
       message =
-          (o['msg'] ?? o['message'] ?? o['error_description'] ?? o['error'])
+          (o['msg'] ??
+                  o['message'] ??
+                  o['error_description'] ??
+                  (err is Map ? err['message'] : err))
               as String?;
     } catch (_) {}
     DevLog.add(

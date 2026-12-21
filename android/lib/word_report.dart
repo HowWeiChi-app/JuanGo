@@ -11,6 +11,7 @@ import 'cloud.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'sf_icons.dart';
 
 /// 和 pubspec.yaml 的 version 一致（test/word_report_test.dart 會檢查）
 const appVersion = '1.1.0';
@@ -165,7 +166,7 @@ class _ReportSheetState extends State<_ReportSheet> {
     );
     if (!mounted) return;
     final nav = Navigator.of(context);
-    await showAlert(context, sent ? '已送出，謝謝你的回報' : '目前沒有網路，連上網路後會自動送出');
+    await showAlert(context, sent ? '已送出，謝謝你的回報' : '目前無網路連線，連線後將自動送出');
     nav.pop();
   }
 
@@ -174,12 +175,20 @@ class _ReportSheetState extends State<_ReportSheet> {
     final p = Palette.of(context);
     return NavPage(
       title: '回報問題',
-      leading: BarText(
-        '取消',
-        bold: false,
+      leading: BarIcon(
+        icon: SFIcons.xmark,
+        label: '取消',
         onTap: () => Navigator.of(context).pop(),
       ),
-      actions: [BarText('送出', onTap: _kind == null || _sending ? null : _send)],
+      actions: [
+        if (_kind != null && !_sending)
+          BarIcon(
+            icon: SFIcons.checkmark,
+            label: '送出',
+            color: p.accent,
+            onTap: _send,
+          ),
+      ],
       slivers: [
         Sec(
           header: '「${widget.word.term}」哪裡有問題？',
@@ -188,7 +197,7 @@ class _ReportSheetState extends State<_ReportSheet> {
               RowTile(
                 title: label,
                 trailing: _kind == id
-                    ? Icon(Icons.check_rounded, color: p.accent)
+                    ? Icon(SFIcons.checkmark, color: p.accent)
                     : null,
                 onTap: () => setState(() => _kind = id),
               ),

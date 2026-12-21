@@ -19,6 +19,7 @@ import 'dev_log.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'word_quota.dart' show appNavigator;
+import 'sf_icons.dart';
 
 /// 開發版（本機 battle 分支）直接當成 GOs PRO，所有付費功能都打開。main 一定是 false，這裡是 true
 const devGosPro = false;
@@ -53,7 +54,7 @@ enum ProExtra {
   pass180(
     '180 天考前衝刺包',
     'juango.pass_180',
-    '捲字 Pro 180 天，不自動續訂，沒有試用。再買一次天數會往後加。',
+    '捲字 Pro 180 天，不自動續訂，無試用期。再次購買時天數累加。',
   ),
 
   /// 火星贊助者：消耗型單次贊助，不解鎖功能，只給「火星贊助者」徽章，可以重複買
@@ -67,7 +68,7 @@ enum ProExtra {
 enum ProFeature {
   words('「我的單字」不限個數'),
   battles('單字對戰不限場次'),
-  textbook('課文書架不限課數');
+  textbook('課文書架不限課數和 AI 修正');
 
   const ProFeature(this.title);
   final String title;
@@ -147,13 +148,13 @@ class ProStore extends ChangeNotifier {
 
   bool get isPro => plan != null;
 
-  static const notOpen = '商店還沒開通，App 上架後就能訂閱。';
+  static const notOpen = '商店尚未開通，App 上架後即可訂閱。';
 
   /// 登入多了什麼；不登入也能買
   static const signInReason =
-      '不登入也能購買，紀錄記在這支手機的 Google 帳號。登入後可以合併到捲字帳號，換手機或在 iPhone 上使用，AI 和對戰等雲端功能也需要登入。';
+      '未登入亦可購買，紀錄儲存於這支手機的 Google 帳號。登入後可合併至捲字帳號，以便更換手機或於 iPhone 使用；AI 與對戰等雲端功能亦需登入。';
 
-  static const localDone = '完成了。購買記在這支手機的 Google 帳號；要在其他裝置使用，登入後可以合併到捲字帳號。';
+  static const localDone = '購買完成。購買紀錄儲存於此裝置的 Google 帳號；如需於其他裝置使用，登入後可合併至捲字帳號。';
 
   /// 這個 Google 帳號還能不能用 7 天免費試用（每個訂閱群組一生一次）。
   /// Google Play 只會把有資格的人的試用優惠傳回來；商店還沒開通前一律 false，付費牆就不寫「免費試用」
@@ -292,7 +293,7 @@ class ProStore extends ChangeNotifier {
       message:
           '這支手機有登入前的購買紀錄。合併到 ${Cloud.shared.session?.email ?? '這個帳號'} 後，換手機也能使用。',
       actions: [
-        AlertAction('先不要', onTap: () => unawaited(_keepLocal())),
+        AlertAction('暫不', onTap: () => unawaited(_keepLocal())),
         AlertAction(
           '合併',
           bold: true,
@@ -338,7 +339,7 @@ class ProStore extends ChangeNotifier {
       _signedInStore(user);
       await _apply(await Purchases.getCustomerInfo());
     } on PlatformException catch (e) {
-      throw '合併沒有完成：${e.message ?? e.code}';
+      throw '合併未完成：${e.message ?? e.code}';
     }
     await prefs.remove('pro.keepLocal');
     await _claim(user);
@@ -424,7 +425,7 @@ class ProStore extends ChangeNotifier {
         case PurchasesErrorCode.purchaseCancelledError:
           return false;
         case PurchasesErrorCode.paymentPendingError:
-          throw '付款還在處理中，完成後 Pro 會自動開通。';
+          throw '付款處理中，完成後將自動開通 Pro。';
         case PurchasesErrorCode.productAlreadyPurchasedError:
           // 「你已訂閱過此內容」畫面按取消時 Play 回這個錯誤（對應 iOS 的 storeProblemError，審查 2.1(b)）：
           // 權益已經有效就當作取消靜默處理，否則才是真的失敗
@@ -432,9 +433,9 @@ class ProStore extends ChangeNotifier {
           await _apply(info);
           final id = _base(product.identifier);
           if (info.activeSubscriptions.any((s) => _base(s) == id)) return false;
-          throw '購買沒有完成，請稍後再試。';
+          throw '購買未完成，請稍後再試。';
         default:
-          throw '購買沒有完成：${e.message ?? e.code}';
+          throw '購買未完成：${e.message ?? e.code}';
       }
     }
   }
@@ -505,14 +506,14 @@ class ProStore extends ChangeNotifier {
     try {
       await _apply(await Purchases.restorePurchases());
     } on PlatformException catch (e) {
-      throw '恢復購買沒有完成：${e.message ?? e.code}';
+      throw '恢復購買未完成：${e.message ?? e.code}';
     }
     if (_storeUser == null) {
-      return plan != null ? '已經恢復購買。' : '找不到可以恢復的購買。用 Email 買的話，請先登入。';
+      return plan != null ? '已經恢復購買。' : '查無可恢復的購買項目。若以 Email 購買，請先登入。';
     }
     // 商店說沒有的話，再等伺服器（衝刺包、轉移過來的紀錄只有伺服器知道）
     final found = plan != null || await _waitServer(() => plan != null);
-    return found ? '已經恢復購買。' : '找不到可以恢復的購買。';
+    return found ? '已經恢復購買。' : '查無可恢復的購買項目。';
   }
 
   Future<void> checkIntroEligibility() async {
@@ -596,16 +597,15 @@ class _ProPaywallState extends State<ProPaywall> {
     final upgrade = _held == ProPlan.juango;
     final price = _pro.price(_plan.productId(_period));
     return NavPage(
+      // iOS 付費牆沒有導覽列標題，只有右上角的關閉
       close: true,
-      title: '捲字 Pro',
-      scrollTitle: true,
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
             child: Column(
               children: [
-                Icon(Icons.auto_awesome_rounded, size: 44, color: p.accent),
+                Icon(SFIcons.sparkles, size: 40, color: p.accent),
                 const SizedBox(height: 8),
                 Text(
                   upgrade ? '升級到 GOs PRO' : '解鎖捲字 Pro',
@@ -647,7 +647,7 @@ class _ProPaywallState extends State<ProPaywall> {
                     value: _period,
                     onChanged: (v) => setState(() => _period = v),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 22),
                   IntrinsicHeight(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -658,11 +658,11 @@ class _ProPaywallState extends State<ProPaywall> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 22),
                   SizedBox(
                     width: double.infinity,
                     child: Text(
-                      '解鎖捲字 Pro 與 GOs PRO 合作服務完整功能，並享有未來新服務優先體驗權。',
+                      '解鎖捲字 Pro 與 GOs PRO 合作服務完整功能。',
                       style: ts(F.foot, c: p.sec),
                     ),
                   ),
@@ -675,41 +675,35 @@ class _ProPaywallState extends State<ProPaywall> {
                     children: [
                       _feature(
                         p,
-                        Icons.all_inclusive_rounded,
+                        SFIcons.infinity,
                         '「我的單字」不限個數',
                         '免費版最多 1000 個',
                       ),
                       _feature(
                         p,
-                        Icons.translate_rounded,
+                        SFIcons.characterBubble,
                         'AI 智慧引擎',
-                        '無上限智慧例句生成、課文掃描自動校對與免填 Key 翻譯',
+                        '智慧例句、掃描校對與免填 Key 翻譯',
                       ),
-                      _feature(p, Icons.bolt_rounded, '單字對戰不限場次', '免費版每天 10 場'),
+                      _feature(p, SFIcons.boltFill, '單字對戰不限場次', '免費版每天 10 場'),
                       _feature(
                         p,
-                        Icons.auto_stories_rounded,
+                        SFIcons.booksVertical,
                         '課文書架不限課數',
-                        '掃描課文變成電子書，免費版可試用 1 課，最多 3 頁',
+                        '掃描課文變電子書，免費可試用 1 課（3 頁）',
                       ),
                       _feature(
                         p,
-                        Icons.insights_rounded,
+                        SFIcons.chartBar,
                         '進階統計',
                         '每週報告、常錯字、學測詞彙涵蓋率',
-                      ),
-                      _feature(
-                        p,
-                        Icons.palette_rounded,
-                        '額外主題色和 App 圖示',
-                        '即將推出',
                         last: true,
                       ),
                     ],
                   ),
                 ),
                 if (!Cloud.shared.signedIn) ...[
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 22),
                   _box(
                     p,
                     Column(
@@ -725,7 +719,12 @@ class _ProPaywallState extends State<ProPaywall> {
                           style: ts(F.cap, c: p.sec),
                         ),
                         const SizedBox(height: 10),
-                        _link(p, '登入 Email', _signIn),
+                        PillButton(
+                          label: '登入 Email',
+                          height: 36,
+                          fg: p.accent,
+                          onTap: _signIn,
+                        ),
                       ],
                     ),
                   ),
@@ -752,9 +751,9 @@ class _ProPaywallState extends State<ProPaywall> {
                     style: ts(F.foot, c: p.sec),
                   ),
                 ],
-                const SizedBox(height: 18),
+                const SizedBox(height: 22),
                 _more(p),
-                const SizedBox(height: 18),
+                const SizedBox(height: 22),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -763,7 +762,7 @@ class _ProPaywallState extends State<ProPaywall> {
                     _link(p, '有兌換碼？', () => unawaited(_open(ProStore.redeem))),
                   ],
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 22),
                 Text(
                   '${_trial ? '首次訂閱可免費試用 7 天，試用結束才開始扣款。' : ''}月繳和年繳會自動續訂：目前期間結束前 24 小時內自動扣款續訂，可以隨時在 Google Play 的「付款和訂閱 › 訂閱」取消。180 天考前衝刺包和火星贊助者不會自動扣款。',
                   textAlign: TextAlign.center,
@@ -804,53 +803,53 @@ class _ProPaywallState extends State<ProPaywall> {
     child: Material(
       type: MaterialType.transparency,
       child: Theme(
-      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-      child: ExpansionTile(
-        tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-        iconColor: p.ink,
-        collapsedIconColor: p.ink,
-        title: Text(
-          '更多方案',
-          style: ts(F.sub, w: w6, c: p.ink),
-        ),
-        children: [
-          for (final e in ProExtra.values)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          e.label,
-                          style: ts(F.sub, w: w6, c: p.ink),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(e.blurb, style: ts(F.cap, c: p.sec)),
-                      ],
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          iconColor: p.ink,
+          collapsedIconColor: p.ink,
+          title: Text(
+            '更多方案',
+            style: ts(F.sub, w: w6, c: p.ink),
+          ),
+          children: [
+            for (final e in ProExtra.values)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            e.label,
+                            style: ts(F.sub, w: w6, c: p.ink),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(e.blurb, style: ts(F.cap, c: p.sec)),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  PillButton(
-                    height: 36,
-                    fg: p.accent,
-                    onTap: _busy
-                        ? null
-                        : () => _run(() => _pro.purchaseExtra(e)),
-                    child: Text(
-                      _pro.price(e.productId),
-                      style: ts(F.sub, w: w7, c: p.accent),
+                    const SizedBox(width: 12),
+                    PillButton(
+                      height: 36,
+                      fg: p.accent,
+                      onTap: _busy
+                          ? null
+                          : () => _run(() => _pro.purchaseExtra(e)),
+                      child: Text(
+                        _pro.price(e.productId),
+                        style: ts(F.sub, w: w7, c: p.accent),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
-    ),
     ),
   );
 
@@ -872,12 +871,13 @@ class _ProPaywallState extends State<ProPaywall> {
           child: Container(
             height: double.infinity,
             padding: const EdgeInsets.all(14),
-            // 墨線卡片；選中的方案用主題色淡底標示
-            decoration: inkDecoration(
-              p,
-              fill: selected ? Color.alphaBlend(p.accent.withValues(alpha: .22), p.card) : p.card,
-              radius: Radii.lg,
-            ),
+            // 墨線卡片；選中的方案外框換成主題色加粗（iOS 的 outlinedHardShadow(border:)）
+            decoration: inkDecoration(p, radius: Radii.lg),
+            foregroundDecoration: selected
+                ? ShapeDecoration(
+                    shape: inkShape(Radii.lg, outline: p.accent, width: 2.5),
+                  )
+                : null,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -895,7 +895,11 @@ class _ProPaywallState extends State<ProPaywall> {
                           horizontal: 7,
                           vertical: 3,
                         ),
-                        decoration: inkDecoration(p, fill: p.accent, radius: 99),
+                        decoration: inkDecoration(
+                          p,
+                          fill: p.accent,
+                          radius: 99,
+                        ),
                         child: Text(
                           '推薦',
                           style: ts(F.cap2, w: w7, c: p.onAccent),
@@ -928,6 +932,12 @@ class _ProPaywallState extends State<ProPaywall> {
                     '目前方案',
                     style: ts(F.cap, w: w7, c: p.accent),
                   ),
+                ] else if (_trial) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '7 天免費試用',
+                    style: ts(F.cap, w: w7, c: p.accent),
+                  ),
                 ],
               ],
             ),
@@ -946,7 +956,7 @@ class _ProPaywallState extends State<ProPaywall> {
   }) => Padding(
     padding: EdgeInsets.only(bottom: last ? 0 : 12),
     child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         SizedBox(width: 24, child: Icon(icon, size: 20, color: p.accent)),
         const SizedBox(width: 12),
@@ -956,9 +966,17 @@ class _ProPaywallState extends State<ProPaywall> {
             children: [
               Text(
                 title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: ts(F.sub, w: w6, c: p.ink),
               ),
-              if (sub != null) Text(sub, style: ts(F.cap, c: p.sec)),
+              if (sub != null)
+                Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: ts(F.cap, c: p.sec),
+                ),
             ],
           ),
         ),
@@ -1034,17 +1052,17 @@ class ProSettingsPage extends StatelessWidget {
                   titleColor: p.accent,
                   onTap: () => presentFull(context, const ProPaywall()),
                 ),
-              if (pro.canMerge)
-                RowTile(
-                  title: '把這支手機的購買合併到帳號',
-                  titleColor: p.accent,
-                  onTap: () => unawaited(pro.offerMerge()),
-                ),
               if (pro.isPro && !pro.devUnlocked)
                 RowTile(
                   title: '管理訂閱',
                   titleColor: p.accent,
                   onTap: () => _open(ProStore.manage),
+                ),
+              if (pro.canMerge)
+                RowTile(
+                  title: '把這支手機的購買合併到帳號',
+                  titleColor: p.accent,
+                  onTap: () => unawaited(pro.offerMerge()),
                 ),
             ],
           ),
@@ -1078,20 +1096,16 @@ class ProSettingsPage extends StatelessWidget {
               footer: '按「回報問題」才會上傳 Log。',
               children: [
                 RowTile(
-                  leading: Icon(
-                    Icons.receipt_long_rounded,
-                    size: 22,
-                    color: p.accent,
-                  ),
+                  leading: Icon(SFIcons.docTextSearch, size: 22, color: p.ink),
                   title: 'Log 紀錄',
                   chevron: true,
                   onTap: () => pushPage(context, const DevLogPage()),
                 ),
                 RowTile(
                   leading: Icon(
-                    Icons.feedback_outlined,
+                    SFIcons.exclamationmarkBubble,
                     size: 22,
-                    color: p.accent,
+                    color: p.ink,
                   ),
                   title: '回報問題',
                   chevron: true,

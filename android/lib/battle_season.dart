@@ -1,6 +1,7 @@
 // 對戰主題橫幅（對應 iOS BattleSeason.swift，supabase 46、48、49）。
 // 主題名稱、說明、徽章、考試日期全部來自資料庫，App 不寫死；2026 年或主題未啟用時伺服器回傳空，橫幅隱藏。
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 
 import 'cloud.dart';
@@ -197,7 +198,7 @@ class BattleSeasonBanner extends StatelessWidget {
     final desc = bundle.info.description ?? '';
     final badge = bundle.badgeName ?? '';
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -205,7 +206,9 @@ class BattleSeasonBanner extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Expanded(child: Text(title, style: ts(F.headline, w: w7))),
+              Expanded(
+                child: Text(title, style: ts(F.headline, w: w7)),
+              ),
               if (cd != null)
                 Text(
                   cd.days == 0 ? '${cd.name}考試中' : '${cd.name}倒數 ${cd.days} 天',
@@ -215,13 +218,14 @@ class BattleSeasonBanner extends StatelessWidget {
           ),
           if (desc.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(desc, style: ts(F.foot, c: p.sec)),
+            Text(desc, style: ts(F.sub, c: p.sec)),
           ],
           if (badge.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Row(
               children: [
-                Icon(Icons.workspace_premium_rounded, size: 16, color: p.accent),
+                // iOS：Label("本季結算徽章", systemImage: "rosette")
+                Icon(CupertinoIcons.rosette, size: 14, color: p.accent),
                 const SizedBox(width: 4),
                 Flexible(
                   child: Text(

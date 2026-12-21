@@ -12,7 +12,7 @@ class AboutPage extends StatelessWidget {
 
   static const _ceec = ('大考中心網站', 'https://www.ceec.edu.tw');
   static const _sources = [
-    ('大考詞彙與分級', '大學入學考試中心《高中英文參考詞彙表》（111 學年度起適用），僅供非營利學習使用。', [_ceec]),
+    ('大考詞彙與分級', '大學入學考試中心《高中英文參考詞彙表》，僅供非營利學習使用。', [_ceec]),
     ('學測英文考古題', '大學入學考試中心公布的 113 到 115 學年度學科能力測驗英文考科試題與參考答案，僅供學習使用。', [_ceec]),
     (
       '國中小 1200',

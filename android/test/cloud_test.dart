@@ -9,6 +9,7 @@ import 'package:juango/dictionary.dart';
 import 'package:juango/models.dart';
 import 'package:juango/settings.dart';
 import 'package:juango/store.dart';
+import 'package:juango/textbook.dart';
 
 import 'harness.dart';
 
@@ -154,7 +155,11 @@ http.Response _rows(Map<String, dynamic> data) => http.Response.bytes(
 
 void main() {
   setUpAll(setUpData);
-  setUp(resetState);
+  // 登出會清書架；測試環境沒有 App 資料夾，書架只在記憶體裡動
+  setUp(() async {
+    Shelf.shared.ephemeral = true;
+    await resetState();
+  });
 
   Cloud cloud(MockClientHandler handler, [_MemoryVault? vault]) {
     Cloud.resetForTest(MockClient(handler), vault ?? _MemoryVault());
@@ -212,7 +217,7 @@ void main() {
         isA<CloudFailure>().having(
           (e) => e.message,
           'message',
-          '驗證碼錯誤或已過期，請重新寄一次',
+          '驗證碼錯誤或已過期，請重新寄送',
         ),
       ),
     );
@@ -245,7 +250,7 @@ void main() {
     );
     expect(ok, isFalse);
     expect(c.signedIn, isFalse);
-    expect(c.notice, '登入連結已過期，請重新寄一次');
+    expect(c.notice, '登入連結已過期，請重新寄送');
   });
 
   test('同步會合併 iOS 的資料，再把結果傳回去', () async {

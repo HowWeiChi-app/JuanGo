@@ -16,11 +16,16 @@ const inkShiftX = 1.5, inkShiftY = 2.0;
 const inkShift = Offset(inkShiftX, inkShiftY);
 
 /// iOS 的 continuous 超圓角（見 squircle.dart）：半徑直接用 iOS 的數值
-SquircleBorder inkShape(double radius, {Color? outline, double width = inkLine}) =>
-    SquircleBorder(
-      radius: radius,
-      side: outline == null ? BorderSide.none : BorderSide(color: outline, width: width),
-    );
+SquircleBorder inkShape(
+  double radius, {
+  Color? outline,
+  double width = inkLine,
+}) => SquircleBorder(
+  radius: radius,
+  side: outline == null
+      ? BorderSide.none
+      : BorderSide(color: outline, width: width),
+);
 
 /// 墨線硬陰影卡片。fill 沒給就是區塊卡片色；底色一定要不透明，否則陰影會從底下透出來
 class InkBox extends StatelessWidget {
@@ -92,11 +97,14 @@ class InkDecor extends StatelessWidget {
             : Padding(padding: padding!, child: child),
       ),
     );
-    final framed = margin == null ? body : Padding(padding: margin!, child: body);
+    final framed = margin == null
+        ? body
+        : Padding(padding: margin!, child: body);
     // 按下時整塊往陰影方向位移（和 iOS 的 OutlinedPressBox 一樣），位移有動畫
     return TweenAnimationBuilder<Offset>(
       tween: Tween(end: pressed ? inkShift : Offset.zero),
-      duration: Duration(milliseconds: pressed ? 50 : 120),
+      // iOS：OutlinedPressBox 的 .snappy(duration: 0.12)，按下與放開同速
+      duration: const Duration(milliseconds: 120),
       curve: Curves.easeOut,
       builder: (_, o, child) => Transform.translate(offset: o, child: child),
       child: framed,
@@ -116,9 +124,13 @@ class InkPress extends StatefulWidget {
     this.padding,
     this.label,
     this.enabled = true,
+    this.dimWhenOff = true,
   });
   final Widget child;
   final VoidCallback? onTap, onLongPress;
+
+  /// 沒有 onTap 時是否變淡（.4）。外層已經有點擊（例如選單 Tap）時設成 false，圓鈕才不會變灰
+  final bool dimWhenOff;
   final Color? fill;
   final double radius;
   final EdgeInsetsGeometry? padding;
@@ -131,8 +143,24 @@ class InkPress extends StatefulWidget {
 
 class _InkPressState extends State<InkPress> {
   bool _down = false;
+  DateTime _since = DateTime.fromMillisecondsSinceEpoch(0);
+  // 和 iOS 的 OutlinedPressBox 一樣：按下後至少停留 0.14 秒，輕點也看得到回饋
   void _set(bool v) {
-    if (mounted && v != _down) setState(() => _down = v);
+    if (!mounted) return;
+    if (v) {
+      _since = DateTime.now();
+      if (!_down) setState(() => _down = true);
+      return;
+    }
+    final left =
+        const Duration(milliseconds: 140) - DateTime.now().difference(_since);
+    if (left.isNegative) {
+      if (_down) setState(() => _down = false);
+    } else {
+      Future.delayed(left, () {
+        if (mounted && _down) setState(() => _down = false);
+      });
+    }
   }
 
   @override
@@ -153,14 +181,19 @@ class _InkPressState extends State<InkPress> {
         child: Padding(
           padding: const EdgeInsets.only(right: inkLine, bottom: inkShiftY),
           child: AnimatedOpacity(
-            duration: Duration(milliseconds: _down ? 50 : 160),
-            opacity: !on ? .4 : (_down ? .72 : 1),
+            // 停用的 .4 蓋整塊；按下的 .72 只淡內容（和 iOS 的 OutlinedPressBox 一樣，底色與墨線維持不透明）
+            duration: const Duration(milliseconds: 160),
+            opacity: !on && widget.dimWhenOff ? .4 : 1,
             child: InkDecor(
               fill: widget.fill ?? p.card,
               radius: widget.radius,
               pressed: _down,
               padding: widget.padding,
-              child: widget.child,
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 120),
+                opacity: _down ? .72 : 1,
+                child: widget.child,
+              ),
             ),
           ),
         ),
@@ -179,7 +212,11 @@ ShapeDecoration inkDecoration(
   Offset shift = inkShift,
 }) => ShapeDecoration(
   color: fill ?? p.card,
-  shape: inkShape(radius, outline: outline ?? p.inkOutline, width: outlineWidth),
+  shape: inkShape(
+    radius,
+    outline: outline ?? p.inkOutline,
+    width: outlineWidth,
+  ),
   shadows: [BoxShadow(color: p.inkShadow, offset: shift, blurRadius: 0)],
 );
 

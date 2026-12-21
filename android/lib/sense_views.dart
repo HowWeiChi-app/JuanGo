@@ -6,11 +6,11 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import 'dictionary.dart';
-import 'ink.dart';
 import 'models.dart';
 import 'senses.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'sf_icons.dart';
 
 /// Sense → 詞典格式，給「確認單字」用（沿用內建字庫的等級）
 extension SenseDict on Sense {
@@ -23,7 +23,9 @@ extension SenseDict on Sense {
       zh: [meaningZh],
       ex: exampleEn ?? '',
       exZh: exampleZh ?? '',
-      lv: hit != null && hit.w.toLowerCase() == term.toLowerCase() ? hit.lv : '—',
+      lv: hit != null && hit.w.toLowerCase() == term.toLowerCase()
+          ? hit.lv
+          : '—',
     );
   }
 }
@@ -54,7 +56,10 @@ class PhraseCard extends StatelessWidget {
               const SizedBox(width: 6),
               SpeakButton(phrase.phrase),
               const Spacer(),
-              Text(phrase.typeLabel, style: ts(F.cap, w: w6, c: p.sec)),
+              Text(
+                phrase.typeLabel,
+                style: ts(F.cap, w: w6, c: p.sec),
+              ),
             ],
           ),
           if (matched != null &&
@@ -75,15 +80,17 @@ class PhraseCard extends StatelessWidget {
                       vertical: 4,
                     ),
                     // 卡片本身已是墨線區塊，膠囊用淡一階的底色才分得出來
-                    decoration: inkDecoration(
-                      p,
-                      fill: Color.alphaBlend(p.ink.withValues(alpha: .08), p.card),
-                      radius: 14,
+                    decoration: BoxDecoration(
+                      color: p.ink.withValues(alpha: .08),
+                      borderRadius: BorderRadius.circular(14),
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(c.text, style: ts(F.sub, w: w6, c: p.ink)),
+                        Text(
+                          c.text,
+                          style: ts(F.sub, w: w6, c: p.ink),
+                        ),
                         Text(
                           PhraseEntry.roleLabel(c.role),
                           style: ts(F.cap, c: p.sec),
@@ -96,14 +103,27 @@ class PhraseCard extends StatelessWidget {
           ],
           if (phrase.separable == true) ...[
             const SizedBox(height: 8),
-            Text(
-              '可分離：代名詞須置於中間${phrase.separatedExample == null ? '' : '，例如 ${phrase.separatedExample}'}',
-              style: ts(F.foot, w: w6, c: p.accent),
+            // iOS：左右箭頭圖示加說明（Label）
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(SFIcons.arrowLeftRight, size: 14, color: p.accent),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '可分離：代名詞須置於中間${phrase.separatedExample == null ? '' : '，例如 ${phrase.separatedExample}'}',
+                    style: ts(F.foot, c: p.accent),
+                  ),
+                ),
+              ],
             ),
           ],
           for (final s in phrase.senses) ...[
             const SizedBox(height: 8),
-            Text(s.meaningZh, style: ts(F.sub, w: w6, c: p.ink)),
+            Text(
+              s.meaningZh,
+              style: ts(F.sub, w: w6, c: p.ink),
+            ),
             if (s.exampleEn != null && s.exampleEn!.isNotEmpty)
               Text(s.exampleEn!, style: ts(F.foot, c: p.sec)),
           ],
@@ -144,7 +164,7 @@ class ContrastCard extends StatelessWidget {
       children: [
         for (final s in senses)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -154,7 +174,10 @@ class ContrastCard extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          Text(term, style: ts(F.headline, w: w7, c: p.ink)),
+                          Text(
+                            term,
+                            style: ts(F.headline, w: w7, c: p.ink),
+                          ),
                           if (s.pos != null && s.pos!.isNotEmpty) ...[
                             const SizedBox(width: 6),
                             Text(
@@ -173,22 +196,21 @@ class ContrastCard extends StatelessWidget {
                       ),
                       if (s.ipaUs != null && s.ipaUs!.isNotEmpty)
                         Text(s.ipaUs!, style: ts(F.sub, c: p.sec)),
-                      Text(s.meaningZh, style: ts(F.sub, w: w6, c: p.ink)),
+                      Text(
+                        s.meaningZh,
+                        style: ts(F.sub, w: w6, c: p.ink),
+                      ),
                       if (s.exampleEn != null && s.exampleEn!.isNotEmpty)
                         Text(s.exampleEn!, style: ts(F.foot, c: p.sec)),
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 12),
                 Column(
                   children: [
                     SpeakButton(term),
-                    const SizedBox(height: 8),
-                    PillButton(
-                      label: '加入',
-                      height: 32,
-                      onTap: () => onPick(s),
-                    ),
+                    const SizedBox(height: 10),
+                    PillButton(label: '加入', height: 32, onTap: () => onPick(s)),
                   ],
                 ),
               ],
@@ -201,7 +223,11 @@ class ContrastCard extends StatelessWidget {
 
 /// 要選意思的對照字：每個字列出它的意思，選定一個才能加入（不替使用者猜）
 class SenseChoiceSheet extends StatefulWidget {
-  const SenseChoiceSheet({super.key, required this.terms, required this.onChoose});
+  const SenseChoiceSheet({
+    super.key,
+    required this.terms,
+    required this.onChoose,
+  });
   final List<String> terms;
   final ValueChanged<Map<String, Sense>> onChoose;
 
@@ -226,10 +252,11 @@ class _SenseChoiceSheetState extends State<SenseChoiceSheet> {
             children: [
               for (final s in SenseStore.shared.sensesFor(term))
                 RowTile(
-                  leading: Icon(
+                  // iOS：勾選圖示在列的右邊
+                  trailing: Icon(
                     _chosen[term]?.senseId == s.senseId
-                        ? Icons.check_circle_rounded
-                        : Icons.circle_outlined,
+                        ? SFIcons.checkmarkCircleFill
+                        : SFIcons.circle,
                     size: 21,
                     color: _chosen[term]?.senseId == s.senseId
                         ? p.accent
@@ -245,10 +272,7 @@ class _SenseChoiceSheetState extends State<SenseChoiceSheet> {
                         const SizedBox(width: 6),
                       ],
                       Expanded(
-                        child: Text(
-                          s.meaningZh,
-                          style: ts(F.body, c: p.ink),
-                        ),
+                        child: Text(s.meaningZh, style: ts(F.body, c: p.ink)),
                       ),
                     ],
                   ),
@@ -256,20 +280,17 @@ class _SenseChoiceSheetState extends State<SenseChoiceSheet> {
                 ),
             ],
           ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 16, 22, 20),
-            child: PrimaryButton(
-              label: '加入',
-              onTap: ready
-                  ? () {
-                      Navigator.of(context).pop();
-                      widget.onChoose(Map.of(_chosen));
-                    }
-                  : null,
-            ),
+      ],
+      // iOS：「加入」在頂部列，選齊每個字的意思才出現
+      actions: [
+        if (ready)
+          TextBtn(
+            label: '加入',
+            onTap: () {
+              Navigator.of(context).pop();
+              widget.onChoose(Map.of(_chosen));
+            },
           ),
-        ),
       ],
     );
   }
@@ -302,24 +323,29 @@ class ContrastQuizPage extends StatefulWidget {
       final distractors = others.take(2).toList();
       for (final s in same) {
         final options = [...meanings, ...distractors]..shuffle(rnd);
-        pool.add(ContrastQuestion(
-          term: term,
-          sense: s,
-          listen: true,
-          blanked: term,
-          options: options,
-        ));
+        pool.add(
+          ContrastQuestion(
+            term: term,
+            sense: s,
+            listen: true,
+            blanked: term,
+            options: options,
+          ),
+        );
         final e = s.exampleEn;
         if (e != null) {
           final i = e.toLowerCase().indexOf(term.toLowerCase());
           if (i >= 0) {
-            pool.add(ContrastQuestion(
-              term: term,
-              sense: s,
-              listen: false,
-              blanked: '${e.substring(0, i)}＿＿＿${e.substring(i + term.length)}',
-              options: options,
-            ));
+            pool.add(
+              ContrastQuestion(
+                term: term,
+                sense: s,
+                listen: false,
+                blanked:
+                    '${e.substring(0, i)}＿＿＿${e.substring(i + term.length)}',
+                options: options,
+              ),
+            );
           }
         }
       }
@@ -414,19 +440,30 @@ class _ContrastQuizPageState extends State<ContrastQuizPage> {
           '${_index + 1} / ${_questions.length}',
           style: ts(F.cap, w: w6, c: p.sec),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 22),
         if (q.listen) ...[
-          Text('看音標選意思', style: ts(F.sub, w: w6, c: p.sec)),
-          const SizedBox(height: 10),
           Text(
-            q.sense.ipaUs ?? q.term,
-            style: ts(F.title2, w: w7, c: p.ink),
+            '聽音選意思',
+            style: ts(F.sub, w: w6, c: p.sec),
           ),
-          const SizedBox(height: 6),
-          SpeakButton(q.term),
+          const SizedBox(height: 22),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                q.term,
+                style: ts(40, w: w6, c: p.ink),
+              ),
+              const SizedBox(width: 14),
+              SpeakButton(q.term),
+            ],
+          ),
         ] else ...[
-          Text('選出句中「＿＿＿」的意思', style: ts(F.sub, w: w6, c: p.sec)),
-          const SizedBox(height: 10),
+          Text(
+            '選出句中「＿＿＿」的意思',
+            style: ts(F.sub, w: w6, c: p.sec),
+          ),
+          const SizedBox(height: 22),
           Text(
             q.blanked,
             textAlign: TextAlign.center,
@@ -434,27 +471,30 @@ class _ContrastQuizPageState extends State<ContrastQuizPage> {
           ),
         ],
         const SizedBox(height: 22),
-        for (final o in q.options) ...[
-          SizedBox(
-            width: double.infinity,
-            child: PillButton(
-              label: o,
-              height: 48,
-              fill: answered && o == q.sense.meaningZh ? p.knowInk : null,
-              onTap: answered ? null : () => _choose(o, q),
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
+        // 四個選項一組（組內 10），組與組之間 22（iOS 的 VStack 間距）
+        Column(
+          children: [
+            for (final (i, o) in q.options.indexed) ...[
+              if (i > 0) const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: PillButton(
+                  label: o,
+                  height: 48,
+                  fill: answered && o == q.sense.meaningZh ? p.knowInk : null,
+                  onTap: answered ? null : () => _choose(o, q),
+                ),
+              ),
+            ],
+          ],
+        ),
         if (answered) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: 22),
           Text(
-            _picked == q.sense.meaningZh
-                ? '答對了'
-                : '答案是「${q.sense.meaningZh}」',
+            _picked == q.sense.meaningZh ? '答對了' : '答案是「${q.sense.meaningZh}」',
             style: ts(F.sub, w: w6, c: p.ink),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 22),
           PrimaryButton(
             label: _index + 1 == _questions.length ? '看結果' : '下一題',
             onTap: _next,
@@ -502,62 +542,67 @@ List<Widget> senseSlivers(
         .where((m) => m.phrase.phraseKey != exact?.phraseKey)
         .toList();
     for (var i = 0; i < found.length; i++) {
-      out.add(Sec(
-        header: i == 0 ? '句中片語' : null,
-        children: [PhraseCard(found[i].phrase, matched: found[i].matched)],
-      ));
+      out.add(
+        Sec(
+          header: i == 0 ? '句中片語' : null,
+          children: [PhraseCard(found[i].phrase, matched: found[i].matched)],
+        ),
+      );
     }
   }
   if (ascii && words.length == 1) {
     final term = q.toLowerCase();
     final same = store.sensesFor(term);
     if (same.length >= 2) {
-      out.add(Sec(
-        header: '同形異義字',
-        footer: '各意思的讀音依資料庫。加入單字時請選擇一個意思；同形異義字僅保留最後選擇的意思。',
-        children: [
-          ContrastCard(
-            term: term,
-            senses: same,
-            onPick: (s) => onPickEntry(s.dictEntry(term)),
-          ),
-        ],
-      ));
+      out.add(
+        Sec(
+          header: '同形異義字',
+          footer: '各意思的讀音依資料庫。加入單字時請選擇一個意思；同形異義字僅保留最後選擇的意思。',
+          children: [
+            ContrastCard(
+              term: term,
+              senses: same,
+              onPick: (s) => onPickEntry(s.dictEntry(term)),
+            ),
+          ],
+        ),
+      );
     }
     final related = store.phrasesContaining(term).take(8).toList();
     for (var i = 0; i < related.length; i++) {
-      out.add(Sec(
-        header: i == 0 ? '相關片語' : null,
-        children: [PhraseCard(related[i])],
-      ));
+      out.add(
+        Sec(header: i == 0 ? '相關片語' : null, children: [PhraseCard(related[i])]),
+      );
     }
   }
   if (q.runes.any((r) => r > 0x2E80)) {
     final hits = store.sensesMeaningContaining(q);
     if (hits.isNotEmpty) {
-      out.add(Sec(
-        header: '意思含「$q」',
-        children: [
-          for (final (term, s) in hits)
-            RowTile(
-              titleWidget: Row(
-                children: [
-                  Text(term, style: ts(F.headline, w: w6)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      s.meaningZh,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ts(F.body, c: Palette.of(context).sec),
+      out.add(
+        Sec(
+          header: '意思含「$q」',
+          children: [
+            for (final (term, s) in hits)
+              RowTile(
+                titleWidget: Row(
+                  children: [
+                    Text(term, style: ts(F.headline, w: w6)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        s.meaningZh,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ts(F.body, c: Palette.of(context).sec),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+                onTap: () => onPickEntry(s.dictEntry(term)),
               ),
-              onTap: () => onPickEntry(s.dictEntry(term)),
-            ),
-        ],
-      ));
+          ],
+        ),
+      );
     }
   }
   return out;

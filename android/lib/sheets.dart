@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'ai_translate.dart';
+import 'settings.dart';
 import 'ink.dart';
 import 'dictionary.dart';
 import 'models.dart';
@@ -18,6 +19,7 @@ import 'theme.dart';
 import 'widgets.dart';
 import 'words_tab.dart';
 import 'word_quota.dart';
+import 'sf_icons.dart';
 
 AppStore get _store => AppStore.shared;
 
@@ -28,6 +30,7 @@ Future<void> showWordConfirm(
   String term, {
   WordList? destination,
   ValueChanged<Word>? onAdded,
+
   /// 指定的意思（同形異義字按了哪一個意思）；有就用它，不查字典
   DictEntry? preset,
 }) => presentSheet(
@@ -65,6 +68,10 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
   /// 查不到時，拼字只差一個字母的內建字
   String? spelling;
 
+  /// 字典沒有的字：開著 AI 翻譯就先用離線翻譯（ML Kit）填一個意思，和 iPhone 的自動翻譯一樣，之後還能改
+  bool _translating = false;
+  String? _aiSource;
+
   @override
   void initState() {
     super.initState();
@@ -80,12 +87,38 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
       entry = d;
       chosen = List.of(d.zh);
     } else {
-      // 字典沒有的字：iOS 版會用 AI 翻譯，Android 版先讓使用者自己填
+      // 字典沒有的字：先給空白，使用者自己填或按 AI 翻譯（設定裡可以關掉）
       entry = DictEntry.custom(widget.term, '');
       chosen = [];
       spelling = Dict.nearSpelling(widget.term);
+      if (AppSettings.shared.aiTranslate) {
+        _autoTranslate();
+      }
     }
   }
+
+  /// 離線翻譯失敗（模型還沒下載、不支援）就維持空白，使用者自己填
+  Future<void> _autoTranslate() async {
+    setState(() => _translating = true);
+    final r = await AiTranslate.translate(widget.term);
+    if (!mounted) return;
+    setState(() {
+      _translating = false;
+      // ML Kit 遇到查不到的字會原樣傳回來（或只剩英文），這種不算翻譯結果
+      final ok =
+          r != null &&
+          RegExp(r'[\u4e00-\u9fff]').hasMatch(r) &&
+          r.trim().toLowerCase() != widget.term.trim().toLowerCase();
+      if (ok && chosen.isEmpty) {
+        entry = DictEntry.custom(widget.term, r);
+        chosen = [r];
+        _aiSource = 'Google ML Kit';
+      }
+    });
+  }
+
+  /// iOS：沒有意思（全部是空白）就不能加入
+  bool get _noMeaning => chosen.every((m) => m.trim().isEmpty);
 
   void _add() {
     final w = _store.add(entry, meanings: chosen, list: widget.destination);
@@ -103,6 +136,9 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
 
   Widget _meaning(Palette p) {
     final style = ts(F.title3, w: w6, c: p.sec);
+    if (_translating) {
+      return Text('正在翻譯…', textAlign: TextAlign.center, style: style);
+    }
     if (entry.pos.isNotEmpty && entry.zh.length <= 1 && chosen.isNotEmpty) {
       return Text(
         '${entry.pos} ${chosen.first}',
@@ -122,27 +158,35 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
                 setState(() => chosen = [m, ...entry.zh.where((z) => z != m)]);
               },
             ),
-          MenuEntry('選擇多個意思…', onTap: _edit),
+          MenuEntry('選擇多個意思…', icon: SFIcons.checklist, onTap: _edit),
         ],
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                current,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: style,
+        // iOS：subheadline 半粗、主要文字色，墨線硬陰影膠囊；有 AI 翻譯時前面加詞性
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: inkDecoration(p, fill: p.card, radius: 18),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  (_aiSource != null && entry.pos.isNotEmpty
+                          ? '${entry.pos} '
+                          : '') +
+                      current,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: ts(F.sub, w: w6, c: p.ink),
+                ),
               ),
-            ),
-            const SizedBox(width: 4),
-            Icon(Icons.unfold_more_rounded, size: 18, color: p.sec),
-          ],
+              const SizedBox(width: 4),
+              Icon(SFIcons.chevronUpDown, size: 13, color: p.ink),
+            ],
+          ),
         ),
       );
     }
     return Text(
-      chosen.isEmpty ? '找不到解釋，可以自己編輯' : chosen.first,
+      chosen.isEmpty ? '查無解釋，可自行編輯' : chosen.first,
       textAlign: TextAlign.center,
       style: style,
     );
@@ -177,17 +221,24 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
               ),
               child: Column(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text('確認單字', style: ts(F.headline, w: w6)),
-                      ),
-                      CircleBtn(
-                        icon: Icons.close_rounded,
-                        label: '關閉',
-                        onTap: () => Navigator.of(context).pop(),
-                      ),
-                    ],
+                  // iOS：導覽列上的置中標題「確認單字」，左上角 48 的關閉鈕
+                  SizedBox(
+                    height: 48,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Text('確認單字', style: ts(F.headline, w: w6)),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: CircleBtn(
+                            icon: SFIcons.xmark,
+                            size: 48,
+                            label: '關閉',
+                            onTap: () => Navigator.of(context).pop(),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 18),
                   FitText(
@@ -195,7 +246,16 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
                     alignment: Alignment.center,
                     style: ts(40, w: w6),
                   ),
-                  const SizedBox(height: 10),
+                  // iOS：拼字提示在單字正下方（字典查不到時才有）
+                  if (spelling != null) ...[
+                    const SizedBox(height: 18),
+                    Text(
+                      '您是否要查詢「$spelling」？',
+                      textAlign: TextAlign.center,
+                      style: ts(F.foot, c: p.sec),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -210,17 +270,18 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
                       SpeakButton(entry.w, size: 20),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 18),
                   _meaning(p),
-                  if (spelling != null) ...[
-                    const SizedBox(height: 10),
+                  if (_aiSource != null && !_translating) ...[
+                    const SizedBox(height: 18),
                     Text(
-                      '你是不是要找「$spelling」？',
+                      'AI 生成・非內建字庫（$_aiSource），可能有誤',
                       textAlign: TextAlign.center,
-                      style: ts(F.foot, c: p.sec),
+                      style: ts(F.cap, c: p.ter),
                     ),
                   ],
                   const Spacer(),
+                  // iOS：翻譯中或沒有意思時「加入」停用；沒有意思時「加入其他清單」也停用
                   if (s != null && s.inMyWords)
                     PillButton(label: '取消加入', onTap: () => _unsave(s))
                   else
@@ -228,27 +289,28 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
                       label: widget.destination != null
                           ? '加入「${widget.destination!.name}」'
                           : '加入我的單字',
-                      onTap: _add,
+                      onTap: (_translating || _noMeaning) ? null : _add,
                     ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 18),
                   PillButton(
                     label: '加入其他清單',
-                    icon: Icons.create_new_folder_outlined,
-                    onTap: () => showAddToList(context, (list) {
-                      final w = _store.add(
-                        entry,
-                        meanings: chosen,
-                        list: list,
-                        myWords: list == null || (s?.inMyWords ?? false),
-                      );
-                      if (w != null) setState(() => saved = w);
-                    }),
+                    icon: SFIcons.textBadgePlus,
+                    onTap: _noMeaning
+                        ? null
+                        : () => showAddToList(context, (list) {
+                            final w = _store.add(
+                              entry,
+                              meanings: chosen,
+                              list: list,
+                              myWords: list == null || (s?.inMyWords ?? false),
+                            );
+                            if (w != null) setState(() => saved = w);
+                          }),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 18),
                   PillButton(
                     label: '編輯詳細資料',
-                    icon: Icons.edit_note_rounded,
-                    fg: p.sec,
+                    icon: SFIcons.squarePencil,
                     onTap: _edit,
                   ),
                 ],
@@ -309,7 +371,7 @@ class _AddToListSheetState extends State<_AddToListSheet> {
               children: [
                 RowTile(
                   leading: Icon(
-                    Icons.add_circle_rounded,
+                    SFIcons.plusCircleFill,
                     color: p.accent,
                     size: 23,
                   ),
@@ -332,7 +394,7 @@ class _AddToListSheetState extends State<_AddToListSheet> {
                 if (i == 0) {
                   return RowTile(
                     leading: Icon(
-                      Icons.folder_rounded,
+                      SFIcons.trayFullFill,
                       color: p.accent,
                       size: 22,
                     ),
@@ -345,14 +407,14 @@ class _AddToListSheetState extends State<_AddToListSheet> {
                   actions: [
                     SwipeAction(
                       '刪除',
-                      Icons.delete_rounded,
+                      SFIcons.trash,
                       p.destructive,
                       () => _store.deleteList(l),
                     ),
                   ],
                   child: RowTile(
                     leading: Icon(
-                      Icons.folder_outlined,
+                      SFIcons.listBulletRectangle,
                       color: p.accent,
                       size: 22,
                     ),
@@ -396,9 +458,6 @@ class _EditWordSheetState extends State<_EditWordSheet> {
   late final _ex = TextEditingController(text: widget.entry.ex);
   late final _exZh = TextEditingController(text: widget.entry.exZh);
   final _custom = TextEditingController();
-  // AI 翻譯（離線 ML Kit）：翻譯結果只填進輸入框，要按「新增這個意思」才會加入
-  bool _aiBusy = false;
-  String? _aiMsg;
   late final _zh = List.of(widget.entry.zh);
   late final _selected = List.of(widget.selected);
 
@@ -436,27 +495,6 @@ class _EditWordSheetState extends State<_EditWordSheet> {
     );
   }
 
-  Future<void> _aiTranslate() async {
-    final term = _w.text.trim();
-    if (term.isEmpty || _aiBusy) return;
-    setState(() {
-      _aiBusy = true;
-      _aiMsg = null;
-    });
-    var ok = await AiTranslate.ready();
-    if (!ok) ok = await AiTranslate.download();
-    final r = ok ? await AiTranslate.translate(term) : null;
-    if (!mounted) return;
-    setState(() {
-      _aiBusy = false;
-      if (r != null) {
-        _custom.text = r;
-      } else {
-        _aiMsg = ok ? '翻譯失敗，請再試一次或自己填' : '翻譯模型還沒準備好（需要網路下載一次），請稍後再試';
-      }
-    });
-  }
-
   void _addCustom() {
     final m = _custom.text.trim();
     if (m.isEmpty) return;
@@ -487,12 +525,20 @@ class _EditWordSheetState extends State<_EditWordSheet> {
     final p = Palette.of(context);
     return NavPage(
       title: '確認單字',
-      leading: BarText(
-        '取消',
-        bold: false,
+      // iOS：左上 xmark、右上勾號，都是圓形圖示鈕
+      leading: BarIcon(
+        icon: SFIcons.xmark,
+        label: '取消',
         onTap: () => Navigator.of(context).pop(),
       ),
-      actions: [BarText('完成', onTap: _w.text.trim().isEmpty ? null : _done)],
+      actions: [
+        BarIcon(
+          icon: SFIcons.checkmark,
+          label: '完成',
+          color: p.accent,
+          onTap: _w.text.trim().isEmpty ? null : _done,
+        ),
+      ],
       slivers: [
         Sec(
           header: '單字',
@@ -511,8 +557,8 @@ class _EditWordSheetState extends State<_EditWordSheet> {
               RowTile(
                 leading: Icon(
                   _selected.contains(m)
-                      ? Icons.check_circle_rounded
-                      : Icons.circle_outlined,
+                      ? SFIcons.checkmarkCircleFill
+                      : SFIcons.circle,
                   size: 23,
                   color: _selected.contains(m) ? p.accent : p.sec,
                 ),
@@ -530,29 +576,21 @@ class _EditWordSheetState extends State<_EditWordSheet> {
             Row(
               children: [
                 Expanded(child: _field(_custom, '新增自己的意思')),
-                TextBtn(
-                  label: _aiBusy ? '翻譯中…' : 'AI 翻譯',
-                  onTap: _aiBusy ? null : _aiTranslate,
-                ),
+                // iOS：只有一顆加號圓鈕，沒有 AI 按鈕
                 Tap(
                   label: '新增這個意思',
                   onTap: _custom.text.trim().isEmpty ? null : _addCustom,
                   child: Padding(
                     padding: const EdgeInsets.only(right: 12),
                     child: Icon(
-                      Icons.add_circle_rounded,
+                      SFIcons.plusCircleFill,
                       size: 26,
-                      color: p.accent,
+                      color: _custom.text.trim().isEmpty ? p.sec : p.accent,
                     ),
                   ),
                 ),
               ],
             ),
-            if (_aiMsg != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
-                child: Text(_aiMsg!, style: ts(F.foot, c: p.sec)),
-              ),
           ],
         ),
         Sec(
@@ -608,7 +646,7 @@ class _HistorySheet extends StatelessWidget {
       slivers: [
         if (logs.isEmpty)
           const SliverToBoxAdapter(
-            child: EmptyState('還沒有學習紀錄', icon: Icons.schedule_rounded),
+            child: EmptyState('還沒有學習紀錄', icon: SFIcons.clock),
           ),
         for (final d in days)
           Sec(
@@ -670,23 +708,40 @@ class Candidates {
     final seen = <String>{};
     final nonLetters = RegExp(r'[^\p{L}]+', unicode: true);
     final ascii = RegExp(r'^[a-z]+$');
-    for (final line in const LineSplitter().convert(text)) {
-      if (fromFile && (line.contains(',') || line.contains('\t'))) {
+    final lines = const LineSplitter().convert(text);
+    // 照 iOS OCRCandidates：只要有一行又長又有逗號（像文章），整份就不當成「單字,意思」清單，逗號不是分欄
+    final hasProse = lines.any((l) {
+      if (!(l.contains(',') || l.contains('\t'))) return false;
+      final first = l.split(RegExp('[,\t]')).first.trim();
+      final firstWords = first
+          .split(RegExp(r'\s+'))
+          .where((s) => s.isNotEmpty)
+          .length;
+      return l.length > 80 || firstWords > 3;
+    });
+    for (final line in lines) {
+      if (fromFile &&
+          !hasProse &&
+          (line.contains(',') || line.contains('\t'))) {
         final parts = line.split(RegExp('[,\t]'));
         final term = parts.first.trim().toLowerCase();
-        final meaning = parts.skip(1).join(' ').trim();
-        if (term.isEmpty || !seen.add(term)) continue;
-        final e = Dict.lookup(term);
-        e != null ? known.add(e) : unknown.add((term, meaning));
-        continue;
+        // 只有第一格是單一英文字才當成「單字,意思」；一般句子含逗號時照下面逐字抓，不把整句當成單字
+        if (RegExp(r"^[a-z][a-z'\-]*$").hasMatch(term)) {
+          final meaning = parts.skip(1).join(' ').trim();
+          if (!seen.add(term)) continue;
+          final e = Dict.lookup(term);
+          e != null ? known.add(e) : unknown.add((term, meaning));
+          continue;
+        }
       }
       for (final token in line.split(nonLetters)) {
         final t = token.toLowerCase();
         if (t.length < 3 ||
             !ascii.hasMatch(t) ||
             stopwords.contains(t) ||
-            !seen.add(t))
+            !seen.add(t)) {
           continue;
+        }
         final e = Dict.lookup(t);
         if (e == null) {
           unknown.add((t, ''));
@@ -813,22 +868,32 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
     final on = _selected.contains(term);
     return RowTile(
       leading: Icon(
-        on ? Icons.check_circle_rounded : Icons.circle_outlined,
+        on ? SFIcons.checkmarkCircleFill : SFIcons.circle,
         size: 23,
         color: on ? p.accent : p.sec,
       ),
+      // 單字和意思都能收縮：長句最多兩行、超過省略，不會超出卡片
       titleWidget: Row(
         children: [
-          Text(term, style: ts(F.headline, w: w6)),
-          const SizedBox(width: 8),
-          Expanded(
+          Flexible(
             child: Text(
-              meaning,
-              maxLines: 1,
+              term,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: ts(F.body, c: p.sec),
+              style: ts(F.headline, w: w6),
             ),
           ),
+          if (meaning.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                meaning,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ts(F.body, c: p.sec),
+              ),
+            ),
+          ],
         ],
       ),
       trailing: level == null
@@ -856,8 +921,9 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
     var n = 0;
     for (final e in widget.cands.known) {
       if (_selected.contains(e.w) &&
-          _store.add(_chosen[e.w] ?? e, list: widget.destination) != null)
+          _store.add(_chosen[e.w] ?? e, list: widget.destination) != null) {
         n += 1;
+      }
     }
     for (final (term, meaning) in widget.cands.unknown) {
       if (_selected.contains(term) &&
@@ -865,8 +931,9 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
                 DictEntry.custom(term, meaning),
                 list: widget.destination,
               ) !=
-              null)
+              null) {
         n += 1;
+      }
     }
     // 先關面板再通知：onDone 會跳出「已加入」提示，要是先通知，pop 會把提示關掉，面板留在畫面上
     Navigator.of(context).pop();
@@ -880,44 +947,46 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
     final plain = _plain;
     final allKnown = plain.every((e) => _selected.contains(e.w));
     return NavPage(
-      title: '選擇要加入的字',
-      leading: BarText(
-        '取消',
-        bold: false,
+      title: '選擇要加入的單字',
+      leading: BarIcon(
+        icon: SFIcons.xmark,
+        label: '取消',
         onTap: () => Navigator.of(context).pop(),
       ),
+      // 右上角同一顆膠囊（照 iOS 的 ownBarItems）：全選／全不選、加入 N 個；都沒有就不畫
       actions: [
-        BarText(
-          '加入 ${_selected.length} 個',
-          onTap: _selected.isEmpty ? null : _tryAdd,
-        ),
+        if (c.known.isNotEmpty || _selected.isNotEmpty)
+          OwnBar(
+            children: [
+              if (c.known.isNotEmpty)
+                OwnBarIcon(
+                  icon: SFIcons.checklist,
+                  label: allKnown ? '全不選' : '選取字典收錄的單字',
+                  color: p.accent,
+                  onTap: () => setState(() {
+                    _selected
+                      ..clear()
+                      ..addAll(allKnown ? const [] : plain.map((e) => e.w));
+                  }),
+                ),
+              if (_selected.isNotEmpty)
+                OwnBarIcon(
+                  icon: SFIcons.checkmark,
+                  label: '加入 ${_selected.length} 個',
+                  color: p.accent,
+                  onTap: _tryAdd,
+                ),
+            ],
+          ),
       ],
-      bottom: c.known.isEmpty
-          ? null
-          : Padding(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                8,
-                20,
-                12 + MediaQuery.paddingOf(context).bottom,
-              ),
-              child: PillButton(
-                label: allKnown ? '全不選' : '選取字典字',
-                height: 44,
-                onTap: () => setState(() {
-                  _selected
-                    ..clear()
-                    ..addAll(allKnown ? const [] : plain.map((e) => e.w));
-                }),
-              ),
-            ),
       slivers: [
         if (c.known.isEmpty && c.unknown.isEmpty)
+          // iOS 的 text.viewfinder：CupertinoIcons 沒有這個符號，先用最接近的 doc.viewfinder
           const SliverToBoxAdapter(
             child: EmptyState(
-              '沒有找到英文單字',
-              icon: Icons.document_scanner_outlined,
-              message: '換一份內容再試一次。',
+              '未找到英文單字',
+              icon: SFIcons.docViewfinder,
+              message: '請改用更清晰的照片後再試一次。',
             ),
           ),
         if (_contrast.isNotEmpty)
@@ -929,21 +998,20 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
                 RowTile(
                   leading: Icon(
                     _chosen.containsKey(term)
-                        ? Icons.check_circle_rounded
-                        : Icons.circle_outlined,
+                        ? SFIcons.checkmarkCircleFill
+                        : SFIcons.circle,
                     size: 23,
                     color: _chosen.containsKey(term) ? p.accent : p.sec,
                   ),
                   title: term,
-                  value: _chosen[term]?.zh.firstOrNull ?? '選擇意思',
-                  chevron: true,
+                  value: _chosen[term]?.zh.firstOrNull ?? '請選意思',
                   onTap: () => _pickSense(term),
                 ),
             ],
           ),
         if (plain.isNotEmpty)
           Sec(
-            header: '字典裡有的單字',
+            header: '字典已收錄的單字',
             count: plain.length,
             builder: (_, i) {
               final e = plain[i];
@@ -995,17 +1063,24 @@ Future<void> confirmImport(
     }
     if (ok.length < entries.length) only = {for (final e in ok) e.w};
   }
+  // 文字照 iOS Backup.swift 的 BackupImportConfirm
+  final String message;
+  final String label;
+  if (f.isBackup) {
+    message = '${f.summary}。將與此裝置上的資料合併，不會刪除任何資料；相同單字保留最近一次複習的進度，設定將改用備份內容。';
+    label = '合併還原';
+  } else if (only != null) {
+    message = '${f.summary}。僅能加入前 ${only.length} 個，${WordQuota.fullMessage}。';
+    label = '加入前 ${only.length} 個';
+  } else {
+    message = '${f.summary}。將加入「我的單字」與同名清單，您原有的進度不受影響。';
+    label = '加入清單';
+  }
   return confirmAction(
     c,
     f.title,
-    message: only != null
-        ? '${f.summary}。\n只能加入前 ${only.length} 個，${WordQuota.fullMessage}。'
-        : '${f.summary}。\n會合併到這台裝置，不會刪除現有資料。',
-    label: f.isBackup
-        ? '還原'
-        : only != null
-        ? '加入 ${only.length} 個'
-        : '加入',
+    message: message,
+    label: label,
     destructive: false,
     onConfirm: () => onDone(_store.restore(f, only: only)),
   );
@@ -1074,7 +1149,11 @@ Future<void> showDateWheel(
               children: [
                 Container(
                   height: 44,
-                  decoration: inkDecoration(p, fill: Color.alphaBlend(p.fill, p.card), radius: Radii.md),
+                  decoration: inkDecoration(
+                    p,
+                    fill: Color.alphaBlend(p.fill, p.card),
+                    radius: Radii.md,
+                  ),
                 ),
                 Row(
                   children: [
@@ -1157,7 +1236,11 @@ Future<void> showTimeWheel(
               children: [
                 Container(
                   height: 44,
-                  decoration: inkDecoration(p, fill: Color.alphaBlend(p.fill, p.card), radius: Radii.md),
+                  decoration: inkDecoration(
+                    p,
+                    fill: Color.alphaBlend(p.fill, p.card),
+                    radius: Radii.md,
+                  ),
                 ),
                 Row(
                   children: [

@@ -1,6 +1,8 @@
 // 字庫：全部單字、清單、內建字庫，以及單字頁。排版照 iOS 版 WordsTab。
 
 import 'dart:async';
+
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
@@ -24,6 +26,7 @@ import 'widgets.dart';
 import 'word_quota.dart';
 import 'word_report.dart';
 import 'squircle.dart';
+import 'sf_icons.dart';
 
 AppStore get _store => AppStore.shared;
 
@@ -53,6 +56,7 @@ class WordsTab extends StatefulWidget {
 
 class _WordsTabState extends State<WordsTab> {
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();
   int _segment = 0;
   WordSort _sort = WordSort.newest;
   bool _selecting = false;
@@ -61,8 +65,18 @@ class _WordsTabState extends State<WordsTab> {
   String get _q => _search.text;
 
   @override
+  void initState() {
+    super.initState();
+    // 搜尋框有焦點時，右邊出現 ×（和 iOS 一樣），點了收鍵盤並清空
+    _searchFocus.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
   void dispose() {
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -132,7 +146,7 @@ class _WordsTabState extends State<WordsTab> {
         children: [
           if (_selecting) ...[
             Icon(
-              on ? Icons.check_circle_rounded : Icons.circle_outlined,
+              on ? SFIcons.checkmarkCircleFill : SFIcons.circle,
               size: 23,
               color: on ? p.accent : p.sec,
             ),
@@ -145,9 +159,12 @@ class _WordsTabState extends State<WordsTab> {
                   width: 4,
                   height: 5,
                   margin: const EdgeInsets.symmetric(vertical: 1),
-                  decoration: ShapeDecoration(color: k <= w.srsLevel
+                  decoration: ShapeDecoration(
+                    color: k <= w.srsLevel
                         ? p.accent
-                        : p.sec.withValues(alpha: .18), shape: SquircleBorder(radius: 1, side: BorderSide.none)),
+                        : p.sec.withValues(alpha: .18),
+                    shape: SquircleBorder(radius: 1, side: BorderSide.none),
+                  ),
                 ),
             ],
           ),
@@ -166,9 +183,9 @@ class _WordsTabState extends State<WordsTab> {
                         style: ts(F.headline, w: w7),
                       ),
                     ),
-                    if (w.pos.isNotEmpty) ...[
+                    if (w.pos.trim().isNotEmpty) ...[
                       const SizedBox(width: 6),
-                      DetailTag(w.pos),
+                      PosChip(text: w.pos),
                     ],
                   ],
                 ),
@@ -186,7 +203,7 @@ class _WordsTabState extends State<WordsTab> {
           ),
           if (w.favorite) ...[
             Icon(
-              Icons.favorite_rounded,
+              SFIcons.heartFill,
               size: 13,
               color: p.accent,
               semanticLabel: '喜歡',
@@ -201,34 +218,47 @@ class _WordsTabState extends State<WordsTab> {
           ),
           if (!_selecting) ...[
             const SizedBox(width: 4),
-            Icon(Icons.chevron_right_rounded, size: 20, color: p.sec),
+            Icon(SFIcons.chevronRight, size: 20, color: p.sec),
           ],
         ],
       ),
     );
-    final tap = Tap(
-      dim: false,
-      onTap: _selecting
-          ? () => _toggleSel(w)
-          : () => pushPage(context, WordDetailPage(word: w)),
-      child: content,
+    final tap = Builder(
+      builder: (bc) => Tap(
+        dim: false,
+        onTap: _selecting
+            ? () => _toggleSel(w)
+            : () => pushPage(context, WordDetailPage(word: w)),
+        // iOS 的 appContextMenu：按住出現喜歡、念出來、刪除
+        onLongPress: _selecting
+            ? null
+            : () => showAppMenu(bc, [
+                MenuEntry(
+                  w.favorite ? '取消喜歡' : '喜歡',
+                  icon: w.favorite ? CupertinoIcons.heart_slash : SFIcons.heart,
+                  onTap: () => _store.toggleFavorite(w),
+                ),
+                MenuEntry(
+                  '念出來',
+                  icon: CupertinoIcons.speaker_2,
+                  onTap: () => Speech.say(w.term),
+                ),
+                MenuEntry(
+                  '刪除',
+                  icon: SFIcons.trash,
+                  destructive: true,
+                  onTap: () => _store.remove(w),
+                ),
+              ]),
+        child: content,
+      ),
     );
     if (_selecting) return tap;
+    // iOS 的 SwipeToDeleteRow 只露出刪除
     return SwipeRow(
       key: ValueKey(w.term),
       actions: [
-        SwipeAction(
-          w.favorite ? '取消喜歡' : '喜歡',
-          Icons.favorite_rounded,
-          p.accent,
-          () => _store.toggleFavorite(w),
-        ),
-        SwipeAction(
-          '刪除',
-          Icons.delete_rounded,
-          p.destructive,
-          () => _store.remove(w),
-        ),
+        SwipeAction('刪除', SFIcons.trash, p.againInk, () => _store.remove(w)),
       ],
       child: tap,
     );
@@ -239,9 +269,9 @@ class _WordsTabState extends State<WordsTab> {
       return const [
         SliverToBoxAdapter(
           child: EmptyState(
-            '還沒有單字',
-            icon: Icons.menu_book_outlined,
-            message: '到「新增」或「探索」收集第一個單字吧。',
+            '尚無單字',
+            icon: SFIcons.booksVertical,
+            message: '請至「新增」或「探索」收集第一個單字。',
           ),
         ),
       ];
@@ -252,8 +282,8 @@ class _WordsTabState extends State<WordsTab> {
         SliverToBoxAdapter(
           child: EmptyState(
             '沒有「$_q」',
-            icon: Icons.search_rounded,
-            message: '到「新增」可以查字典裡的字。',
+            icon: SFIcons.search,
+            message: '請至「新增」查詢字典單字。',
           ),
         ),
       ];
@@ -303,11 +333,7 @@ class _WordsTabState extends State<WordsTab> {
         Sec(
           children: [
             RowTile(
-              leading: Icon(
-                Icons.add_circle_rounded,
-                size: 23,
-                color: p.accent,
-              ),
+              leading: Icon(SFIcons.plusCircleFill, size: 23, color: p.accent),
               title: '建立新清單',
               titleStyle: ts(F.headline, w: w6, c: p.accent),
               onTap: () => promptText(
@@ -322,12 +348,13 @@ class _WordsTabState extends State<WordsTab> {
           ],
         ),
       Sec(
+        header: '清單',
         children: [
           if (_matches('我的單字'))
             _listLabel(
               p,
               '我的單字',
-              Icons.folder_rounded,
+              SFIcons.trayFullFill,
               _store.words.where((w) => w.inMyWords).length,
               () => _open(const ListRoute.myWords()),
             ),
@@ -335,7 +362,7 @@ class _WordsTabState extends State<WordsTab> {
             _listLabel(
               p,
               '喜歡',
-              Icons.favorite_rounded,
+              SFIcons.heartFill,
               _store.words.where((w) => w.favorite).length,
               () => _open(const ListRoute.favorites()),
             ),
@@ -345,17 +372,35 @@ class _WordsTabState extends State<WordsTab> {
               actions: [
                 SwipeAction(
                   '刪除',
-                  Icons.delete_rounded,
-                  p.destructive,
+                  SFIcons.trash,
+                  p.againInk,
                   () => _store.deleteList(l),
                 ),
               ],
-              child: _listLabel(
-                p,
-                l.name,
-                Icons.folder_outlined,
-                _store.wordsIn(l).length,
-                () => _open(ListRoute.custom(l)),
+              // iOS 的清單列：按住出現選單（重新命名、移到資料夾在 Android 尚未提供）
+              child: Builder(
+                builder: (bc) => Tap(
+                  dim: false,
+                  onTap: () => _open(ListRoute.custom(l)),
+                  onLongPress: () => showAppMenu(bc, [
+                    MenuEntry(
+                      '刪除清單',
+                      icon: SFIcons.trash,
+                      destructive: true,
+                      onTap: () => _store.deleteList(l),
+                    ),
+                  ]),
+                  child: RowTile(
+                    leading: Icon(
+                      SFIcons.listBulletRectangle,
+                      size: 22,
+                      color: p.accent,
+                    ),
+                    title: l.name,
+                    value: '${_store.wordsIn(l).length}',
+                    chevron: true,
+                  ),
+                ),
               ),
             ),
         ],
@@ -398,7 +443,7 @@ class _WordsTabState extends State<WordsTab> {
               _listLabel(
                 p,
                 levelLabel(lv),
-                Icons.bar_chart_rounded,
+                CupertinoIcons.chart_bar_fill,
                 Dict.entriesOfLevel(lv).length,
                 () => _open(ListRoute.level(lv)),
               ),
@@ -418,16 +463,36 @@ class _WordsTabState extends State<WordsTab> {
           children: [
             LargePage(
               title: '字庫',
-              search: SearchBox(
-                controller: _search,
-                hint: '搜尋英文或中文',
-                onChanged: (_) => setState(() {}),
+              search: Row(
+                children: [
+                  Expanded(
+                    child: SearchBox(
+                      controller: _search,
+                      focus: _searchFocus,
+                      hint: '搜尋英文或中文',
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                  if (_searchFocus.hasFocus) ...[
+                    const SizedBox(width: 10),
+                    CircleBtn(
+                      icon: SFIcons.xmark,
+                      size: 48,
+                      label: '取消',
+                      onTap: () {
+                        _search.clear();
+                        _searchFocus.unfocus();
+                        setState(() {});
+                      },
+                    ),
+                  ],
+                ],
               ),
               actions: [
-                if (_segment == 0) ...[
-                  // 右上角兩顆分開的圓鈕（照 iOS）：排序展開成選單，選取切換選取模式
+                if (_segment == 0)
+                  // 右上角同一顆膠囊（照 iOS 的 ownBarItems）：排序展開成選單，選取切換選取模式
                   MorphMenu(
-                    closedSize: const Size(44, 44),
+                    closedSize: OwnBar.sizeFor(2),
                     chrome: false,
                     anchor: Alignment.topRight,
                     width: 260,
@@ -439,23 +504,28 @@ class _WordsTabState extends State<WordsTab> {
                           onTap: () => setState(() => _sort = s),
                         ),
                     ],
-                    closed: (c, open) => BarIcon(
-                      icon: Icons.swap_vert_rounded,
-                      label: '排序',
-                      onTap: open,
-                      color: Palette.of(c).accent,
+                    closed: (c, open) => OwnBar(
+                      children: [
+                        OwnBarIcon(
+                          icon: SFIcons.arrowUpArrowDown,
+                          label: '排序',
+                          onTap: open,
+                          color: Palette.of(c).accent,
+                        ),
+                        OwnBarIcon(
+                          icon: _selecting
+                              ? SFIcons.checkmark
+                              : SFIcons.checklist,
+                          label: _selecting ? '完成' : '選取',
+                          color: Palette.of(c).accent,
+                          onTap: () => setState(() {
+                            _selecting = !_selecting;
+                            _selection.clear();
+                          }),
+                        ),
+                      ],
                     ),
                   ),
-                  BarIcon(
-                    icon: _selecting ? Icons.check_rounded : Icons.checklist_rounded,
-                    label: _selecting ? '完成' : '選取',
-                    color: Palette.of(context).accent,
-                    onTap: () => setState(() {
-                      _selecting = !_selecting;
-                      _selection.clear();
-                    }),
-                  ),
-                ],
               ],
               slivers: [
                 SliverToBoxAdapter(
@@ -491,10 +561,11 @@ class _WordsTabState extends State<WordsTab> {
                 bottom: BottomInset.of(context),
                 child: Row(
                   children: [
-                    Expanded(
+                    // iOS：兩個按鈕各自依內容寬度，左右貼邊
+                    IntrinsicWidth(
                       child: PillButton(
                         label: '加入清單',
-                        icon: Icons.create_new_folder_rounded,
+                        icon: SFIcons.textBadgePlus,
                         fill: p.card,
                         fg: p.accent,
                         onTap: () => showAddToList(context, (list) {
@@ -507,11 +578,11 @@ class _WordsTabState extends State<WordsTab> {
                         }),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
+                    const Spacer(),
+                    IntrinsicWidth(
                       child: PillButton(
                         label: '刪除 $n 個',
-                        icon: Icons.delete_rounded,
+                        icon: SFIcons.trash,
                         fill: p.card,
                         fg: p.destructive,
                         onTap: () => confirmAction(
@@ -577,13 +648,25 @@ class _ListWordsPageState extends State<ListWordsPage> {
   String get _shareKey =>
       '${r.kind.name}:${r.list?.id ?? r.deck?.name ?? r.level ?? ''}';
 
+  bool get isCustom => r.kind == RouteKind.custom;
+
+  /// iOS 的分享選項：產生分享代碼（number）、分享成檔案（doc）
+  List<MenuEntry> _shareEntries(List<Word> words) => [
+    MenuEntry(
+      '產生分享代碼',
+      icon: CupertinoIcons.number,
+      onTap: () => _shareCode(words),
+    ),
+    MenuEntry(
+      '分享成檔案',
+      icon: SFIcons.doc,
+      onTap: () => shareJson(_store.listFile(_title, words)),
+    ),
+  ];
+
   Future<void> _shareCode(List<Word> words) async {
     if (!Cloud.shared.signedIn) {
-      showAlert(
-        context,
-        '分享清單',
-        message: '要先到「設定 › 帳號」登入，才能產生分享代碼。也可以改用「分享成檔案」。',
-      );
+      showAlert(context, '分享清單', message: '請先至「設定 › 帳號」登入以產生分享代碼，或改用「分享成檔案」。');
       return;
     }
     if (_sharing) return;
@@ -598,14 +681,16 @@ class _ListWordsPageState extends State<ListWordsPage> {
         context,
         '已建立分享代碼',
         message:
-            '分享代碼：$code\n別人在「新增 › 輸入分享代碼」輸入就能加入這個清單（${words.length} 個字）。代碼 72 小時後失效，再分享一次會更新內容並重新計算 72 小時。',
+            '分享代碼：$code\n他人於「新增 › 輸入分享代碼」輸入即可加入此清單（${words.length} 個字）。代碼 72 小時後失效，再次分享將更新內容並重新計算 72 小時。',
         actions: [
           AlertAction(
             '拷貝代碼',
+            bold: true,
             onTap: () => Clipboard.setData(ClipboardData(text: code)),
           ),
           AlertAction(
             '傳給朋友',
+            bold: true,
             onTap: () => SharePlus.instance.share(
               ShareParams(text: '用 JuanGo 輸入分享代碼 $code，加入我的單字清單「$title」'),
             ),
@@ -614,7 +699,7 @@ class _ListWordsPageState extends State<ListWordsPage> {
         ],
       );
     } catch (e) {
-      if (mounted) showAlert(context, '$e');
+      if (mounted) showAlert(context, '分享清單', message: '$e');
     } finally {
       if (mounted) setState(() => _sharing = false);
     }
@@ -688,7 +773,7 @@ class _ListWordsPageState extends State<ListWordsPage> {
               if (!saved) _store.add(e);
             },
             child: Icon(
-              saved ? Icons.check_circle_rounded : Icons.add_circle_rounded,
+              saved ? SFIcons.checkmarkCircleFill : SFIcons.plusCircleFill,
               size: 26,
               color: saved ? p.knowInk : p.accent,
             ),
@@ -707,115 +792,153 @@ class _ListWordsPageState extends State<ListWordsPage> {
       builder: (context, _) {
         final words = _isDeck ? const <Word>[] : _routeWords();
         var entries = _isDeck ? _entries() : const <DictEntry>[];
-        if (_onlyNew)
+        if (_onlyNew) {
           entries = entries.where((e) => _store.word(e.w) == null).toList();
-        return NavPage(
-          title: _title,
-          search: _isDeck
-              ? SearchBox(
-                  controller: _query,
-                  hint: '搜尋英文或中文',
-                  onChanged: (_) => setState(() {}),
-                )
-              : null,
-          actions: [
-            if (_isDeck)
-              BarIcon(
-                icon: _onlyNew
-                    ? Icons.filter_alt_rounded
-                    : Icons.filter_alt_outlined,
-                label: _onlyNew ? '顯示全部' : '只看未加入',
-                onTap: () => setState(() => _onlyNew = !_onlyNew),
-              ),
-            if (words.isNotEmpty) ...[
-              BarIcon(
-                icon: Icons.play_arrow_rounded,
-                label: '練習',
-                onTap: () =>
-                    startStudy(context, _title, List.of(words)..shuffle()),
-              ),
-              Builder(
-                builder: (bc) => BarIcon(
-                  icon: Icons.ios_share_rounded,
-                  label: '分享清單',
-                  onTap: () => showAppMenu(bc, [
-                    MenuEntry(
-                      '產生分享代碼',
-                      icon: Icons.key_rounded,
-                      onTap: () => _shareCode(words),
-                    ),
-                    MenuEntry(
-                      '分享成檔案',
-                      icon: Icons.description_outlined,
-                      onTap: () => shareJson(_store.listFile(_title, words)),
-                    ),
-                  ]),
-                ),
-              ),
-            ],
-          ],
-          slivers: _isDeck
-              ? [
-                  if (entries.isEmpty && _onlyNew)
-                    SliverToBoxAdapter(
-                      child: EmptyState(
-                        _query.text.isEmpty ? '這個字庫的字都加入了' : '沒有未加入的字',
-                        icon: Icons.check_circle_outline_rounded,
-                      ),
-                    ),
-                  if (entries.isNotEmpty)
-                    Sec(
-                      count: entries.length,
-                      builder: (_, i) => _entryRow(p, entries[i]),
-                    ),
-                ]
-              : [
-                  if (r.kind == RouteKind.myWords && QuotaBanner.showing)
-                    const SliverPadding(
-                      padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
-                      sliver: SliverToBoxAdapter(child: QuotaBanner()),
-                    ),
-                  if (words.isEmpty)
-                    const SliverToBoxAdapter(
-                      child: EmptyState('清單是空的', icon: Icons.inbox_outlined),
-                    ),
-                  if (words.isNotEmpty)
-                    Sec(
-                      header: r.kind == RouteKind.myWords
-                          ? WordQuota.usage(
-                              WordQuota.used(),
-                              unlimited: WordQuota.unlimited,
-                            )
-                          : null,
-                      count: words.length,
-                      builder: (c, i) {
-                        final w = words[i];
-                        return SwipeRow(
-                          key: ValueKey(w.term),
-                          actions: [
-                            SwipeAction(
-                              '移出清單',
-                              Icons.remove_circle_rounded,
-                              p.destructive,
-                              () => _removeFromRoute(w),
-                            ),
-                          ],
-                          child: RowTile(
-                            titleWidget: Text(
-                              w.term,
-                              style: ts(F.headline, w: w6),
-                            ),
-                            subtitle: w.meaningLine,
-                            chevron: true,
-                            onTap: () =>
-                                pushPage(context, WordDetailPage(word: w)),
+        }
+        return Stack(
+          children: [
+            NavPage(
+              title: _title,
+              search: _isDeck
+                  ? SearchBox(
+                      controller: _query,
+                      hint: '搜尋英文或中文',
+                      onChanged: (_) => setState(() {}),
+                    )
+                  : null,
+              actions: [
+                // 同一顆膠囊（照 iOS 的 ownBarItems）：只看未加入、練習、分享清單選單
+                if (_isDeck || words.isNotEmpty)
+                  OwnBar(
+                    children: [
+                      if (_isDeck)
+                        OwnBarIcon(
+                          icon: _onlyNew
+                              ? SFIcons.lineHorizontal3DecreaseCircleFill
+                              : SFIcons.lineHorizontal3DecreaseCircle,
+                          label: _onlyNew ? '顯示全部' : '只看未加入',
+                          onTap: () => setState(() => _onlyNew = !_onlyNew),
+                        ),
+                      if (words.isNotEmpty)
+                        OwnBarIcon(
+                          icon: SFIcons.playFill,
+                          label: '練習',
+                          onTap: () => startStudy(
+                            context,
+                            _title,
+                            List.of(words)..shuffle(),
                           ),
-                        );
-                      },
-                    ),
-                ],
+                        ),
+                      if (words.isNotEmpty)
+                        Builder(
+                          builder: (bc) => Tap(
+                            dim: false,
+                            // iOS：自訂清單是「清單選項」，其他是「分享清單」
+                            label: isCustom ? '清單選項' : '分享清單',
+                            onTap: () => showAppMenu(bc, _shareEntries(words)),
+                            child: Center(
+                              child: Icon(
+                                isCustom
+                                    ? SFIcons.ellipsisCircle
+                                    : SFIcons.squareArrowUp,
+                                size: 22,
+                                color: Palette.of(bc).ink,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+              ],
+              slivers: _isDeck
+                  ? [
+                      if (entries.isEmpty && _onlyNew)
+                        SliverToBoxAdapter(
+                          child: EmptyState(
+                            _query.text.isEmpty ? '此字庫單字已全部加入' : '沒有未加入的字',
+                            icon: SFIcons.checkmarkCircle,
+                          ),
+                        ),
+                      if (entries.isNotEmpty)
+                        Sec(
+                          count: entries.length,
+                          builder: (_, i) => _entryRow(p, entries[i]),
+                        ),
+                    ]
+                  : [
+                      if (r.kind == RouteKind.myWords && QuotaBanner.showing)
+                        const SliverPadding(
+                          padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
+                          sliver: SliverToBoxAdapter(child: QuotaBanner()),
+                        ),
+                      if (words.isEmpty)
+                        const SliverToBoxAdapter(
+                          child: EmptyState('清單是空的', icon: SFIcons.tray),
+                        ),
+                      if (words.isNotEmpty)
+                        Sec(
+                          header: r.kind == RouteKind.myWords
+                              ? WordQuota.usage(
+                                  WordQuota.used(),
+                                  unlimited: WordQuota.unlimited,
+                                )
+                              : null,
+                          count: words.length,
+                          builder: (c, i) {
+                            final w = words[i];
+                            return SwipeRow(
+                              key: ValueKey(w.term),
+                              actions: [
+                                SwipeAction(
+                                  '移出清單',
+                                  SFIcons.trash,
+                                  p.againInk,
+                                  () => _removeFromRoute(w),
+                                ),
+                              ],
+                              child: RowTile(
+                                titleWidget: Text(
+                                  w.term,
+                                  style: ts(F.headline, w: w6),
+                                ),
+                                subtitle: w.meaningLine,
+                                chevron: true,
+                                onTap: () =>
+                                    pushPage(context, WordDetailPage(word: w)),
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+            ),
+            // iOS 的 overlay：分享代碼上傳時顯示「上傳中…」
+            if (_sharing)
+              Positioned.fill(
+                child: AbsorbPointer(child: Center(child: _BusyCard())),
+              ),
+          ],
         );
       },
+    );
+  }
+}
+
+class _BusyCard extends StatelessWidget {
+  const _BusyCard();
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+      decoration: inkDecoration(p, fill: p.card, radius: Radii.lg),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircularProgressIndicator(color: p.accent),
+          const SizedBox(height: 12),
+          Text('上傳中…', style: ts(F.sub, c: p.ink)),
+        ],
+      ),
     );
   }
 }
@@ -897,14 +1020,18 @@ class _WordDetailPageState extends State<WordDetailPage> {
 
   List<String>? get _dictMeanings {
     final d = Dict.lookup(w.term);
-    if (d == null || d.w.toLowerCase() != w.term.toLowerCase() || d.zh.isEmpty)
+    if (d == null ||
+        d.w.toLowerCase() != w.term.toLowerCase() ||
+        d.zh.isEmpty) {
       return null;
+    }
     if (d.zh.length == w.meanings.length &&
         List.generate(
           d.zh.length,
           (i) => d.zh[i] == w.meanings[i],
-        ).every((b) => b))
+        ).every((b) => b)) {
       return null;
+    }
     return d.zh;
   }
 
@@ -944,11 +1071,11 @@ class _WordDetailPageState extends State<WordDetailPage> {
   List<MenuEntry> _more() {
     final dict = _dictMeanings;
     return [
-      MenuEntry('編輯詳細資料', icon: Icons.edit_note_rounded, onTap: _edit),
+      MenuEntry('編輯詳細資料', icon: SFIcons.squarePencil, onTap: _edit),
       if (dict != null)
         MenuEntry(
           '改用字典的解釋',
-          icon: Icons.menu_book_outlined,
+          icon: SFIcons.book,
           onTap: () {
             confirmAction(
               context,
@@ -965,7 +1092,7 @@ class _WordDetailPageState extends State<WordDetailPage> {
         ),
       MenuEntry(
         '重設學習進度',
-        icon: Icons.replay_rounded,
+        icon: SFIcons.arrowCounterclockwise,
         onTap: () {
           confirmAction(
             context,
@@ -984,12 +1111,12 @@ class _WordDetailPageState extends State<WordDetailPage> {
       ),
       MenuEntry(
         '回報問題',
-        icon: Icons.feedback_outlined,
+        icon: SFIcons.exclamationmarkBubble,
         onTap: () => showWordReport(context, w),
       ),
       MenuEntry(
         '刪除單字',
-        icon: Icons.delete_rounded,
+        icon: SFIcons.trash,
         destructive: true,
         onTap: () {
           confirmAction(
@@ -1067,7 +1194,7 @@ class _WordDetailPageState extends State<WordDetailPage> {
                             if (!added) _store.add(e);
                           },
                           child: Icon(
-                            added ? Icons.check_rounded : Icons.add_rounded,
+                            added ? SFIcons.checkmark : SFIcons.plus,
                             size: 18,
                             color: added ? p.sec : p.accent,
                           ),
@@ -1118,29 +1245,35 @@ class _WordDetailPageState extends State<WordDetailPage> {
         return NavPage(
           close: widget.inSheet,
           actions: [
-            BarIcon(
-              icon: Icons.create_new_folder_outlined,
-              label: '加入清單',
-              onTap: () => showAddToList(context, (list) {
-                if (!WordQuota.admit(w)) return;
-                _store.file(w, list);
-                _store.save();
-              }),
-            ),
-            BarIcon(
-              icon: w.favorite
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
-              label: '喜歡',
-              onTap: () => _store.toggleFavorite(w),
-            ),
-            MenuBtn(
-              label: '更多',
-              entries: _more,
-              // 內層給空的 onTap，不然 CircleBtn 會畫成停用（變淡）；點擊由外層的 MenuBtn 處理
-              child: AbsorbPointer(
-                child: BarIcon(icon: Icons.more_horiz_rounded, onTap: () {}),
-              ),
+            // 同一顆膠囊（照 iOS 的 ownBarItems）：加入清單、喜歡，最後是更多選單
+            OwnBar(
+              children: [
+                OwnBarIcon(
+                  icon: SFIcons.folder,
+                  label: '加入清單',
+                  onTap: () => showAddToList(context, (list) {
+                    if (!WordQuota.admit(w)) return;
+                    _store.file(w, list);
+                    _store.save();
+                  }),
+                ),
+                OwnBarIcon(
+                  icon: w.favorite ? SFIcons.heartFill : SFIcons.heart,
+                  label: '喜歡',
+                  onTap: () => _store.toggleFavorite(w),
+                ),
+                MenuBtn(
+                  label: '更多',
+                  entries: _more,
+                  child: Center(
+                    child: Icon(
+                      SFIcons.ellipsis,
+                      size: 22,
+                      color: Palette.of(context).ink,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
           slivers: [
@@ -1204,8 +1337,11 @@ class _WordDetailPageState extends State<WordDetailPage> {
                             Expanded(
                               child: Text(
                                 m,
+                                // iOS：第一個意思較大並加底線，中文字型沒有粗體
                                 style: k == 0
-                                    ? ts(F.title3, w: w7)
+                                    ? ts(F.title3).copyWith(
+                                        decoration: TextDecoration.underline,
+                                      )
                                     : ts(F.body),
                               ),
                             ),
@@ -1226,7 +1362,9 @@ class _WordDetailPageState extends State<WordDetailPage> {
                               child: SizedBox(
                                 width: 14,
                                 height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               ),
                             )
                           else if (CloudAI.available ||
@@ -1239,7 +1377,7 @@ class _WordDetailPageState extends State<WordDetailPage> {
                                 child: Row(
                                   children: [
                                     Icon(
-                                      Icons.autorenew_rounded,
+                                      SFIcons.arrow2Circlepath,
                                       size: 16,
                                       color: p.sec,
                                     ),
@@ -1252,26 +1390,27 @@ class _WordDetailPageState extends State<WordDetailPage> {
                                 ),
                               ),
                             ),
-                          if (w.exampleZh.isNotEmpty) Tap(
-                            onTap: () => setState(
-                              () => _showTranslation = !_showTranslation,
+                          if (w.exampleZh.isNotEmpty)
+                            Tap(
+                              onTap: () => setState(
+                                () => _showTranslation = !_showTranslation,
+                              ),
+                              child: Row(
+                                children: [
+                                  Text(
+                                    '翻譯',
+                                    style: ts(F.cap, w: w7, c: p.sec),
+                                  ),
+                                  Icon(
+                                    _showTranslation
+                                        ? SFIcons.chevronUp
+                                        : SFIcons.chevronDown,
+                                    size: 17,
+                                    color: p.sec,
+                                  ),
+                                ],
+                              ),
                             ),
-                            child: Row(
-                              children: [
-                                Text(
-                                  '翻譯',
-                                  style: ts(F.cap, w: w7, c: p.sec),
-                                ),
-                                Icon(
-                                  _showTranslation
-                                      ? Icons.expand_less_rounded
-                                      : Icons.expand_more_rounded,
-                                  size: 17,
-                                  color: p.sec,
-                                ),
-                              ],
-                            ),
-                          ),
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -1299,7 +1438,12 @@ class _WordDetailPageState extends State<WordDetailPage> {
                       gap,
                     ],
                     if (synonyms.isNotEmpty) ...[
-                      _wordGrid(p, '同義字', synonyms, matchMeanings: _wordMeanings),
+                      _wordGrid(
+                        p,
+                        '同義字',
+                        synonyms,
+                        matchMeanings: _wordMeanings,
+                      ),
                       gap,
                     ],
                     if (_related.isNotEmpty) ...[
@@ -1331,6 +1475,25 @@ class _WordDetailPageState extends State<WordDetailPage> {
           ],
         );
       },
+    );
+  }
+}
+
+/// 詞性標籤（iOS 的 PosChip）：caption2 粗體、主題色字、主題色 12% 底
+class PosChip extends StatelessWidget {
+  const PosChip({super.key, required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: p.accent.withValues(alpha: .12),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text(text, style: ts(F.cap2, w: w6, c: p.accent)),
     );
   }
 }

@@ -13,6 +13,7 @@ import 'settings.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'word_report.dart';
+import 'sf_icons.dart';
 
 class WhatsNewItem {
   const WhatsNewItem(
@@ -26,34 +27,35 @@ class WhatsNewItem {
   final String version;
   final String icon; // SF Symbols 的名字（跟雲端同一套），用 iconData 換成 Android 圖示
   final String title, body;
-  IconData get iconData => _icons[icon] ?? Icons.auto_awesome_rounded;
+  IconData get iconData => _icons[icon] ?? SFIcons.sparkles;
 }
 
 const _icons = <String, IconData>{
-  'graduationcap': Icons.school_outlined,
-  'arrow.triangle.2.circlepath': Icons.autorenew_rounded,
-  'square.and.arrow.down': Icons.download_rounded,
-  'arrow.down.circle': Icons.arrow_circle_down_rounded,
-  'hand.tap': Icons.touch_app_outlined,
-  'burst': Icons.bolt_rounded,
-  'backpack': Icons.backpack_outlined,
-  'forward': Icons.fast_forward_rounded,
-  'arrow.left.arrow.right': Icons.swap_horiz_rounded,
-  'list.bullet.clipboard': Icons.list_alt_rounded,
-  'exclamationmark.triangle': Icons.warning_amber_rounded,
-  'calendar': Icons.calendar_month_rounded,
-  'gamecontroller': Icons.sports_esports_outlined,
-  'list.number': Icons.format_list_numbered_rounded,
-  'rectangle.stack': Icons.style_outlined,
-  'text.quote': Icons.format_quote_rounded,
-  'flag.checkered': Icons.flag_outlined,
-  'bolt.trianglebadge.exclamationmark': Icons.bolt_rounded,
-  'sparkles': Icons.auto_awesome_rounded,
+  'graduationcap': SFIcons.graduationcap,
+  'arrow.triangle.2.circlepath': SFIcons.arrow2Circlepath,
+  'square.and.arrow.down': SFIcons.arrowDownCircleFill,
+  'arrow.down.circle': SFIcons.arrowDownCircleFill,
+  'hand.tap': SFIcons.handTap,
+  'burst': SFIcons.boltFill,
+  'backpack': SFIcons.backpackFill,
+  'forward': SFIcons.forwardFill,
+  'arrow.left.arrow.right': SFIcons.arrowLeftRight,
+  'list.bullet.clipboard': SFIcons.listBulletRectangle,
+  'exclamationmark.triangle': SFIcons.exclamationmarkTriangleFill,
+  'calendar': SFIcons.calendar,
+  'gamecontroller': SFIcons.gamecontroller,
+  'list.number': SFIcons.listNumber,
+  'rectangle.stack': SFIcons.rectangleStack,
+  'text.quote': SFIcons.textQuote,
+  'flag.checkered': SFIcons.flag,
+  'bolt.trianglebadge.exclamationmark': SFIcons.boltFill,
+  'sparkles': SFIcons.sparkles,
 };
 
 class WhatsNew {
   // Android 的 build 號要跟著 versionCode 一路加上去（不能退），所以 1.1.0 的項目都記成 build 1：版號一樣就一起算。
-  static List<WhatsNewItem> items = [];  // 全部從 Supabase 的 juango_whats_new 讀（supabase/38_更新導覽.sql），App 裡沒有內建
+  static List<WhatsNewItem> items =
+      []; // 全部從 Supabase 的 juango_whats_new 讀（supabase/38_更新導覽.sql），App 裡沒有內建
 
   /// 從 Supabase 讀最新的項目（只取 all／android）；讀不到就維持原樣（不跳導覽）
   static Future<void> refresh() async {
@@ -98,7 +100,10 @@ class WhatsNew {
   static WhatsNewItem? _newest(List<WhatsNewItem> l) {
     WhatsNewItem? top;
     for (final i in l) {
-      if (top == null || AppUpdate.isNewer(i.version, i.build, top.version, top.build)) top = i;
+      if (top == null ||
+          AppUpdate.isNewer(i.version, i.build, top.version, top.build)) {
+        top = i;
+      }
     }
     return top;
   }
@@ -106,7 +111,9 @@ class WhatsNew {
   /// 上次看到的最新一項（"版號 build"）之後、這一版以前的項目；空字串就是還沒看過任何一項
   static List<WhatsNewItem> since(String seen, [List<WhatsNewItem>? from]) {
     final parts = seen.split(' ');
-    final (v, b) = parts.length == 2 ? (parts[0], int.tryParse(parts[1]) ?? 0) : ('0', 0);
+    final (v, b) = parts.length == 2
+        ? (parts[0], int.tryParse(parts[1]) ?? 0)
+        : ('0', 0);
     final list = [
       for (final i in from ?? items)
         if (AppUpdate.isNewer(i.version, i.build, v, b) &&
@@ -121,10 +128,15 @@ class WhatsNew {
   static Future<void> check(BuildContext Function() context) async {
     final p = await SharedPreferences.getInstance();
     await refresh();
-    if (!AppSettings.shared.onboarded) {
+    // 沒有記錄（全新安裝，或登入後從雲端同步回來的設定）也當成第一次：只記下目前最新一項，不跳整串舊項目
+    final seen = p.getString('whatsNewSeen');
+    if (!AppSettings.shared.onboarded || seen == null) {
       // 全新安裝沒有「新」的東西：記下目前最新一項（讀不到就記這一版全部看過），之後只跳之後新增的
       final n = _newest(items);
-      await p.setString('whatsNewSeen', n != null ? _key(n) : '$appVersion 1000');
+      await p.setString(
+        'whatsNewSeen',
+        n != null ? _key(n) : '$appVersion 1000',
+      );
       return;
     }
     final list = since(p.getString('whatsNewSeen') ?? '');
@@ -162,20 +174,27 @@ class _WhatsNewTourState extends State<WhatsNewTour> {
     return Column(
       children: [
         const SizedBox(height: 28),
-        Text('本次更新內容', style: ts(F.title2, w: w7, c: p.ink)),
+        Text(
+          '本次更新內容',
+          style: ts(F.title2, w: w7, c: p.ink),
+        ),
         Expanded(
           child: PageView.builder(
             controller: _page,
             itemCount: items.length,
             onPageChanged: (i) => setState(() => _i = i),
             itemBuilder: (_, k) => Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
+              padding: const EdgeInsets.fromLTRB(32, 0, 32, 36),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(items[k].iconData, size: 52, color: p.accent),
                   const SizedBox(height: 14),
-                  Text(items[k].title, style: ts(F.title3, w: w6, c: p.ink)),
+                  Text(
+                    items[k].title,
+                    textAlign: TextAlign.center,
+                    style: ts(F.title3, w: w6, c: p.ink),
+                  ),
                   const SizedBox(height: 14),
                   Text(
                     items[k].body,
@@ -207,7 +226,7 @@ class _WhatsNewTourState extends State<WhatsNewTour> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(22, 16, 22, 20),
+          padding: const EdgeInsets.fromLTRB(22, 16, 22, 16),
           child: PrimaryButton(
             label: last ? '開始使用' : '下一步',
             onTap: () => last

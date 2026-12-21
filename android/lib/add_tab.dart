@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,6 +21,7 @@ import 'word_scan_page.dart';
 import 'theme.dart';
 import 'ink.dart';
 import 'widgets.dart';
+import 'sf_icons.dart';
 
 class AddTab extends StatefulWidget {
   const AddTab({super.key});
@@ -34,6 +36,15 @@ class _AddTabState extends State<AddTab> {
   WordList? _destination;
 
   String get _query => _search.text.trim();
+
+  @override
+  void initState() {
+    super.initState();
+    // 搜尋框有焦點時，右邊的收件匣圓鈕換成 ×（和 iOS 一樣）
+    _focus.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
 
   @override
   void dispose() {
@@ -77,8 +88,10 @@ class _AddTabState extends State<AddTab> {
     context,
     '輸入分享代碼',
     hint: '例如 K7Q3-P9XM',
+    message: '分享代碼 8 碼，72 小時內有效。',
     confirm: '查詢',
-    valid: (t) => Cloud.pretty(t).length == 9,
+    // iOS 不先檢查格式：代碼不對就照伺服器的錯誤訊息提示
+    valid: (_) => true,
     onDone: (t) async {
       try {
         final f = await Cloud.shared.fetch(t);
@@ -90,19 +103,23 @@ class _AddTabState extends State<AddTab> {
   );
 
   Future<void> _importFile() async {
+    // iOS：文字檔讀不出來就什麼都不做，不跳提示
+    (String, String)? file;
     try {
-      final file = await pickTextFile();
-      if (file == null || !mounted) return;
-      final (name, text) = file;
-      if (name.toLowerCase().endsWith('.json')) {
-        await confirmImport(context, AppStore.parseFile(text), _notice);
-      } else {
-        _openCandidates(text);
-      }
-    } on FormatException catch (e) {
-      _notice(e.message);
+      file = await pickTextFile();
     } catch (_) {
-      _notice('這個檔案讀不出來，請確認是 UTF-8 文字檔');
+      return;
+    }
+    if (file == null || !mounted) return;
+    final (name, text) = file;
+    if (name.toLowerCase().endsWith('.json')) {
+      try {
+        await confirmImport(context, AppStore.parseFile(text), _notice);
+      } on FormatException catch (e) {
+        _notice(e.message);
+      }
+    } else {
+      _openCandidates(text);
     }
   }
 
@@ -111,7 +128,7 @@ class _AddTabState extends State<AddTab> {
     final text = data?.text ?? '';
     if (!mounted) return;
     if (text.trim().isEmpty) {
-      _notice('剪貼簿裡沒有文字');
+      _notice('未讀取到可貼上的文字');
     } else {
       _openCandidates(text);
     }
@@ -125,17 +142,29 @@ class _AddTabState extends State<AddTab> {
     final words = await recognizeScanWords(path);
     if (!mounted) return;
     if (words.isEmpty) {
-      _notice('照片裡找不到英文單字');
+      // iOS：辨識不到字就開候選字面板，裡面顯示「未找到英文單字」
+      showCandidates(
+        context,
+        Candidates('', fromFile: false),
+        destination: _destination,
+        onDone: (n) => _notice('已加入 $n 個單字'),
+      );
       return;
     }
     final photo = await photoSize(path);
     if (!mounted) return;
-    final picked = await Navigator.of(context, rootNavigator: true).push<String>(
+    // iOS：圈選完直接加入（配額、提示都在圈選頁裡），不再經過候選字面板
+    await Navigator.of(context, rootNavigator: true).push<void>(
       MaterialPageRoute(
-        builder: (_) => ScanWordsPage(path: path, photo: photo, words: words),
+        builder: (_) => ScanWordsPage(
+          path: path,
+          photo: photo,
+          words: words,
+          destination: _destination,
+          onDone: (n) => _notice('已加入 $n 個單字'),
+        ),
       ),
     );
-    if (picked != null && picked.isNotEmpty && mounted) _openCandidates(picked);
   }
 
   void _openCandidates(String text) => showCandidates(
@@ -173,15 +202,19 @@ class _AddTabState extends State<AddTab> {
                 ],
               ),
               trailing: _store.word(e.w) != null
-                  ? Icon(Icons.check_circle_rounded, size: 21, color: p.knowInk)
+                  ? Icon(
+                      SFIcons.checkmarkCircleFill,
+                      size: 21,
+                      color: p.knowInk,
+                    )
                   : null,
               onTap: () => _lookup(e.w),
             ),
           if (list.isEmpty || list.first.w != _query.toLowerCase())
+            // iOS：Label 在 plain 按鈕裡沒指定顏色，所以是一般文字色
             RowTile(
-              leading: Icon(Icons.search_rounded, size: 21, color: p.accent),
+              leading: Icon(SFIcons.search, size: 21, color: p.ink),
               title: '查詢「$_query」',
-              titleColor: p.accent,
               onTap: _submit,
             ),
         ],
@@ -191,12 +224,7 @@ class _AddTabState extends State<AddTab> {
 
   Widget _recentRow(Palette p, Word w) => SwipeRow(
     actions: [
-      SwipeAction(
-        '刪除',
-        Icons.delete_rounded,
-        p.destructive,
-        () => _store.remove(w),
-      ),
+      SwipeAction('刪除', SFIcons.trash, p.destructive, () => _store.remove(w)),
     ],
     child: Builder(
       builder: (c) => Tap(
@@ -205,12 +233,12 @@ class _AddTabState extends State<AddTab> {
         onLongPress: () => showAppMenu(c, [
           MenuEntry(
             '念出來',
-            icon: Icons.volume_up_rounded,
+            icon: SFIcons.speakerWave2Fill,
             onTap: () => Speech.say(w.term),
           ),
           MenuEntry(
             '刪除',
-            icon: Icons.delete_rounded,
+            icon: SFIcons.trash,
             destructive: true,
             onTap: () => _store.remove(w),
           ),
@@ -219,6 +247,8 @@ class _AddTabState extends State<AddTab> {
       ),
     ),
   );
+
+  String get _destinationLabel => '存到：${_destination?.name ?? '我的單字'}';
 
   /// 存到哪個清單（搜尋列旁邊的圓形按鈕）
   List<MenuEntry> _destinationEntries() => [
@@ -244,30 +274,22 @@ class _AddTabState extends State<AddTab> {
         header: '其他加入方式',
         children: [
           RowTile(
-            leading: Icon(Icons.photo_camera_outlined, size: 22, color: p.accent),
+            leading: Icon(SFIcons.viewfinder, size: 22, color: p.accent),
             title: '拍照掃描',
             onTap: () => _scanWords(gallery: false),
           ),
           RowTile(
-            leading: Icon(Icons.photo_library_outlined, size: 22, color: p.accent),
+            leading: Icon(SFIcons.photoStack, size: 22, color: p.accent),
             title: '從相簿選取照片',
             onTap: () => _scanWords(gallery: true),
           ),
           RowTile(
-            leading: Icon(
-              Icons.description_outlined,
-              size: 22,
-              color: p.accent,
-            ),
+            leading: Icon(SFIcons.docText, size: 22, color: p.accent),
             title: '匯入檔案',
             onTap: _importFile,
           ),
           RowTile(
-            leading: Icon(
-              Icons.content_paste_rounded,
-              size: 21,
-              color: p.accent,
-            ),
+            leading: Icon(SFIcons.docOnClipboard, size: 21, color: p.accent),
             title: '貼上單字清單',
             // iOS 的 CompactPillButtonStyle(prominent: true)：主題色實心、高 36、15 semibold
             trailing: PillButton(
@@ -275,17 +297,25 @@ class _AddTabState extends State<AddTab> {
               fill: p.accent,
               fg: p.onAccent,
               onTap: _paste,
-              child: Text('貼上', style: ts(F.sub, w: w6, c: p.onAccent)),
+              child: Text(
+                '貼上',
+                style: ts(F.sub, w: w6, c: p.onAccent),
+              ),
             ),
           ),
           RowTile(
-            leading: Icon(Icons.download_rounded, size: 22, color: p.accent),
+            leading: Icon(
+              CupertinoIcons.square_arrow_down_fill,
+              size: 22,
+              color: p.accent,
+            ),
             title: '輸入分享代碼',
             onTap: _askCode,
           ),
         ],
       ),
-      const Sec(children: [BookshelfRow()]),
+      // iOS：「課文書架」分組，裡面一列「加入課文」
+      const Sec(header: '課文書架', children: [BookshelfRow()]),
       if (shown.isEmpty)
         Sec(
           header: '最近新增',
@@ -293,7 +323,7 @@ class _AddTabState extends State<AddTab> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                '還沒有新增任何字。在上方搜尋，或匯入檔案、貼上單字清單。',
+                '尚未新增任何單字。請於上方搜尋，或拍攝課本、講義、螢幕截圖。',
                 style: ts(F.sub, c: p.sec),
               ),
             ),
@@ -316,8 +346,9 @@ class _AddTabState extends State<AddTab> {
       builder: (context, _) {
         // 清單被刪掉時，「存到」回到我的單字
         if (_destination != null &&
-            !_store.lists.any((l) => l.id == _destination!.id))
+            !_store.lists.any((l) => l.id == _destination!.id)) {
           _destination = null;
+        }
         return LargePage(
           title: '新增',
           search: Row(
@@ -332,17 +363,40 @@ class _AddTabState extends State<AddTab> {
                 ),
               ),
               const SizedBox(width: 10),
-              MenuBtn(
-                label: '存到',
-                entries: _destinationEntries,
-                child: Container(
-                  width: 48,
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: inkDecoration(p, radius: 24),
-                  child: Icon(Icons.move_to_inbox_rounded, size: 22, color: p.ink),
+              // iOS：搜尋中（有焦點或有字）右側換成關閉鈕，清空搜尋並收鍵盤
+              if (_focus.hasFocus || _query.isNotEmpty)
+                CircleBtn(
+                  icon: SFIcons.xmark,
+                  size: 48, // 和收件匣圓鈕一樣大（預設 36 會小一圈）
+                  label: '關閉搜尋',
+                  onTap: () {
+                    _search.clear();
+                    _focus.unfocus();
+                    setState(() {});
+                  },
+                )
+              else
+                // 墨線圓鈕走 InkPress：按下時只淡內容、外框和底色不動（和 iOS 的 OutlinedPressBox 一樣）
+                MenuBtn(
+                  label: _destinationLabel,
+                  expand: false,
+                  entries: _destinationEntries,
+                  // iOS：圖示 tray.and.arrow.down，選了清單時用主題色；無障礙標籤是「存到：<清單名>」
+                  button: (open) => InkPress(
+                    onTap: open,
+                    label: _destinationLabel,
+                    radius: 24,
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Icon(
+                        CupertinoIcons.tray_arrow_down,
+                        size: 22,
+                        color: _destination == null ? p.ink : p.accent,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
             ],
           ),
           slivers: _query.isEmpty ? _mainSlivers(p) : _suggestionSlivers(p),

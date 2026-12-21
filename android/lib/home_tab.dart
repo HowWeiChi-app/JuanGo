@@ -23,6 +23,7 @@ import 'theme.dart';
 import 'widgets.dart';
 import 'whats_new.dart';
 import 'word_quota.dart';
+import 'sf_icons.dart';
 
 class HomeTab extends StatelessWidget {
   const HomeTab({super.key, required this.onFindWords});
@@ -51,7 +52,7 @@ class HomeTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: appData,
+      listenable: Listenable.merge([appData, SenseStore.shared]),
       builder: (context, _) {
         final p = Palette.of(context);
         final stats = _store.stats;
@@ -94,7 +95,9 @@ class HomeTab extends StatelessWidget {
             Sec(
               // debug 版長按日期：重看「本次更新內容」導覽（驗證用）
               headerWidget: GestureDetector(
-                onLongPress: kDebugMode ? () => unawaited(WhatsNew.preview(context)) : null,
+                onLongPress: kDebugMode
+                    ? () => unawaited(WhatsNew.preview(context))
+                    : null,
                 child: Text(
                   monthDayWeekFull(DateTime.now()),
                   style: ts(F.foot, w: w5, c: Palette.of(context).sec),
@@ -102,15 +105,17 @@ class HomeTab extends StatelessWidget {
               ),
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
                   child: Column(
                     children: [
                       if (plan != null) ...[
                         _countdown(p, plan),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
+                        Container(height: .5, color: p.separator),
+                        const SizedBox(height: 12),
                       ],
                       _todayRing(context, p, stats, due.length, plan),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 12),
                       _startButton(
                         context,
                         p,
@@ -134,8 +139,8 @@ class HomeTab extends StatelessWidget {
                 _actionRow(
                   p,
                   '自由練習',
-                  '沒學會的字隨機考',
-                  Icon(Icons.all_inclusive_rounded, size: 24, color: p.accent),
+                  '隨機測驗尚未掌握的單字',
+                  Icon(SFIcons.infinity, size: 22, color: p.accent),
                   studyable.isEmpty
                       ? null
                       : () => startStudy(
@@ -145,47 +150,40 @@ class HomeTab extends StatelessWidget {
                             ..shuffle(),
                         ),
                 ),
-                // 有對照字才出現（資料在背景同步，同步完要重畫）
-                ListenableBuilder(
-                  listenable: SenseStore.shared,
-                  builder: (context, _) => SenseStore.shared.contrastTerms.isEmpty
-                      ? const SizedBox.shrink()
-                      : _actionRow(
-                          p,
-                          '對照字練習',
-                          '同一個拼字的兩個意思',
-                          Icon(Icons.compare_arrows_rounded, size: 24, color: p.accent),
-                          () => presentFull(context, const ContrastQuizPage()),
-                        ),
-                ),
+                // 有對照字才出現（資料在背景同步，主頁的 listenable 已含 SenseStore，同步完會重畫）
+                if (SenseStore.shared.contrastTerms.isNotEmpty)
+                  _actionRow(
+                    p,
+                    '對照字練習',
+                    '練習同形異義字',
+                    Icon(SFIcons.checklist, size: 20, color: p.accent),
+                    () =>
+                        presentSheet(context, (_) => const ContrastQuizPage()),
+                  ),
                 _actionRow(
                   p,
                   '學習紀錄',
-                  '每天練了哪些字',
-                  Icon(Icons.calendar_month_rounded, size: 23, color: p.accent),
+                  '查看每日練習的單字',
+                  Icon(SFIcons.calendar, size: 20, color: p.accent),
                   () => showHistory(context, _store.logs.reversed.toList()),
                 ),
               ],
             ),
             Sec(
               header: '我的清單',
-              footer: WordQuota.usage(
-                WordQuota.used(),
-                unlimited: WordQuota.unlimited,
-              ),
               children: [
                 _listRow(
                   context,
                   p,
                   '我的單字',
-                  Icons.menu_book_rounded,
+                  SFIcons.bookClosedFill,
                   _store.words.where((w) => w.inMyWords).toList(),
                 ),
                 _listRow(
                   context,
                   p,
                   '喜歡',
-                  Icons.favorite_rounded,
+                  SFIcons.heartFill,
                   _store.words.where((w) => w.favorite).toList(),
                 ),
                 for (final l in _store.lists)
@@ -193,13 +191,20 @@ class HomeTab extends StatelessWidget {
                     context,
                     p,
                     l.name,
-                    Icons.folder_rounded,
+                    SFIcons.listBulletRectangle,
                     _store.wordsIn(l),
                   ),
                 if (missed.isNotEmpty)
-                  _listRow(context, p, '最近答錯', Icons.error_rounded, missed),
+                  _listRow(
+                    context,
+                    p,
+                    '最近答錯',
+                    SFIcons.exclamationmarkCircleFill,
+                    missed,
+                  ),
               ],
             ),
+            SliverToBoxAdapter(child: _quotaUsage(p)),
             if (ExamStore.all.isNotEmpty)
               Sec(
                 header: '大考考古題',
@@ -224,7 +229,10 @@ class HomeTab extends StatelessWidget {
             Sec(
               children: [
                 Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                   child: MasteryLadder(
                     distribution: Stats(const [], studyable).distribution,
                   ),
@@ -239,7 +247,7 @@ class HomeTab extends StatelessWidget {
             ),
             Sec(
               header: '國中小・檢定考試',
-              footer: '會把還沒學過的字加入「我的單字」。',
+              footer: '尚未學習的單字將加入「我的單字」。',
               children: [
                 for (final d in Deck.testDecks) _deckRow(context, p, d),
               ],
@@ -250,14 +258,32 @@ class HomeTab extends StatelessWidget {
     );
   }
 
+  /// 我的清單的配額文字（iOS 的 QuotaUsage）：超過上限時紅字
+  Widget _quotaUsage(Palette p) {
+    final used = WordQuota.used();
+    final text = WordQuota.usage(used, unlimited: WordQuota.unlimited);
+    if (text == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+      child: Text(
+        text,
+        style: ts(
+          F.foot,
+          w: w6,
+          c: used >= WordQuota.limit ? p.destructive : p.sec,
+        ),
+      ),
+    );
+  }
+
   /// 距學測 N 天，和倒數要今天做的事
   Widget _countdown(Palette p, ExamPlan e) {
     final sub = e.daysLeft == 0
-        ? '放輕鬆，你準備好了。'
+        ? '請放鬆心情，您已準備充分。'
         : e.reviewOnly
-        ? '最後兩週只複習，不再加新字'
+        ? '最後兩週僅複習，不再新增單字'
         : e.remaining == 0
-        ? '第 1–${e.top} 級都學過了，專心複習'
+        ? '第 1–${e.top} 級均已學習，請專注複習'
         : '每天${e.capped ? '上限' : ''} ${e.perDay} 個新字・還剩 ${e.remaining} 字';
     return MergeSemantics(
       child: Row(
@@ -321,7 +347,7 @@ class HomeTab extends StatelessWidget {
                 curve: Curves.easeOutCubic,
                 builder: (_, v, child) => CustomPaint(
                   painter: Ring(
-                    track: p.accent.withValues(alpha: .12),
+                    track: p.accent.withValues(alpha: .22),
                     parts: [(v, p.accent)],
                     width: 12,
                     round: true,
@@ -349,9 +375,16 @@ class HomeTab extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (stats.newToday == 0) ...[
+                Text(
+                  '今日尚未開始',
+                  style: ts(F.sub, w: w6, c: p.accent),
+                ),
+                const SizedBox(height: 12),
+              ],
               _statLine(
                 p,
-                Icon(Icons.autorenew_rounded, size: 18, color: p.accent),
+                Icon(SFIcons.arrow2Circlepath, size: 18, color: p.accent),
                 '待複習',
                 '$dueCount 個',
               ),
@@ -360,7 +393,7 @@ class HomeTab extends StatelessWidget {
               if (plan != null)
                 _statLine(
                   p,
-                  Icon(Icons.track_changes_rounded, size: 18, color: p.accent),
+                  Icon(SFIcons.target, size: 18, color: p.accent),
                   '每日目標',
                   '$goal 個',
                 )
@@ -368,6 +401,7 @@ class HomeTab extends StatelessWidget {
                 MenuBtn(
                   label: '每日目標',
                   entries: () => [
+                    const MenuEntry('每日新字', header: true),
                     for (final n in const [5, 10, 15, 20, 30, 50])
                       MenuEntry(
                         '$n 個',
@@ -377,7 +411,7 @@ class HomeTab extends StatelessWidget {
                   ],
                   child: _statLine(
                     p,
-                    Icon(Icons.track_changes_rounded, size: 18, color: p.accent),
+                    Icon(SFIcons.target, size: 18, color: p.accent),
                     '每日目標',
                     '$goal 個 ▾',
                   ),
@@ -431,21 +465,21 @@ class HomeTab extends StatelessWidget {
     final empty = today.isEmpty && topUp == null;
     String? hint;
     if (studyable.isEmpty && empty) {
-      hint = '先到「新增」或「探索」加入幾個單字吧。';
+      hint = '請先至「新增」或「探索」加入單字。';
     } else if (empty) {
       final end = addDays(startOfDay(DateTime.now()), 2);
       final n = studyable
           .where((w) => !w.isNew && (w.dueDate ?? DateTime(1970)).isBefore(end))
           .length;
-      if (n > 0) hint = '明天有 $n 個字要複習';
+      if (n > 0) hint = '明天有 $n 個單字待複習';
     }
     return Column(
       children: [
         PrimaryButton(
-          label: empty ? (newLeft > 0 ? '去探索找新字' : '今天都完成了') : '開始今日學習',
+          label: empty ? (newLeft > 0 ? '前往探索新單字' : '今日任務已完成') : '開始今日學習',
           icon: empty
-              ? (newLeft > 0 ? Icons.auto_awesome_rounded : Icons.check_rounded)
-              : Icons.play_arrow_rounded,
+              ? (newLeft > 0 ? SFIcons.sparkles : SFIcons.checkmark)
+              : SFIcons.playFill,
           onTap: empty
               ? (newLeft > 0 ? onFindWords : null)
               : () => startStudy(context, '今日學習', topUp?.call() ?? today),
@@ -459,16 +493,28 @@ class HomeTab extends StatelessWidget {
   }
 
   /// 進入單字對戰：主題色的卡片，一眼看出一場對戰是什麼樣子
-  /// 「單字遊戲」：一張主色卡片放兩列，中間一條細線
+  /// 「單字遊戲」：兩張主色卡片（單字對戰、字庫戰爭），各一顆圓鈕
   Widget _battleCard(BuildContext context, Palette p) {
     final fg = p.onAccent;
     Widget chip(String t) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       // 標籤淡底要疊在主題色卡片上，不然深色模式下會變成深底深字
-      decoration: inkDecoration(p, fill: Color.alphaBlend(fg.withValues(alpha: .18), p.accent), radius: 20),
-      child: Text(t, style: ts(F.cap, w: w6, c: fg)),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(fg.withValues(alpha: .18), p.accent),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        t,
+        style: ts(F.cap, w: w6, c: fg),
+      ),
     );
-    Widget gameRow(String title, String sub, List<String> tags, String illus, VoidCallback onTap) => Tap(
+    Widget gameRow(
+      String title,
+      String sub,
+      List<String> tags,
+      String illus,
+      VoidCallback onTap,
+    ) => Tap(
       label: '$title，$sub',
       onTap: onTap,
       child: Padding(
@@ -479,11 +525,22 @@ class HomeTab extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: ts(F.title2, w: w7, c: fg)),
+                  Text(
+                    title,
+                    style: ts(F.title2, w: w7, c: fg),
+                  ),
                   const SizedBox(height: 8),
-                  Text(sub, maxLines: 1, style: ts(F.sub, c: fg.withValues(alpha: .85))),
+                  Text(
+                    sub,
+                    maxLines: 2,
+                    style: ts(F.sub, c: fg.withValues(alpha: .85)),
+                  ),
                   const SizedBox(height: 10),
-                  Wrap(spacing: 6, runSpacing: 6, children: [for (final t in tags) chip(t)]),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [for (final t in tags) chip(t)],
+                  ),
                 ],
               ),
             ),
@@ -497,7 +554,13 @@ class HomeTab extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: fg,
                 border: Border.all(color: p.inkOutline, width: 2),
-                boxShadow: [BoxShadow(color: p.inkShadow, offset: inkShift, blurRadius: 0)],
+                boxShadow: [
+                  BoxShadow(
+                    color: p.inkShadow,
+                    offset: inkShift,
+                    blurRadius: 0,
+                  ),
+                ],
               ),
               child: Illus(illus, size: 30, color: p.accent),
             ),
@@ -509,18 +572,34 @@ class HomeTab extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Text('單字遊戲', style: ts(F.sub, w: w6, c: p.sec)),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+          child: Text(
+            '單字遊戲',
+            style: ts(F.sub, w: w6, c: p.sec),
+          ),
         ),
+        // iOS：兩張獨立的主色卡片（單字對戰、字庫戰爭），各自一顆圓鈕
         InkBox(
           fill: p.accent,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-          child: Column(
-            children: [
-              gameRow('單字對戰', '即時配對，比準也比快', const ['10 回合', '每題 10 秒', '積分配對'], 'IllusBattle', () => presentFull(context, const BattlePage())),
-              Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 8), color: fg.withValues(alpha: .3)),
-              gameRow('字庫戰爭', '招募單字，組隊闖關', const ['J1～J6', '70 層', '回合制'], 'IllusWordWar', () => presentFull(context, const WordWarPage())),
-            ],
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: gameRow(
+            '單字對戰',
+            '即時配對，比較準確度與速度',
+            const ['10 回合', '每題 10 秒', '積分配對'],
+            'IllusBattle',
+            () => presentFull(context, const BattlePage()),
+          ),
+        ),
+        const SizedBox(height: 20),
+        InkBox(
+          fill: p.accent,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: gameRow(
+            '字庫戰爭',
+            '招募單字，組隊闖關',
+            const ['J1～J6', '70 層', '回合制'],
+            'IllusWordWar',
+            () => presentFull(context, const WordWarPage()),
           ),
         ),
       ],
@@ -537,7 +616,7 @@ class HomeTab extends StatelessWidget {
     opacity: onTap == null ? .4 : 1,
     child: RowTile(
       leading: icon,
-      leadingWidth: 32,
+      leadingWidth: 28,
       title: title,
       subtitle: sub,
       chevron: true,
@@ -557,13 +636,13 @@ class HomeTab extends StatelessWidget {
       opacity: words.isEmpty ? .55 : 1,
       child: RowTile(
         leading: Icon(icon, size: 22, color: p.accent),
-        leadingWidth: 32,
+        leadingWidth: 28,
         title: name,
         subtitle: due > 0 ? '$due 個待複習' : null,
         value: '${words.length} 個',
         trailing: Icon(
-          Icons.play_circle_fill_rounded,
-          size: 24,
+          SFIcons.playCircleFill,
+          size: 20,
           color: words.isEmpty ? p.sec.withValues(alpha: .4) : p.accent,
         ),
         onTap: words.isEmpty
@@ -580,7 +659,7 @@ class HomeTab extends StatelessWidget {
         d.label.substring(0, 1),
         style: ts(F.headline, w: w6, c: p.accent),
       ),
-      leadingWidth: 32,
+      leadingWidth: 28,
       title: d.label,
       subtitle: '${entries.length} 個單字・${d.subtitle}',
       chevron: true,

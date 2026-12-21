@@ -1,5 +1,6 @@
 // 探索：一次一張字卡，左右滑換字，點兩下收藏。排版照 iOS 版 ExploreTab。
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 
 import 'ink.dart';
@@ -15,6 +16,7 @@ import 'sheets.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'sf_icons.dart';
 
 class ExploreTab extends StatefulWidget {
   const ExploreTab({super.key});
@@ -32,6 +34,10 @@ class _ExploreTabState extends State<ExploreTab> {
   List<DictEntry> _feed = const [];
   int _index = 0;
   final _ribbon = ScrollController();
+  // 索引帶每顆字一個 key，好讓選中的字捲到中間（照 iOS scrollTo(anchor: .center)）
+  List<GlobalKey> _chipKeys = const [];
+  // 水平拖曳的累計位移（iOS 用 translation，超過 48 才換字）
+  double _dragX = 0;
 
   @override
   void initState() {
@@ -41,10 +47,12 @@ class _ExploreTabState extends State<ExploreTab> {
 
   void _rebuild() {
     var pool = Dict.entriesOfDeck(_deck);
-    if (_levels.isNotEmpty)
+    if (_levels.isNotEmpty) {
       pool = pool.where((e) => _levels.contains(e.lv)).toList();
-    if (_pos != null)
+    }
+    if (_pos != null) {
       pool = pool.where((e) => e.posTags.contains(_pos)).toList();
+    }
     List<DictEntry> mixed(Iterable<DictEntry> e) => e.toList()..shuffle();
     if (_deck == Deck.recommended && _levels.isEmpty) {
       final found = examLevels.indexOf(_settings.level);
@@ -72,6 +80,7 @@ class _ExploreTabState extends State<ExploreTab> {
       if (i > 0) _feed.insert(0, _feed.removeAt(i));
     }
     _index = 0;
+    _chipKeys = [for (var i = 0; i < _feed.length; i++) GlobalKey()];
     if (_ribbon.hasClients) _ribbon.jumpTo(0);
     if (_feed.isNotEmpty) _speak(_feed.first);
   }
@@ -132,7 +141,6 @@ class _ExploreTabState extends State<ExploreTab> {
       if (_levels.isNotEmpty || _pos != null)
         MenuEntry(
           '清除篩選',
-          keepOpen: true,
           onTap: () => _update(() {
             _levels.clear();
             _pos = null;
@@ -144,60 +152,85 @@ class _ExploreTabState extends State<ExploreTab> {
   void _go(int next) {
     if (next < 0 || next >= _feed.length) return;
     setState(() => _index = next);
-    // 索引帶大致捲到新的字（字寬不一，只是近似）
-    if (_ribbon.hasClients) {
-      final max = _ribbon.position.maxScrollExtent;
-      _ribbon.animateTo(
-        (next * 80.0 - 120).clamp(0.0, max),
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      );
-    }
+    _centerRibbon(next);
     _speak(_feed[next]);
   }
 
-  /// 單字標本：一次一張，左右滑或按箭頭換字
-  Widget _specimen(Palette p) {
+  /// 索引帶把選中的字捲到中間（照 iOS）。還沒建出來的字先大致捲到附近（字寬不一，只是近似），再精準置中。
+  void _centerRibbon(int next) {
+    if (!_ribbon.hasClients) return;
+    if (_chipKeys[next].currentContext == null) {
+      final max = _ribbon.position.maxScrollExtent;
+      _ribbon.jumpTo((next * 80.0 - 120).clamp(0.0, max));
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _chipKeys[next].currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+  }
+
+  /// 左右留白：一般手機 20；寬螢幕（iPad、摺疊機展開）把單字欄置中，最寬 640（照 iOS deckMargin）
+  double _deckMargin(double width) {
+    final m = (width - 640) / 2;
+    return m > 20 ? m : 20;
+  }
+
+  /// 單字標本：一次一張，左右滑或按箭頭換字，換字時淡入淡出（照 iOS 的 opacity transition）
+  Widget _specimen(Palette p, double margin) {
     final i = _index.clamp(0, _feed.length - 1);
     final e = _feed[i];
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onHorizontalDragEnd: (d) {
-        final v = d.primaryVelocity ?? 0;
-        if (v < -300) _go(i + 1);
-        if (v > 300) _go(i - 1);
+      onHorizontalDragStart: (_) => _dragX = 0,
+      onHorizontalDragUpdate: (d) => _dragX += d.delta.dx,
+      onHorizontalDragEnd: (_) {
+        if (_dragX < -48) _go(i + 1);
+        if (_dragX > 48) _go(i - 1);
       },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: ExploreCard(
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        switchInCurve: Curves.easeOut,
+        switchOutCurve: Curves.easeOut,
+        child: Padding(
           key: ValueKey(e.w),
-          entry: e,
-          isSaved: _store.word(e.w)?.inMyWords ?? false,
-          canPrev: i > 0,
-          canNext: i + 1 < _feed.length,
-          onPrev: () => _go(i - 1),
-          onNext: () => _go(i + 1),
-          onToggle: () => _toggle(e),
-          onList: () => showAddToList(context, (list) {
-            _store.add(
-              e,
-              list: list,
-              myWords: list == null || (_store.word(e.w)?.inMyWords ?? false),
-            );
-          }),
-          onLookup: (t) => showWordConfirm(context, t),
+          padding: EdgeInsets.symmetric(horizontal: margin),
+          child: ExploreCard(
+            entry: e,
+            isSaved: _store.word(e.w)?.inMyWords ?? false,
+            canPrev: i > 0,
+            canNext: i + 1 < _feed.length,
+            onPrev: () => _go(i - 1),
+            onNext: () => _go(i + 1),
+            onToggle: () => _toggle(e),
+            onList: () => showAddToList(context, (list) {
+              final was = _store.word(e.w)?.inMyWords ?? false;
+              _store.add(e, list: list, myWords: list == null || was);
+              // 收進我的單字才震動（照 iOS sensoryFeedback 的 isSaved 變化）
+              if (!was && (_store.word(e.w)?.inMyWords ?? false)) {
+                Feedback2.success();
+              }
+            }),
+            onLookup: (t) => showWordConfirm(context, t),
+          ),
         ),
       ),
     );
   }
 
-  /// 底部單字索引帶：可直接點選跳字，已收藏的字有書籤
-  Widget _ribbonBar(Palette p) => SizedBox(
+  /// 底部單字索引帶：可直接點選跳字，已收藏的字有書籤（照 iOS：膠囊 38 高，選中的字半粗、有書籤用 caption2）
+  Widget _ribbonBar(Palette p, double margin) => SizedBox(
     height: 44,
     child: ListView.separated(
       controller: _ribbon,
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+      padding: EdgeInsets.symmetric(horizontal: margin),
       itemCount: _feed.length,
       separatorBuilder: (_, _) => const SizedBox(width: 8),
       itemBuilder: (_, j) {
@@ -205,22 +238,26 @@ class _ExploreTabState extends State<ExploreTab> {
         final selected = j == _index;
         final saved = _store.word(e.w)?.inMyWords ?? false;
         final fg = selected ? p.onAccent : p.ink;
-        // 水平列表會把項目的高度撐成整列高（44），所以用 Center 讓膠囊維持 35
+        // 水平列表會把項目的高度撐成整列高（44），所以用 Center 讓膠囊維持 38
         return Center(
+          key: _chipKeys[j],
           child: PillButton(
             semantic: e.w,
-            height: 35,
+            height: 38,
             fill: selected ? p.accent : p.card,
             onTap: () => _go(j),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(e.w, style: ts(F.sub, w: selected ? w6 : w5, c: fg)),
+                Text(
+                  e.w,
+                  style: ts(F.sub, w: selected ? w6 : null, c: fg),
+                ),
                 if (saved) ...[
                   const SizedBox(width: 4),
                   Icon(
-                    Icons.bookmark_rounded,
-                    size: 13,
+                    SFIcons.bookmarkFill,
+                    size: F.cap2,
                     color: selected ? p.onAccent : p.accent,
                   ),
                 ],
@@ -236,10 +273,12 @@ class _ExploreTabState extends State<ExploreTab> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final top = MediaQuery.paddingOf(context).top;
+    final margin = _deckMargin(MediaQuery.sizeOf(context).width);
     return ListenableBuilder(
       listenable: appData,
+      // 透明：紙質底紋由外層 Readable／殼層的 PaperBackground 負責，這裡不能再蓋一層實色
       builder: (context, _) => ColoredBox(
-        color: p.bg,
+        color: Colors.transparent,
         child: Column(
           children: [
             // 頂列（照 iOS）：中間是字庫選單膠囊，右邊是聲音＋篩選的墨線膠囊
@@ -253,20 +292,17 @@ class _ExploreTabState extends State<ExploreTab> {
                     // 字庫：中間的膠囊，點了從膠囊往下長成選單（照 iOS）
                     MorphMenu(
                       // 和右邊的 ownbar 同高（44）、同一套墨線硬陰影與位移空間
-                      closedSize: const Size(136 + inkLine, 44 + inkShiftY),
+                      closedSize: OwnBar.sizeFor(1, w: 136),
                       chrome: false,
                       anchor: Alignment.topCenter,
                       width: 280,
                       entries: _deckEntries,
-                      closed: (c, open) => Padding(
-                        padding: const EdgeInsets.only(right: inkLine, bottom: inkShiftY),
-                        child: DecoratedBox(
-                          decoration: inkDecoration(
-                            Palette.of(c),
-                            fill: Palette.of(c).card,
-                            radius: 22,
-                          ),
-                          child: Tap(
+                      // 和右邊的 ownbar 同一套長膠囊（OwnBar w:），按下、陰影、位移都一樣
+                      closed: (c, open) => OwnBar(
+                        w: 136,
+                        children: [
+                          Tap(
+                            dim: false,
                             label: '切換字庫',
                             onTap: open,
                             child: Center(
@@ -283,15 +319,15 @@ class _ExploreTabState extends State<ExploreTab> {
                                   ),
                                   const SizedBox(width: 4),
                                   Icon(
-                                    Icons.unfold_more_rounded,
-                                    size: 17,
+                                    SFIcons.chevronUpDown,
+                                    size: F.cap2,
                                     color: Palette.of(c).sec,
                                   ),
                                 ],
                               ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                     // 右邊：聲音＋篩選，同一塊膠囊長成篩選選單（照 iOS）
@@ -310,12 +346,19 @@ class _ExploreTabState extends State<ExploreTab> {
                             children: [
                               Tap(
                                 dim: false,
-                                label: _settings.autoSpeak ? '關閉自動唸單字' : '開啟自動唸單字',
-                                onTap: () => _settings.update((s) => s.muted = !s.muted),
+                                label: _settings.autoSpeak
+                                    ? '關閉自動唸單字'
+                                    : '開啟自動唸單字',
+                                onTap: () {
+                                  _settings.update((s) => s.muted = !s.muted);
+                                  Feedback2.light();
+                                },
                                 child: Center(
                                   child: Icon(
-                                    _settings.autoSpeak ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-                                    size: 22,
+                                    _settings.autoSpeak
+                                        ? SFIcons.speakerWave2Fill
+                                        : SFIcons.speakerSlashFill,
+                                    size: F.title3,
                                     color: accent,
                                   ),
                                 ),
@@ -325,9 +368,14 @@ class _ExploreTabState extends State<ExploreTab> {
                                 label: '篩選',
                                 onTap: open,
                                 child: Center(
+                                  // 沒有篩選是線條，有篩選是實心圈（照 iOS filterIcon）
                                   child: Icon(
-                                    filtered ? Icons.filter_alt_rounded : Icons.filter_list_rounded,
-                                    size: 22,
+                                    filtered
+                                        ? SFIcons
+                                              .lineHorizontal3DecreaseCircleFill
+                                        : CupertinoIcons
+                                              .line_horizontal_3_decrease,
+                                    size: F.title3,
                                     color: accent,
                                   ),
                                 ),
@@ -342,28 +390,31 @@ class _ExploreTabState extends State<ExploreTab> {
               ),
             ),
             // 單字索引列在頂列下面（照 iOS），點選直接跳字
+            // 內容從頂列下面 74 開始（照 iOS：安全區上方讓出 70，再加 4）
             if (_feed.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              _ribbonBar(p),
               const SizedBox(height: 16),
+              _ribbonBar(p, margin),
+              const SizedBox(height: 10),
             ],
             Expanded(
               child: _feed.isEmpty
                   ? const Center(
                       child: EmptyState(
                         '沒有符合的單字',
-                        icon: Icons.filter_alt_off_rounded,
+                        icon: SFIcons.lineHorizontal3DecreaseCircle,
                         message: '調整篩選條件或換一個字庫。',
                       ),
                     )
-                  : _specimen(p),
+                  : _specimen(p, margin),
             ),
             if (_feed.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: 10),
                 child: Text(
-                  '${_index + 1} / ${_fmtCount(_feed.length)}',
-                  style: ts(F.sub, w: w6, c: p.ter),
+                  '${_index + 1} / ${_feed.length}',
+                  style: ts(F.cap, w: w7, c: p.sec).copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             SizedBox(height: BottomInset.of(context) - 4),
@@ -373,9 +424,6 @@ class _ExploreTabState extends State<ExploreTab> {
     );
   }
 }
-
-String _fmtCount(int n) =>
-    n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (m) => ',');
 
 class ExploreCard extends StatefulWidget {
   const ExploreCard({
@@ -420,7 +468,7 @@ class _ExploreCardState extends State<ExploreCard> {
           ] else if (e.def.isNotEmpty)
             TappableSentence(
               sentence: e.def,
-              style: ts(F.sub),
+              style: ts(F.sub, c: p.sec),
               onTap: widget.onLookup,
             ),
           if (e.ex.isEmpty && CloudAI.available)
@@ -443,23 +491,25 @@ class _ExploreCardState extends State<ExploreCard> {
       children: [
         Text(
           '相似字詞',
-          style: ts(F.cap, w: w7, c: p.ter),
+          style: ts(F.cap, w: w7, c: p.sec),
         ),
         const SizedBox(height: 6),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final s in similar)
-              Tap(
-                label: '${s.w}，${s.zh.isEmpty ? '' : s.zh.first}',
+            // 意思挑跟這個字相符的那一個（照 iOS matchingMeaning），不一律拿第一個
+            ...similar.map((s) {
+              final meaning = Dict.matchingMeaning(s, e.zh);
+              return Tap(
+                label: '${s.w}，$meaning',
                 onTap: () => widget.onLookup(s.w),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
+                    horizontal: 12,
+                    vertical: 7,
                   ),
-                  decoration: inkDecoration(p, fill: Color.alphaBlend(p.accent.withValues(alpha: .08), p.card), radius: 20),
+                  decoration: inkDecoration(p, radius: 20),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -472,7 +522,7 @@ class _ExploreCardState extends State<ExploreCard> {
                       const SizedBox(width: 5),
                       Flexible(
                         child: Text(
-                          s.zh.isEmpty ? '' : s.zh.first,
+                          meaning,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: ts(F.cap, c: p.sec),
@@ -481,7 +531,8 @@ class _ExploreCardState extends State<ExploreCard> {
                     ],
                   ),
                 ),
-              ),
+              );
+            }),
           ],
         ),
       ],
@@ -509,7 +560,7 @@ class _ExploreCardState extends State<ExploreCard> {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.bookmark_rounded, size: 15, color: p.accent),
+              Icon(SFIcons.bookmarkFill, size: 13, color: p.accent),
               const SizedBox(width: 3),
               Text(
                 '已收藏',
@@ -523,7 +574,7 @@ class _ExploreCardState extends State<ExploreCard> {
           onTap: widget.onList,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 2, 0, 2),
-            child: Icon(Icons.create_new_folder_rounded, size: 22, color: p.accent),
+            child: Icon(SFIcons.folderBadgePlus, size: F.body, color: p.accent),
           ),
         ),
       ],
@@ -541,12 +592,13 @@ class _ExploreCardState extends State<ExploreCard> {
           SizedBox(
             height: 56,
             width: double.infinity,
-            child: FitText(e.w, style: ts(44, w: w7)),
+            // 照 iOS：42 pt semibold，放不下就縮
+            child: FitText(e.w, style: ts(42, w: w6)),
           ),
           const SizedBox(height: 14),
           Row(
             children: [
-              SpeakButton(e.w),
+              SpeakButton(e.w, size: F.sub),
               const SizedBox(width: 8),
               if (AppSettings.shared.exploreShowIPA && e.ipa.isNotEmpty)
                 Expanded(
@@ -559,7 +611,7 @@ class _ExploreCardState extends State<ExploreCard> {
             e.zh.take(3).join('；'),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: ts(F.title2, w: w7),
+            style: ts(F.title2, w: w6),
           ),
           const SizedBox(height: 14),
           _example(p),
@@ -574,22 +626,32 @@ class _ExploreCardState extends State<ExploreCard> {
     final saved = widget.isSaved;
     return Row(
       children: [
-        _navButton(p, Icons.chevron_left_rounded, '上一個單字', widget.canPrev, widget.onPrev),
+        _navButton(
+          p,
+          SFIcons.chevronLeft,
+          '上一個單字',
+          widget.canPrev,
+          widget.onPrev,
+        ),
         const SizedBox(width: 10),
         Expanded(
           child: PillButton(
             label: saved ? '從我的單字移除' : '收進我的單字',
-            icon: saved
-                ? Icons.bookmark_remove_rounded
-                : Icons.bookmark_rounded,
+            icon: saved ? SFIcons.bookmarkSlash : SFIcons.bookmarkFill,
             fill: saved ? null : p.accent,
             fg: saved ? null : p.onAccent,
-            height: 47,
+            height: 52,
             onTap: widget.onToggle,
           ),
         ),
         const SizedBox(width: 10),
-        _navButton(p, Icons.chevron_right_rounded, '下一個單字', widget.canNext, widget.onNext),
+        _navButton(
+          p,
+          SFIcons.chevronRight,
+          '下一個單字',
+          widget.canNext,
+          widget.onNext,
+        ),
       ],
     );
   }
@@ -602,11 +664,19 @@ class _ExploreCardState extends State<ExploreCard> {
     VoidCallback onTap,
   ) => Opacity(
     opacity: enabled ? 1 : .35,
-    child: CircleBtn(
-      icon: icon,
-      label: label,
-      size: 44,
+    // 照 iOS：52 的圓（PillButtonStyle 寬高都是 52），箭頭是 headline semibold
+    child: InkPress(
       onTap: enabled ? onTap : null,
+      label: label,
+      fill: p.card,
+      radius: 26,
+      child: SizedBox(
+        width: 52,
+        height: 52,
+        child: Center(
+          child: Icon(icon, size: F.headline, color: p.ink),
+        ),
+      ),
     ),
   );
 
@@ -616,33 +686,15 @@ class _ExploreCardState extends State<ExploreCard> {
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: inkDecoration(p, radius: Radii.section),
-      child: Stack(
-        alignment: Alignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          LayoutBuilder(
-            builder: (context, c) {
-              // 手機橫向卡片很矮：按鈕移到右邊，單字才有地方顯示
-              final short = c.maxHeight < 260 && c.maxWidth > 420;
-              final main = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _tags(p),
-                  SizedBox(height: short ? 4 : 14),
-                  Expanded(child: _body(p)),
-                  if (!short) ...[const SizedBox(height: 14), _actions(p)],
-                ],
-              );
-              if (!short) return main;
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(child: main),
-                  const SizedBox(width: 14),
-                  SizedBox(width: 230, child: _actions(p)),
-                ],
-              );
-            },
-          ),
+          _tags(p),
+          const SizedBox(height: 14),
+          // 內容放不下時只有中間捲動，標籤和按鈕不動（照 iOS 的 ViewThatFits）
+          Expanded(child: _body(p)),
+          const SizedBox(height: 14),
+          _actions(p),
         ],
       ),
     );
@@ -670,8 +722,9 @@ class _CloudExampleState extends State<_CloudExample> {
     });
     try {
       final r = await CloudAI.example(widget.entry);
-      if (mounted)
+      if (mounted) {
         setState(() => r == null ? _error = 'AI 這次沒寫出合適的句子，再試一次' : _ex = r);
+      }
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     }
@@ -714,7 +767,7 @@ class _CloudExampleState extends State<_CloudExample> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.auto_awesome_rounded, size: 18, color: p.accent),
+                Icon(SFIcons.sparkles, size: 18, color: p.accent),
                 const SizedBox(width: 6),
                 Text(
                   _busy ? 'AI 寫例句中…' : 'AI 寫一句例句',

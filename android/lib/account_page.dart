@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'cloud.dart';
 import 'ink.dart';
-import 'models.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -47,6 +46,7 @@ class _AccountPageState extends State<AccountPage> {
       actions: [
         AlertAction(
           '拷貝代碼',
+          bold: true,
           onTap: () => Clipboard.setData(ClipboardData(text: code)),
         ),
         AlertAction(
@@ -152,7 +152,7 @@ class _AccountPageState extends State<AccountPage> {
   void _confirmSignOut() => showAlert(
     context,
     '登出？',
-    message: '會先把資料傳到雲端，再從這台裝置移除這個帳號的單字、紀錄和設定。再登入同一個帳號就會回來。',
+    message: '系統會先將資料上傳至雲端，再自此裝置移除此帳號的單字、紀錄與設定。重新登入同一帳號即可復原。',
     actions: [
       const AlertAction('取消'),
       AlertAction('登出', destructive: true, bold: true, onTap: _signOut),
@@ -164,7 +164,9 @@ class _AccountPageState extends State<AccountPage> {
     try {
       await _cloud.signOut();
     } catch (e) {
-      if (mounted) showAlert(context, '沒有登出：資料還沒傳到雲端（$e）。連上網路再試一次。');
+      if (mounted) {
+        showAlert(context, '尚未登出：資料尚未上傳至雲端（$e）。請連接網路後再試一次。');
+      }
     } finally {
       if (mounted) setState(() => _signingOut = false);
     }
@@ -179,8 +181,13 @@ class _AccountPageState extends State<AccountPage> {
     }
   }
 
-  String _time(DateTime? d) =>
-      d == null ? '還沒同步' : '${d.year}/${d.month}/${d.day} ${hourMinute(d)}';
+  // 照 iOS 的 date: .abbreviated, time: .shortened（zh）：2026年12月21日 下午3:04
+  String _time(DateTime? d) {
+    if (d == null) return '尚未同步';
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    final mm = d.minute.toString().padLeft(2, '0');
+    return '${d.year}年${d.month}月${d.day}日 ${d.hour < 12 ? '上午' : '下午'}$h:$mm';
+  }
 
   List<Widget> _signedIn(Palette p, CloudSession s) => [
     Sec(
@@ -195,7 +202,10 @@ class _AccountPageState extends State<AccountPage> {
         ),
         RowTile(
           title: '使用者 ID',
-          value: _cloud.accountId ?? '讀取中…',
+          trailing: Text(
+            _cloud.accountId ?? '讀取中…',
+            style: ts(F.body, c: p.ink, mono: true),
+          ),
           onTap: _cloud.accountId == null
               ? null
               : () {
@@ -207,7 +217,7 @@ class _AccountPageState extends State<AccountPage> {
     ),
     _sharedLists(p),
     Sec(
-      footer: '登出會移除這台裝置上的帳號資料，再登入就回來。刪除帳號會刪掉雲端資料，這台裝置的單字會保留。',
+      footer: '登出將移除此裝置上的帳號資料，重新登入即可復原。刪除帳號將刪除雲端資料，此裝置的單字會保留。',
       children: [
         RowTile(
           title: _signingOut ? '登出中…' : '登出',
@@ -224,24 +234,28 @@ class _AccountPageState extends State<AccountPage> {
   ];
 
   Widget _sharedLists(Palette p) {
+    // 照 iOS：還沒讀到時也顯示「目前沒有分享中的清單」，不另外顯示讀取中
     final live = (_lists ?? const <SharedList>[])
         .where((l) => l.hoursLeft > 0)
         .toList();
     return Sec(
       header: '我分享的清單',
-      footer: '代碼 72 小時後失效。點一下可拷貝或停止分享。',
+      footer: '代碼 72 小時後失效。點按可拷貝或停止分享。',
       children: [
         if (live.isEmpty)
-          RowTile(
-            title: _lists == null ? '讀取中…' : '目前沒有分享中的清單',
-            titleColor: p.sec,
-          )
+          RowTile(title: '目前沒有分享中的清單', titleColor: p.sec)
         else
           for (final l in live)
             RowTile(
-              title: l.name,
+              titleWidget: Text(
+                l.name,
+                style: ts(F.headline, w: w6, c: p.ink),
+              ),
               subtitle: '${l.wordCount} 個字・剩 ${l.hoursLeft} 小時',
-              value: Cloud.pretty(l.code),
+              trailing: Text(
+                Cloud.pretty(l.code),
+                style: ts(F.body, c: p.ink, mono: true),
+              ),
               onTap: () => _openList(l),
             ),
       ],
@@ -289,7 +303,7 @@ class _AccountPageState extends State<AccountPage> {
       if (sent != null)
         Sec(
           header: '輸入驗證碼',
-          footer: '已寄到 $sent。沒收到請查看垃圾郵件。',
+          footer: '已寄到 $sent。若未收到，請查看垃圾郵件。',
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -414,7 +428,8 @@ class _CodeBoxesState extends State<CodeBoxes> {
                           height: 48,
                           alignment: Alignment.center,
                           decoration: () {
-                            final focused = _focus.hasFocus &&
+                            final focused =
+                                _focus.hasFocus &&
                                 i == (code.length < 6 ? code.length : 5);
                             return inkDecoration(
                               p,

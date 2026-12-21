@@ -571,10 +571,10 @@ class AppStore extends ChangeNotifier {
   /// 備份檔和雲端的資料是同一種格式
   static BackupFile parseMap(Map<String, dynamic>? j) {
     if (j == null || j['app'] != 'JuanGo' || j['words'] is! List) {
-      throw const FormatException('這不是 JuanGo 的備份或清單檔');
+      throw const FormatException('此檔案並非 JuanGo 的備份或清單檔');
     }
     if ((j['format'] as int? ?? 1) > 2)
-      throw const FormatException('這個檔案來自較新版的 JuanGo，請先更新 App');
+      throw const FormatException('此檔案由較新版本的 JuanGo 建立，請先更新 App');
     // 第 2 版的備份省略了字典裡就有的內容和預設值，先補回來
     for (final raw in j['words'] as List) {
       if (raw is! Map<String, dynamic>) continue;
@@ -744,7 +744,7 @@ class AppStore extends ChangeNotifier {
 
     return [
       '新增 $added 個單字',
-      if (updated > 0) '更新 $updated 個字的進度',
+      if (updated > 0) '更新 $updated 個單字的進度',
       if (logCount > 0) '還原 $logCount 筆複習紀錄',
       if (!isBackup && f.listName != null) '加入清單「${f.listName}」',
     ].join('，');

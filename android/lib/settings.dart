@@ -11,7 +11,6 @@ import 'models.dart';
 import 'services.dart';
 import 'theme.dart';
 
-/// 字體索引的順序版本（iOS 的 FontOrder.version）。舊順序是 系統、圓體、襯線、等寬、翩翩體，
 /// 字體索引的順序版本，和 iOS 的 FontOrder.version 相同（main110）：
 /// 舊順序是 系統、圓體、襯線、等寬、翩翩體，新順序是 系統、手札、襯線、等寬、圓體。
 /// 備份沒有 fontStyleOrder 標記的索引都是舊的。
@@ -117,10 +116,16 @@ class AppSettings extends ChangeNotifier {
       reminderOn = false,
       reminderAsked = false,
       muted = false;
-  bool showTranslation = true,
-      haptics = true,
-      exploreTipsDone = false,
-      studyRulesSeen = false;
+  bool
+  showTranslation = true,
+  haptics = true,
+  aiTranslate = true,
+  cloudAI = false,
+      // 雲端 AI 同意視窗已經問過（iOS 的 @AppStorage("cloudAIAsked")）：只存在這支手機，不進備份、不跟著登出清掉
+      cloudAIAsked =
+      false,
+  exploreTipsDone = false,
+  studyRulesSeen = false;
   bool listShowMeaning = true, detailAutoSpeak = false, exploreShowIPA = true;
 
   /// 18 題程度測驗有做完才是 true；線上對戰要先做完
@@ -159,6 +164,9 @@ class AppSettings extends ChangeNotifier {
     muted = p.getBool('muted') ?? false;
     showTranslation = p.getBool('showTranslation') ?? true;
     haptics = p.getBool('haptics') ?? true;
+    aiTranslate = p.getBool('aiTranslate') ?? true;
+    cloudAI = p.getBool('cloudAI') ?? false;
+    cloudAIAsked = p.getBool('cloudAIAsked') ?? false;
     exploreTipsDone = p.getBool('exploreTipsDone') ?? false;
     studyRulesSeen = p.getBool('studyRulesSeen') ?? false;
     listShowMeaning = p.getBool('listShowMeaning') ?? true;
@@ -215,6 +223,9 @@ class AppSettings extends ChangeNotifier {
     p.setBool('muted', muted);
     p.setBool('showTranslation', showTranslation);
     p.setBool('haptics', haptics);
+    p.setBool('aiTranslate', aiTranslate);
+    p.setBool('cloudAI', cloudAI);
+    p.setBool('cloudAIAsked', cloudAIAsked);
     p.setBool('exploreTipsDone', exploreTipsDone);
     p.setBool('studyRulesSeen', studyRulesSeen);
     p.setBool('listShowMeaning', listShowMeaning);
@@ -249,9 +260,12 @@ class AppSettings extends ChangeNotifier {
     ThemeMode.dark,
   ][appearance.clamp(0, 2)];
 
-  /// 字體選項照 iOS 的順序（main110）：0 系統、1 手札（清松手寫體 2 秀氣）、2 襯線、3 等寬、4 圓體（Huninn 粉圓）。
+  /// 字體選項照 iOS 的順序（main110）：0 系統、1 手札（小賴 Xiaolai）、2 襯線、3 等寬、4 圓體（Huninn 粉圓）。
+  /// 手札的英文字用 Patrick Hand（小賴只有中文字形）
+  List<String>? get fontFallback => fontStyle == 1 ? const ['PatrickHand'] : null;
+
   String? get fontFamily => switch (fontStyle) {
-    1 => 'JasonHandwriting',
+    1 => 'Xiaolai',
     2 => 'serif',
     3 => 'monospace',
     4 => 'Huninn',
@@ -272,6 +286,7 @@ class AppSettings extends ChangeNotifier {
       ..muted = d.muted
       ..showTranslation = d.showTranslation
       ..haptics = d.haptics
+      ..aiTranslate = d.aiTranslate
       ..exploreTipsDone = d.exploreTipsDone
       ..studyRulesSeen = d.studyRulesSeen
       ..listShowMeaning = d.listShowMeaning
@@ -310,6 +325,7 @@ class AppSettings extends ChangeNotifier {
     'muted': muted,
     'showTranslation': showTranslation,
     'haptics': haptics,
+    'aiTranslate': aiTranslate,
     'speechRate': speechRate,
     'listShowMeaning': listShowMeaning,
     'detailAutoSpeak': detailAutoSpeak,
@@ -326,8 +342,9 @@ class AppSettings extends ChangeNotifier {
     if (v<bool>('levelTested') == true) s.levelTested = true;
     s.language = v<String>('language') ?? s.language;
     s.practiceLimit = v<int>('practiceLimit') ?? s.practiceLimit;
-    s.exploreTipsDone = v<bool>('exploreTipsDone') ?? s.exploreTipsDone;
-    s.studyRulesSeen = v<bool>('studyRulesSeen') ?? s.studyRulesSeen;
+    // 和 iOS 相同：備份裡是 true 才套用，舊備份不會把已經看過的導覽打開回去
+    if (v<bool>('exploreTipsDone') == true) s.exploreTipsDone = true;
+    if (v<bool>('studyRulesSeen') == true) s.studyRulesSeen = true;
     s.dailyGoal = v<int>('dailyGoal') ?? s.dailyGoal;
     s.reminderMinutes = v<int>('reminderMinutes') ?? s.reminderMinutes;
     s.reminderOn = v<bool>('reminderOn') ?? s.reminderOn;
@@ -343,6 +360,7 @@ class AppSettings extends ChangeNotifier {
     s.muted = v<bool>('muted') ?? s.muted;
     s.showTranslation = v<bool>('showTranslation') ?? s.showTranslation;
     s.haptics = v<bool>('haptics') ?? s.haptics;
+    s.aiTranslate = v<bool>('aiTranslate') ?? s.aiTranslate;
     s.speechRate = v<num>('speechRate')?.toDouble() ?? s.speechRate;
     s.listShowMeaning = v<bool>('listShowMeaning') ?? s.listShowMeaning;
     s.detailAutoSpeak = v<bool>('detailAutoSpeak') ?? s.detailAutoSpeak;
@@ -350,8 +368,9 @@ class AppSettings extends ChangeNotifier {
     s.examOn = v<bool>('examOn') ?? s.examOn;
     s.examName = v<String>('examName') ?? s.examName;
     final stamp = v<num>('examDate');
-    if (stamp != null && stamp > 0)
+    if (stamp != null && stamp > 0) {
       s.examDate = DateTime.fromMillisecondsSinceEpoch((stamp * 1000).round());
+    }
     s.examTop = v<int>('examTop') ?? s.examTop;
   });
 }

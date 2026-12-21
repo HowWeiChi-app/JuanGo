@@ -2,6 +2,7 @@
 
 import 'dart:math';
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 
 import 'ink.dart';
@@ -16,6 +17,7 @@ import 'summary.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'squircle.dart';
+import 'sf_icons.dart';
 
 class StudyRequest {
   const StudyRequest(this.title, this.words);
@@ -380,14 +382,14 @@ class _SessionSetupViewState extends State<SessionSetupView> {
       children: [
         Row(
           children: [
-            Icon(Icons.all_inclusive_rounded, size: 34, color: p.accent),
+            Icon(SFIcons.infinity, size: 34, color: p.accent),
             const SizedBox(width: 10),
             Text('無盡模式', style: ts(34, w: w6)),
           ],
         ),
         const SizedBox(height: 8),
         Text(
-          '從 ${_all.length} 個字裡隨機抽考，一輪考完會重新洗牌再抽，隨時按左上角結束。',
+          '從 ${_all.length} 個單字中隨機抽考，一輪結束後重新抽選，可隨時按左上角結束。',
           style: ts(F.sub, c: p.sec),
         ),
       ],
@@ -414,7 +416,7 @@ class _SessionSetupViewState extends State<SessionSetupView> {
                   style: ts(F.body, c: p.sec),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Container(height: .5, color: p.separator),
                 ),
                 for (final t in QType.values)
@@ -424,7 +426,7 @@ class _SessionSetupViewState extends State<SessionSetupView> {
                       child: Row(
                         children: [
                           ConstrainedBox(
-                            constraints: const BoxConstraints(minWidth: 72),
+                            constraints: const BoxConstraints(minWidth: 64),
                             child: Text(t.label, style: ts(F.sub, w: w7)),
                           ),
                           const SizedBox(width: 8),
@@ -438,7 +440,10 @@ class _SessionSetupViewState extends State<SessionSetupView> {
                                       c.maxWidth *
                                       _breakdown[t]! /
                                       max(1, words.length),
-                                  decoration: inkDecoration(p, fill: p.accent, radius: 3),
+                                  decoration: BoxDecoration(
+                                    color: p.accent,
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
                                 ),
                               ),
                             ),
@@ -453,10 +458,10 @@ class _SessionSetupViewState extends State<SessionSetupView> {
           ),
         const SizedBox(height: 12),
         CardBox(
-          padding: 12,
+          padding: 18,
           child: Row(
             children: [
-              Icon(Icons.headphones_rounded, size: 21, color: p.accent),
+              Icon(SFIcons.headphones, size: 21, color: p.accent),
               const SizedBox(width: 10),
               Expanded(
                 child: Text('包含聽力題', style: ts(F.headline, w: w6)),
@@ -477,41 +482,123 @@ class _SessionSetupViewState extends State<SessionSetupView> {
     );
   }
 
+  // iOS 的題型分類（圖示與子題型）
+  static final _qCats = [
+    (name: '翻卡片', icon: SFIcons.rectangleStack, types: [QType.flashcard]),
+    (name: '基礎', icon: SFIcons.eye, types: [QType.enToZh, QType.zhToEn]),
+    (name: '精實', icon: SFIcons.pencil, types: [QType.cloze, QType.spelling]),
+    (
+      name: '聽力',
+      icon: SFIcons.headphones,
+      types: [QType.listenZh, QType.listenEn, QType.listenSpell],
+    ),
+  ];
+
   Widget _customPanel(Palette p) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       if (_endless) ...[_endlessCard(p), const SizedBox(height: 10)],
-      for (final g in QType.groups) ...[
-        Text(
-          g,
-          style: ts(F.cap, w: w7, c: p.sec),
-        ),
-        const SizedBox(height: 10),
-        StackGrid(
-          children: [
-            for (final t in QType.values.where((t) => t.group == g))
-              ChoiceTile(
-                selected: _types.contains(t),
-                onTap: () => setState(
-                  () => _types.contains(t) ? _types.remove(t) : _types.add(t),
-                ),
-                child: SizedBox(
-                  height: 44,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: FitText(t.label, style: ts(F.headline, w: w6)),
-                      ),
-                      if (_types.contains(t))
-                        const Icon(Icons.check_circle_rounded, size: 20),
-                    ],
+      // iOS 的四個分類：翻卡片、基礎（英翻中、中翻英）、精實（克漏字、拼單字）、聽力
+      Text('題目類型', style: ts(F.title3, w: w7)),
+      const SizedBox(height: 2),
+      Text('選擇要練習的題型（可複選）', style: ts(F.foot, c: p.sec)),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          for (final (i, c) in _qCats.indexed) ...[
+            if (i > 0) const SizedBox(width: 10),
+            Expanded(
+              // iOS：選中是淺底加紅框（不是整片紅），所以這裡不用 ChoiceTile 的選中樣式
+              child: Container(
+                decoration: c.types.any(_types.contains)
+                    ? BoxDecoration(
+                        borderRadius: BorderRadius.circular(Radii.section),
+                        border: Border.all(color: p.accent, width: 2),
+                      )
+                    : null,
+                child: ChoiceTile(
+                  radius: Radii.section,
+                  selected: false,
+                  onTap: () => setState(() {
+                    if (c.types.any(_types.contains)) {
+                      _types.removeAll(c.types);
+                    } else {
+                      _types.addAll(c.types);
+                    }
+                  }),
+                  child: SizedBox(
+                    height: 116,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(c.icon, size: 30, color: p.accent),
+                        const SizedBox(height: 8),
+                        Text(c.name, style: ts(F.sub, w: w7)),
+                        const SizedBox(height: 8),
+                        Icon(
+                          c.types.every(_types.contains)
+                              ? SFIcons.checkmarkCircleFill
+                              : c.types.any(_types.contains)
+                              ? SFIcons.minusCircleFill
+                              : SFIcons.circle,
+                          size: 24,
+                          color: c.types.any(_types.contains)
+                              ? p.accent
+                              : p.sec,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
+            ),
           ],
-        ),
-        const SizedBox(height: 12),
-      ],
+        ],
+      ),
+      const SizedBox(height: 10),
+      // 選中的分類底下列出子題型，可以單獨取消（iOS 的做法）
+      // iOS：只有多於一個子題型的分類才展開；卡片標題是分類名，每列一個子題型，列與列之間有細線
+      for (final c in _qCats)
+        if (c.types.length > 1 && c.types.any(_types.contains)) ...[
+          CardBox(
+            padding: 14,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  c.name,
+                  style: ts(F.foot, w: w7, c: p.sec),
+                ),
+                for (final (i, t) in c.types.indexed) ...[
+                  if (i > 0) Container(height: .5, color: p.separator),
+                  Tap(
+                    label: t.label,
+                    onTap: () => setState(
+                      () =>
+                          _types.contains(t) ? _types.remove(t) : _types.add(t),
+                    ),
+                    child: SizedBox(
+                      height: 44,
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(t.label, style: ts(F.headline))),
+                          Icon(
+                            _types.contains(t)
+                                ? SFIcons.checkmarkCircleFill
+                                : SFIcons.circle,
+                            size: 22,
+                            color: _types.contains(t) ? p.accent : p.sec,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
     ],
   );
 
@@ -524,30 +611,38 @@ class _SessionSetupViewState extends State<SessionSetupView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.request.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: ts(F.sub, w: w6, c: p.sec),
-                      ),
-                      const SizedBox(height: 2),
-                      Text('本輪設定', style: ts(F.largeTitle, w: w7)),
-                    ],
+            // iOS：關閉鈕在左，標題置中，副標題（今日學習）在標題下面
+            SizedBox(
+              height: 48,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 56),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('本輪設定', maxLines: 1, style: ts(F.headline, w: w6)),
+                        Text(
+                          widget.request.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ts(F.cap, c: p.sec),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                CircleBtn(
-                  icon: Icons.close_rounded,
-                  label: '關閉',
-                  onTap: widget.onClose,
-                ),
-              ],
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: CircleBtn(
+                      icon: SFIcons.xmark,
+                      label: '關閉',
+                      size: 44,
+                      onTap: widget.onClose,
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 16),
             Segmented<bool>(
@@ -587,9 +682,7 @@ class _SessionSetupViewState extends State<SessionSetupView> {
                 child: Row(
                   children: [
                     Icon(
-                      _endless
-                          ? Icons.all_inclusive_rounded
-                          : Icons.format_list_numbered_rounded,
+                      _endless ? SFIcons.infinity : SFIcons.listNumber,
                       size: 20,
                       color: p.accent,
                     ),
@@ -598,7 +691,7 @@ class _SessionSetupViewState extends State<SessionSetupView> {
                     const Spacer(),
                     Text(_drawLabel, style: ts(F.sub, w: w7)),
                     const SizedBox(width: 6),
-                    Icon(Icons.unfold_more_rounded, size: 16, color: p.sec),
+                    Icon(SFIcons.chevronUpDown, size: 13, color: p.sec),
                   ],
                 ),
               ),
@@ -606,7 +699,7 @@ class _SessionSetupViewState extends State<SessionSetupView> {
             const SizedBox(height: 10),
             PrimaryButton(
               label: '開始練習',
-              icon: Icons.play_arrow_rounded,
+              icon: SFIcons.playFill,
               height: 54,
               onTap: _all.isEmpty || (!_smart && _types.isEmpty)
                   ? null
@@ -655,10 +748,10 @@ class _SessionViewState extends State<SessionView> {
 
   void _confirmExit() => showAlert(
     context,
-    '先休息一下？',
+    '是否暫停休息？',
     message: _e.endless
-        ? '已完成 ${_e.answered} 題，答過的字都已記錄。'
-        : '已完成的進度會保留，沒考到的字下次再練。',
+        ? '已完成 ${_e.answered} 題，已作答的單字均已記錄。'
+        : '已完成的進度會保留，未測驗的單字下次再練習。',
     actions: [
       const AlertAction('繼續練', bold: true),
       AlertAction('離開', onTap: widget.onClose),
@@ -675,7 +768,7 @@ class _SessionViewState extends State<SessionView> {
       return Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.all_inclusive_rounded, size: 18, color: p.accent),
+          Icon(SFIcons.infinity, size: 18, color: p.accent),
           const SizedBox(width: 8),
           Text(
             _e.progressText,
@@ -695,18 +788,24 @@ class _SessionViewState extends State<SessionView> {
                 Expanded(
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 300),
-                    decoration: ShapeDecoration(color: i < _e.done.length ? p.accent : off, shape: SquircleBorder(radius: 3, side: BorderSide.none)),
+                    decoration: ShapeDecoration(
+                      color: i < _e.done.length ? p.accent : off,
+                      shape: SquircleBorder(radius: 3, side: BorderSide.none),
+                    ),
                   ),
                 ),
               ],
             ],
           )
-        : ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 3)), child: LinearProgressIndicator(
+        : ClipPath(
+            clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 3)),
+            child: LinearProgressIndicator(
               value: _e.done.length / total,
               backgroundColor: off,
               color: p.accent,
               minHeight: 6,
-            ));
+            ),
+          );
     return SizedBox(
       height: 6,
       child: Stack(
@@ -784,7 +883,7 @@ class _SessionViewState extends State<SessionView> {
                 Row(
                   children: [
                     CircleBtn(
-                      icon: Icons.close_rounded,
+                      icon: SFIcons.xmark,
                       label: '結束練習',
                       onTap: _confirmExit,
                     ),
@@ -796,12 +895,12 @@ class _SessionViewState extends State<SessionView> {
                       entries: () => [
                         MenuEntry(
                           '學習規則',
-                          icon: Icons.help_outline_rounded,
+                          icon: SFIcons.questionCircle,
                           onTap: () => showRules(context),
                         ),
                         MenuEntry(
                           '設定',
-                          icon: Icons.tune_rounded,
+                          icon: SFIcons.sliderHorizontal3,
                           onTap: () => presentSheet(
                             context,
                             (_) => const SettingsPage(),
@@ -810,7 +909,7 @@ class _SessionViewState extends State<SessionView> {
                       ],
                       // 內層給空的 onTap，不然 CircleBtn 會畫成停用（變淡）；點擊由外層的 MenuBtn 處理
                       child: AbsorbPointer(
-                        child: CircleBtn(icon: Icons.more_horiz_rounded, onTap: () {}),
+                        child: CircleBtn(icon: SFIcons.ellipsis, onTap: () {}),
                       ),
                     ),
                   ],
@@ -830,7 +929,7 @@ class _SessionViewState extends State<SessionView> {
                         Container(
                           width: 7,
                           height: 7,
-                          margin: const EdgeInsets.only(left: 4),
+                          margin: i > 1 ? const EdgeInsets.only(left: 4) : null,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: i <= w.srsLevel
@@ -838,7 +937,7 @@ class _SessionViewState extends State<SessionView> {
                                 : p.sec.withValues(alpha: .22),
                           ),
                         ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 8),
                       Text(
                         levelName(w.srsLevel),
                         style: ts(F.cap, w: w7, c: p.sec),
@@ -857,21 +956,13 @@ class _SessionViewState extends State<SessionView> {
                             fit: StackFit.expand,
                             children: [...previous, ?current],
                           ),
-                          transitionBuilder: (child, a) {
-                            final incoming = child.key == ValueKey(item);
-                            return FadeTransition(
-                              opacity: a,
-                              child: incoming
-                                  ? SlideTransition(
-                                      position: Tween(
-                                        begin: const Offset(1, 0),
-                                        end: Offset.zero,
-                                      ).animate(a),
-                                      child: child,
-                                    )
-                                  : IgnorePointer(child: child),
-                            );
-                          },
+                          // iOS：題目只淡入淡出（.transition(.opacity)），不滑動
+                          transitionBuilder: (child, a) => FadeTransition(
+                            opacity: a,
+                            child: child.key == ValueKey(item)
+                                ? child
+                                : IgnorePointer(child: child),
+                          ),
                           child: _question(item),
                         ),
                 ),
@@ -907,37 +998,32 @@ class _RulesSheet extends StatelessWidget {
         Sec(
           header: '使用提示',
           children: [
-            _rule(p, Icons.check_circle_outline_rounded, '右滑：會', '安排到下次到期再出現。'),
-            _rule(
-              p,
-              Icons.highlight_off_rounded,
-              '左滑：不會',
-              '約 20 分鐘後再出現，本輪也會再考一次。',
-            ),
-            _rule(p, Icons.help_outline_rounded, '不確定', '明天再複習一次。'),
-            _rule(p, Icons.touch_app_outlined, '點一下：看解釋', '卡片會翻到解釋面。'),
-            _rule(
-              p,
-              Icons.favorite_border_rounded,
-              '愛心：加入喜歡',
-              '喜歡的單字會進入「喜歡」清單。',
-            ),
-            _rule(p, Icons.undo_rounded, '復原', '收回上一個答案。'),
+            _rule(p, SFIcons.checkmarkCircle, '右滑：會', '將於下次到期時再出現。'),
+            _rule(p, SFIcons.xmarkCircle, '左滑：不會', '約 20 分鐘後再出現，本輪亦會再次測驗。'),
+            _rule(p, SFIcons.questionCircle, '不確定', '明天再複習一次。'),
+            _rule(p, SFIcons.handTap, '點選：查看解釋', '卡片將翻至解釋面。'),
+            _rule(p, SFIcons.heart, '愛心：加入喜歡', '喜歡的單字會進入「喜歡」清單。'),
+            _rule(p, SFIcons.arrowUturnLeft, '復原', '復原上一個答案。'),
           ],
         ),
         Sec(
           header: '選擇題與拼字',
           children: [
-            _rule(p, Icons.help_outline_rounded, '不知道', '直接看答案，算作不會；比用猜的更準。'),
+            _rule(p, SFIcons.questionCircle, '不知道', '直接查看答案，記為不會；結果較猜測更準確。'),
+            _rule(p, SFIcons.lightbulb, '提示', '拼字時補上下一個字母。使用提示後答對，記為不確定。'),
+            _rule(p, SFIcons.tortoise, '慢速再聽', '聽力題以較慢速度再次朗讀。'),
             _rule(
               p,
-              Icons.lightbulb_outline_rounded,
-              '提示',
-              '拼字時補上下一個字母。用了提示答對算不確定。',
+              CupertinoIcons.exclamationmark_circle,
+              '差一點',
+              '拼錯一個字母記為不確定，而非不會。',
             ),
-            _rule(p, Icons.slow_motion_video_rounded, '慢速再聽', '聽力題用較慢的速度再念一次。'),
-            _rule(p, Icons.error_outline_rounded, '差一點', '拼錯一個字母算不確定，不算不會。'),
-            _rule(p, Icons.keyboard_outlined, '再打一次', '拼錯後照著正確拼法打一遍，成績仍照第一次。'),
+            _rule(
+              p,
+              Icons.keyboard_outlined,
+              '再打一次',
+              '拼錯後請依正確拼法輸入一次，成績仍以第一次為準。',
+            ),
           ],
         ),
       ],
@@ -945,7 +1031,7 @@ class _RulesSheet extends StatelessWidget {
   }
 }
 
-/// 不會 / 不確定 / 會
+/// 不會 / 不確定 / 會：一整條墨線框，三格並排，只有「會」填滿主題色（iOS 的 GradeButtons）
 class GradeButtons extends StatelessWidget {
   const GradeButtons({super.key, required this.onGrade});
   final ValueChanged<Grade> onGrade;
@@ -953,38 +1039,50 @@ class GradeButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    Widget tile(String t, IconData icon, Color fill, Color ink, Grade g) =>
-        Expanded(
-          child: PillButton(
-            semantic: t,
-            fill: fill,
-            fg: ink,
-            height: 66,
-            onTap: () => onGrade(g),
-            child: Column(
+    Widget segment(String t, IconData icon, Grade g, {bool filled = false}) {
+      final ink = filled ? p.onAccent : p.accent;
+      return Expanded(
+        child: Tap(
+          label: t,
+          onTap: () => onGrade(g),
+          child: Container(
+            height: 54,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: filled ? p.accent : null,
+              borderRadius: BorderRadius.circular(Radii.section - 4),
+            ),
+            child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 22, weight: 700),
-                const SizedBox(height: 4),
-                Text(t, style: ts(F.sub, w: w7)),
+                Icon(icon, size: 15, color: ink),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    t,
+                    maxLines: 1,
+                    overflow: TextOverflow.clip,
+                    style: ts(F.headline, w: w6, c: ink),
+                  ),
+                ),
               ],
             ),
           ),
-        );
-    return Row(
-      children: [
-        tile('不會', Icons.close_rounded, p.againPink, p.againInk, Grade.again),
-        const SizedBox(width: 10),
-        tile(
-          '不確定',
-          Icons.question_mark_rounded,
-          p.unsureYellow,
-          p.unsureInk,
-          Grade.unsure,
         ),
-        const SizedBox(width: 10),
-        tile('會', Icons.check_rounded, p.knowGreen, p.knowInk, Grade.good),
-      ],
+      );
+    }
+
+    return InkBox(
+      padding: const EdgeInsets.all(4),
+      child: Row(
+        children: [
+          segment('不會', SFIcons.xmark, Grade.again),
+          const SizedBox(width: 4),
+          segment('不確定', SFIcons.question, Grade.unsure),
+          const SizedBox(width: 4),
+          segment('會', SFIcons.checkmark, Grade.good, filled: true),
+        ],
+      ),
     );
   }
 }

@@ -23,6 +23,7 @@ import 'home_tab.dart';
 import 'profile_tab.dart';
 import 'services.dart';
 import 'settings.dart';
+import 'squircle.dart';
 import 'store.dart';
 import 'morph_menu.dart';
 import 'theme.dart';
@@ -31,7 +32,6 @@ import 'widgets.dart';
 import 'words_tab.dart';
 import 'word_quota.dart';
 import 'word_report.dart';
-import 'squircle.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -100,6 +100,8 @@ class _JuanGoAppState extends State<JuanGoApp> {
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),
         themeMode: AppSettings.shared.themeMode,
+        // 全 App 統一 iOS 的捲動回彈：到邊界會彈回，不出現 Android 的藍色/灰色光暈
+        scrollBehavior: const JuanGoScrollBehavior(),
         builder: (context, child) {
           final dark = Theme.of(context).brightness == Brightness.dark;
           return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -234,13 +236,14 @@ class MainTabs extends StatefulWidget {
 }
 
 class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
-  // 圖示用 iOS 的 juango.* SVG（assets/icons/），選取與否只換顏色
+  // 圖示是 iOS juango.home／cards／add／book／person 字形（assets/icons/juango_tab_*.svg，已去掉模板參考線）
+  // 選取時用主題色（照 iOS 的 .tint(themeAccent)），底下是主題色淡底的膠囊
   static const _tabs = [
-    ('home', '主頁'),
-    ('cards', '探索'),
-    ('add', '新增'),
-    ('book', '字庫'),
-    ('person', '我的'),
+    ('tab_home', '主頁'),
+    ('tab_cards', '探索'),
+    ('tab_add', '新增'),
+    ('tab_book', '字庫'),
+    ('tab_person', '我的'),
   ];
 
   int _tab = demoOn ? 1 : 0;
@@ -391,6 +394,8 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     // Material 3：窄螢幕用底部 navigation bar，寬度 600 以上改用側邊 navigation rail
     final wide = media.size.width >= 600;
     final bar = !wide && keyboard == 0;
+    // 浮動分頁列蓋在內容上面：頁面底部留出列的高度、離底邊的距離和一小段空白，最後一列捲得上來，
+    // 中間的內容則可以捲到列的下面（和 iOS 26 的浮動分頁列一樣）
     final content = Padding(
       padding: EdgeInsets.only(bottom: keyboard),
       child: MediaQuery(
@@ -398,7 +403,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
             .removeViewInsets(removeBottom: true)
             .removePadding(removeLeft: wide, removeBottom: bar),
         child: BottomInset(
-          value: keyboard > 0 || bar ? 16 : media.padding.bottom + 18,
+          value: keyboard > 0 ? 16 : (media.padding.bottom + 18),
           child: Readable(
             child: Stack(
               children: [
@@ -462,57 +467,62 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
                       key: const ValueKey('tabbar'),
                       color: p.bg,
                       padding: EdgeInsets.only(
-                        top: 4,
-                        bottom: MediaQuery.of(context).padding.bottom > 8
+                        top: 6,
+                        bottom: MediaQuery.of(context).padding.bottom > 6
                             ? MediaQuery.of(context).padding.bottom
-                            : 8,
+                            : 6,
                       ),
                       child: SizedBox(
-                        height: 48,
-                        child: Row(
-                          children: [
-                            for (final (i, (name, label)) in _tabs.indexed)
-                              Expanded(
-                                child: Semantics(
-                                  button: true,
-                                  selected: i == _tab,
-                                  label:
-                                      '$label\nTab ${i + 1} of ${_tabs.length}',
-                                  excludeSemantics: true,
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () => _select(i),
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Container(
-                                          width: 56,
-                                          height: 28,
-                                          alignment: Alignment.center,
-                                          decoration: ShapeDecoration(
-                                            color: i == _tab
-                                                ? p.accent.withValues(
-                                                    alpha: .22,
-                                                  )
-                                                : Colors.transparent,
-                                            shape: SquircleBorder(
-                                              radius: 14,
-                                              side: BorderSide.none,
+                        height: 53,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 17),
+                          child: Row(
+                            children: [
+                              for (final (i, (name, label)) in _tabs.indexed)
+                                Expanded(
+                                  child: Semantics(
+                                    button: true,
+                                    selected: i == _tab,
+                                    label:
+                                        '$label\nTab ${i + 1} of ${_tabs.length}',
+                                    excludeSemantics: true,
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => _select(i),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Container(
+                                            width: 73,
+                                            height: 40,
+                                            alignment: Alignment.center,
+                                            decoration: ShapeDecoration(
+                                              color: i == _tab
+                                                  ? p.accent.withValues(
+                                                      alpha: .22,
+                                                    )
+                                                  : Colors.transparent,
+                                              shape: SquircleBorder(
+                                                radius: 20,
+                                                side: BorderSide.none,
+                                              ),
+                                            ),
+                                            child: SymbolIcon(
+                                              name,
+                                              size: 27,
+                                              color: i == _tab
+                                                  ? p.accent
+                                                  : p.sec,
                                             ),
                                           ),
-                                          child: SymbolIcon(
-                                            name,
-                                            size: 22,
-                                            color: i == _tab ? p.ink : p.sec,
-                                          ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -524,4 +534,20 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// 所有可捲動的地方用 iOS 的回彈（BouncingScrollPhysics），並關掉 Android 的邊界光暈
+class JuanGoScrollBehavior extends MaterialScrollBehavior {
+  const JuanGoScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => child;
 }

@@ -1,10 +1,11 @@
-// 捲字雲端 AI（Pro）：Android 沒有裝置端模型，Pro 用戶直接用伺服器的 Agnes（supabase/functions/ai，每月配額內免費）。
-// App 不帶任何 AI 金鑰，用登入的帳號呼叫；伺服器檢查 Pro 和配額後轉送到 Agnes。iPhone 版對照 ios/JuanGo/Cloud.swift 的 CloudAI。
+// 捲字雲端 AI（Pro）：伺服器（supabase/functions/ai）轉送到 Anthropic 的 Claude，每月配額內免費。和 iPhone 版走同一個端點。
+// App 不帶任何 AI 金鑰，用登入的帳號呼叫；伺服器檢查 Pro、配額，提示詞也在伺服器組。iPhone 版對照 ios/JuanGo/Cloud.swift 的 CloudAI。
 
 import 'dart:convert';
 
 import 'cloud.dart';
 import 'dev_log.dart';
+import 'settings.dart';
 import 'models.dart';
 import 'pro.dart';
 
@@ -12,12 +13,97 @@ class CloudAI {
   static Uri get endpoint =>
       Uri.parse('${CloudConfig.url}/functions/v1/ai/chat/completions');
 
-  /// 有 Pro 而且登入了才能用
-  static bool get available => ProStore.shared.isPro && Cloud.shared.signedIn;
+  /// 有 Pro 而且登入了（iPhone 的 CloudAI.eligible）
+  static bool get eligible => ProStore.shared.isPro && Cloud.shared.signedIn;
+
+  /// 有 Pro、登入了，而且設定裡打開了「雲端 AI」才能用（和 iPhone 的 CloudAI.available 一樣）
+  static bool get available => eligible && AppSettings.shared.cloudAI;
+
+  /// 要問「使用雲端 AI？」：登入後第一次、還沒同意也還沒拒絕過（iOS 的 RootView.askCloudAI；Android 沒有內建模型，所以不看 onDevice）。
+  /// 由 main.dart 的啟動流程呼叫，跳出同意視窗
+  static bool get shouldAsk {
+    final s = AppSettings.shared;
+    return s.onboarded && !s.cloudAIAsked && !s.cloudAI && eligible;
+  }
+
+  /// 同意視窗關掉（不論按哪一個）就記下來，之後不再問
+  static void markAsked() =>
+      AppSettings.shared.update((s) => s.cloudAIAsked = true);
+
+  /// 字典用的名稱（設定頁「目前使用」和單字區的摘要）
+  static String get translatorName {
+    if (!AppSettings.shared.aiTranslate) return '關閉';
+    return available ? '捲字雲端 AI' : '離線翻譯（Google ML Kit）';
+  }
+
+  /// iPhone 版的說明文字（照抄，Android 的雲端 AI 也是 Claude）
+  static const disclosure =
+      '字典未收錄的單字及需要例句的單字（含詞性、意思）會經由捲字伺服器傳送至 Anthropic 公司的 Claude AI 產生翻譯與例句，不會附上您的姓名或 Email。產生的解釋與例句會儲存於捲字資料庫供其他使用者共用，且不記錄查詢者。您可隨時於設定中關閉。';
+
+  /// 和 iPhone 一樣：有伺服器的中文訊息就直接顯示（例如「雲端 AI 是捲字 Pro 的功能」），沒有才寫 HTTP 狀態碼
+  static String _aiMessage(CloudFailure e) {
+    final m = RegExp(r'^(.*)（(\d{3})）$').firstMatch(e.message);
+    if (m == null) return e.message;
+    final text = m.group(1)!;
+    return text == '伺服器錯誤' ? '雲端 AI 暫時無法使用（HTTP ${m.group(2)}）' : text;
+  }
+
+  /// 單字的中文意思（和 iPhone 的 word_info 任務一樣）：只送單字，提示詞在伺服器。回傳第一個意思，拿不到就 null
+  static Future<String?> translateWord(String term) async {
+    final t = term.trim();
+    if (t.isEmpty) return null;
+    if (!available)
+      throw const CloudFailure('雲端 AI 要在設定的 AI 翻譯裡打開，且需要 Pro 並登入');
+    final List<int> bytes;
+    try {
+      bytes = await Cloud.shared.sendBytes(
+        endpoint,
+        'POST',
+        body: utf8.encode(
+          jsonEncode({
+            'task': 'word_info',
+            'words': [t],
+          }),
+        ),
+        timeout: const Duration(seconds: 40),
+      );
+    } on CloudFailure catch (e) {
+      DevLog.add('ai', '雲端 AI 失敗：$e');
+      if (e.message.contains('429') || e.message.contains('頻繁')) {
+        throw const CloudFailure('這個月的雲端 AI 次數用完了，下個月會重新計算');
+      }
+      throw CloudFailure(_aiMessage(e));
+    }
+    final o = jsonDecode(utf8.decode(bytes, allowMalformed: true));
+    Object? content;
+    if (o is Map && o['choices'] is List && (o['choices'] as List).isNotEmpty) {
+      final first = (o['choices'] as List).first;
+      if (first is Map && first['message'] is Map) {
+        content = (first['message'] as Map)['content'];
+      }
+    }
+    if (content is! String) throw const CloudFailure('回應格式錯誤');
+    final a = content.indexOf('{'), b = content.lastIndexOf('}');
+    if (a < 0 || b <= a) return null;
+    final obj = jsonDecode(content.substring(a, b + 1));
+    if (obj is! Map) return null;
+    final info = obj[t.toLowerCase()] ?? obj[t];
+    if (info is! Map) return null;
+    final m = info['meanings'];
+    final list = m is List ? m : (m is String ? [m] : const <Object?>[]);
+    for (final x in list) {
+      if (x is String && x.trim().isNotEmpty) return x.trim();
+    }
+    return null;
+  }
 
   /// 一次對話，回傳 AI 的文字；不能用（沒登入、配額用完、沒網路…）就丟 CloudFailure
-  static Future<String> complete(String prompt, {double temperature = 0.3}) async {
-    if (!available) throw const CloudFailure('雲端 AI 是捲字 Pro 的功能，登入後就能用');
+  static Future<String> complete(
+    String prompt, {
+    double temperature = 0.3,
+  }) async {
+    if (!available)
+      throw const CloudFailure('雲端 AI 要在設定的 AI 翻譯裡打開，且需要 Pro 並登入');
     final List<int> bytes;
     try {
       bytes = await Cloud.shared.sendBytes(
@@ -30,8 +116,7 @@ class CloudAI {
             'messages': [
               {
                 'role': 'system',
-                'content':
-                    'English→Traditional Chinese (Taiwan) helper for high-school students. Never use Simplified Chinese.',
+                'content': 'English→Traditional Chinese (Taiwan) helper for high-school students. Never use Simplified Chinese.',
               },
               {'role': 'user', 'content': prompt},
             ],
@@ -41,10 +126,10 @@ class CloudAI {
       );
     } on CloudFailure catch (e) {
       DevLog.add('ai', '雲端 AI 失敗：$e');
-      if (e.message.contains('429') || e.message.contains('太頻繁')) {
+      if (e.message.contains('429') || e.message.contains('頻繁')) {
         throw const CloudFailure('這個月的雲端 AI 次數用完了，下個月會重新計算');
       }
-      rethrow;
+      throw CloudFailure(_aiMessage(e));
     }
     final o = jsonDecode(utf8.decode(bytes, allowMalformed: true));
     Object? text;
@@ -54,7 +139,7 @@ class CloudAI {
         text = (first['message'] as Map)['content'];
       }
     }
-    if (text is! String) throw const CloudFailure('雲端 AI 回應格式不對');
+    if (text is! String) throw const CloudFailure('回應格式錯誤');
     return text;
   }
 

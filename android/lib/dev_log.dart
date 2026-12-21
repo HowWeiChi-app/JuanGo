@@ -13,6 +13,7 @@ import 'dev_update.dart';
 import 'pro.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'sf_icons.dart';
 
 class DevLog {
   static const _maxLines = 2000;
@@ -46,11 +47,12 @@ class DevLog {
           final lines = (await f.readAsLines())
               .where((l) => l.isNotEmpty)
               .toList();
-          if (lines.length > _maxLines)
+          if (lines.length > _maxLines) {
             await f.writeAsString(
               '${lines.sublist(lines.length - _maxLines).join('\n')}\n',
               flush: true,
             );
+          }
         }
       } catch (_) {}
     });
@@ -104,8 +106,9 @@ class _DevLogPageState extends State<DevLogPage> {
       title: 'Log 紀錄',
       actions: [
         if (text.isNotEmpty)
-          BarText(
-            '清除',
+          BarIcon(
+            icon: SFIcons.trash,
+            label: '清除',
             onTap: () => confirmAction(
               context,
               '清除這支手機上的 log？',
@@ -122,7 +125,7 @@ class _DevLogPageState extends State<DevLogPage> {
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: SelectableText(
-              text.isEmpty ? (_text == null ? '' : '還沒有紀錄。') : text,
+              text.isEmpty ? (_text == null ? '' : '尚無紀錄。') : text,
               style: ts(F.cap, c: p.ink, mono: true),
             ),
           ),
@@ -182,8 +185,8 @@ class _DevReportPageState extends State<DevReportPage> {
     } on CloudFailure catch (e) {
       result =
           e.message.contains('dev_reports') || e.message.contains('relation')
-          ? '回報的伺服器還沒開通。'
-          : '沒有送出：${e.message}';
+          ? '回報伺服器尚未開通。'
+          : '未能送出：${e.message}';
     }
     if (!mounted) return;
     setState(() => _sending = false);
@@ -215,7 +218,7 @@ class _DevReportPageState extends State<DevReportPage> {
                   style: ts(F.body, c: p.ink),
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
-                    hintText: '哪裡怪怪的？怎麼發生的？',
+                    hintText: '請描述問題內容與發生經過',
                     hintStyle: ts(F.body, c: p.ter),
                     border: InputBorder.none,
                   ),
@@ -241,13 +244,25 @@ class _DevReportPageState extends State<DevReportPage> {
             ],
           ),
         ),
+        // 照 iOS：送出是獨立一格的列（文字用強調色，送出中顯示轉圈），沒有填字時變灰
         SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: PrimaryButton(
-              label: _sending ? '送出中…' : '送出',
-              onTap: _message.text.trim().isEmpty || _sending ? null : _send,
-            ),
+          child: Sec(
+            children: [
+              RowTile(
+                title: _sending ? '送出中…' : '送出',
+                titleColor: _message.text.trim().isEmpty || _sending
+                    ? p.sec
+                    : p.accent,
+                trailing: _sending
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : null,
+                onTap: _message.text.trim().isEmpty || _sending ? null : _send,
+              ),
+            ],
           ),
         ),
       ],

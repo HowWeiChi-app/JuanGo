@@ -1,8 +1,13 @@
-Copyright (c) 游清松 (Yu Ching Sung). 清松手寫體 (JasonHandwriting) source: https://github.com/jasonhandwriting/JasonHandwriting , licensed under the SIL Open Font License 1.1 as stated in the repository README.
+Copyright 2020-2024 LXGW (https://github.com/lxgw/kose-font)
+Copyright 2014 Nozomi Seto (https://ja.osdn.net/projects/setofont/)
+
+Additional OFL 1.1 sources credited by LXGW:
+NaikaiFont by Max (https://github.com/max32002/naikaifont)
+cjkFonts AllSeto by cjkFonts (https://www.cjkfonts.io/blog/cjkfonts_allseto)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
-https://openfontlicense.org
+http://scripts.sil.org/OFL
 
 
 -----------------------------------------------------------

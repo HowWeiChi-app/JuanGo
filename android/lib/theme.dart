@@ -36,6 +36,7 @@ TextStyle ts(
   height: h,
   locale: const Locale('zh', 'TW'),
   fontFamily: mono ? 'monospace' : AppSettings.shared.fontFamily,
+  fontFamilyFallback: mono ? null : AppSettings.shared.fontFallback,
 );
 
 class AppTheme {

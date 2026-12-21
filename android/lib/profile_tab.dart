@@ -23,6 +23,8 @@ import 'widgets.dart';
 import 'words_tab.dart';
 import 'word_report.dart';
 import 'squircle.dart';
+import 'cloud_ai.dart';
+import 'sf_icons.dart';
 
 AppStore get _store => AppStore.shared;
 AppSettings get _settings => AppSettings.shared;
@@ -47,7 +49,11 @@ class _ProfileTabState extends State<ProfileTab> {
         Container(
           width: 64,
           height: 64,
-          decoration: inkDecoration(p, fill: Color.alphaBlend(p.accent.withValues(alpha: .12), p.card), radius: Radii.lg),
+          decoration: inkDecoration(
+            p,
+            fill: Color.alphaBlend(p.accent.withValues(alpha: .12), p.card),
+            radius: Radii.lg,
+          ),
           child: Flame(size: 40, color: p.accent),
         ),
         const SizedBox(width: 16),
@@ -79,7 +85,10 @@ class _ProfileTabState extends State<ProfileTab> {
   Widget _statRow(Palette p, String title, int n, IconData icon) => RowTile(
     leading: Icon(icon, size: 22, color: p.accent),
     title: title,
-    trailing: Text('$n', style: ts(F.body, w: w6, c: p.sec)),
+    trailing: Text(
+      '$n',
+      style: ts(F.body, w: w6, c: p.ink),
+    ),
   );
 
   Widget _calendar(BuildContext context, Palette p, Stats s) {
@@ -157,9 +166,8 @@ class _ProfileTabState extends State<ProfileTab> {
             child: Row(
               children: [
                 Expanded(child: Text(monthDayWeek(chosen), style: ts(F.sub))),
-                Text('練了 $n 個字', style: ts(F.sub, w: w7)),
-                if (n > 0)
-                  Icon(Icons.chevron_right_rounded, size: 20, color: p.ter),
+                Text('練習 $n 個單字', style: ts(F.sub, w: w7)),
+                if (n > 0) Icon(SFIcons.chevronRight, size: 20, color: p.ter),
               ],
             ),
           ),
@@ -187,15 +195,24 @@ class _ProfileTabState extends State<ProfileTab> {
         aspectRatio: 1,
         child: Container(
           alignment: Alignment.center,
-          decoration: ShapeDecoration(color: future
+          decoration: ShapeDecoration(
+            color: future
                 ? Colors.transparent
                 : (n == 0
                       ? p.sec.withValues(alpha: .10)
-                      : p.accent.withValues(alpha: .25 + .75 * n / top)), shape: SquircleBorder(radius: Radii.sm, side: BorderSide(color: selected
-                  ? p.ink
-                  : (future
-                        ? p.sec.withValues(alpha: .25)
-                        : Colors.transparent), width: 1.5))),
+                      : p.accent.withValues(alpha: .25 + .75 * n / top)),
+            shape: SquircleBorder(
+              radius: Radii.sm,
+              side: BorderSide(
+                color: selected
+                    ? p.ink
+                    : (future
+                          ? p.sec.withValues(alpha: .25)
+                          : Colors.transparent),
+                width: 1.5,
+              ),
+            ),
+          ),
           child: Text(
             '${d.day}',
             style: ts(10, w: w6, c: strong ? p.onAccent : p.sec),
@@ -252,7 +269,7 @@ class _ProfileTabState extends State<ProfileTab> {
           title: '我的',
           actions: [
             BarIcon(
-              icon: Icons.tune_rounded,
+              icon: SFIcons.sliderHorizontal3,
               label: '設定',
               color: p.accent,
               onTap: () => presentSheet(context, (_) => const SettingsPage()),
@@ -263,15 +280,10 @@ class _ProfileTabState extends State<ProfileTab> {
             Sec(
               header: '統計',
               children: [
-                _statRow(p, '今天練習', s.studiedToday, Icons.checklist_rounded),
-                _statRow(p, '學過的字', s.learnedTotal, Icons.auto_stories_rounded),
-                _statRow(
-                  p,
-                  '精通',
-                  s.masteredTotal,
-                  Icons.workspace_premium_rounded,
-                ),
-                _statRow(p, '待複習', s.dueCount, Icons.autorenew_rounded),
+                _statRow(p, '今天練習', s.studiedToday, SFIcons.checklist),
+                _statRow(p, '學過的字', s.learnedTotal, SFIcons.book),
+                _statRow(p, '精通', s.masteredTotal, SFIcons.crownFill),
+                _statRow(p, '待複習', s.dueCount, SFIcons.arrow2Circlepath),
               ],
             ),
             Sec(children: [_calendar(context, p, s)]),
@@ -305,8 +317,9 @@ class _SettingsPageState extends State<SettingsPage> {
   // 只能建立一次：每次重畫都換新的話，頁面層數會被算錯
   late final _observer = _DepthObserver((depth) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _nested != (depth > 1))
+      if (mounted && _nested != (depth > 1)) {
         setState(() => _nested = depth > 1);
+      }
     });
   });
   bool _nested = false;
@@ -415,9 +428,9 @@ class _SettingsRoot extends StatelessWidget {
     final why = plan.reviewOnly
         ? '考前兩週只複習，不加新字。'
         : plan.perDay == 0
-        ? '目標單字都學過了，不加新字。'
+        ? '目標單字均已學習，不再新增。'
         : plan.capped
-        ? '時間較趕，先用每天上限 100 個。'
+        ? '時間較緊迫，暫以每日上限 100 個安排。'
         : '';
     return '$why由考前倒數自動決定。';
   }
@@ -497,7 +510,7 @@ class _SettingsRoot extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   CircleBtn(
-                    icon: Icons.remove_rounded,
+                    icon: SFIcons.minus,
                     label: '減少',
                     size: 34,
                     onTap: s.dailyGoal > 1
@@ -506,7 +519,7 @@ class _SettingsRoot extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   CircleBtn(
-                    icon: Icons.add_rounded,
+                    icon: SFIcons.plus,
                     label: '增加',
                     size: 34,
                     onTap: s.dailyGoal < 100
@@ -525,7 +538,7 @@ class _SettingsRoot extends StatelessWidget {
             RowTile(
               title: '${levelLabel(lv)}・${LevelTest.blurb(lv)}',
               trailing: s.level == lv
-                  ? Icon(Icons.check_rounded, size: 20, color: p.accent)
+                  ? Icon(SFIcons.checkmark, size: 20, color: p.accent)
                   : null,
               onTap: () => s.update((x) => x.level = lv),
             ),
@@ -559,7 +572,7 @@ class _SettingsRoot extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
             child: Row(
               children: [
-                Icon(Icons.slow_motion_video_rounded, size: 18, color: p.sec),
+                Icon(SFIcons.tortoise, size: 18, color: p.sec),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Slider(
@@ -570,7 +583,7 @@ class _SettingsRoot extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Icon(Icons.speed_rounded, size: 18, color: p.sec),
+                Icon(SFIcons.hare, size: 18, color: p.sec),
               ],
             ),
           ),
@@ -590,6 +603,42 @@ class _SettingsRoot extends StatelessWidget {
           ),
         ],
       ),
+    ];
+  });
+
+  // 照 iOS 的 AI 翻譯設定：開關、目前使用、雲端 AI（Pro）的說明文字。Android 沒有自訂 API 和裝置端模型
+  Widget _aiPage() => _SubPage('AI 翻譯', (p) {
+    final s = _settings;
+    final cloudUsable = Cloud.shared.signedIn && ProStore.shared.isPro;
+    return [
+      Sec(
+        footer: s.aiTranslate ? '字典未收錄的單字以 AI 翻譯。' : '關閉後，字典沒有的字要自己填寫意思。',
+        children: [
+          SwitchRow(
+            title: 'AI 翻譯',
+            value: s.aiTranslate,
+            onChanged: (v) => s.update((x) => x.aiTranslate = v),
+          ),
+          if (s.aiTranslate)
+            RowTile(title: '目前使用', value: CloudAI.translatorName),
+        ],
+      ),
+      if (ProStore.shared.isPro)
+        Sec(
+          footer: Cloud.shared.signedIn ? CloudAI.disclosure : '登入後即可使用雲端 AI。',
+          children: [
+            Opacity(
+              opacity: cloudUsable ? 1 : .4,
+              child: SwitchRow(
+                title: '雲端 AI（Anthropic Claude）',
+                value: cloudUsable && s.cloudAI,
+                onChanged: cloudUsable
+                    ? (v) => s.update((x) => x.cloudAI = v)
+                    : (_) {},
+              ),
+            ),
+          ],
+        ),
     ];
   });
 
@@ -712,7 +761,7 @@ class _SettingsRoot extends StatelessWidget {
           topInset: 16,
           actions: [
             BarIcon(
-              icon: Icons.check_rounded,
+              icon: SFIcons.checkmark,
               label: '完成',
               color: p.accent,
               onTap: () => _closeSettings(context),
@@ -725,7 +774,7 @@ class _SettingsRoot extends StatelessWidget {
                 _row(
                   context,
                   p,
-                  Icons.account_circle_rounded,
+                  SFIcons.personCircleFill,
                   '帳號',
                   account == null ? '登入後可雲端備份和單字對戰' : '已登入 ${account.email}',
                   () => const AccountPage(),
@@ -733,7 +782,7 @@ class _SettingsRoot extends StatelessWidget {
                 _row(
                   context,
                   p,
-                  Icons.auto_awesome_rounded,
+                  SFIcons.sparkles,
                   '捲字 Pro',
                   ProStore.shared.plan == null
                       ? '免費版'
@@ -744,7 +793,7 @@ class _SettingsRoot extends StatelessWidget {
                   _row(
                     context,
                     p,
-                    Icons.back_hand_rounded,
+                    SFIcons.handRaisedFill,
                     '排行榜與封鎖',
                     '不顯示在排行榜、已封鎖的玩家',
                     () => const BattleSettingsPage(),
@@ -757,7 +806,7 @@ class _SettingsRoot extends StatelessWidget {
                 _row(
                   context,
                   p,
-                  Icons.track_changes_rounded,
+                  SFIcons.smallcircleFilledCircle,
                   '每日計畫',
                   plan == null
                       ? '每天 ${s.dailyGoal} 個・${levelLabel(s.level)}'
@@ -767,7 +816,7 @@ class _SettingsRoot extends StatelessWidget {
                 _row(
                   context,
                   p,
-                  Icons.notifications_rounded,
+                  SFIcons.bellFill,
                   '每日提醒',
                   !s.reminderOn
                       ? '關閉'
@@ -784,7 +833,7 @@ class _SettingsRoot extends StatelessWidget {
                 _row(
                   context,
                   p,
-                  Icons.volume_up_rounded,
+                  SFIcons.speakerWave2Fill,
                   '發音與震動',
                   '自動唸${s.autoSpeak ? '開' : '關'}・震動${s.haptics ? '開' : '關'}',
                   _soundPage,
@@ -792,10 +841,18 @@ class _SettingsRoot extends StatelessWidget {
                 _row(
                   context,
                   p,
-                  Icons.text_fields_rounded,
+                  SFIcons.bookClosedFill,
                   '顯示內容',
                   _displaySummary(s),
                   _displayPage,
+                ),
+                _row(
+                  context,
+                  p,
+                  SFIcons.sparkles,
+                  'AI 翻譯',
+                  CloudAI.translatorName,
+                  _aiPage,
                 ),
               ],
             ),
@@ -816,7 +873,7 @@ class _SettingsRoot extends StatelessWidget {
                     title: '外觀',
                     value: appearanceOptions[s.appearance.clamp(0, 2)].$2,
                     trailing: Icon(
-                      Icons.unfold_more_rounded,
+                      SFIcons.chevronUpDown,
                       size: 17,
                       color: p.sec,
                     ),
@@ -836,7 +893,7 @@ class _SettingsRoot extends StatelessWidget {
                     title: '字體',
                     value: fontName,
                     trailing: Icon(
-                      Icons.unfold_more_rounded,
+                      SFIcons.chevronUpDown,
                       size: 17,
                       color: p.sec,
                     ),
@@ -853,6 +910,7 @@ class _SettingsRoot extends StatelessWidget {
             ),
             Sec(
               header: '備份',
+              footer: '匯出檔不含 API key。',
               children: [
                 RowTile(
                   title: '匯出備份',
@@ -917,7 +975,7 @@ class _SettingsRoot extends StatelessWidget {
                   onTap: () => confirmAction(
                     context,
                     '重設所有學習進度？',
-                    message: '單字保留，進度和紀錄歸零。其他裝置同步後也一樣，無法復原。',
+                    message: '單字將保留，進度與紀錄歸零。其他裝置同步後亦同，且無法復原。',
                     label: '重設',
                     onConfirm: _store.resetProgress,
                   ),

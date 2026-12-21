@@ -1,5 +1,5 @@
 // 選單從按鈕本身展開：收起時是一塊膠囊，打開時在同一個角往外長成選單。
-// 動畫用 Android 一般的寫法：寬高展開、內容淡入，不回彈、不模糊、不縮放。
+// 動畫照 iOS 的 LiquidMorph：寬高展開帶一點回彈（約 0.42 秒）、內容淡入。
 
 import 'dart:math' as math;
 import 'dart:ui' as ui show lerpDouble;
@@ -10,6 +10,7 @@ import 'ink.dart';
 import 'squircle.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'sf_icons.dart';
 
 /// 打開中的選單的收起函式。Android 返回鍵先收最上面那個（見 main.dart 的 _back）
 final List<VoidCallback> openMorphMenus = [];
@@ -48,13 +49,14 @@ class MorphMenu extends StatefulWidget {
 
 class _MorphMenuState extends State<MorphMenu>
     with SingleTickerProviderStateMixin {
+  // iOS 的選單是 spring(duration 0.42, bounce 0.24)：約 0.42 秒，帶一點回彈
   late final AnimationController _ctl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 220),
+    duration: const Duration(milliseconds: 420),
   );
   late final Animation<double> _grow = CurvedAnimation(
     parent: _ctl,
-    curve: Curves.easeOutCubic,
+    curve: Curves.easeOutBack,
     reverseCurve: Curves.easeInCubic,
   );
   late final Animation<double> _fade = CurvedAnimation(
@@ -151,7 +153,7 @@ class _MorphMenuState extends State<MorphMenu>
                 SizedBox(
                   width: 24,
                   child: e.checked
-                      ? Icon(Icons.check_rounded, size: 18, color: p.ink)
+                      ? Icon(SFIcons.checkmark, size: 18, color: p.ink)
                       : null,
                 ),
                 Expanded(

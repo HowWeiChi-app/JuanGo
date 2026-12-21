@@ -12,6 +12,7 @@ import 'package:juango/main.dart';
 import 'package:juango/models.dart' show QType;
 import 'package:juango/pro.dart';
 import 'package:juango/services.dart';
+import 'package:juango/sf_icons.dart';
 import 'package:juango/settings.dart';
 import 'package:juango/sheets.dart';
 import 'package:juango/store.dart';
@@ -97,7 +98,9 @@ extension on WidgetTester {
     final bySem = find.descendant(
       of: bar,
       matching: find.byWidgetPredicate(
-        (w) => w is Semantics && (w.properties.label ?? '').split('\n').first == label,
+        (w) =>
+            w is Semantics &&
+            (w.properties.label ?? '').split('\n').first == label,
       ),
     );
     final byText = find.descendant(of: bar, matching: find.text(label));
@@ -225,7 +228,7 @@ void main() {
       await t.back();
       await t.tapTab('我的');
       await t.shot('${tag}_tab_profile');
-      await t.tapIcon(Icons.tune_rounded);
+      await t.tapIcon(SFIcons.sliderHorizontal3);
       await t.shot('${tag}_settings');
       await t.tapText('每日提醒');
       await t.back();
@@ -245,10 +248,11 @@ void main() {
     testWidgets('設定：通知被關掉（$label螢幕）', (t) async {
       await _open(t, size);
       await t.tapTab('我的');
-      await t.tapIcon(Icons.tune_rounded);
+      await t.tapIcon(SFIcons.sliderHorizontal3);
       AppSettings.shared.update((x) => x.reminderOn = true);
       Reminders.denied.value = true;
       await t.settle();
+      await t.scrollTo('每日提醒');
       expect(find.text('通知未開啟'), findsOneWidget);
       await t.shot('${tag}_settings_blocked');
       await t.tapText('每日提醒');
@@ -268,7 +272,7 @@ void main() {
     testWidgets('設定：教學、重設與清除（$label螢幕）', (t) async {
       await _open(t, size);
       await t.tapTab('我的');
-      await t.tapIcon(Icons.tune_rounded);
+      await t.tapIcon(SFIcons.sliderHorizontal3);
       Future<void> reveal(String text) async {
         await t.tapText(text);
       }
@@ -296,7 +300,7 @@ void main() {
       await t.tapText('取消');
       expect(AppStore.shared.words.length, words);
       await reveal('重設所有學習進度');
-      expect(find.textContaining('進度和紀錄歸零'), findsOneWidget);
+      expect(find.textContaining('進度與紀錄歸零'), findsOneWidget);
       await t.tapText('取消');
       expect(AppStore.shared.logs, isNotEmpty);
 
@@ -318,7 +322,8 @@ void main() {
       expect(find.text('距學測還有 60 天'), findsOneWidget);
       await t.shot('${tag}_countdown_home');
       await t.tapTab('我的');
-      await t.tapIcon(Icons.tune_rounded);
+      await t.tapIcon(SFIcons.sliderHorizontal3);
+      await t.scrollTo('每日計畫');
       expect(find.textContaining('學測倒數・今天'), findsOneWidget);
       await t.tapText('每日計畫');
       // 倒數開著：顯示算出來的新字數，不能手動加減
@@ -333,7 +338,7 @@ void main() {
         scrollable: find.byType(Scrollable).last,
       );
       expect(find.text('${plan.perDay} 個 / 天'), findsOneWidget);
-      expect(find.byIcon(Icons.add_rounded), findsNothing);
+      expect(find.byIcon(SFIcons.plus), findsNothing);
       await t.shot('${tag}_countdown_settings');
       await t.tapText('考試日期');
       await t.shot('${tag}_countdown_date');
@@ -347,7 +352,7 @@ void main() {
     testWidgets('捲字 Pro（$label螢幕）', (t) async {
       await _open(t, size);
       await t.tapTab('我的');
-      await t.tapIcon(Icons.tune_rounded);
+      await t.tapIcon(SFIcons.sliderHorizontal3);
       await t.tapText('捲字 Pro');
       await t.shot('${tag}_pro_settings');
       // 開發版的 Pro 綁在登入的帳號上；測試沒有登入，所以跟免費版一樣，也看不到開發者選項
@@ -379,7 +384,10 @@ void main() {
       if (label == '小' && _shots.isNotEmpty) {
         const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(pathChannel, (call) async => Directory.systemTemp.createTempSync('ww').path);
+            .setMockMethodCallHandler(
+              pathChannel,
+              (call) async => Directory.systemTemp.createTempSync('ww').path,
+            );
         await t.tapText('開始離線模式');
         await t.settle(1500);
         await t.shot('${tag}_wordwar_run');
@@ -392,7 +400,7 @@ void main() {
     testWidgets('關於與授權（$label螢幕）', (t) async {
       await _open(t, size);
       await t.tapTab('我的');
-      await t.tapIcon(Icons.tune_rounded);
+      await t.tapIcon(SFIcons.sliderHorizontal3);
       await t.scrollUntilVisible(
         find.text('關於與授權'),
         400,
@@ -428,11 +436,11 @@ void main() {
       await t.shot('${tag}_exam_vocab');
       await t.tapText('不知道');
       await t.shot('${tag}_exam_wrong');
-      await t.tapIcon(Icons.chevron_left_rounded);
+      await t.tapIcon(SFIcons.chevronLeft);
       expect(find.textContaining('做到一半，已答 1 題'), findsOneWidget);
       await t.tapText('文意選填');
       await t.shot('${tag}_exam_fill');
-      await t.tapIcon(Icons.chevron_left_rounded);
+      await t.tapIcon(SFIcons.chevronLeft);
       await t.tapText('閱讀測驗');
       await t.shot('${tag}_exam_reading');
       await _close(t);
@@ -464,7 +472,9 @@ void main() {
       // 「不知道」的字會排回後面，所以用手動挑選的拼字題走到底：想不起來 → 翻卡片 → 會
       await t.tapText('手動挑選');
       await t.shot('${tag}_study_custom');
-      await t.tapText(QType.spelling.label);
+      // 手動挑選現在先選分類（精實），展開後再取消克漏字、取消翻卡片，只剩拼單字
+      await t.tapText('精實');
+      await t.tapText(QType.cloze.label);
       await t.tapText(QType.flashcard.label);
       await t.tapText('開始練習');
       final seen = <String>{};
@@ -475,7 +485,7 @@ void main() {
       var finished = false;
       for (var i = 0; i < 80 && !finished; i++) {
         bool has(String text) => find.text(text).evaluate().isNotEmpty;
-        if (has('這一輪完成了')) {
+        if (has('本輪已完成')) {
           await once('summary');
           finished = true;
         } else if (has('連續學習') && has('繼續')) {
@@ -499,7 +509,7 @@ void main() {
       }
       expect(finished, isTrue, reason: '這一輪沒有走到總結頁');
       await t.tapText('結束');
-      expect(find.text('這一輪完成了'), findsNothing);
+      expect(find.text('本輪已完成'), findsNothing);
       await _close(t);
     });
 

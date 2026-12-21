@@ -55,7 +55,11 @@ List<ScanWord> buildScanWords(
   final out = <ScanWord>[];
   for (final (text, box) in raw) {
     final t = text.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
-    if (t.length < 3 || !ascii.hasMatch(t) || Candidates.stopwords.contains(t)) continue;
+    if (t.length < 3 ||
+        !ascii.hasMatch(t) ||
+        Candidates.stopwords.contains(t)) {
+      continue;
+    }
     out.add(ScanWord(text, box, find(t)));
   }
   return out;
@@ -83,7 +87,10 @@ Future<List<ScanWord>> recognizeScanWords(String path) async {
 Future<ui.Size> photoSize(String path) async {
   final codec = await ui.instantiateImageCodec(await File(path).readAsBytes());
   final frame = await codec.getNextFrame();
-  final size = ui.Size(frame.image.width.toDouble(), frame.image.height.toDouble());
+  final size = ui.Size(
+    frame.image.width.toDouble(),
+    frame.image.height.toDouble(),
+  );
   frame.image.dispose();
   return size;
 }

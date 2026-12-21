@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 
 import 'ink.dart';
@@ -9,6 +10,7 @@ import 'pro.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'sf_icons.dart';
 
 /// 超過上限時的狀態：沒超過（或 Pro）、30 天寬限期內、唯讀
 enum QuotaState { ok, grace, readOnly }
@@ -19,7 +21,7 @@ class WordQuota {
 
   /// 到這麼多字才顯示「已用 x / 1000」
   static const showFrom = 900;
-  static const fullMessage = '免費版最多 1000 個單字，升級 Pro 就沒有上限';
+  static const fullMessage = '免費版最多 1000 個單字，升級 Pro 即無上限';
 
   /// 這個字佔不佔 1000 個名額：在我的單字、喜歡或自訂清單裡，而且不是大考詞彙（第 1–6 級），也不是考古題答錯加入的字
   static bool counts({
@@ -104,11 +106,11 @@ class WordQuota {
       ? 2
       : 1;
 
-  /// date 是改為唯讀的日期
-  static String graceMessage(String date) =>
-      '$date起超過 1000 個會暫停新增，存好的字不會刪除。';
+  /// date 是開始暫停新增的日期（「12/28」格式，和 iOS 一樣）
+  static String graceMessage(String date) => '$date 起超過 1000 個會暫停新增，存好的字不會刪除。';
 
-  static const overMessage = '單字都會保留，可以照常瀏覽和複習；只是暫停新增，刪到 1000 個以內或訂閱 Pro 就能再加。';
+  static const overMessage =
+      '單字都會保留，可以照常瀏覽和複習；僅暫停新增；刪減至 1000 個以內或訂閱 Pro 後即可繼續新增。';
 
   // —— App 裡的用法 ——
 
@@ -144,9 +146,11 @@ class WordQuota {
     return n < limit || isOpen(n);
   }
 
-  /// 寬限期結束的日期（顯示用）
-  static String get freezeDay =>
-      monthDay(freezeDate(AppStore.shared.overSince ?? DateTime.now()));
+  /// 寬限期結束的日期（顯示用，「12/28」）
+  static String get freezeDay {
+    final d = freezeDate(AppStore.shared.overSince ?? DateTime.now());
+    return '${d.month}/${d.day}';
+  }
 
   static bool _wouldCount(String cefr, bool fromExam) => counts(
     cefr: cefr,
@@ -164,9 +168,10 @@ class WordQuota {
     required bool toList,
   }) {
     if (!myWords && !toList) return false;
-    if (existing != null)
+    if (existing != null) {
       return !countsWord(existing) &&
           _wouldCount(existing.cefr, existing.fromExam);
+    }
     return _wouldCount(e.lv, false);
   }
 
@@ -198,8 +203,9 @@ class WordQuota {
 
   /// 已經存在的字要放進我的單字、喜歡或清單：沒有名額時回傳 false，並跳出上限提示
   static bool admit(Word w) {
-    if (countsWord(w) || !_wouldCount(w.cefr, w.fromExam) || hasRoom)
+    if (countsWord(w) || !_wouldCount(w.cefr, w.fromExam) || hasRoom) {
       return true;
+    }
     stopped();
     return false;
   }
@@ -226,23 +232,63 @@ class WordQuota {
 /// App 最外層的 Navigator，加字被擋下時從這裡跳出提示（不管現在開著哪個頁面或面板）
 final appNavigator = GlobalKey<NavigatorState>();
 
-/// 「單字已達上限」提示，可以直接打開付費牆
-Future<void> showQuotaFull(BuildContext c) => showAlert(
-  c,
-  '單字已達上限',
-  message: WordQuota.fullMessage,
-  actions: [
-    const AlertAction('好'),
-    AlertAction(
-      '升級 Pro',
-      bold: true,
-      onTap: () {
-        final ctx = appNavigator.currentContext;
-        if (ctx != null) presentFull(ctx, const ProPaywall());
-      },
-    ),
-  ],
-);
+/// 「單字已達上限」：照 iOS 的 QuotaFullCard，250 高的面板，可以直接打開付費牆
+Future<void> showQuotaFull(BuildContext c) =>
+    presentSheet(c, (_) => const _QuotaFullCard(), height: 250);
+
+class _QuotaFullCard extends StatelessWidget {
+  const _QuotaFullCard();
+
+  /// 付費牆關掉後，買到 Pro 的話連這個面板一起收起來
+  static Future<void> _upgrade(BuildContext context) async {
+    await presentFull(context, const ProPaywall());
+    if (ProStore.shared.isPro && context.mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+      child: Column(
+        children: [
+          Icon(SFIcons.trayFullFill, size: 30, color: p.accent),
+          const SizedBox(height: 14),
+          Text(
+            '單字已達上限',
+            style: ts(F.headline, w: w6, c: p.ink),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            WordQuota.fullMessage,
+            textAlign: TextAlign.center,
+            style: ts(F.sub, c: p.sec),
+          ),
+          const SizedBox(height: 18),
+          PillButton(
+            label: '升級 Pro',
+            onTap: () => unawaited(_upgrade(context)),
+          ),
+          const SizedBox(height: 6),
+          Tap(
+            onTap: () => Navigator.of(context).pop(),
+            child: SizedBox(
+              height: 44,
+              child: Center(
+                child: Text(
+                  '好',
+                  style: ts(F.sub, w: w6, c: p.accent),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// 一次加一批字之前先檢查：全部放得下就直接加；一個都放不下就跳上限提示；
 /// 只放得下一部分就先問「只能加入前 N 個」，使用者同意才加
@@ -375,8 +421,8 @@ class QuotaCountdown {
       message:
           '還有 ${now.daysLeft} 天。${WordQuota.graceMessage(WordQuota.freezeDay)}',
       actions: [
-        const AlertAction('知道了'),
         AlertAction('升級 Pro', bold: true, onTap: () => upgrade = true),
+        const AlertAction('我知道了'),
       ],
     );
     s.quotaWarned = stage;
@@ -404,12 +450,16 @@ class QuotaBanner extends StatelessWidget {
       onTap: () => presentFull(context, const QuotaOverPage()),
       child: Container(
         padding: const EdgeInsets.all(14),
-        decoration: inkDecoration(p, fill: p.hsnuMagentaFill, radius: Radii.section),
+        decoration: inkDecoration(
+          p,
+          fill: p.hsnuMagentaFill,
+          radius: Radii.section,
+        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Icon(
-              grace ? Icons.hourglass_bottom_rounded : Icons.lock_rounded,
+              grace ? CupertinoIcons.hourglass : SFIcons.lockFill,
               color: p.hsnuMagenta,
               size: 24,
             ),
@@ -434,7 +484,7 @@ class QuotaBanner extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.chevron_right_rounded, color: p.ter),
+            Icon(SFIcons.chevronRight, color: p.ter, size: 13),
           ],
         ),
       ),
@@ -460,29 +510,50 @@ class _QuotaOverPageState extends State<QuotaOverPage> {
         : WordQuota.graceMessage(WordQuota.freezeDay);
     return NavPage(
       title: '單字超過上限',
+      // iOS 是右上角的「完成」，沒有返回鈕
+      actions: [
+        BarIcon(
+          icon: SFIcons.checkmark,
+          label: '完成',
+          color: p.accent,
+          onTap: () => Navigator.of(context).pop(),
+        ),
+      ],
       slivers: [
         Sec(
           children: [
             Padding(
               padding: const EdgeInsets.all(16),
-              child: Text(
-                '免費版的「我的單字」最多 ${WordQuota.limit} 個，不含大考詞彙和考古題。你現在有 $used 個。\n\n$note',
-                style: ts(F.sub, c: p.ink),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '免費版的「我的單字」最多 ${WordQuota.limit} 個，不含大考詞彙和考古題。你現在有 $used 個。',
+                    style: ts(F.sub, c: p.ink),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(note, style: ts(F.sub, c: p.sec)),
+                ],
               ),
             ),
           ],
         ),
         Sec(
           header: '你可以',
-          footer:
-              '把「我的單字」刪到 ${WordQuota.limit} 個以內也可以。',
+          footer: '把「我的單字」刪到 ${WordQuota.limit} 個以內亦可。',
           children: [
             RowTile(
-              leading: Icon(Icons.workspace_premium_rounded, color: p.accent),
+              leading: Icon(SFIcons.crownFill, color: p.accent),
               title: '訂閱 Pro，不限個數',
               titleColor: p.accent,
               onTap: () async {
+                final nav = Navigator.of(context);
                 await presentFull(context, const ProPaywall());
+                // 買到 Pro 就收起來（iOS 的 sheet onDismiss）
+                if (WordQuota.unlimited) {
+                  nav.pop();
+                  return;
+                }
                 if (mounted) setState(() {});
               },
             ),

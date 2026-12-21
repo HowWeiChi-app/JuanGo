@@ -16,6 +16,7 @@ import 'sheets.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'squircle.dart';
+import 'sf_icons.dart';
 
 AppSettings get _settings => AppSettings.shared;
 
@@ -90,7 +91,8 @@ class _OnboardingViewState extends State<OnboardingView> {
 
   /// 頁面標題靠左，像作業單的題目，下面一行說明這個選擇做什麼
   /// stamp 有給時，標題右邊放一個插畫印章（iOS 的 Onboarding 語言頁）
-  Widget _header(String title, String note, {String? stamp}) {
+  /// gap 是標題下面到內容的距離（iOS：語言 22、目標 18、外觀 16）
+  Widget _header(String title, String note, {String? stamp, double gap = 22}) {
     final p = Palette.of(context);
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -101,7 +103,7 @@ class _OnboardingViewState extends State<OnboardingView> {
       ],
     );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
+      padding: EdgeInsets.fromLTRB(24, 36, 24, gap),
       child: stamp == null
           ? text
           : Row(
@@ -114,27 +116,30 @@ class _OnboardingViewState extends State<OnboardingView> {
     );
   }
 
-  /// 同一張卡上的幾列選項，每列前面是答案卡方格
-  Widget _sheet(List<Widget> rows) {
+  /// 同一張卡上的幾列選項，每列前面是答案卡方格。outlined 是墨線框（語言列），
+  /// 不是的話是沒有外框的卡色圓角底（iOS 字體列的 cardFill）
+  Widget _sheet(List<Widget> rows, {bool outlined = true}) {
     final p = Palette.of(context);
+    final column = Column(
+      children: [
+        for (final (i, r) in rows.indexed) ...[
+          if (i > 0)
+            Divider(height: 1, thickness: .5, indent: 54, color: p.separator),
+          r,
+        ],
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: InkBox(
-        child: Column(
-          children: [
-            for (final (i, r) in rows.indexed) ...[
-              if (i > 0)
-                Divider(
-                  height: 1,
-                  thickness: .5,
-                  indent: 54,
-                  color: p.separator,
-                ),
-              r,
-            ],
-          ],
-        ),
-      ),
+      child: outlined
+          ? InkBox(child: column)
+          : DecoratedBox(
+              decoration: ShapeDecoration(
+                color: p.card,
+                shape: SquircleBorder(radius: Radii.section),
+              ),
+              child: column,
+            ),
     );
   }
 
@@ -248,7 +253,11 @@ class _OnboardingViewState extends State<OnboardingView> {
       constraints: const BoxConstraints(minHeight: 120),
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
-      decoration: inkDecoration(p, fill: Color.alphaBlend(p.hsnuNavy.withValues(alpha: .05), p.card), radius: Radii.md),
+      decoration: inkDecoration(
+        p,
+        fill: Color.alphaBlend(p.hsnuNavy.withValues(alpha: .05), p.card),
+        radius: Radii.md,
+      ),
       child: Stack(
         children: [
           Padding(
@@ -356,11 +365,20 @@ class _OnboardingViewState extends State<OnboardingView> {
     );
   }
 
+  /// 結果頁照 iOS 在剩下的高度裡垂直置中（iOS 的 Group 用 maxHeight: .infinity）
+  Widget _centered(Widget child) => LayoutBuilder(
+    builder: (context, c) => SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: c.maxHeight),
+        child: Center(child: child),
+      ),
+    ),
+  );
+
   Widget _resultPage() {
     final p = Palette.of(context);
     return Column(
       children: [
-        const SizedBox(height: 56),
         IllusStamp('IllusLevel', size: 52, tint: p.hsnuNavy, filled: true),
         const SizedBox(height: 12),
         Text('你的推定程度', style: ts(F.title2, w: w7)),
@@ -412,7 +430,7 @@ class _OnboardingViewState extends State<OnboardingView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _header('每日新字', '每天學幾個新字？要複習的字會另外排進來，之後隨時能改。'),
+        _header('每日新字', '每天學幾個新字？要複習的字會另外排進來，之後隨時能改。', gap: 18),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: InkBox(
@@ -423,7 +441,7 @@ class _OnboardingViewState extends State<OnboardingView> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     CircleBtn(
-                      icon: Icons.remove_rounded,
+                      icon: SFIcons.minus,
                       label: '少一個',
                       size: 48,
                       onTap: goal > 1 ? () => set(goal - 1) : null,
@@ -449,7 +467,7 @@ class _OnboardingViewState extends State<OnboardingView> {
                       ),
                     ),
                     CircleBtn(
-                      icon: Icons.add_rounded,
+                      icon: SFIcons.plus,
                       label: '多一個',
                       size: 48,
                       onTap: goal < 100 ? () => set(goal + 1) : null,
@@ -495,7 +513,7 @@ class _OnboardingViewState extends State<OnboardingView> {
               children: [
                 SwitchRow(
                   title: '學習與複習提醒',
-                  icon: Icons.notifications_rounded,
+                  icon: SFIcons.bellFill,
                   value: s.reminderOn,
                   onChanged: (v) => s.update((x) => x.reminderOn = v),
                 ),
@@ -527,7 +545,7 @@ class _OnboardingViewState extends State<OnboardingView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _header('外觀', '之後可在設定更改。'),
+        _header('外觀', '之後可在設定更改。', gap: 16),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 20),
           child: ThemePreview(),
@@ -561,7 +579,7 @@ class _OnboardingViewState extends State<OnboardingView> {
                 ),
               ),
             ),
-        ]),
+        ], outlined: false),
         label('主題色'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -581,11 +599,12 @@ class _OnboardingViewState extends State<OnboardingView> {
     );
     return Row(
       children: [
+        // iOS 是 64 寬的膠囊，裡面一個左箭頭
         if (_page > 0 && !widget.testOnly) ...[
-          CircleBtn(
-            icon: Icons.chevron_left_rounded,
-            size: 44,
-            label: '上一步',
+          PillButton(
+            icon: SFIcons.chevronLeft,
+            width: 64,
+            semantic: '上一步',
             onTap: _back,
           ),
           const SizedBox(width: 10),
@@ -668,11 +687,12 @@ class _OnboardingViewState extends State<OnboardingView> {
                     key: ValueKey(_page),
                     child: _page == 1
                         ? _testPage()
+                        : _page == 2
+                        ? _centered(_resultPage())
                         : SingleChildScrollView(
                             padding: const EdgeInsets.only(bottom: 12),
                             child: switch (_page) {
                               0 => _languagePage(),
-                              2 => _resultPage(),
                               3 => _goalPage(),
                               _ => _themePage(),
                             },
@@ -713,7 +733,10 @@ class PageDots extends StatelessWidget {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 240),
               height: 4,
-              decoration: ShapeDecoration(color: i <= index ? p.accent : p.sec.withValues(alpha: .3), shape: SquircleBorder(radius: 2, side: BorderSide.none)),
+              decoration: ShapeDecoration(
+                color: i <= index ? p.accent : p.sec.withValues(alpha: .3),
+                shape: SquircleBorder(radius: 2, side: BorderSide.none),
+              ),
             ),
           ),
         ],
@@ -733,8 +756,17 @@ class MarkBox extends StatelessWidget {
       duration: const Duration(milliseconds: 200),
       width: 24,
       height: 28,
-      decoration: ShapeDecoration(color: on ? p.accent : Colors.transparent, shape: SquircleBorder(radius: 6, side: BorderSide(color: on ? p.accent : p.sec.withValues(alpha: .6), width: 1.5))),
-      child: on ? Icon(Icons.check_rounded, size: 16, color: p.onAccent) : null,
+      decoration: ShapeDecoration(
+        color: on ? p.accent : Colors.transparent,
+        shape: SquircleBorder(
+          radius: 6,
+          side: BorderSide(
+            color: on ? p.accent : p.sec.withValues(alpha: .6),
+            width: 1.5,
+          ),
+        ),
+      ),
+      child: on ? Icon(SFIcons.checkmark, size: 13, color: p.onAccent) : null,
     );
   }
 }
@@ -746,7 +778,11 @@ class SoonTag extends StatelessWidget {
     final p = Palette.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: inkDecoration(p, fill: Color.alphaBlend(p.sec.withValues(alpha: .14), p.card), radius: 20),
+      decoration: inkDecoration(
+        p,
+        fill: Color.alphaBlend(p.sec.withValues(alpha: .14), p.card),
+        radius: 20,
+      ),
       child: Text(
         '之後推出',
         style: ts(F.cap2, w: w7, c: p.sec),
@@ -804,14 +840,19 @@ class ThemePreview extends StatelessWidget {
                       Row(
                         children: [
                           Expanded(
-                            child: ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 3)), child: LinearProgressIndicator(
+                            child: ClipPath(
+                              clipper: ShapeBorderClipper(
+                                shape: SquircleBorder(radius: 3),
+                              ),
+                              child: LinearProgressIndicator(
                                 value: .6,
                                 minHeight: 6,
                                 color: p.accent,
                                 backgroundColor: p.accent.withValues(
                                   alpha: .15,
                                 ),
-                              )),
+                              ),
+                            ),
                           ),
                           const SizedBox(width: 10),
                           Text('今天 6 / 10', style: ts(F.cap, c: p.sec)),
@@ -958,8 +999,9 @@ class LevelTest {
       if (level >= 2 && rng.nextBool()) {
         final s = _blanked(e);
         final o = s == null ? null : _options(e, level, true);
-        if (s != null && o != null)
+        if (s != null && o != null) {
           return LevelItem(e, LevelKind.cloze, s, o.$1, o.$2);
+        }
       }
       final o = _options(e, level, false);
       if (o != null) return LevelItem(e, LevelKind.meaning, '', o.$1, o.$2);
@@ -984,8 +1026,9 @@ class LevelTest {
       if (lv < 1 || lv > 6 || picks.length >= 3) continue;
       final pool = Dict.entriesOfLevel('$lv').where((o) {
         if (o.w == e.w || o.zh.isEmpty || o.w.contains(' ')) return false;
-        if (!o.posTags.any(tags.contains) || o.zh.any(meanings.contains))
+        if (!o.posTags.any(tags.contains) || o.zh.any(meanings.contains)) {
           return false;
+        }
         if (!cloze) return true;
         return o.posTags.toSet().containsAll(tags) &&
             tags.length == o.posTags.toSet().length &&

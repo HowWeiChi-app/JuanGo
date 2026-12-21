@@ -84,7 +84,7 @@ class SquircleBorder extends ShapeBorder {
     // 固定半徑：超過半個寬或半個高就夾住，整段都是超圓角（等比例，端點不會被拉扁）
     final want = radius * _extent;
     final s = min(min(want, r.width / 2), r.height / 2);
-    // 被夾住時（膠囊按鈕）端點接近半圓，改用正圓的指數；沒夾住用擬合的超橢圓
+    // 被夾住時（膠囊按鈕、圓鈕）端點接近半圓，改用正圓的指數；沒夾住用擬合的超橢圓
     final n = want > s ? 2.0 : _n;
     final p = Path();
     if (s <= 0) return p..addRect(r);

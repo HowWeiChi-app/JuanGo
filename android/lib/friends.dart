@@ -18,6 +18,7 @@ import 'cloud.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'word_quota.dart' show appNavigator;
+import 'sf_icons.dart';
 
 String _msg(Object e) => '$e'.replaceFirst(RegExp(r'（\d+）$'), '');
 
@@ -113,8 +114,9 @@ Future<void> openShareLink(BuildContext c, Uri uri) async {
     return;
   }
   final room = await presentFull<String>(c, FriendsPage(addCode: code));
-  if (room != null && c.mounted)
+  if (room != null && c.mounted) {
     await presentFull(c, BattlePage(joinCode: room));
+  }
 }
 
 // MARK: 好友邀請
@@ -139,15 +141,17 @@ void listenForInvites() {
 
 Future<void> _checkInvites() async {
   if (_inviteShowing || !Cloud.shared.signedIn || BattlePage.inMatch) return;
-  if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+  if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+    return;
+  }
   final List<dynamic> list;
   try {
-    list = await Cloud.shared.rpc(
+    list =
+        await Cloud.shared.rpc(
           'battle_my_invites',
           const {},
           const Duration(seconds: 8),
-        )
-        as List? ??
+        ) as List? ??
         const [];
   } catch (_) {
     return;
@@ -161,16 +165,19 @@ Future<void> _checkInvites() async {
   // 跳過一次就不再跳；要加入的話一樣從這裡加入
   unawaited(
     Cloud.shared
-        .rpc('battle_invite_dismiss', {'p_id': x['id']}, const Duration(seconds: 8))
+        .rpc('battle_invite_dismiss', {
+          'p_id': x['id'],
+        }, const Duration(seconds: 8))
         .catchError((_) => null),
   );
   try {
+    // iOS：對戰首頁上的邀請是「不要」，其他畫面（RootView）是「拒絕」
+    final onBattleHome = BattlePage.open > 0;
     await showAlert(
       c,
-      '${x['name']} 邀請你對戰',
+      '${x['name']} 邀請您對戰',
       message: '房間代碼 $code',
       actions: [
-        const AlertAction('不要'),
         AlertAction(
           '加入',
           bold: true,
@@ -180,6 +187,7 @@ Future<void> _checkInvites() async {
             }
           },
         ),
+        AlertAction(onBattleHome ? '不要' : '拒絕'),
       ],
     );
   } finally {
@@ -201,10 +209,11 @@ void paintQr(Canvas canvas, String data, Rect r, Color color) {
   final path = Path();
   for (var y = 0; y < n; y++) {
     for (var x = 0; x < n; x++) {
-      if (qr.isDark(y, x))
+      if (qr.isDark(y, x)) {
         path.addRect(
           Rect.fromLTWH(r.left + x * s, r.top + y * s, s + .5, s + .5),
         );
+      }
     }
   }
   canvas.drawPath(
@@ -226,7 +235,14 @@ class QrView extends StatelessWidget {
       width: size + 24,
       height: size + 24,
       padding: const EdgeInsets.all(12),
-      decoration: inkDecoration(Palette.of(context), fill: Color.alphaBlend(const Color(0xFFFFFFFF), Palette.of(context).card), radius: 16),
+      decoration: inkDecoration(
+        Palette.of(context),
+        fill: Color.alphaBlend(
+          const Color(0xFFFFFFFF),
+          Palette.of(context).card,
+        ),
+        radius: 16,
+      ),
       child: RepaintBoundary(
         child: CustomPaint(size: Size.square(size), painter: _QrPainter(data)),
       ),
@@ -375,7 +391,7 @@ Future<void> shareToStory(
         : 'noAppId';
     if (!context.mounted) return;
     if (r == 'notInstalled') {
-      await showAlert(context, '這台裝置沒有安裝 Instagram');
+      await showAlert(context, '此裝置未安裝 Instagram');
     } else if (r == 'noAppId') {
       await shareCard(
         context,
@@ -424,8 +440,9 @@ class _FriendsPageState extends State<FriendsPage> {
     unawaited(_load());
     if (_me == null) unawaited(_loadMe());
     final add = widget.addCode;
-    if (add != null && add.isNotEmpty)
+    if (add != null && add.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_add(add)));
+    }
     // 好友開房間時「加入房間」要及時出現
     _refresh = Timer.periodic(
       const Duration(seconds: 8),
@@ -453,11 +470,12 @@ class _FriendsPageState extends State<FriendsPage> {
   Future<void> _load() async {
     try {
       final f = await Social.friends();
-      if (mounted)
+      if (mounted) {
         setState(() {
           _friends = f;
           _failed = null;
         });
+      }
     } catch (e) {
       if (mounted) setState(() => _failed = _msg(e));
     }
@@ -470,9 +488,13 @@ class _FriendsPageState extends State<FriendsPage> {
       final f = await Social.add(code);
       _code.clear();
       await _load();
-      if (mounted) await showAlert(context, '已加 ${f.name} 為好友');
+      if (mounted) await showAlert(context, '已將 ${f.name} 加為好友');
     } catch (e) {
-      if (mounted) await showAlert(context, '無法加好友', message: _msg(e));
+      if (mounted) {
+        // 伺服器的訊息可能已經寫了「無法新增好友」，就不要重複
+        final m = _msg(e);
+        await showAlert(context, m.startsWith('無法新增好友') ? m : '無法新增好友：$m');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -499,8 +521,7 @@ class _FriendsPageState extends State<FriendsPage> {
           unawaited(
             SharePlus.instance.share(
               ShareParams(
-                text:
-                    '加我捲字 JuanGo 好友，一起單字對戰！\n好友代碼：$code\n${friendLink(code)}',
+                text: '加我捲字 JuanGo 好友，一起單字對戰！\n好友代碼：$code\n${friendLink(code)}',
                 sharePositionOrigin: box == null
                     ? null
                     : box.localToGlobal(Offset.zero) & box.size,
@@ -537,10 +558,10 @@ class _FriendsPageState extends State<FriendsPage> {
     ],
   );
 
-  void _tapFriend(Friend f) => showAlert(
+  /// 點好友：iOS 是長按的選單（沒有取消鈕），這裡用和分享選單相同的底部面板
+  void _tapFriend(Friend f) => chooseAction(
     context,
-    f.name,
-    message: '${f.tierText}・${f.rating}',
+    '${f.name}　${f.tierText}・${f.rating}',
     actions: [
       if (f.room != null)
         AlertAction(
@@ -560,7 +581,6 @@ class _FriendsPageState extends State<FriendsPage> {
           await _load();
         },
       ),
-      const AlertAction('取消'),
     ],
   );
 
@@ -571,7 +591,16 @@ class _FriendsPageState extends State<FriendsPage> {
       return NavPage(
         title: '好友',
         close: true,
-        slivers: const [Sec(footer: '登入後就能加好友、邀請好友對戰。')],
+        slivers: [
+          Sec(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text('登入後即可新增好友並邀請好友對戰。', style: ts(F.sub, c: p.sec)),
+              ),
+            ],
+          ),
+        ],
       );
     }
     final me = _me;
@@ -587,7 +616,7 @@ class _FriendsPageState extends State<FriendsPage> {
           children: [
             if (me == null && _meFailed)
               RowTile(
-                title: '讀不到個人資料，再試一次',
+                title: '無法讀取個人資料，請再試一次',
                 titleColor: p.accent,
                 onTap: () => unawaited(_loadMe()),
               )
@@ -703,8 +732,13 @@ class _FriendsPageState extends State<FriendsPage> {
             if (code != null)
               Builder(
                 builder: (c) => RowTile(
-                  leading: Icon(Icons.ios_share_rounded, size: 21, color: p.accent),
+                  leading: Icon(
+                    SFIcons.squareArrowUp,
+                    size: 21,
+                    color: p.accent,
+                  ),
                   title: '分享我的好友代碼',
+                  titleColor: p.accent,
                   onTap: () => unawaited(_share(c, code)),
                 ),
               ),
@@ -712,20 +746,20 @@ class _FriendsPageState extends State<FriendsPage> {
         ),
         Sec(
           header: friends == null ? '好友' : '好友 ${friends.length}',
-          footer:
-              _failed ??
-              (friends != null && friends.isEmpty
-                  ? '還沒有好友。'
-                  : '點好友可加入房間或刪除。'),
+          footer: friends == null || friends.isEmpty ? null : '點選好友可加入房間或刪除。',
           children: [
             if (friends == null && _failed == null)
               const Padding(
                 padding: EdgeInsets.all(18),
                 child: Center(child: CircularProgressIndicator()),
+              )
+            else if (friends == null || friends.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(_failed ?? '尚無好友。', style: ts(F.body, c: p.sec)),
               ),
             for (final f in friends ?? const <Friend>[])
               RowTile(
-                leading: Icon(Icons.person_rounded, size: 21, color: p.accent),
                 title: f.name,
                 subtitle: '${f.tierText}・${f.rating}',
                 trailing: f.room == null
@@ -775,11 +809,12 @@ class _PublicRoomsPageState extends State<PublicRoomsPage> {
   Future<void> _load() async {
     try {
       final r = await Social.publicRooms();
-      if (mounted)
+      if (mounted) {
         setState(() {
           _rooms = r;
           _failed = null;
         });
+      }
     } catch (e) {
       if (mounted) setState(() => _failed = _msg(e));
     }
@@ -794,24 +829,23 @@ class _PublicRoomsPageState extends State<PublicRoomsPage> {
       close: true,
       slivers: [
         Sec(
-          footer:
-              _failed ??
-              (rooms != null && rooms.isEmpty
-                  ? '目前沒有公開房間。'
-                  : '房間對戰不影響積分。'),
+          footer: rooms == null || rooms.isEmpty ? null : '房間對戰不影響積分。',
           children: [
             if (rooms == null && _failed == null)
               const Padding(
                 padding: EdgeInsets.all(18),
                 child: Center(child: CircularProgressIndicator()),
+              )
+            else if (rooms == null || rooms.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  _failed ?? '目前沒有公開房間。',
+                  style: ts(F.body, c: p.sec),
+                ),
               ),
             for (final r in rooms ?? const <PublicRoom>[])
               RowTile(
-                leading: Icon(
-                  Icons.meeting_room_rounded,
-                  size: 21,
-                  color: p.accent,
-                ),
                 title: r.name,
                 subtitle: '${r.tierText}・${r.rating}',
                 trailing: Text(

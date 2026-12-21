@@ -18,6 +18,7 @@ import 'store.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'squircle.dart';
+import 'sf_icons.dart';
 
 class ExamQuestion {
   ExamQuestion.fromJson(Map<String, dynamic> j)
@@ -88,8 +89,9 @@ class ExamStore {
     );
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_key);
-    if (saved != null)
+    if (saved != null) {
       _scores = Map<String, String>.from(jsonDecode(saved) as Map);
+    }
     final kept = prefs.getString(_progressKey);
     if (kept != null) {
       _progress = (jsonDecode(kept) as Map).map(
@@ -287,8 +289,9 @@ class _ExamViewState extends State<ExamView> {
     if (_section == '整份') {
       for (final s in ExamStore.sections) {
         final part = _part(s).toList();
-        if (part.isNotEmpty)
+        if (part.isNotEmpty) {
           ExamStore.save(exam.year, s, _rightIn(part), part.length);
+        }
       }
     }
     setState(() => _finished = true);
@@ -318,7 +321,7 @@ class _ExamViewState extends State<ExamView> {
       child: Row(
         children: [
           CircleBtn(
-            icon: top ? Icons.close_rounded : Icons.chevron_left_rounded,
+            icon: top ? SFIcons.xmark : SFIcons.chevronLeft,
             label: top ? '關閉' : '回到題型',
             onTap: top ? () => Navigator.of(context).pop() : _toMenu,
           ),
@@ -360,7 +363,7 @@ class _ExamViewState extends State<ExamView> {
                     '繼續整份作答・已答 ${saved.picks.length} / ${exam.questionCount} 題',
                   null => '整份作答・${exam.questionCount} 題',
                 },
-                icon: Icons.description_rounded,
+                icon: SFIcons.docTextFill,
                 onTap: () => _start(null),
               ),
               const SizedBox(height: 8),
@@ -544,7 +547,10 @@ class _ExamViewState extends State<ExamView> {
                 Expanded(
                   child: Container(
                     height: 14,
-                    decoration: ShapeDecoration(color: _right(item) ? p.hsnuSky : p.hsnuMagenta, shape: SquircleBorder(radius: 2, side: BorderSide.none)),
+                    decoration: ShapeDecoration(
+                      color: _right(item) ? p.hsnuSky : p.hsnuMagenta,
+                      shape: SquircleBorder(radius: 2, side: BorderSide.none),
+                    ),
                   ),
                 ),
               ],
@@ -585,7 +591,11 @@ class _ExamViewState extends State<ExamView> {
                       horizontal: 10,
                       vertical: 6,
                     ),
-                    decoration: inkDecoration(p, fill: p.hsnuMagentaFill, radius: 100),
+                    decoration: inkDecoration(
+                      p,
+                      fill: p.hsnuMagentaFill,
+                      radius: 100,
+                    ),
                     child: Text.rich(
                       TextSpan(
                         children: [
@@ -693,8 +703,9 @@ class _PassageState extends State<_Passage> {
   void _scroll(Duration d) {
     final i = _paras.indexWhere((p) => p.contains('⟨${widget.current}⟩'));
     final ctx = i < 0 ? null : _keys[i].currentContext;
-    if (ctx != null)
+    if (ctx != null) {
       Scrollable.ensureVisible(ctx, duration: d, curve: Curves.easeOutCubic);
+    }
   }
 
   @override
@@ -890,7 +901,14 @@ class AnswerOption extends StatelessWidget {
           duration: const Duration(milliseconds: 200),
           constraints: BoxConstraints(minHeight: minHeight),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: inkDecoration(p, fill: Color.alphaBlend(right ? p.hsnuSkyFill : (wrong ? p.hsnuMagentaFill : p.card), p.card), radius: Radii.lg),
+          decoration: inkDecoration(
+            p,
+            fill: Color.alphaBlend(
+              right ? p.hsnuSkyFill : (wrong ? p.hsnuMagentaFill : p.card),
+              p.card,
+            ),
+            radius: Radii.lg,
+          ),
           child: Row(
             children: [
               AnimatedContainer(
@@ -898,11 +916,20 @@ class AnswerOption extends StatelessWidget {
                 width: 30,
                 height: 34,
                 alignment: Alignment.center,
-                decoration: ShapeDecoration(color: right
+                decoration: ShapeDecoration(
+                  color: right
                       ? p.hsnuSky
-                      : (wrong ? p.hsnuMagenta : Colors.transparent), shape: SquircleBorder(radius: 6, side: BorderSide(color: marked
-                        ? Colors.transparent
-                        : p.hsnuNavy.withValues(alpha: .5), width: 1.5))),
+                      : (wrong ? p.hsnuMagenta : Colors.transparent),
+                  shape: SquircleBorder(
+                    radius: 6,
+                    side: BorderSide(
+                      color: marked
+                          ? Colors.transparent
+                          : p.hsnuNavy.withValues(alpha: .5),
+                      width: 1.5,
+                    ),
+                  ),
+                ),
                 child: Text(
                   letter,
                   style: ts(
@@ -922,14 +949,14 @@ class AnswerOption extends StatelessWidget {
               ),
               if (right)
                 Icon(
-                  Icons.check_rounded,
+                  SFIcons.checkmark,
                   size: 20,
                   color: p.hsnuSky,
                   semanticLabel: '正確答案',
                 ),
               if (wrong)
                 Icon(
-                  Icons.close_rounded,
+                  SFIcons.xmark,
                   size: 20,
                   color: p.hsnuMagenta,
                   semanticLabel: '答錯',
