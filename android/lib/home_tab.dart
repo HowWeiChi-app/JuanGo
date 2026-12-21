@@ -8,10 +8,13 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
 import 'battle.dart';
+import 'ink.dart';
 import 'wordwar/ww_page.dart';
 import 'dictionary.dart';
 import 'exam.dart';
 import 'models.dart';
+import 'sense_views.dart';
+import 'senses.dart';
 import 'settings.dart';
 import 'sheets.dart';
 import 'store.dart';
@@ -140,6 +143,19 @@ class HomeTab extends StatelessWidget {
                           '自由練習',
                           studyable.where((w) => !w.isMastered).toList()
                             ..shuffle(),
+                        ),
+                ),
+                // 有對照字才出現（資料在背景同步，同步完要重畫）
+                ListenableBuilder(
+                  listenable: SenseStore.shared,
+                  builder: (context, _) => SenseStore.shared.contrastTerms.isEmpty
+                      ? const SizedBox.shrink()
+                      : _actionRow(
+                          p,
+                          '對照字練習',
+                          '同一個拼字的兩個意思',
+                          Icon(Icons.compare_arrows_rounded, size: 24, color: p.accent),
+                          () => presentFull(context, const ContrastQuizPage()),
                         ),
                 ),
                 _actionRow(
@@ -333,11 +349,21 @@ class HomeTab extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _statLine(p, Icons.autorenew_rounded, '待複習', '$dueCount 個'),
+              _statLine(
+                p,
+                Icon(Icons.autorenew_rounded, size: 18, color: p.accent),
+                '待複習',
+                '$dueCount 個',
+              ),
               const SizedBox(height: 12),
               // 倒數開著時目標由考試日期決定，不能在這裡改
               if (plan != null)
-                _statLine(p, Icons.track_changes_rounded, '每日目標', '$goal 個')
+                _statLine(
+                  p,
+                  Icon(Icons.track_changes_rounded, size: 18, color: p.accent),
+                  '每日目標',
+                  '$goal 個',
+                )
               else
                 MenuBtn(
                   label: '每日目標',
@@ -351,7 +377,7 @@ class HomeTab extends StatelessWidget {
                   ],
                   child: _statLine(
                     p,
-                    Icons.track_changes_rounded,
+                    Icon(Icons.track_changes_rounded, size: 18, color: p.accent),
                     '每日目標',
                     '$goal 個 ▾',
                   ),
@@ -359,7 +385,13 @@ class HomeTab extends StatelessWidget {
               const SizedBox(height: 12),
               _statLine(
                 p,
-                Icons.local_fire_department_rounded,
+                // 鳳凰紅主題的連續火焰用暖黃（iOS 的 phoenixPop），其他主題維持主色
+                Flame(
+                  size: 18,
+                  color: AppSettings.shared.theme.id == 'phoenix'
+                      ? const Color(0xFFDB940D)
+                      : p.accent,
+                ),
                 '連續',
                 '${stats.streak} 天',
               ),
@@ -370,10 +402,10 @@ class HomeTab extends StatelessWidget {
     );
   }
 
-  Widget _statLine(Palette p, IconData icon, String label, String value) => Row(
+  Widget _statLine(Palette p, Widget icon, String label, String value) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      SizedBox(width: 20, child: Icon(icon, size: 18, color: p.accent)),
+      SizedBox(width: 20, child: Center(child: icon)),
       const SizedBox(width: 8),
       Text(label, style: ts(F.sub, c: p.sec)),
       const SizedBox(width: 8),
@@ -432,13 +464,11 @@ class HomeTab extends StatelessWidget {
     final fg = p.onAccent;
     Widget chip(String t) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: fg.withValues(alpha: .18),
-        borderRadius: BorderRadius.circular(20),
-      ),
+      // 標籤淡底要疊在主題色卡片上，不然深色模式下會變成深底深字
+      decoration: inkDecoration(p, fill: Color.alphaBlend(fg.withValues(alpha: .18), p.accent), radius: 20),
       child: Text(t, style: ts(F.cap, w: w6, c: fg)),
     );
-    Widget gameRow(String title, String sub, List<String> tags, IconData icon, VoidCallback onTap) => Tap(
+    Widget gameRow(String title, String sub, List<String> tags, String illus, VoidCallback onTap) => Tap(
       label: '$title，$sub',
       onTap: onTap,
       child: Padding(
@@ -458,11 +488,18 @@ class HomeTab extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 14),
+            // iOS：白色圓鈕＋墨線＋硬陰影，中間放單色插畫（用主題色）
             Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: fg.withValues(alpha: .18)),
-              child: Icon(icon, size: 28, color: fg),
+              width: 54,
+              height: 54,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: fg,
+                border: Border.all(color: p.inkOutline, width: 2),
+                boxShadow: [BoxShadow(color: p.inkShadow, offset: inkShift, blurRadius: 0)],
+              ),
+              child: Illus(illus, size: 30, color: p.accent),
             ),
           ],
         ),
@@ -475,21 +512,14 @@ class HomeTab extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Text('單字遊戲', style: ts(F.sub, w: w6, c: p.sec)),
         ),
-        Container(
+        InkBox(
+          fill: p.accent,
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(Radii.section),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [p.accent, p.accent.withValues(alpha: .82)],
-            ),
-          ),
           child: Column(
             children: [
-              gameRow('單字對戰', '即時配對，比準也比快', const ['10 回合', '每題 10 秒', '積分配對'], Icons.bolt_rounded, () => presentFull(context, const BattlePage())),
+              gameRow('單字對戰', '即時配對，比準也比快', const ['10 回合', '每題 10 秒', '積分配對'], 'IllusBattle', () => presentFull(context, const BattlePage())),
               Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 8), color: fg.withValues(alpha: .3)),
-              gameRow('字庫戰爭', '招募單字，組隊闖關', const ['J1～J6', '70 層', '回合制'], Icons.sports_esports_rounded, () => presentFull(context, const WordWarPage())),
+              gameRow('字庫戰爭', '招募單字，組隊闖關', const ['J1～J6', '70 層', '回合制'], 'IllusWordWar', () => presentFull(context, const WordWarPage())),
             ],
           ),
         ),

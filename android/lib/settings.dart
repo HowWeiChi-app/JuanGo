@@ -12,7 +12,9 @@ import 'services.dart';
 import 'theme.dart';
 
 /// 字體索引的順序版本（iOS 的 FontOrder.version）。舊順序是 系統、圓體、襯線、等寬、翩翩體，
-/// 新順序是 系統、手札、襯線、等寬、圓體。備份沒有 fontStyleOrder 標記的索引都是舊的。
+/// 字體索引的順序版本，和 iOS 的 FontOrder.version 相同（main110）：
+/// 舊順序是 系統、圓體、襯線、等寬、翩翩體，新順序是 系統、手札、襯線、等寬、圓體。
+/// 備份沒有 fontStyleOrder 標記的索引都是舊的。
 const fontStyleOrderVersion = 2;
 
 /// 舊索引 → 新索引（對調 1 和 4，互逆）
@@ -247,11 +249,12 @@ class AppSettings extends ChangeNotifier {
     ThemeMode.dark,
   ][appearance.clamp(0, 2)];
 
-  /// Android 沒有手札也沒有圓體（iOS 的 1、4），所以字體選項是 系統、襯線、等寬（0、2、3）。
-  /// 編號和 iOS 新順序相同：1 手札、4 圓體。
+  /// 字體選項照 iOS 的順序（main110）：0 系統、1 手札（清松手寫體 2 秀氣）、2 襯線、3 等寬、4 圓體（Huninn 粉圓）。
   String? get fontFamily => switch (fontStyle) {
+    1 => 'JasonHandwriting',
     2 => 'serif',
     3 => 'monospace',
+    4 => 'Huninn',
     _ => null,
   };
 

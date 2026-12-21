@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'ink.dart';
 import 'dictionary.dart';
 import 'models.dart';
 import 'services.dart';
@@ -14,6 +15,7 @@ import 'store.dart';
 import 'study_flow.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'squircle.dart';
 
 /// 內容不夠高時撐滿，太高時可以捲動（鍵盤跳出來的時候）
 class FillScroll extends StatelessWidget {
@@ -121,18 +123,14 @@ class _ListenButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return Tap(
+    return CircleBtn(
+      icon: Icons.volume_up_rounded,
       label: '再聽一次',
+      size: size,
+      color: p.accent,
+      fill: Color.alphaBlend(p.accent.withValues(alpha: .12), p.card),
+      radius: Radii.lg,
       onTap: () => Speech.say(term),
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          color: p.accent.withValues(alpha: .12),
-          borderRadius: BorderRadius.circular(Radii.lg),
-        ),
-        child: Icon(Icons.volume_up_rounded, size: size * .42, color: p.accent),
-      ),
     );
   }
 }
@@ -264,11 +262,7 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
     return const SizedBox.shrink();
   }
 
-  Widget _face(Palette p, bool back) => Container(
-    decoration: BoxDecoration(
-      color: p.card,
-      borderRadius: BorderRadius.circular(Radii.lg),
-    ),
+  Widget _face(Palette p, bool back) => InkBox(
     padding: const EdgeInsets.all(22),
     child: FillScroll(
       child: Column(
@@ -282,10 +276,7 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
                     horizontal: 8,
                     vertical: 3,
                   ),
-                  decoration: BoxDecoration(
-                    color: p.accent.withValues(alpha: .12),
-                    borderRadius: BorderRadius.circular(Radii.sm),
-                  ),
+                  decoration: inkDecoration(p, fill: Color.alphaBlend(p.accent.withValues(alpha: .12), p.card), radius: Radii.sm),
                   child: Text(
                     w.pos,
                     style: ts(F.cap, w: w7, c: p.accent),
@@ -372,10 +363,7 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
       child: Container(
         margin: const EdgeInsets.only(top: 20),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        decoration: BoxDecoration(
-          color: x > 0 ? p.knowGreen : p.againPink,
-          borderRadius: BorderRadius.circular(24),
-        ),
+        decoration: inkDecoration(p, fill: Color.alphaBlend(x > 0 ? p.knowGreen : p.againPink, p.card), radius: 24),
         child: Text(x > 0 ? '會' : '不會', style: ts(F.title2, w: w6)),
       ),
     );
@@ -794,10 +782,7 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
           duration: const Duration(milliseconds: 180),
           constraints: const BoxConstraints(minHeight: 58),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(Radii.lg),
-          ),
+          decoration: inkDecoration(p, fill: Color.alphaBlend(fill, p.card), radius: Radii.lg),
           child: Row(
             children: [
               // 深藍色的答案卡圓圈
@@ -1165,14 +1150,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
       width: side,
       height: side * 1.2,
       alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: p.fill,
-        borderRadius: BorderRadius.circular(Radii.sm),
-        border: Border.all(
-          color: active ? p.accent : Colors.transparent,
-          width: 2,
-        ),
-      ),
+      decoration: ShapeDecoration(color: p.fill, shape: SquircleBorder(radius: Radii.sm, side: BorderSide(color: active ? p.accent : Colors.transparent, width: 2))),
       child: Text(
         ch,
         style: TextStyle(

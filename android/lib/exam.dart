@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ink.dart';
 import 'content_patch.dart';
 import 'dictionary.dart';
 import 'models.dart';
@@ -16,6 +17,7 @@ import 'sheets.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'squircle.dart';
 
 class ExamQuestion {
   ExamQuestion.fromJson(Map<String, dynamic> j)
@@ -185,10 +187,7 @@ class ExamYearsTag extends StatelessWidget {
     final p = Palette.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: p.hsnuMagentaFill,
-        borderRadius: BorderRadius.circular(Radii.sm),
-      ),
+      decoration: inkDecoration(p, fill: p.hsnuMagentaFill, radius: Radii.sm),
       child: Text(
         '考過 ${ys.join('・')} 學測',
         style: ts(F.cap, w: w7, c: p.hsnuMagenta),
@@ -545,10 +544,7 @@ class _ExamViewState extends State<ExamView> {
                 Expanded(
                   child: Container(
                     height: 14,
-                    decoration: BoxDecoration(
-                      color: _right(item) ? p.hsnuSky : p.hsnuMagenta,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+                    decoration: ShapeDecoration(color: _right(item) ? p.hsnuSky : p.hsnuMagenta, shape: SquircleBorder(radius: 2, side: BorderSide.none)),
                   ),
                 ),
               ],
@@ -589,10 +585,7 @@ class _ExamViewState extends State<ExamView> {
                       horizontal: 10,
                       vertical: 6,
                     ),
-                    decoration: BoxDecoration(
-                      color: p.hsnuMagentaFill,
-                      borderRadius: BorderRadius.circular(100),
-                    ),
+                    decoration: inkDecoration(p, fill: p.hsnuMagentaFill, radius: 100),
                     child: Text.rich(
                       TextSpan(
                         children: [
@@ -741,10 +734,7 @@ class _PassageState extends State<_Passage> {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 20),
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: p.card,
-        borderRadius: BorderRadius.circular(Radii.lg),
-      ),
+      decoration: inkDecoration(p, radius: Radii.section),
       child: Stack(
         children: [
           SingleChildScrollView(
@@ -900,10 +890,7 @@ class AnswerOption extends StatelessWidget {
           duration: const Duration(milliseconds: 200),
           constraints: BoxConstraints(minHeight: minHeight),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: right ? p.hsnuSkyFill : (wrong ? p.hsnuMagentaFill : p.card),
-            borderRadius: BorderRadius.circular(Radii.lg),
-          ),
+          decoration: inkDecoration(p, fill: Color.alphaBlend(right ? p.hsnuSkyFill : (wrong ? p.hsnuMagentaFill : p.card), p.card), radius: Radii.lg),
           child: Row(
             children: [
               AnimatedContainer(
@@ -911,18 +898,11 @@ class AnswerOption extends StatelessWidget {
                 width: 30,
                 height: 34,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: right
+                decoration: ShapeDecoration(color: right
                       ? p.hsnuSky
-                      : (wrong ? p.hsnuMagenta : Colors.transparent),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: marked
+                      : (wrong ? p.hsnuMagenta : Colors.transparent), shape: SquircleBorder(radius: 6, side: BorderSide(color: marked
                         ? Colors.transparent
-                        : p.hsnuNavy.withValues(alpha: .5),
-                    width: 1.5,
-                  ),
-                ),
+                        : p.hsnuNavy.withValues(alpha: .5), width: 1.5))),
                 child: Text(
                   letter,
                   style: ts(

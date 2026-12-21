@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'ink.dart';
 import 'about_page.dart';
 import 'account_page.dart';
 import 'battle.dart';
@@ -21,12 +22,13 @@ import 'theme.dart';
 import 'widgets.dart';
 import 'words_tab.dart';
 import 'word_report.dart';
+import 'squircle.dart';
 
 AppStore get _store => AppStore.shared;
 AppSettings get _settings => AppSettings.shared;
 
-/// Android 的字體選項；編號和 iOS 新順序相同（1 手札和 4 圓體只有 iOS 有）
-const fontOptions = [(0, '系統'), (2, '襯線'), (3, '等寬')];
+/// 字體選項，編號和 iOS（main110 的 FontOrder）相同：1 手札、4 圓體
+const fontOptions = [(0, '系統'), (1, '手札'), (2, '襯線'), (3, '等寬'), (4, '圓體')];
 const appearanceOptions = [(0, '跟隨系統'), (1, '淺色'), (2, '深色')];
 
 class ProfileTab extends StatefulWidget {
@@ -45,15 +47,8 @@ class _ProfileTabState extends State<ProfileTab> {
         Container(
           width: 64,
           height: 64,
-          decoration: BoxDecoration(
-            color: p.accent.withValues(alpha: .12),
-            borderRadius: BorderRadius.circular(Radii.lg),
-          ),
-          child: Icon(
-            Icons.local_fire_department_rounded,
-            size: 40,
-            color: p.accent,
-          ),
+          decoration: inkDecoration(p, fill: Color.alphaBlend(p.accent.withValues(alpha: .12), p.card), radius: Radii.lg),
+          child: Flame(size: 40, color: p.accent),
         ),
         const SizedBox(width: 16),
         Expanded(
@@ -71,7 +66,7 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
               const SizedBox(height: 2),
               Text(
-                s.studiedToday > 0 ? '今天已經練過了，明天見！' : '今天還沒練習，別讓火熄掉。',
+                s.studiedToday > 0 ? '今日練習已完成，明天見。' : '今日尚未練習，請維持連續紀錄。',
                 style: ts(F.sub, c: p.sec),
               ),
             ],
@@ -84,7 +79,7 @@ class _ProfileTabState extends State<ProfileTab> {
   Widget _statRow(Palette p, String title, int n, IconData icon) => RowTile(
     leading: Icon(icon, size: 22, color: p.accent),
     title: title,
-    trailing: Text('$n', style: ts(F.body, w: w6)),
+    trailing: Text('$n', style: ts(F.body, w: w6, c: p.sec)),
   );
 
   Widget _calendar(BuildContext context, Palette p, Stats s) {
@@ -192,22 +187,15 @@ class _ProfileTabState extends State<ProfileTab> {
         aspectRatio: 1,
         child: Container(
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: future
+          decoration: ShapeDecoration(color: future
                 ? Colors.transparent
                 : (n == 0
                       ? p.sec.withValues(alpha: .10)
-                      : p.accent.withValues(alpha: .25 + .75 * n / top)),
-            borderRadius: BorderRadius.circular(Radii.sm),
-            border: Border.all(
-              color: selected
+                      : p.accent.withValues(alpha: .25 + .75 * n / top)), shape: SquircleBorder(radius: Radii.sm, side: BorderSide(color: selected
                   ? p.ink
                   : (future
                         ? p.sec.withValues(alpha: .25)
-                        : Colors.transparent),
-              width: 1.5,
-            ),
-          ),
+                        : Colors.transparent), width: 1.5))),
           child: Text(
             '${d.day}',
             style: ts(10, w: w6, c: strong ? p.onAccent : p.sec),
@@ -266,6 +254,7 @@ class _ProfileTabState extends State<ProfileTab> {
             BarIcon(
               icon: Icons.tune_rounded,
               label: '設定',
+              color: p.accent,
               onTap: () => presentSheet(context, (_) => const SettingsPage()),
             ),
           ],
@@ -402,10 +391,7 @@ class _SettingsRoot extends StatelessWidget {
     leading: Container(
       width: 30,
       height: 30,
-      decoration: BoxDecoration(
-        color: p.accent,
-        borderRadius: BorderRadius.circular(Radii.sm),
-      ),
+      decoration: inkDecoration(p, fill: p.accent, radius: Radii.sm),
       child: Icon(icon, size: 17, color: p.onAccent),
     ),
     leadingWidth: 30,
@@ -719,10 +705,19 @@ class _SettingsRoot extends StatelessWidget {
               orElse: () => fontOptions.first,
             )
             .$2;
-        return NavPage(
+        // 照 iOS：大標題靠左，右上角是勾勾圓鈕（完成）
+        return LargePage(
           title: '設定',
-          leading: const SizedBox.shrink(),
-          actions: [BarText('完成', onTap: () => _closeSettings(context))],
+          // 設定是 sheet：離頂邊 16，和右邊的 16 一樣，圓鈕四周才等距
+          topInset: 16,
+          actions: [
+            BarIcon(
+              icon: Icons.check_rounded,
+              label: '完成',
+              color: p.accent,
+              onTap: () => _closeSettings(context),
+            ),
+          ],
           slivers: [
             Sec(
               header: '帳號',

@@ -4,13 +4,16 @@
 import 'dart:math';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'models.dart';
 import 'services.dart';
 import 'settings.dart';
 import 'store.dart';
+import 'ink.dart';
 import 'theme.dart';
+import 'squircle.dart';
 
 /// 單字資料或設定改變時都要重畫的畫面用這個
 Listenable get appData =>
@@ -40,8 +43,7 @@ class Readable extends StatelessWidget {
       final center = max(0.0, (c.maxWidth - maxWidth) / 2);
       final left = max(center, media.padding.left);
       final right = max(center, media.padding.right);
-      return ColoredBox(
-        color: Palette.of(context).bg,
+      return PaperBackground(
         child: Padding(
           padding: EdgeInsets.only(left: left, right: right),
           // 不裁切：滑進滑出的卡片和頁面不會在欄寬的硬邊上被切掉
@@ -158,20 +160,16 @@ class PillButton extends StatelessWidget {
               ),
           ],
         );
-    return Tap(
+    return InkPress(
       onTap: onTap,
       label: semantic ?? label,
+      fill: fill ?? p.card,
+      radius: height > 56 ? Radii.section : height / 2,
       child: Container(
         height: height,
         width: width,
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(
-          color: fill ?? p.ink.withValues(alpha: p.dark ? .13 : .07),
-          borderRadius: BorderRadius.circular(
-            height > 56 ? Radii.lg : height / 2,
-          ),
-        ),
         child: DefaultTextStyle.merge(
           style: TextStyle(color: color),
           child: IconTheme.merge(
@@ -179,6 +177,26 @@ class PillButton extends StatelessWidget {
             child: content,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 純文字的連結按鈕（取代 Material 的 TextButton）：按下會變淡，跟其他按鈕的手感一樣
+class TextBtn extends StatelessWidget {
+  const TextBtn({super.key, required this.label, this.onTap, this.style});
+  final String label;
+  final VoidCallback? onTap;
+  final TextStyle? style;
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Tap(
+      label: label,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Text(label, style: style ?? ts(F.sub, c: p.accent)),
       ),
     );
   }
@@ -231,22 +249,16 @@ class ChoiceTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final fg = selected ? p.onAccent : p.ink;
-    return Tap(
+    return InkPress(
       onTap: onTap,
-      child: Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          color: selected
-              ? p.accent
-              : p.ink.withValues(alpha: p.dark ? .13 : .07),
-          borderRadius: BorderRadius.circular(Radii.lg),
-        ),
-        child: DefaultTextStyle.merge(
-          style: TextStyle(color: fg),
-          child: IconTheme.merge(
-            data: IconThemeData(color: fg),
-            child: child,
-          ),
+      fill: selected ? p.accent : p.card,
+      radius: Radii.lg,
+      padding: padding,
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: fg),
+        child: IconTheme.merge(
+          data: IconThemeData(color: fg),
+          child: child,
         ),
       ),
     );
@@ -262,26 +274,99 @@ class CircleBtn extends StatelessWidget {
     this.label,
     this.size = 36,
     this.color,
+    this.fill,
+    this.radius,
   });
   final IconData icon;
   final VoidCallback? onTap;
   final String? label;
   final double size;
   final Color? color;
+  // 預設是圓形；給 radius 可以變圓角方塊，fill 指定底色
+  final Color? fill;
+  final double? radius;
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return Tap(
+    return InkPress(
       onTap: onTap,
       label: label,
-      child: Container(
+      fill: fill,
+      radius: radius ?? size / 2,
+      child: SizedBox(
         width: size,
         height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: p.ink.withValues(alpha: p.dark ? .13 : .07),
-        ),
         child: Icon(icon, size: size * .52, color: color ?? p.ink),
+      ),
+    );
+  }
+}
+
+/// ownbar：每個圖示各自是一顆直徑 d 的圓，圓與圓相切，外框合成同一個膠囊（墨線、硬陰影）。
+/// 膠囊的寬 = 圓數 × d，高 = d；陰影的位移留在盒子外面（和 InkPress 一樣讓出 inkLine／inkShiftY）。
+/// 按下（任一顆）時整條往陰影方向沉、陰影收起、透明度 .72，放開後回彈，和 iOS 的 InkPress 一致。
+class OwnBar extends StatefulWidget {
+  const OwnBar({super.key, required this.children, this.d = 44, this.fill});
+  /// 每一項都是一顆圓裡的按鈕（Tap(dim: false) + Center(Icon)），會被放進 d×d 的格子
+  final List<Widget> children;
+  final double d;
+  final Color? fill;
+
+  /// 給 MorphMenu 的 closedSize 用：n 顆圓的膠囊連同陰影讓出的空間
+  static Size sizeFor(int n, {double d = 44}) =>
+      Size(d * n + inkLine, d + inkShiftY);
+
+  @override
+  State<OwnBar> createState() => _OwnBarState();
+}
+
+class _OwnBarState extends State<OwnBar> {
+  bool _down = false;
+  void _set(bool v) {
+    if (mounted && v != _down) setState(() => _down = v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final d = widget.d;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _set(true),
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      child: Padding(
+        padding: const EdgeInsets.only(right: inkLine, bottom: inkShiftY),
+        child: TweenAnimationBuilder<Offset>(
+          tween: Tween(end: _down ? inkShift : Offset.zero),
+          duration: Duration(milliseconds: _down ? 50 : 120),
+          curve: Curves.easeOut,
+          builder: (_, o, child) => Transform.translate(offset: o, child: child),
+          child: AnimatedOpacity(
+            duration: Duration(milliseconds: _down ? 50 : 160),
+            opacity: _down ? .72 : 1,
+            // DecoratedBox 不內縮子元件（Container 會把邊線 1.5 當 padding，圓就會被擠出溢出）
+            child: DecoratedBox(
+              decoration: ShapeDecoration(
+                color: widget.fill ?? p.card,
+                shape: inkShape(d / 2, outline: p.inkOutline),
+                shadows: _down
+                    ? const []
+                    : [BoxShadow(color: p.inkShadow, offset: inkShift, blurRadius: 0)],
+              ),
+              child: SizedBox(
+                width: d * widget.children.length,
+                height: d,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final c in widget.children) SizedBox(width: d, height: d, child: c),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -289,33 +374,35 @@ class CircleBtn extends StatelessWidget {
 
 /// 導覽列右上角的圖示按鈕
 class BarIcon extends StatelessWidget {
-  const BarIcon({super.key, required this.icon, this.onTap, this.label});
+  const BarIcon({super.key, required this.icon, this.onTap, this.label, this.color});
   final IconData icon;
   final VoidCallback? onTap;
   final String? label;
+  /// 圖示顏色；沒給就用 CircleBtn 的預設（墨色）
+  final Color? color;
   @override
   Widget build(BuildContext context) =>
-      CircleBtn(icon: icon, onTap: onTap, label: label, size: 40);
+      // 和 ownbar 的圓同高（44），頁首的圓鈕和膠囊才會一致
+      CircleBtn(icon: icon, onTap: onTap, label: label, size: 44, color: color);
 }
 
+/// 區塊卡片：墨線外框＋硬邊位移陰影（和 iOS 的 .card() 相同）
 class CardBox extends StatelessWidget {
   const CardBox({
     super.key,
     required this.child,
     this.padding = 18,
-    this.radius = Radii.lg,
+    this.radius = Radii.section,
   });
   final Widget child;
   final double padding, radius;
   @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: EdgeInsets.all(padding),
-    decoration: BoxDecoration(
-      color: Palette.of(context).card,
-      borderRadius: BorderRadius.circular(radius),
+  Widget build(BuildContext context) => InkBox(
+    radius: radius,
+    child: Padding(
+      padding: EdgeInsets.all(padding),
+      child: SizedBox(width: double.infinity, child: child),
     ),
-    child: child,
   );
 }
 
@@ -343,11 +430,14 @@ class LargePage extends StatefulWidget {
     required this.slivers,
     this.actions = const [],
     this.search,
+    this.topInset,
   });
   final String title;
   final List<Widget> slivers;
   final List<Widget> actions;
   final Widget? search;
+  /// 頁首按鈕離頂邊的距離。沒給就是狀態列高 + 6；sheet 裡狀態列已經被移除，要自己給（設定頁給 16，和右邊的距離一樣）
+  final double? topInset;
   @override
   State<LargePage> createState() => _LargePageState();
 }
@@ -376,10 +466,10 @@ class _LargePageState extends State<LargePage> {
 
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
     final top = MediaQuery.paddingOf(context).top;
-    return ColoredBox(
-      color: p.bg,
+    // sheet 裡狀態列已被移除（top 為 0），這時離頂 16，和左右的 16 一樣才會等距
+    final barTop = widget.topInset ?? (top > 0 ? top + 6 : 16);
+    return PaperBackground(
       // 內容變短（例如切到「清單」）時位置會被校正，但不會通知 controller
       child: NotificationListener<ScrollMetricsNotification>(
         onNotification: (_) {
@@ -396,32 +486,36 @@ class _LargePageState extends State<LargePage> {
             SliverPersistentHeader(
               pinned: true,
               delegate: _BarDelegate(
-                top + 52,
-                Container(
-                  color: p.bg,
-                  padding: EdgeInsets.fromLTRB(16, top + 6, 16, 6),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      AnimatedOpacity(
-                        duration: const Duration(milliseconds: 150),
-                        opacity: _collapsed ? 1 : 0,
-                        child: Text(widget.title, style: ts(F.headline, w: w6)),
-                      ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final a in widget.actions)
-                              Padding(
-                                padding: const EdgeInsets.only(left: 8),
-                                child: a,
-                              ),
-                          ],
+                barTop + 54,
+                PaperBackground(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(16, barTop, 16, 6),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        AnimatedOpacity(
+                          duration: const Duration(milliseconds: 150),
+                          opacity: _collapsed ? 1 : 0,
+                          child: Text(
+                            widget.title,
+                            style: ts(F.headline, w: w6),
+                          ),
                         ),
-                      ),
-                    ],
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final a in widget.actions)
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: a,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -451,7 +545,7 @@ class _LargePageState extends State<LargePage> {
 }
 
 /// 推進來的頁面或底部頁面：上面一條導覽列，內容可捲動
-class NavPage extends StatelessWidget {
+class NavPage extends StatefulWidget {
   const NavPage({
     super.key,
     this.title,
@@ -462,6 +556,7 @@ class NavPage extends StatelessWidget {
     this.leading,
     this.search,
     this.bottom,
+    this.scrollTitle = false,
   });
   final String? title;
   final Widget? titleWidget;
@@ -469,92 +564,135 @@ class NavPage extends StatelessWidget {
   final List<Widget> actions;
   final bool close;
   final Widget? leading, search, bottom;
+  // 捲動超過一小段後，導覽列才浮出標題（付費頁等有大標題的頁面用）
+  final bool scrollTitle;
+
+  @override
+  State<NavPage> createState() => _NavPageState();
+}
+
+class _NavPageState extends State<NavPage> {
+  final _scroll = ScrollController();
+  bool _scrolled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.scrollTitle) _scroll.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    final v = _scroll.hasClients && _scroll.offset > 90;
+    if (v != _scrolled) setState(() => _scrolled = v);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
     // 一律讓開狀態列：底部頁面（presentSheet）已經拿掉上方留白，這裡就是 0；
     // 從底部頁面推出來的全螢幕頁面（例如課文書架）才不會把返回鍵放到狀態列底下
     final top = MediaQuery.paddingOf(context).top;
+    // sheet 裡 top 為 0，離頂 16（和左右一樣）；一般頁面是狀態列 + 8
+    final barTop = top > 0 ? top + 8 : 16.0;
     final canPop = Navigator.of(context).canPop();
-    return Material(
-      color: p.bg,
-      child: Column(
-        children: [
-          Container(
-            color: p.bg,
-            height: top + 56,
-            padding: EdgeInsets.fromLTRB(16, top + 8, 16, 8),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 92),
-                  child:
-                      titleWidget ??
-                      Text(
-                        title ?? '',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: ts(F.headline, w: w6),
-                      ),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child:
-                      leading ??
-                      (canPop
-                          ? CircleBtn(
-                              icon: close
-                                  ? Icons.close_rounded
-                                  : Icons.arrow_back_ios_new_rounded,
-                              label: close ? '關閉' : '返回',
-                              size: 40,
-                              onTap: () => Navigator.of(context).maybePop(),
-                            )
-                          : const SizedBox.shrink()),
-                ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final a in actions)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: a,
-                        ),
-                    ],
+    return PaperBackground(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            Container(
+              height: barTop + 52,
+              // 內容高度要 ≥ 46：圓鈕實際是 43 + 墨線陰影的 2 = 45，不夠高會被壓成橢圓（和 LargePage 的 60 一致）
+              padding: EdgeInsets.fromLTRB(16, barTop, 16, 6),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 92),
+                    child: widget.scrollTitle
+                        // 大標題捲走後才在導覽列淡入（iOS 付費頁的做法）
+                        ? AnimatedOpacity(
+                            opacity: _scrolled ? 1 : 0,
+                            duration: const Duration(milliseconds: 200),
+                            child: Text(
+                              widget.title ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: ts(F.headline, w: w6),
+                            ),
+                          )
+                        : widget.titleWidget ??
+                              Text(
+                                widget.title ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: ts(F.headline, w: w6),
+                              ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: CustomScrollView(
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              slivers: [
-                if (search != null)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                      child: search,
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child:
+                        widget.leading ??
+                        (canPop
+                            ? CircleBtn(
+                                icon: widget.close
+                                    ? Icons.close_rounded
+                                    : Icons.arrow_back_ios_new_rounded,
+                                label: widget.close ? '關閉' : '返回',
+                                size: 44,
+                                onTap: () => Navigator.of(context).maybePop(),
+                              )
+                            : const SizedBox.shrink()),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final a in widget.actions)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: a,
+                          ),
+                      ],
                     ),
                   ),
-                ...slivers,
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: bottom != null ? 12 : BottomInset.of(context),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          ?bottom,
-        ],
+            Expanded(
+              child: CustomScrollView(
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
+                controller: _scroll,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                slivers: [
+                  if (widget.search != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                        child: widget.search,
+                      ),
+                    ),
+                  ...widget.slivers,
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: widget.bottom != null ? 12 : BottomInset.of(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            ?widget.bottom,
+          ],
+        ),
       ),
     );
   }
@@ -639,9 +777,8 @@ Future<T?> presentSheet<T>(
     backgroundColor: Palette.of(c).bg,
     clipBehavior: Clip.antiAlias,
     constraints: const BoxConstraints(maxWidth: 640),
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.section)),
-    ),
+    // 頂部是超圓角（和 iOS 的 continuous 圓角一樣），底下直的
+    shape: const SquircleBorder(radius: Radii.section, topOnly: true),
     builder: (ctx) {
       final keyboard = MediaQuery.viewInsetsOf(ctx).bottom;
       final full = media.size.height - media.padding.top - 12;
@@ -686,6 +823,7 @@ class Sec extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final n = children?.length ?? count ?? 0;
+    final list = children;
     return SliverMainAxisGroup(
       slivers: [
         if (header != null || headerWidget != null)
@@ -696,41 +834,54 @@ class Sec extends StatelessWidget {
                   headerWidget ??
                   Text(
                     header!,
-                    style: ts(F.foot, w: w5, c: p.sec),
+                    style: ts(F.sub, w: w6, c: p.sec),
                   ),
             ),
           ),
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          sliver: SliverList.builder(
-            itemCount: n,
-            itemBuilder: (c, i) {
-              const r = Radius.circular(Radii.section);
-              return Container(
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: p.card,
-                  borderRadius: BorderRadius.vertical(
-                    top: i == 0 ? r : Radius.zero,
-                    bottom: i == n - 1 ? r : Radius.zero,
-                  ),
-                ),
+        if (list != null)
+          // 一組列共用一張墨線卡片，列與列之間用細分隔線（iOS 的 SectionBox）
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: SliverToBoxAdapter(
+              child: InkBox(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    children?[i] ?? builder!(c, i),
-                    if (i < n - 1)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 16),
-                        child: Container(height: .5, color: p.separator),
-                      ),
+                    for (var i = 0; i < n; i++) ...[
+                      list[i],
+                      if (i < n - 1)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 16),
+                          child: Container(height: .5, color: p.separator),
+                        ),
+                    ],
                   ],
                 ),
-              );
-            },
+              ),
+            ),
+          )
+        else
+          // 幾千筆的字庫：整組共用一張墨線卡片（iOS 的 SectionBox 包 LazyVStack），列只建出看得到的部分
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: DecoratedSliver(
+              decoration: ShapeDecoration(color: p.card, shadows: [
+                  BoxShadow(color: p.inkShadow, offset: inkShift, blurRadius: 0),
+                ], shape: SquircleBorder(radius: Radii.section, side: BorderSide(color: p.inkOutline, width: inkLine))),
+              sliver: SliverPadding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                sliver: SliverList.separated(
+                  itemCount: n,
+                  itemBuilder: builder!,
+                  separatorBuilder: (_, _) => Padding(
+                    padding: const EdgeInsets.only(left: 16),
+                    child: Container(height: .5, color: p.separator),
+                  ),
+                ),
+              ),
+            ),
           ),
-        ),
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.fromLTRB(32, footer != null ? 7 : 0, 32, 26),
@@ -919,8 +1070,14 @@ class _SwipeRowState extends State<SwipeRow>
                                 _c.value = 0;
                                 a.onTap();
                               },
+                              // 墨線小方塊，跟 iOS 的 SwipeToDeleteRow 一樣（不是整格塗色）
                               child: Container(
-                                color: a.color,
+                                margin: const EdgeInsets.all(4),
+                                decoration: inkDecoration(
+                                  Palette.of(context),
+                                  fill: a.color,
+                                  radius: Radii.md,
+                                ),
                                 child: OverflowBox(
                                   maxWidth: 78,
                                   child: Column(
@@ -958,7 +1115,8 @@ class _SwipeRowState extends State<SwipeRow>
             ),
           ],
         ),
-        child: ColoredBox(color: Palette.of(context).card, child: widget.child),
+        // 不塗底色：底色是外面卡片的墨線圓角，塗了會把卡片邊線蓋掉
+        child: widget.child,
       ),
     );
   }
@@ -980,13 +1138,11 @@ class SearchBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return Container(
+    return InkBox(
+      radius: 22,
+      child: Container(
       height: 44,
       padding: const EdgeInsets.only(left: 12, right: 4),
-      decoration: BoxDecoration(
-        color: p.ink.withValues(alpha: p.dark ? .13 : .07),
-        borderRadius: BorderRadius.circular(22),
-      ),
       child: Row(
         children: [
           Icon(Icons.search_rounded, size: 21, color: p.sec),
@@ -1027,75 +1183,324 @@ class SearchBox extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 }
 
 /// iOS 的分段控制
-class Segmented<T> extends StatelessWidget {
+/// 分段選擇器（對應 iOS 的 OutlinedSegmentedPicker）：膠囊軌道＋墨線硬陰影，
+/// 選取條是主題色膠囊，選中的字改用反白色（遮罩），支援點擊與橫向拖曳跟隨。
+class Segmented<T> extends StatefulWidget {
   const Segmented({
     super.key,
     required this.items,
     required this.value,
     required this.onChanged,
+    this.height = 40,
   });
   final List<(T, String)> items;
   final T value;
   final ValueChanged<T> onChanged;
+  final double height;
+  @override
+  State<Segmented<T>> createState() => _SegmentedState<T>();
+}
+
+class _SegmentedState<T> extends State<Segmented<T>> {
+  static const _pad = 2.0;
+  double? _dragX;
+  bool _pressing = false;
+
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final index = items.indexWhere((e) => e.$1 == value);
-    return Container(
-      height: 36,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: p.fill,
-        borderRadius: BorderRadius.circular(18),
-      ),
+    final count = max(1, widget.items.length);
+    final selected = max(0, widget.items.indexWhere((e) => e.$1 == widget.value));
+    final h = widget.height;
+    return Padding(
+      // 硬陰影要留在外面（iOS 的 .padding(.trailing, 1.5).padding(.bottom, 2)）
+      padding: const EdgeInsets.only(right: inkLine, bottom: inkShiftY),
       child: LayoutBuilder(
         builder: (context, c) {
-          final w = c.maxWidth / items.length;
-          return Stack(
-            children: [
-              AnimatedPositioned(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                left: w * max(0, index),
-                top: 0,
-                bottom: 0,
-                width: w,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: p.dark ? const Color(0xFF636366) : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-              ),
-              Row(
-                children: [
-                  for (final (v, label) in items)
-                    Expanded(
-                      child: Tap(
-                        dim: false,
-                        onTap: () => onChanged(v),
+          // 外框的邊線會讓內層（Stack）左右各少 inkLine，格子要用內層寬度算，不然最右邊的膠囊會頂到外框
+          final w = c.maxWidth - inkLine * 2;
+          final slotW = (w - _pad * 2) / count;
+          final minX = _pad + slotW / 2, maxX = w - _pad - slotW / 2;
+          int indexAt(double x) => ((x - _pad) / slotW).floor().clamp(0, count - 1);
+          final restX = _pad + (selected + 0.5) * slotW;
+          final pillX = (_dragX ?? restX).clamp(minX, maxX).toDouble();
+          final scale = _pressing ? 1.08 : 1.0;
+
+          Widget labels(Color color) => Padding(
+                padding: const EdgeInsets.all(_pad),
+                child: Row(
+                  children: [
+                    for (final (_, label) in widget.items)
+                      Expanded(
                         child: Center(
                           child: Text(
                             label,
                             maxLines: 1,
-                            style: ts(13, w: v == value ? w6 : w5, c: p.ink),
+                            softWrap: false,
+                            overflow: TextOverflow.fade,
+                            style: ts(F.sub, w: w6, c: color),
                           ),
                         ),
                       ),
-                    ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              );
+
+          return TweenAnimationBuilder<double>(
+            // 拖曳時立刻跟手，放開或點擊時用彈簧感的短動畫滑到目標
+            tween: Tween(begin: pillX, end: pillX),
+            duration: Duration(milliseconds: _dragX == null ? 220 : 0),
+            curve: Curves.easeOutCubic,
+            builder: (_, x, __) {
+              final pillW = slotW * scale;
+              final pillLeft = x - pillW / 2;
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) => widget.onChanged(widget.items[indexAt(d.localPosition.dx)].$1),
+                onHorizontalDragStart: (d) => setState(() {
+                  _pressing = true;
+                  _dragX = d.localPosition.dx.clamp(minX, maxX).toDouble();
+                }),
+                onHorizontalDragUpdate: (d) => setState(() => _dragX = d.localPosition.dx.clamp(minX, maxX).toDouble()),
+                onHorizontalDragEnd: (_) {
+                  final i = indexAt(_dragX ?? restX);
+                  setState(() {
+                    _dragX = null;
+                    _pressing = false;
+                  });
+                  widget.onChanged(widget.items[i].$1);
+                },
+                onHorizontalDragCancel: () => setState(() {
+                  _dragX = null;
+                  _pressing = false;
+                }),
+                child: Container(
+                  height: h,
+                  decoration: ShapeDecoration(
+                    color: Color.alphaBlend(p.fill, p.card),
+                    shape: StadiumBorder(side: BorderSide(color: p.inkOutline, width: inkLine)),
+                    shadows: [BoxShadow(color: p.inkShadow, offset: inkShift, blurRadius: 0)],
+                  ),
+                  child: Stack(
+                    children: [
+                      labels(p.ink),
+                      Positioned(
+                        left: pillLeft,
+                        width: pillW,
+                        top: _pad,
+                        bottom: _pad,
+                        child: DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: p.accent.withValues(alpha: _pressing ? .8 : .94),
+                            shape: const StadiumBorder(),
+                          ),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: ClipPath(
+                          clipper: _PillClipper(pillLeft, pillW, _pad),
+                          child: labels(p.onAccent),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
           );
         },
       ),
     );
   }
+}
+
+/// 只留下選取條範圍內的文字（白字蓋在膠囊上），形狀跟 Segmented 的膠囊一致
+class _PillClipper extends CustomClipper<Path> {
+  _PillClipper(this.left, this.width, this.inset);
+  final double left, width, inset;
+  // 用實際的子層高度算（外框的邊線會讓內層比 h 少一截，不能用 h/2 置中）
+  @override
+  Path getClip(Size size) =>
+      const StadiumBorder().getOuterPath(Rect.fromLTWH(left, inset, width, size.height - inset * 2));
+  @override
+  bool shouldReclip(_PillClipper old) => old.left != left || old.width != width || old.inset != inset;
+}
+
+/// iOS 的單色插畫（Assets 的 Illus*／Tier*，SVG 用主題色著色）
+class Illus extends StatelessWidget {
+  const Illus(this.name, {super.key, this.size = 96, this.color});
+  final String name;
+  final double size;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) => SvgPicture.asset(
+    'assets/illus/$name.svg',
+    width: size,
+    height: size,
+    colorFilter: ColorFilter.mode(
+      color ?? Palette.of(context).sec,
+      BlendMode.srcIn,
+    ),
+  );
+}
+
+/// iOS 的 juango.flame（SVG，主題色著色）：連續天數用。寬高比跟 SVG 的 viewBox 一樣
+class Flame extends StatelessWidget {
+  const Flame({super.key, this.size = 24, this.color});
+  final double size;
+  final Color? color;
+  static const _aspect = 100.4 / 132.08;
+  @override
+  Widget build(BuildContext context) => SvgPicture.asset(
+    'assets/icons/juango_flame.svg',
+    width: size * _aspect,
+    height: size,
+    colorFilter: ColorFilter.mode(
+      color ?? Palette.of(context).accent,
+      BlendMode.srcIn,
+    ),
+  );
+}
+
+/// iOS 的 juango.* SVG 圖示（assets/icons/juango_NAME.svg），用單色著色，框內置中
+class SymbolIcon extends StatelessWidget {
+  const SymbolIcon(this.name, {super.key, this.size = 24, this.color});
+  final String name;
+  final double size;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) => SvgPicture.asset(
+    'assets/icons/juango_$name.svg',
+    width: size,
+    height: size,
+    colorFilter: ColorFilter.mode(
+      color ?? Palette.of(context).sec,
+      BlendMode.srcIn,
+    ),
+  );
+}
+
+/// iOS 的 IllusStamp：墨線小方塊，裡面放插畫。filled 時底色用主題色、插畫反白
+class IllusStamp extends StatelessWidget {
+  const IllusStamp(
+    this.name, {
+    super.key,
+    this.size = 56,
+    this.tint,
+    this.filled = false,
+  });
+  final String name;
+  final double size;
+  final Color? tint;
+  final bool filled;
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final box = size + 18;
+    final accent = tint ?? p.accent;
+    // 跟其他墨線元件同一套：超圓角外框 + 硬陰影（inkDecoration），不再自己疊一個圓角陰影方塊
+    return Padding(
+      padding: const EdgeInsets.only(right: inkLine, bottom: inkShiftY),
+      child: Container(
+        width: box,
+        height: box,
+        alignment: Alignment.center,
+        decoration: inkDecoration(
+          p,
+          fill: filled ? accent : p.card,
+          radius: box * .28,
+        ),
+        child: Illus(
+          name,
+          size: size,
+          color: filled ? p.onAccent : accent,
+        ),
+      ),
+    );
+  }
+}
+
+/// 單字對戰 1～6 段位的粗線條硬陰影徽章（對應 iOS 的 TierBadge）：實心位移陰影、粗輪廓、中間放段位圖騰
+class TierBadge extends StatelessWidget {
+  const TierBadge(
+    this.tier, {
+    super.key,
+    this.size = 24,
+    this.active = true,
+    this.framed = false,
+  });
+  final int tier;
+  final double size;
+  final bool active, framed;
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final clamped = tier.clamp(1, 6);
+    final badge = framed ? size + 12 : size;
+    final stroke = max(1.5, badge * .065);
+    final offset = max(1.0, badge * .045);
+    final ink = p.ink.withValues(alpha: active ? .88 : .45);
+    return SizedBox(
+      width: badge + offset,
+      height: badge + offset,
+      child: Stack(
+        children: [
+          Positioned(
+            left: offset,
+            top: offset,
+            width: badge,
+            height: badge,
+            child: DecoratedBox(
+              decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            top: 0,
+            width: badge,
+            height: badge,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: active ? p.accent : p.card,
+                border: Border.all(color: ink, width: stroke),
+              ),
+              child: Center(
+                child: Illus(
+                  'Tier$clamped',
+                  size: badge * .56,
+                  color: active ? p.onAccent : ink,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 和 iOS 的 EmptyState 對應的插畫：同樣的圖示會換成同一張插畫
+String? illusForIcon(IconData icon) {
+  if (icon == Icons.search_rounded || icon == Icons.filter_alt_off_rounded) {
+    return 'IllusSearch';
+  }
+  if (icon == Icons.schedule_rounded) return 'IllusClock';
+  if (icon == Icons.check_circle_outline_rounded) return 'IllusCelebrate';
+  if (icon == Icons.inbox_outlined ||
+      icon == Icons.auto_stories_outlined ||
+      icon == Icons.menu_book_outlined ||
+      icon == Icons.document_scanner_outlined ||
+      icon == Icons.document_scanner_rounded) {
+    return 'IllusBooks';
+  }
+  return null;
 }
 
 class EmptyState extends StatelessWidget {
@@ -1106,13 +1511,18 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final illus = illusForIcon(icon);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 36),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 46, color: p.sec),
-          const SizedBox(height: 12),
+          // iOS：插畫放進小印章（IllusStamp），沒有插畫的圖示用 44 的大圖示
+          if (illus != null)
+            IllusStamp(illus, size: 68)
+          else
+            Icon(icon, size: 44, color: p.sec),
+          const SizedBox(height: 14),
           Text(
             title,
             textAlign: TextAlign.center,
@@ -1142,6 +1552,7 @@ class MenuEntry {
     this.checked = false,
     this.destructive = false,
     this.header = false,
+    this.keepOpen = false,
     this.onTap,
   });
   final String title;
@@ -1151,10 +1562,14 @@ class MenuEntry {
 
   /// 分組標題（iOS 選單的 Section），不能點
   final bool header;
+
+  /// 點了不關選單（iOS 的 closes: false，例如篩選）
+  final bool keepOpen;
   final VoidCallback? onTap;
 }
 
-Color menuSurface(Palette p) => p.dark ? const Color(0xFF2C2C2E) : Colors.white;
+/// 選單底色跟著主題（和 App 的卡片同色），不用系統灰
+Color menuSurface(Palette p) => p.card;
 
 /// 從按鈕的位置彈出選單。context 要是按鈕自己的
 Future<void> showAppMenu(BuildContext context, List<MenuEntry> entries) async {
@@ -1178,11 +1593,9 @@ Future<void> showAppMenu(BuildContext context, List<MenuEntry> entries) async {
     useRootNavigator: true,
     position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
     color: menuSurface(p),
-    elevation: 8,
+    elevation: 0,
     constraints: const BoxConstraints(minWidth: 220, maxWidth: 300),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(Radii.lg),
-    ),
+    shape: SquircleBorder(radius: Radii.section, side: BorderSide(color: p.inkOutline, width: 1.5)),
     items: [
       for (final (i, e) in entries.indexed)
         if (e.header)
@@ -1294,25 +1707,70 @@ class _AlertBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return AlertDialog(
-      title: Text(title),
-      content: message == null ? null : Text(message!),
-      actions: [
-        for (final a in actions)
-          TextButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              a.onTap?.call();
-            },
-            child: Text(
-              a.label,
-              style: TextStyle(
-                fontWeight: a.bold ? FontWeight.bold : null,
-                color: a.destructive ? p.destructive : null,
+    // iOS 的 alert：墨線卡片、置中標題與說明。兩個以內並排膠囊按鈕（主要動作用主題色）；
+    // 三個以上改成直排，和 iOS 一樣，長標籤才不會擠壞
+    final stacked = actions.length > 2;
+    PillButton btn(AlertAction a) => PillButton(
+      height: 46,
+      label: a.label,
+      fill: a.destructive || !a.bold ? null : p.accent,
+      fg: a.destructive
+          ? p.destructive
+          : a.bold
+          ? p.onAccent
+          : p.ink,
+      onTap: () {
+        Navigator.of(context).pop();
+        a.onTap?.call();
+      },
+    );
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+      child: InkBox(
+        padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: ts(F.headline, w: w7, c: p.ink),
               ),
-            ),
+              if (message != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  message!,
+                  textAlign: TextAlign.center,
+                  style: ts(F.foot, c: p.sec),
+                ),
+              ],
+              const SizedBox(height: 18),
+              if (stacked)
+                Column(
+                  children: [
+                    for (final (i, a) in actions.indexed) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      SizedBox(width: double.infinity, child: btn(a)),
+                    ],
+                  ],
+                )
+              else
+                Row(
+                  children: [
+                    for (final (i, a) in actions.indexed) ...[
+                      if (i > 0) const SizedBox(width: 10),
+                      Expanded(child: btn(a)),
+                    ],
+                  ],
+                ),
+            ],
           ),
-      ],
+        ),
+      ),
     );
   }
 }
@@ -1361,10 +1819,7 @@ Future<void> chooseAction(
       child: Container(
         margin: const EdgeInsets.all(12),
         padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: menuSurface(p),
-          borderRadius: BorderRadius.circular(Radii.section),
-        ),
+        decoration: inkDecoration(p, fill: Color.alphaBlend(menuSurface(p), p.card), radius: Radii.section),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1467,9 +1922,7 @@ class _PromptBoxState extends State<_PromptBox> {
     return Dialog(
       backgroundColor: menuSurface(p),
       insetPadding: const EdgeInsets.symmetric(horizontal: 44),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(Radii.section),
-      ),
+      shape: SquircleBorder(radius: Radii.section),
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -1485,20 +1938,23 @@ class _PromptBoxState extends State<_PromptBox> {
               ),
             ],
             const SizedBox(height: 14),
-            TextField(
-              controller: _c,
-              autofocus: true,
-              onChanged: (_) => setState(() {}),
-              style: ts(F.body, c: p.ink),
-              decoration: InputDecoration(
-                hintText: widget.hint,
-                hintStyle: ts(F.body, c: p.sec),
-                filled: true,
-                fillColor: p.fill,
-                isDense: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(Radii.md),
-                  borderSide: BorderSide.none,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: inkDecoration(
+                p,
+                fill: Color.alphaBlend(p.fill, p.card),
+                radius: Radii.md,
+              ),
+              child: TextField(
+                controller: _c,
+                autofocus: true,
+                onChanged: (_) => setState(() {}),
+                style: ts(F.body, c: p.ink),
+                decoration: InputDecoration(
+                  hintText: widget.hint,
+                  hintStyle: ts(F.body, c: p.sec),
+                  isDense: true,
+                  border: InputBorder.none,
                 ),
               ),
             ),
@@ -1549,10 +2005,13 @@ class TappableSentence extends StatefulWidget {
     this.highlight = '',
     this.style,
     required this.onTap,
+    this.echo,
   });
   final String sentence, highlight;
   final TextStyle? style;
   final ValueChanged<String> onTap;
+  // 字影顏色（iOS 的 .shadow(color: .sentenceEcho, x: 1, y: 1.5)），null 就不畫
+  final Color? echo;
   @override
   State<TappableSentence> createState() => _TappableSentenceState();
 }
@@ -1607,19 +2066,50 @@ class _TappableSentenceState extends State<TappableSentence> {
   Widget build(BuildContext context) {
     _clear();
     final p = Palette.of(context);
-    final base = widget.style ?? ts(F.title3, w: w6);
+    final base = (widget.style ?? ts(F.title3, w: w6)).copyWith(height: 1.35);
     final tokens = widget.sentence
         .split(' ')
         .where((s) => s.isNotEmpty)
         .toList();
     final keys = _keys(tokens);
+    final text = Text.rich(
+      TextSpan(style: base, children: _spans(p, tokens, keys, live: true)),
+    );
+    final echo = widget.echo;
+    if (echo == null) return text;
+    // 字影（iOS 的 .shadow）：同一組 span 換成字影色再畫一次，位移 (1, 1.5)，字重和底線一起跟著；不給讀屏重複朗讀
+    return Stack(
+      children: [
+        ExcludeSemantics(
+          child: Transform.translate(
+            offset: const Offset(1, 1.5),
+            child: Text.rich(
+              TextSpan(
+                style: base,
+                children: _spans(p, tokens, keys, live: false, color: echo),
+              ),
+            ),
+          ),
+        ),
+        text,
+      ],
+    );
+  }
+
+  List<InlineSpan> _spans(
+    Palette p,
+    List<String> tokens,
+    Set<int> keys, {
+    required bool live,
+    Color? color,
+  }) {
     final spans = <InlineSpan>[];
     for (final (i, t) in tokens.indexed) {
       if (i > 0) spans.add(const TextSpan(text: ' '));
       final word = stripPunct(t);
       final key = keys.contains(i);
       TapGestureRecognizer? r;
-      if (word.isNotEmpty) {
+      if (live && word.isNotEmpty) {
         r = TapGestureRecognizer()..onTap = () => widget.onTap(word);
         _recognizers.add(r);
       }
@@ -1628,20 +2118,19 @@ class _TappableSentenceState extends State<TappableSentence> {
           text: t,
           recognizer: r,
           style: TextStyle(
-            color: p.accent,
+            color: color ?? p.accent,
             fontWeight: key ? w7 : null,
             decoration: TextDecoration.underline,
             decorationStyle: key
                 ? TextDecorationStyle.solid
                 : TextDecorationStyle.dotted,
-            decorationColor: p.accent.withValues(alpha: key ? .9 : .35),
+            decorationColor:
+                color ?? p.accent.withValues(alpha: key ? .9 : .35),
           ),
         ),
       );
     }
-    return Text.rich(
-      TextSpan(style: base.copyWith(height: 1.35), children: spans),
-    );
+    return spans;
   }
 }
 
@@ -1673,10 +2162,7 @@ class DetailTag extends StatelessWidget {
     final p = Palette.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: filled ? p.accent : p.accent.withValues(alpha: .1),
-        borderRadius: BorderRadius.circular(Radii.sm),
-      ),
+      decoration: ShapeDecoration(color: Color.alphaBlend(filled ? p.accent : p.accent.withValues(alpha: .1), p.card), shape: SquircleBorder(radius: Radii.sm, side: BorderSide.none)),
       child: Text(
         text,
         style: ts(F.cap, w: w7, c: filled ? p.onAccent : p.accent),
@@ -1698,10 +2184,7 @@ class QuoteBlock extends StatelessWidget {
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: c.withValues(alpha: .06),
-            borderRadius: BorderRadius.circular(Radii.md),
-          ),
+          decoration: ShapeDecoration(color: Color.alphaBlend(c.withValues(alpha: .06), Palette.of(context).card), shape: SquircleBorder(radius: Radii.md, side: BorderSide.none)),
           child: child,
         ),
         Positioned(
@@ -1837,12 +2320,9 @@ class MasteryLadder extends StatelessWidget {
                     AnimatedContainer(
                       duration: const Duration(milliseconds: 300),
                       height: 8 + 62 * distribution[i] / top,
-                      decoration: BoxDecoration(
-                        color: i == 0
+                      decoration: inkDecoration(p, fill: Color.alphaBlend(i == 0
                             ? p.sec.withValues(alpha: .18)
-                            : p.accent.withValues(alpha: .25 + i * .15),
-                        borderRadius: BorderRadius.circular(Radii.sm),
-                      ),
+                            : p.accent.withValues(alpha: .25 + i * .15), p.card), radius: Radii.sm),
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -1865,12 +2345,20 @@ class MedalCoin extends StatefulWidget {
   const MedalCoin({
     super.key,
     required this.tier,
-    required this.icon,
+    required this.glyph,
     this.size = 64,
   });
   final int tier;
-  final IconData icon;
+  // 圖示：給顏色和大小，回傳 Widget（Material 或 SVG 都行）
+  final Widget Function(Color color, double size) glyph;
   final double size;
+
+  /// Material 圖示
+  static Widget Function(Color, double) material(IconData i) =>
+      (c, s) => Icon(i, size: s, color: c);
+
+  /// iOS 的火焰（SVG）
+  static Widget flame(Color c, double s) => Flame(size: s, color: c);
 
   static (Color, Color, Color) metal(int tier) {
     const m = [
@@ -1994,16 +2482,17 @@ class _MedalCoinState extends State<MedalCoin>
                       end: Alignment.bottomCenter,
                       colors: [Colors.white, light],
                     ).createShader(r),
-                    child: Icon(
-                      widget.icon,
-                      size: size * .36,
-                      color: Colors.white,
-                      shadows: [
-                        Shadow(
-                          color: Colors.black.withValues(alpha: .35),
+                    // 白色圖示底下墊一層偏移的淡黑，當作浮起來的陰影
+                    child: Stack(
+                      children: [
+                        Transform.translate(
                           offset: Offset(0, size * .02),
-                          blurRadius: 1,
+                          child: widget.glyph(
+                            Colors.black.withValues(alpha: .35),
+                            size * .36,
+                          ),
                         ),
+                        widget.glyph(Colors.white, size * .36),
                       ],
                     ),
                   ),
@@ -2052,10 +2541,9 @@ class _MedalCoinState extends State<MedalCoin>
                   ),
                 ),
                 Center(
-                  child: Icon(
-                    widget.icon,
-                    size: size * .36,
-                    color: p.sec.withValues(alpha: .55),
+                  child: widget.glyph(
+                    p.sec.withValues(alpha: .55),
+                    size * .36,
                   ),
                 ),
               ],
@@ -2090,11 +2578,11 @@ class BadgeMedal extends StatelessWidget {
   final int value;
   final double size;
 
-  static const _icons = {
-    'streak': Icons.local_fire_department_rounded,
-    'imported': Icons.download_rounded,
-    'learned': Icons.menu_book_rounded,
-    'mastered': Icons.verified_rounded,
+  static final _icons = <String, Widget Function(Color, double)>{
+    'streak': MedalCoin.flame,
+    'imported': MedalCoin.material(Icons.download_rounded),
+    'learned': MedalCoin.material(Icons.menu_book_rounded),
+    'mastered': MedalCoin.material(Icons.verified_rounded),
   };
 
   @override
@@ -2111,7 +2599,7 @@ class BadgeMedal extends StatelessWidget {
             SizedBox(
               width: size,
               height: size,
-              child: MedalCoin(tier: tier, icon: _icons[kind.id]!, size: size),
+              child: MedalCoin(tier: tier, glyph: _icons[kind.id]!, size: size),
             ),
             const SizedBox(height: 6),
             Row(
@@ -2122,12 +2610,9 @@ class BadgeMedal extends StatelessWidget {
                     width: 8,
                     height: 3,
                     margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                    decoration: BoxDecoration(
-                      color: i < tier
+                    decoration: ShapeDecoration(color: i < tier
                           ? MedalCoin.metal(i + 1).$2
-                          : p.sec.withValues(alpha: .25),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+                          : p.sec.withValues(alpha: .25), shape: SquircleBorder(radius: 2, side: BorderSide.none)),
                   ),
               ],
             ),
@@ -2174,10 +2659,7 @@ class ThemeGrid extends StatelessWidget {
                         ? Border.all(color: p.ink, width: 2)
                         : null,
                   ),
-                  decoration: BoxDecoration(
-                    color: t.swatch,
-                    borderRadius: BorderRadius.circular(Radii.md),
-                  ),
+                  decoration: inkDecoration(p, fill: Color.alphaBlend(t.swatch, p.card), radius: Radii.md),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

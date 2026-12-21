@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pdfx/pdfx.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ink.dart';
 import 'cloud.dart';
 import 'dictionary.dart';
 import 'models.dart';
@@ -26,6 +27,7 @@ import 'textbook_structure.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'word_quota.dart';
+import 'squircle.dart';
 
 Shelf get _shelf => Shelf.shared;
 
@@ -40,12 +42,35 @@ class TBStyle {
         _ => p.accent,
       };
 
-  static Color grammarFill(Palette p) => p.knowInk.withValues(alpha: .13);
+  static Color grammarFill(Palette p) => p.markFill;
 }
 
 // MARK: 書架
 
 /// 課文書架：掃描的課本，像電子書一樣讀。Pro 功能；免費帳號可以試用 1 課（最多 3 頁）
+/// 字庫的「課文」分段：課文書架的書用封面排成格狀（同書架頁的格子），底下一行版權小字（照 iOS 的 ShelfCovers）
+List<Widget> bookshelfCoverSlivers(BuildContext context) {
+  final p = Palette.of(context);
+  final books = _shelf.liveBooks;
+  return [
+    if (books.isNotEmpty)
+      SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        sliver: SliverGrid(
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 200, mainAxisSpacing: 18, crossAxisSpacing: 14, childAspectRatio: 0.55),
+          delegate: SliverChildBuilderDelegate((c, i) => _BookCover(books[i]), childCount: books.length),
+        ),
+      ),
+    SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(30, 8, 30, 24),
+        child: Text('課文受著作權保護，僅供本人閱讀，無法分享或匯出。', style: ts(F.foot, c: p.sec)),
+      ),
+    ),
+  ];
+}
+
 class BookshelfPage extends StatefulWidget {
   const BookshelfPage({super.key});
   @override
@@ -74,7 +99,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
                 MenuBtn(
                   label: '更多',
                   entries: () => [MenuEntry('立即同步', icon: Icons.sync_rounded, onTap: () => unawaited(_shelf.sync()))],
-                  child: const CircleBtn(icon: Icons.more_horiz_rounded, size: 40),
+                  child: const CircleBtn(icon: Icons.more_horiz_rounded, size: 44),
                 ),
               BarIcon(icon: Icons.add_rounded, label: '新增書', onTap: _add),
             ],
@@ -151,7 +176,7 @@ class _BookCover extends StatelessWidget {
         AspectRatio(
           aspectRatio: 3 / 4,
           child: Container(
-            decoration: BoxDecoration(color: p.accent.withValues(alpha: .18), borderRadius: BorderRadius.circular(Radii.md)),
+            decoration: inkDecoration(p, fill: Color.alphaBlend(p.accent.withValues(alpha: .18), p.card), radius: Radii.md),
             alignment: Alignment.center,
             padding: const EdgeInsets.all(12),
             child: Text(book.title, textAlign: TextAlign.center, style: ts(F.title3, w: w7, c: p.accent)),
@@ -202,12 +227,21 @@ class _BookEditorState extends State<_BookEditor> {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    InputDecoration deco(String hint) => InputDecoration(
-          hintText: hint,
-          hintStyle: ts(F.body, c: p.ter),
-          filled: true,
-          fillColor: p.card,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.md), borderSide: BorderSide.none),
+    // 墨線輸入框：外框交給 inkDecoration，TextField 本身不畫底
+    Widget field(TextEditingController c, String hint, {bool autofocus = false, ValueChanged<String>? onChanged}) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: inkDecoration(p, radius: Radii.md),
+          child: TextField(
+            controller: c,
+            autofocus: autofocus,
+            style: ts(F.body, c: p.ink),
+            onChanged: onChanged,
+            decoration: InputDecoration(
+              border: InputBorder.none,
+              hintText: hint,
+              hintStyle: ts(F.body, c: p.ter),
+            ),
+          ),
         );
     return Padding(
       padding: const EdgeInsets.all(20),
@@ -218,14 +252,9 @@ class _BookEditorState extends State<_BookEditor> {
           BarText('儲存', onTap: _title.text.trim().isEmpty ? null : _save),
         ]),
         const SizedBox(height: 14),
-        TextField(
-            controller: _title,
-            autofocus: true,
-            style: ts(F.body, c: p.ink),
-            decoration: deco('書名，例如「龍騰 B3」'),
-            onChanged: (_) => setState(() {})),
+        field(_title, '書名，例如「龍騰 B3」', autofocus: true, onChanged: (_) => setState(() {})),
         const SizedBox(height: 10),
-        TextField(controller: _subject, style: ts(F.body, c: p.ink), decoration: deco('科目，選填')),
+        field(_subject, '科目，選填'),
         const SizedBox(height: 10),
         Text('建好以後在書裡新增一課，再拍照或匯入課文。', style: ts(F.foot, c: p.sec)),
       ]),
@@ -278,7 +307,7 @@ class BookPage extends StatelessWidget {
                             Navigator.of(context).maybePop();
                           })),
                 ],
-                child: const CircleBtn(icon: Icons.more_horiz_rounded, size: 40),
+                child: const CircleBtn(icon: Icons.more_horiz_rounded, size: 44),
               ),
             ],
             slivers: [
@@ -504,7 +533,7 @@ class _LessonReaderPageState extends State<LessonReaderPage> {
                         setState(() => _index = max(0, _index - 1));
                       }),
                   ],
-                  child: const CircleBtn(icon: Icons.more_horiz_rounded, size: 40),
+                  child: const CircleBtn(icon: Icons.more_horiz_rounded, size: 44),
                 ),
               ],
               slivers: [SliverFillRemaining(hasScrollBody: true, child: body)],
@@ -655,7 +684,7 @@ class _PageReaderState extends State<_PageReader> {
               switch (kind) {
                 'phrase' => Container(width: 14, height: 2, color: TBStyle.color(p, kind)),
                 'grammar' => Container(
-                    width: 14, height: 12, decoration: BoxDecoration(color: TBStyle.grammarFill(p), borderRadius: BorderRadius.circular(3))),
+                    width: 14, height: 12, decoration: ShapeDecoration(color: TBStyle.grammarFill(p), shape: SquircleBorder(radius: 3, side: BorderSide.none))),
                 _ => Container(width: 8, height: 8, decoration: BoxDecoration(color: TBStyle.color(p, kind), shape: BoxShape.circle)),
               },
               const SizedBox(width: 5),
@@ -728,7 +757,7 @@ class _PageReaderState extends State<_PageReader> {
               width: double.infinity,
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: TBStyle.grammarFill(p), borderRadius: BorderRadius.circular(Radii.md)),
+              decoration: inkDecoration(p, fill: p.markCard, radius: Radii.md),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(m.g, style: ts(F.sub, w: w6, c: TBStyle.color(p, 'grammar'))),
                 const SizedBox(height: 5),
@@ -791,7 +820,7 @@ class _VocabPageView extends StatelessWidget {
             width: double.infinity,
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: TBStyle.grammarFill(p), borderRadius: BorderRadius.circular(Radii.md)),
+            decoration: inkDecoration(p, fill: p.markCard, radius: Radii.md),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${i + 1}. ${g.title}', style: ts(fontSize, w: w6)),
               if (g.note != null) ...[
@@ -924,7 +953,7 @@ class _WordCardState extends State<_WordCard> {
   Widget _suggestion(Palette p, TBPage page, TBCorrection fix) => Container(
         margin: const EdgeInsets.only(bottom: 14),
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: p.orange.withValues(alpha: .12), borderRadius: BorderRadius.circular(Radii.md)),
+        decoration: inkDecoration(p, fill: Color.alphaBlend(p.orange.withValues(alpha: .12), p.card), radius: Radii.md),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('原本：${fix.original} → 建議：${fix.suggestion}', style: ts(F.headline, w: w6)),
           const SizedBox(height: 4),

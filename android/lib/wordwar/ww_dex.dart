@@ -2,11 +2,13 @@
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../ink.dart';
 import '../dictionary.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'ww_data.dart';
+import '../widgets.dart';
 
 class WWRecord {
   int right = 0, wrong = 0, star = 0;
@@ -54,18 +56,18 @@ class WWDexPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return Scaffold(
-      backgroundColor: p.bg,
-      appBar: AppBar(backgroundColor: p.bg, title: const Text('單字圖鑑')),
-      body: FutureBuilder<Map<String, WWRecord>>(
+    return NavPage(
+      title: '單字圖鑑',
+      slivers: [
+        SliverToBoxAdapter(child: FutureBuilder<Map<String, WWRecord>>(
         future: WWRecord.all(),
         builder: (c, snap) {
           if (!snap.hasData) return const Center(child: CircularProgressIndicator());
           final rec = snap.data!.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
           if (rec.isEmpty) return Padding(padding: const EdgeInsets.all(20), child: Text('還沒有紀錄，打一局就有了。', style: TextStyle(color: p.sec)));
-          return ListView(padding: const EdgeInsets.all(16), children: [
+          return Padding(padding: const EdgeInsets.all(16), child: Column(children: [
             Container(
-              decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(Radii.section)),
+              decoration: inkDecoration(p, fill: p.card, radius: Radii.section),
               child: Column(children: [
                 for (final (i, r) in rec.indexed) ...[
                   if (i > 0) Divider(height: 1, color: p.separator),
@@ -90,9 +92,10 @@ class WWDexPage extends StatelessWidget {
                 ],
               ]),
             ),
-          ]);
+          ]));
         },
-      ),
+      )),
+      ],
     );
   }
 }

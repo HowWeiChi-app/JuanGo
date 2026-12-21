@@ -3,12 +3,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'ink.dart';
 import 'models.dart';
 import 'settings.dart';
 import 'sheets.dart';
 import 'study_flow.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'squircle.dart';
 
 extension GradeStyle on Grade {
   Color tint(Palette p) => switch (this) {
@@ -49,17 +51,7 @@ class StreakView extends StatelessWidget {
       child: Container(
         width: 200,
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: p.card,
-          borderRadius: BorderRadius.circular(26),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: .12),
-              blurRadius: 36,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
+        decoration: inkDecoration(p, radius: 26),
         child: Column(
           children: [
             Container(
@@ -184,7 +176,7 @@ class StreakView extends StatelessWidget {
             opacity: all ? 1 : .55,
             child: MedalCoin(
               tier: all ? tier : tier + 1,
-              icon: Icons.local_fire_department_rounded,
+              glyph: MedalCoin.flame,
               size: 44,
             ),
           ),
@@ -200,9 +192,7 @@ class StreakView extends StatelessWidget {
                   style: ts(F.sub, w: w6),
                 ),
                 const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(3),
-                  child: Container(
+                ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 3)), child: Container(
                     height: 5,
                     color: p.sec.withValues(alpha: .15),
                     alignment: Alignment.centerLeft,
@@ -210,8 +200,7 @@ class StreakView extends StatelessWidget {
                       widthFactor: progress,
                       child: Container(color: p.accent),
                     ),
-                  ),
-                ),
+                  )),
               ],
             ),
           ),
@@ -239,23 +228,14 @@ class StreakView extends StatelessWidget {
                     children: [
                       Align(
                         alignment: Alignment.centerRight,
-                        child: Tap(
+                        child: CircleBtn(
+                          icon: Icons.ios_share_rounded,
                           label: '分享',
+                          size: 44,
+                          color: p.ink,
+                          fill: p.fill,
                           onTap: () => SharePlus.instance.share(
                             ShareParams(text: '我在 JuanGo 已經連續學習 $streak 天了！'),
-                          ),
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: p.fill,
-                            ),
-                            child: Icon(
-                              Icons.ios_share_rounded,
-                              size: 21,
-                              color: p.ink,
-                            ),
                           ),
                         ),
                       ),
@@ -326,10 +306,7 @@ class SummaryView extends StatelessWidget {
                       horizontal: 8,
                       vertical: 4,
                     ),
-                    decoration: BoxDecoration(
-                      color: g.tint(p),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+                    decoration: inkDecoration(p, fill: Color.alphaBlend(g.tint(p), p.card), radius: 14),
                     child: Text(
                       '${g.label} ${_count(g)}',
                       style: ts(F.cap, w: w7),
@@ -367,10 +344,7 @@ class SummaryView extends StatelessWidget {
                   Container(
                     width: 12,
                     height: 12,
-                    decoration: BoxDecoration(
-                      color: r.grade.ring(p),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
+                    decoration: ShapeDecoration(color: r.grade.ring(p), shape: SquircleBorder(radius: 3, side: BorderSide.none)),
                   ),
                   const SizedBox(width: 6),
                   Icon(Icons.chevron_right_rounded, size: 20, color: p.ter),
@@ -418,11 +392,24 @@ class SummaryView extends StatelessWidget {
                   20,
                 ),
                 children: [
-                  Text('這一輪完成了', style: ts(F.largeTitle, w: w7)),
-                  const SizedBox(height: 18),
-                  Text(
-                    '共 $roundCount 個字・今天新學 ${stats.newToday} 個・連續 ${stats.streak} 天',
-                    style: ts(F.sub, w: w6, c: p.sec),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('這一輪完成了', style: ts(F.largeTitle, w: w7)),
+                            const SizedBox(height: 6),
+                            Text(
+                              '共 $roundCount 個字・今天新學 ${stats.newToday} 個・連續 ${stats.streak} 天',
+                              style: ts(F.sub, w: w6, c: p.sec),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      const IllusStamp('IllusCelebrate', size: 48, filled: true),
+                    ],
                   ),
                   const SizedBox(height: 18),
                   CardBox(
@@ -457,10 +444,7 @@ class SummaryView extends StatelessWidget {
                                     Container(
                                       width: 12,
                                       height: 12,
-                                      decoration: BoxDecoration(
-                                        color: g.ring(p),
-                                        borderRadius: BorderRadius.circular(3),
-                                      ),
+                                      decoration: ShapeDecoration(color: g.ring(p), shape: SquircleBorder(radius: 3, side: BorderSide.none)),
                                     ),
                                     const SizedBox(width: 8),
                                     Text(g.label, style: ts(F.sub, c: p.sec)),

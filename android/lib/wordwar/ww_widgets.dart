@@ -1,9 +1,11 @@
 // 字庫戰爭共用的小元件：單字磚、敵人磚、詞性徽章、站位點、血量框、護盾、傷害數字
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import '../ink.dart';
 import '../theme.dart';
 import 'ww_data.dart';
 import 'ww_engine.dart';
+import '../squircle.dart';
 
 const wwPosName = {'v': '動', 'n': '名', 'a': '形', 'd': '副', '': '他'};
 
@@ -47,7 +49,7 @@ class WWHealthFrame extends StatelessWidget {
         child: IgnorePointer(
           child: ClipRect(
             clipper: _BottomClip(r),
-            child: Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(Radii.section), border: Border.all(color: color, width: 3))),
+            child: Container(decoration: ShapeDecoration(shape: SquircleBorder(radius: Radii.section, side: BorderSide(color: color, width: 3)))),
           ),
         ),
       ),
@@ -67,7 +69,7 @@ class _BottomClip extends CustomClipper<Rect> {
 Widget wwToken(Palette p, WWUnit u, double h, {double? hp}) {
   final tok = Container(
     height: h,
-    decoration: BoxDecoration(color: wwCost(p, u.level ?? 1), borderRadius: BorderRadius.circular(Radii.section), border: Border.all(color: wwEdge(p), width: 1.2)),
+    decoration: ShapeDecoration(color: wwCost(p, u.level ?? 1), shape: SquircleBorder(radius: Radii.section, side: BorderSide(color: wwEdge(p), width: 1.2))),
     child: Stack(alignment: Alignment.center, children: [
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 17),
@@ -94,7 +96,7 @@ Widget wwFoeToken(Palette p, WWUnit f, {double? hp, double h = 56}) => Opacity(
         child: Container(
           constraints: const BoxConstraints(maxWidth: 64),
           height: h,
-          decoration: BoxDecoration(color: Colors.red.withValues(alpha: .35), borderRadius: BorderRadius.circular(Radii.section)),
+          decoration: inkDecoration(p, fill: Color.alphaBlend(Colors.red.withValues(alpha: .35), p.card), radius: Radii.section),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(f.name == '頭目' ? Icons.workspace_premium : Icons.blur_on, size: f.name == '頭目' ? 22 : 16),
             if (f.weak != null) Text('↓${f.weak} ↑${f.eager}', maxLines: 1, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
@@ -107,7 +109,7 @@ Widget wwFoeToken(Palette p, WWUnit f, {double? hp, double h = 56}) => Opacity(
 Widget wwShield(Palette p, double value, Widget child) {
   if (value <= .5) return child;
   return Stack(clipBehavior: Clip.none, children: [
-    Positioned(left: -3, right: -3, top: -3, bottom: -3, child: Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(Radii.section + 3), border: Border.all(color: p.hsnuSky, width: 2)))),
+    Positioned(left: -3, right: -3, top: -3, bottom: -3, child: Container(decoration: ShapeDecoration(shape: SquircleBorder(radius: Radii.section + 3, side: BorderSide(color: p.hsnuSky, width: 2))))),
     child,
     Positioned(
       bottom: -8,
@@ -116,7 +118,7 @@ Widget wwShield(Palette p, double value, Widget child) {
       child: Center(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 4),
-          decoration: BoxDecoration(color: p.hsnuSky, borderRadius: BorderRadius.circular(10)),
+          decoration: inkDecoration(p, fill: Color.alphaBlend(p.hsnuSky, p.card), radius: 10),
           child: Row(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.shield, size: 9, color: Colors.white), Text('${value.ceil()}', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white))]),
         ),
       ),

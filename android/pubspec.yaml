@@ -28,6 +28,9 @@ dependencies:
   pdfx: ^2.9.2                          # 課文書架：把 PDF 每頁畫成圖片再辨識
   qr: ^4.0.1
   purchases_flutter: ^12.1.0
+  flutter_svg: ^2.6.0
+  google_mlkit_translation: ^1.0.3
+  flutter_open_chinese_convert: ^1.0.0
 
 dev_dependencies:
   flutter_test:
@@ -40,5 +43,17 @@ flutter:
     # 由 tool/產生Android專案.sh 從 iOS 版複製，兩邊共用同一份資料
     - assets/words.json
     - assets/exams.json
+    - assets/phrases.json
     - assets/content_patch.json
     - assets/wordwar_rules.json
+    - assets/illus/
+    - assets/icons/
+    - assets/fonts/
+  # 字體：手寫 = 清松手寫體 2 秀氣（OFL 1.1）；圓體 = Huninn 粉圓（OFL 1.1）。授權檔在 assets/fonts/
+  fonts:
+    - family: JasonHandwriting
+      fonts:
+        - asset: assets/fonts/JasonHandwriting2.ttf
+    - family: Huninn
+      fonts:
+        - asset: assets/fonts/Huninn-Regular.ttf

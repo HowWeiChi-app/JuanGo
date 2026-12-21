@@ -187,20 +187,24 @@ class _WhatsNewTourState extends State<WhatsNewTour> {
             ),
           ),
         ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            for (var k = 0; k < items.length; k++)
-              Container(
-                width: 7,
-                height: 7,
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: k == _i ? p.accent : p.fill,
+        // 項目多時點點會超出寬度，縮小到放得下
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var k = 0; k < items.length; k++)
+                Container(
+                  width: 7,
+                  height: 7,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: k == _i ? p.accent : p.fill,
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(22, 16, 22, 20),

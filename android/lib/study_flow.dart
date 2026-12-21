@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'ink.dart';
 import 'models.dart';
 import 'profile_tab.dart';
 import 'questions.dart';
@@ -14,6 +15,7 @@ import 'store.dart';
 import 'summary.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'squircle.dart';
 
 class StudyRequest {
   const StudyRequest(this.title, this.words);
@@ -436,10 +438,7 @@ class _SessionSetupViewState extends State<SessionSetupView> {
                                       c.maxWidth *
                                       _breakdown[t]! /
                                       max(1, words.length),
-                                  decoration: BoxDecoration(
-                                    color: p.accent,
-                                    borderRadius: BorderRadius.circular(3),
-                                  ),
+                                  decoration: inkDecoration(p, fill: p.accent, radius: 3),
                                 ),
                               ),
                             ),
@@ -696,24 +695,18 @@ class _SessionViewState extends State<SessionView> {
                 Expanded(
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 300),
-                    decoration: BoxDecoration(
-                      color: i < _e.done.length ? p.accent : off,
-                      borderRadius: BorderRadius.circular(3),
-                    ),
+                    decoration: ShapeDecoration(color: i < _e.done.length ? p.accent : off, shape: SquircleBorder(radius: 3, side: BorderSide.none)),
                   ),
                 ),
               ],
             ],
           )
-        : ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: LinearProgressIndicator(
+        : ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 3)), child: LinearProgressIndicator(
               value: _e.done.length / total,
               backgroundColor: off,
               color: p.accent,
               minHeight: 6,
-            ),
-          );
+            ));
     return SizedBox(
       height: 6,
       child: Stack(
@@ -815,8 +808,9 @@ class _SessionViewState extends State<SessionView> {
                           ),
                         ),
                       ],
-                      child: const AbsorbPointer(
-                        child: CircleBtn(icon: Icons.more_horiz_rounded),
+                      // 內層給空的 onTap，不然 CircleBtn 會畫成停用（變淡）；點擊由外層的 MenuBtn 處理
+                      child: AbsorbPointer(
+                        child: CircleBtn(icon: Icons.more_horiz_rounded, onTap: () {}),
                       ),
                     ),
                   ],

@@ -9,7 +9,11 @@ cd "$(dirname "$0")/.."
 
 # 1. 字典和考古題：iOS 版的檔案是唯一來源，這裡只複製，不另外維護一份
 mkdir -p assets
-cp ../ios/JuanGo/words.json ../ios/JuanGo/exams.json assets/
+cp ../ios/JuanGo/words.json ../ios/JuanGo/exams.json ../ios/JuanGo/phrases.json assets/
+
+# 1b. 插畫與段位徽章：同樣從 iOS 的 imageset 複製（單色 template，Flutter 端用主題色著色）
+mkdir -p assets/illus
+cp ../ios/JuanGo/Assets.xcassets/Illus*.imageset/*.svg ../ios/JuanGo/Assets.xcassets/Tier*.imageset/*.svg assets/illus/
 
 flutter create --platforms=android --org me.howweichi --project-name juango .
 # flutter create 會補一個預設測試，這個專案用不到，留著反而編譯失敗

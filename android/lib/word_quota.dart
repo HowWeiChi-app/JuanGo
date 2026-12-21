@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'ink.dart';
 import 'cloud.dart';
 import 'models.dart';
 import 'pro.dart';
@@ -403,10 +404,7 @@ class QuotaBanner extends StatelessWidget {
       onTap: () => presentFull(context, const QuotaOverPage()),
       child: Container(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: p.hsnuMagentaFill,
-          borderRadius: BorderRadius.circular(Radii.section),
-        ),
+        decoration: inkDecoration(p, fill: p.hsnuMagentaFill, radius: Radii.section),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

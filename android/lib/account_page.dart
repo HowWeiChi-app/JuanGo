@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'cloud.dart';
+import 'ink.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -412,17 +413,17 @@ class _CodeBoxesState extends State<CodeBoxes> {
                         child: Container(
                           height: 48,
                           alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: p.fill,
-                            borderRadius: BorderRadius.circular(Radii.md),
-                            border: Border.all(
-                              color: _focus.hasFocus &&
-                                      i == (code.length < 6 ? code.length : 5)
-                                  ? p.accent
-                                  : Colors.transparent,
-                              width: 2,
-                            ),
-                          ),
+                          decoration: () {
+                            final focused = _focus.hasFocus &&
+                                i == (code.length < 6 ? code.length : 5);
+                            return inkDecoration(
+                              p,
+                              fill: Color.alphaBlend(p.fill, p.card),
+                              radius: Radii.md,
+                              outline: focused ? p.accent : p.inkOutline,
+                              outlineWidth: focused ? 2 : inkLine,
+                            );
+                          }(),
                           child: Text(
                             i < code.length ? code[i] : '',
                             style: ts(24, w: w7, c: p.ink),

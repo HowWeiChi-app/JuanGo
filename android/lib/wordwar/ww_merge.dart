@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../theme.dart';
+import '../squircle.dart';
 
 const _gold = Color(0xFFE0A100);
 
@@ -32,12 +33,7 @@ class _WWMergeFxState extends State<WWMergeFx> with SingleTickerProviderStateMix
     final card = Container(
       width: 150,
       height: 104,
-      decoration: BoxDecoration(
-        color: p.card,
-        borderRadius: BorderRadius.circular(Radii.section),
-        border: Border.all(color: Color.lerp(p.separator, _gold, glow)!, width: 1 + glow * 1.5),
-        boxShadow: [BoxShadow(color: _gold.withValues(alpha: .35 * glow), blurRadius: 28, spreadRadius: 1)],
-      ),
+      decoration: ShapeDecoration(color: p.card, shadows: [BoxShadow(color: _gold.withValues(alpha: .35 * glow), blurRadius: 28, spreadRadius: 1)], shape: SquircleBorder(radius: Radii.section, side: BorderSide(color: Color.lerp(p.separator, _gold, glow)!, width: 1 + glow * 1.5))),
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         SizedBox(height: 22, child: Row(mainAxisSize: MainAxisSize.min, children: stars)),
         const SizedBox(height: 4),
@@ -46,9 +42,7 @@ class _WWMergeFxState extends State<WWMergeFx> with SingleTickerProviderStateMix
     );
     if (shine < 0 || shine > 1) return card;
     // 一道斜光掃過卡片
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(Radii.section),
-      child: Stack(children: [
+    return ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: Radii.section)), child: Stack(children: [
         card,
         Positioned.fill(
           child: IgnorePointer(
@@ -61,8 +55,7 @@ class _WWMergeFxState extends State<WWMergeFx> with SingleTickerProviderStateMix
             ),
           ),
         ),
-      ]),
-    );
+      ]));
   }
 
   @override
@@ -129,7 +122,7 @@ class _WWMergeFxState extends State<WWMergeFx> with SingleTickerProviderStateMix
                     ),
                   ),
                 if (impact > 0 && impact < 1)
-                  Container(width: 150, height: 104, decoration: BoxDecoration(color: Colors.white.withValues(alpha: .28 * (1 - impact)), borderRadius: BorderRadius.circular(Radii.section))),
+                  Container(width: 150, height: 104, decoration: ShapeDecoration(color: Colors.white.withValues(alpha: .28 * (1 - impact)), shape: SquircleBorder(radius: Radii.section, side: BorderSide.none))),
               ]),
             ),
           );

@@ -12,6 +12,7 @@ import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'ink.dart';
 import 'account_page.dart';
 import 'cloud.dart';
 import 'dev_log.dart';
@@ -424,6 +425,14 @@ class ProStore extends ChangeNotifier {
           return false;
         case PurchasesErrorCode.paymentPendingError:
           throw '付款還在處理中，完成後 Pro 會自動開通。';
+        case PurchasesErrorCode.productAlreadyPurchasedError:
+          // 「你已訂閱過此內容」畫面按取消時 Play 回這個錯誤（對應 iOS 的 storeProblemError，審查 2.1(b)）：
+          // 權益已經有效就當作取消靜默處理，否則才是真的失敗
+          final info = await Purchases.getCustomerInfo();
+          await _apply(info);
+          final id = _base(product.identifier);
+          if (info.activeSubscriptions.any((s) => _base(s) == id)) return false;
+          throw '購買沒有完成，請稍後再試。';
         default:
           throw '購買沒有完成：${e.message ?? e.code}';
       }
@@ -588,6 +597,8 @@ class _ProPaywallState extends State<ProPaywall> {
     final price = _pro.price(_plan.productId(_period));
     return NavPage(
       close: true,
+      title: '捲字 Pro',
+      scrollTitle: true,
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
@@ -787,13 +798,12 @@ class _ProPaywallState extends State<ProPaywall> {
   }
 
   /// 「更多方案」：預設收合，主畫面只留兩個訂閱
-  Widget _more(Palette p) => Material(
-    color: p.card,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(Radii.lg),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: Theme(
+  Widget _more(Palette p) => InkBox(
+    radius: Radii.lg,
+    // ExpansionTile 需要 Material 祖先來畫水波，這裡用透明的 Material
+    child: Material(
+      type: MaterialType.transparency,
+      child: Theme(
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 16),
@@ -824,14 +834,12 @@ class _ProPaywallState extends State<ProPaywall> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  OutlinedButton(
-                    onPressed: _busy
+                  PillButton(
+                    height: 36,
+                    fg: p.accent,
+                    onTap: _busy
                         ? null
                         : () => _run(() => _pro.purchaseExtra(e)),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: p.accent,
-                      side: BorderSide(color: p.accent),
-                    ),
                     child: Text(
                       _pro.price(e.productId),
                       style: ts(F.sub, w: w7, c: p.accent),
@@ -843,16 +851,12 @@ class _ProPaywallState extends State<ProPaywall> {
         ],
       ),
     ),
+    ),
   );
 
-  Widget _box(Palette p, Widget child) => Container(
-    width: double.infinity,
+  Widget _box(Palette p, Widget child) => InkBox(
     padding: const EdgeInsets.all(18),
-    decoration: BoxDecoration(
-      color: p.card,
-      borderRadius: BorderRadius.circular(Radii.lg),
-    ),
-    child: child,
+    child: SizedBox(width: double.infinity, child: child),
   );
 
   Widget _card(Palette p, ProPlan plan) {
@@ -868,13 +872,11 @@ class _ProPaywallState extends State<ProPaywall> {
           child: Container(
             height: double.infinity,
             padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: p.card,
-              borderRadius: BorderRadius.circular(Radii.lg),
-              border: Border.all(
-                color: selected ? p.accent : Colors.transparent,
-                width: 2.5,
-              ),
+            // 墨線卡片；選中的方案用主題色淡底標示
+            decoration: inkDecoration(
+              p,
+              fill: selected ? Color.alphaBlend(p.accent.withValues(alpha: .22), p.card) : p.card,
+              radius: Radii.lg,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -893,10 +895,7 @@ class _ProPaywallState extends State<ProPaywall> {
                           horizontal: 7,
                           vertical: 3,
                         ),
-                        decoration: BoxDecoration(
-                          color: p.accent,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
+                        decoration: inkDecoration(p, fill: p.accent, radius: 99),
                         child: Text(
                           '推薦',
                           style: ts(F.cap2, w: w7, c: p.onAccent),

@@ -1,10 +1,13 @@
 // 戰鬥回放整頁（照 iOS）：回放中看進度、行動條、敵我磚與傷害排行；播完或跳過才出結算
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import '../ink.dart';
 import '../theme.dart';
+import '../widgets.dart';
 import 'ww_data.dart';
 import 'ww_engine.dart';
 import 'ww_widgets.dart';
+import '../squircle.dart';
 
 const _heart = Color(0xFFFF2D55);
 const _lv = Color(0xFF16B9E6);
@@ -118,7 +121,7 @@ class _WWReplayPageState extends State<WWReplayPage> {
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: Row(children: [
             SizedBox(width: 92, child: Text(n(e.key), overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15))),
-            Expanded(child: Align(alignment: Alignment.centerLeft, child: FractionallySizedBox(widthFactor: e.value / top, child: Container(height: 8, decoration: BoxDecoration(color: p.hsnuSky, borderRadius: BorderRadius.circular(4)))))),
+            Expanded(child: Align(alignment: Alignment.centerLeft, child: FractionallySizedBox(widthFactor: e.value / top, child: Container(height: 8, decoration: ShapeDecoration(color: p.hsnuSky, shape: SquircleBorder(radius: 4, side: BorderSide.none)))))),
             SizedBox(width: 74, child: Text('${e.value}'.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (m) => ','), textAlign: TextAlign.end, style: const TextStyle(fontSize: 14))),
             SizedBox(width: 48, child: Text('${total == 0 ? 0 : e.value * 100 ~/ total}%', textAlign: TextAlign.end, style: TextStyle(fontSize: 14, color: p.sec))),
           ]),
@@ -126,15 +129,18 @@ class _WWReplayPageState extends State<WWReplayPage> {
     ]);
   }
 
-  Widget _pill(Palette p, String t, VoidCallback f) => GestureDetector(
+  Widget _pill(Palette p, String t, VoidCallback f) => PillButton(
+        label: t,
+        height: 50,
+        fill: Color.alphaBlend(p.fill, p.card),
+        fg: p.accent,
         onTap: f,
-        child: Container(padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14), decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(30)), child: Text(t, style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: p.accent))),
       );
 
   Widget _header(Palette p) => Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
         child: Row(children: [
-          IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+          CircleBtn(icon: Icons.close, label: '關閉', onTap: () => Navigator.pop(context)),
           Expanded(child: Center(child: Text('字庫戰爭', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)))),
           const SizedBox(width: 48),
         ]),
@@ -222,7 +228,7 @@ class _WWReplayPageState extends State<WWReplayPage> {
 
     final timer = Container(
       height: 44,
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: p.accent, width: 2)),
+      decoration: ShapeDecoration(shape: SquircleBorder(radius: 6, side: BorderSide(color: p.accent, width: 2))),
       child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
         const Icon(Icons.timer_outlined, size: 12),
         Text('$cycles+${left - cycles * 100}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
@@ -281,7 +287,7 @@ class _WWReplayPageState extends State<WWReplayPage> {
           duration: const Duration(milliseconds: 150),
           child: Stack(alignment: Alignment.bottomCenter, children: [
             Padding(padding: const EdgeInsets.only(bottom: 8), child: wwShield(p, shields[i] ?? 0, w)),
-            if (!foe && (en[i] ?? 0) > 0) Positioned(left: 14, right: 14, bottom: 10, child: ClipRRect(borderRadius: BorderRadius.circular(2), child: LinearProgressIndicator(value: (en[i] ?? 0).clamp(0.0, 1.0), minHeight: 3, color: (en[i] ?? 0) >= 1 ? Colors.orange : p.hsnuSky, backgroundColor: p.fill))),
+            if (!foe && (en[i] ?? 0) > 0) Positioned(left: 14, right: 14, bottom: 10, child: ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 2)), child: LinearProgressIndicator(value: (en[i] ?? 0).clamp(0.0, 1.0), minHeight: 3, color: (en[i] ?? 0) >= 1 ? Colors.orange : p.hsnuSky, backgroundColor: p.fill))),
           ]),
         ),
       );
@@ -305,7 +311,7 @@ class _WWReplayPageState extends State<WWReplayPage> {
               child: WWDamageNumber(key: ValueKey('$step-$i-$k'), damage: e.$1, color: e.$2, crit: e.$3, lucky: e.$4, delay: k * .09, lastDelay: last),
             ),
           if (note != null)
-            Positioned(top: -10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(12)), child: Text(note, softWrap: false, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: p.onAccent)))),
+            Positioned(top: -10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: inkDecoration(p, fill: p.accent, radius: 12), child: Text(note, softWrap: false, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: p.onAccent)))),
         ]),
       );
     }
@@ -327,7 +333,7 @@ class _WWReplayPageState extends State<WWReplayPage> {
           Text('本次傷害 ${st.total}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: p.accent)),
         ]),
       ),
-      Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 8), child: ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(value: prog / 100, minHeight: 5, color: p.accent, backgroundColor: p.fill))),
+      Padding(padding: const EdgeInsets.fromLTRB(16, 6, 16, 8), child: ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 3)), child: LinearProgressIndicator(value: prog / 100, minHeight: 5, color: p.accent, backgroundColor: p.fill))),
       _timeline(p),
       const Spacer(),
       Stack(clipBehavior: Clip.none, alignment: Alignment.topCenter, children: [
@@ -354,7 +360,7 @@ class _WWReplayPageState extends State<WWReplayPage> {
     final st = _state(r.hits.length);
     final col = r.win ? p.accent : Colors.red;
     final sum = r.income.fold(0, (a, b) => a + b.$2);
-    Widget card(List<Widget> kids) => Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 14), padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(Radii.section)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: kids));
+    Widget card(List<Widget> kids) => Container(width: double.infinity, margin: const EdgeInsets.only(bottom: 14), padding: const EdgeInsets.all(16), decoration: inkDecoration(p, fill: p.card, radius: Radii.section), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: kids));
     return Column(children: [
       Expanded(
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 20, 16, 0), children: [
@@ -384,7 +390,7 @@ class _WWReplayPageState extends State<WWReplayPage> {
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 22),
-        child: SizedBox(width: double.infinity, height: 56, child: FilledButton(style: FilledButton.styleFrom(backgroundColor: p.accent, foregroundColor: p.onAccent, shape: const StadiumBorder()), onPressed: () => Navigator.pop(context), child: const Text('繼續挑戰', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)))),
+        child: PrimaryButton(label: '繼續挑戰', height: 56, width: double.infinity, onTap: () => Navigator.pop(context)),
       ),
     ]);
   }
@@ -414,13 +420,12 @@ class _WWReplayPageState extends State<WWReplayPage> {
     final inf = widget.info;
     final wave = foes.where((i) => (st.hp[i] ?? 0) > 0).map((i) => u[i].wave).fold(1 << 30, (a, b) => a < b ? a : b);
     final curWave = wave == 1 << 30 ? 0 : wave;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (c) => SizedBox(
+    presentSheet(
+      context,
+      (c) => SizedBox(
         height: MediaQuery.of(c).size.height * .86,
         child: Column(children: [
-          Padding(padding: const EdgeInsets.fromLTRB(16, 8, 8, 0), child: Row(children: [const Expanded(child: Text('戰鬥詳情', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))), TextButton(onPressed: () => Navigator.pop(c), child: const Text('繼續'))])),
+          Padding(padding: const EdgeInsets.fromLTRB(16, 8, 8, 0), child: Row(children: [const Expanded(child: Text('戰鬥詳情', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))), CircleBtn(icon: Icons.close, label: '關閉', onTap: () => Navigator.pop(c))])),
           Expanded(
             child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
               head(widget.title),

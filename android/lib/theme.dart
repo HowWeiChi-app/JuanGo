@@ -4,6 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'settings.dart';
+import 'squircle.dart';
 
 class Radii {
   static const double sm = 8, md = 11, lg = 18;
@@ -71,6 +72,10 @@ class AppTheme {
 }
 
 Color hex(int v) => Color(0xFF000000 | v);
+
+/// 墨線外框的圓角形狀（對應 iOS 的 inkOutline，1.5 粗）
+ShapeBorder _inkShape(Palette p, double r) => SquircleBorder(radius: r, side: BorderSide(color: p.inkOutline, width: 1.5));
+
 Color _rgb(double r, double g, double b) =>
     Color.from(alpha: 1, red: r, green: g, blue: b);
 
@@ -86,6 +91,9 @@ class Palette {
       ter = dark ? const Color(0x4DEBEBF5) : const Color(0x4D3C3C43),
       fill = dark ? const Color(0x3D767680) : const Color(0x1F767680),
       separator = dark ? const Color(0x2EFFFFFF) : const Color(0x1F000000),
+      // 墨線外框與硬邊位移陰影（iOS 的 inkOutline／inkShadow）：深色改為柔和的微亮外框
+      inkOutline = dark ? const Color(0x3DFFFFFF) : const Color(0xD1000000),
+      inkShadow = dark ? const Color(0xB8000000) : const Color(0xD1000000),
       knowGreen = dark ? _rgb(.17, .33, .25) : _rgb(.84, .92, .86),
       unsureYellow = dark ? _rgb(.38, .29, .13) : _rgb(.98, .90, .74),
       knowInk = dark ? _rgb(.72, .92, .78) : _rgb(.10, .40, .22),
@@ -101,15 +109,53 @@ class Palette {
       green = (dark ? const Color(0xFF30D158) : const Color(0xFF34C759))
           .withValues(alpha: .75),
       orange = dark ? const Color(0xFFFF9F0A) : const Color(0xFFFF9500),
-      destructive = dark ? const Color(0xFFFF453A) : const Color(0xFFFF3B30);
+      destructive = dark ? const Color(0xFFFF453A) : const Color(0xFFFF3B30),
+      // 課文螢光筆與文法卡片的底（iOS 的 markFill／markCard）：色相取主題色的對面
+      markFill = _markColor(t, dark, dark ? .30 : .55),
+      markCard = Color.lerp(
+        t.section(dark),
+        _markColor(t, dark, 1),
+        dark ? .16 : .22,
+      )!,
+      // 例句的字影（iOS 的 sentenceEcho）
+      echo = _echo(t.id, dark),
+      // 金幣（iOS 的 coinGold）
+      coinGold = dark ? const Color(0xFFFFC94D) : const Color(0xFFB86E00);
 
   final bool dark;
   final Color accent, bg, card, onAccent, ink, sec, ter, fill, separator;
+  final Color inkOutline, inkShadow;
   final Color knowGreen, unsureYellow, knowInk, unsureInk, againInk, againPink;
   final Color hsnuMagenta, hsnuMagentaFill, hsnuSky, hsnuSkyFill, hsnuNavy;
   final Color green, orange, destructive;
+  final Color markFill, markCard, echo, coinGold;
 
   static final _cache = <String, Palette>{};
+
+  /// 螢光筆色：主題色相轉 180 度；灰階主題（石墨）沒有色相，固定用暖黃
+  static Color _markColor(AppTheme t, bool dark, double alpha) {
+    final hsv = HSVColor.fromColor(t.base);
+    final hue = hsv.saturation < 0.2 ? 0.12 : ((hsv.hue / 360) + 0.5) % 1;
+    return dark
+        ? HSVColor.fromAHSV(alpha, hue * 360, 0.50, 0.70).toColor()
+        : HSVColor.fromAHSV(alpha, hue * 360, 0.30, 1.00).toColor();
+  }
+
+  /// 例句字影：7 個主題各一組，淺色半透明、深色較實
+  static Color _echo(String id, bool dark) {
+    final pair = switch (id) {
+      'amber' => (0x8CC8EE, 0x543010),
+      'pine' => (0xFFE27A, 0x1F5A3E),
+      'ink' => (0xFFE07A, 0x16264A),
+      'plum' => (0xFFE07A, 0x451834),
+      'graphite' => (0xFFE07A, 0x504E4A),
+      'action' => (0xFFE07A, 0x0A3057),
+      _ => (0xFFEB8C, 0x5A1420),
+    };
+    return Color(0xFF000000 | (dark ? pair.$2 : pair.$1)).withValues(
+      alpha: dark ? .75 : .5,
+    );
+  }
 
   /// 呼叫 Theme.of 讓畫面在換主題、換深淺色時自動重畫
   static Palette of(BuildContext context) => forTheme(
@@ -187,6 +233,27 @@ ThemeData buildTheme(Brightness brightness) {
       thumbColor: const WidgetStatePropertyAll(Colors.white),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       thumbIcon: const WidgetStatePropertyAll(Icon(null)),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: p.card,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: _inkShape(p, Radii.section),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: p.card,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: _inkShape(p, Radii.lg),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: p.card,
+      selectedColor: p.accent,
+      checkmarkColor: p.onAccent,
+      side: BorderSide(color: p.inkOutline, width: 1.5),
+      shape: const StadiumBorder(),
+      labelStyle: ts(F.sub, w: w6, c: p.ink),
+      secondaryLabelStyle: ts(F.sub, w: w6, c: p.onAccent),
     ),
     sliderTheme: SliderThemeData(
       activeTrackColor: p.accent,

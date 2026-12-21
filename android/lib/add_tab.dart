@@ -1,5 +1,5 @@
-// 新增：查字、匯入檔案、貼上單字清單。排版照 iOS 版 ImportTab。
-// iOS 的拍照抓單字靠 Apple 的文字辨識，這一版先不放，不留按不了的按鈕。
+// 新增：查字、拍照掃描、從相簿選照片、匯入檔案、貼上單字清單、分享代碼。排版照 iOS 版 ImportTab。
+// 拍照掃描用 ML Kit 文件掃描加文字辨識（word_scan.dart），辨識結果走跟匯入檔案一樣的候選字清單。
 // 課文書架（拍課文變電子書）用 ML Kit，入口在這頁。
 
 import 'dart:async';
@@ -10,11 +10,15 @@ import 'package:material_ui/material_ui.dart';
 import 'cloud.dart';
 import 'dictionary.dart';
 import 'models.dart';
+import 'sense_views.dart';
 import 'services.dart';
 import 'sheets.dart';
 import 'store.dart';
 import 'textbook_pages.dart';
+import 'word_scan.dart';
+import 'word_scan_page.dart';
 import 'theme.dart';
+import 'ink.dart';
 import 'widgets.dart';
 
 class AddTab extends StatefulWidget {
@@ -43,10 +47,11 @@ class _AddTabState extends State<AddTab> {
     if (mounted) unawaited(showAlert(context, text));
   }
 
-  void _lookup(String term) {
+  void _lookup(String term, {DictEntry? preset}) {
     showWordConfirm(
       context,
       term,
+      preset: preset,
       destination: _destination,
       onAdded: (_) {
         _search.clear();
@@ -112,6 +117,27 @@ class _AddTabState extends State<AddTab> {
     }
   }
 
+  /// 拍照掃描（gallery = false）或從相簿選（gallery = true）：辨識後開選字頁，選到的字走候選字面板
+  Future<void> _scanWords({required bool gallery}) async {
+    final paths = await scanWordPhoto(gallery: gallery);
+    if (paths.isEmpty || !mounted) return;
+    final path = paths.first;
+    final words = await recognizeScanWords(path);
+    if (!mounted) return;
+    if (words.isEmpty) {
+      _notice('照片裡找不到英文單字');
+      return;
+    }
+    final photo = await photoSize(path);
+    if (!mounted) return;
+    final picked = await Navigator.of(context, rootNavigator: true).push<String>(
+      MaterialPageRoute(
+        builder: (_) => ScanWordsPage(path: path, photo: photo, words: words),
+      ),
+    );
+    if (picked != null && picked.isNotEmpty && mounted) _openCandidates(picked);
+  }
+
   void _openCandidates(String text) => showCandidates(
     context,
     Candidates(text, fromFile: true),
@@ -122,6 +148,12 @@ class _AddTabState extends State<AddTab> {
   List<Widget> _suggestionSlivers(Palette p) {
     final list = Dict.suggestions(_query);
     return [
+      // 對照字、片語的結果排在字典結果前面（iOS：senseSections）
+      ...senseSlivers(
+        context,
+        _query,
+        onPickEntry: (e) => _lookup(e.w, preset: e),
+      ),
       Sec(
         children: [
           for (final e in list)
@@ -188,43 +220,39 @@ class _AddTabState extends State<AddTab> {
     ),
   );
 
+  /// 存到哪個清單（搜尋列旁邊的圓形按鈕）
+  List<MenuEntry> _destinationEntries() => [
+    MenuEntry(
+      '我的單字',
+      checked: _destination == null,
+      onTap: () => setState(() => _destination = null),
+    ),
+    for (final l in _store.lists)
+      MenuEntry(
+        l.name,
+        checked: _destination?.id == l.id,
+        onTap: () => setState(() => _destination = l),
+      ),
+  ];
+
   List<Widget> _mainSlivers(Palette p) {
     final recent = _store.words.where((w) => w.inMyWords).toList()
       ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
     final shown = recent.take(60).toList();
     return [
       Sec(
-        footer: '查過的字會存在這裡。',
-        children: [
-          MenuBtn(
-            label: '存到',
-            entries: () => [
-              MenuEntry(
-                '我的單字',
-                checked: _destination == null,
-                onTap: () => setState(() => _destination = null),
-              ),
-              for (final l in _store.lists)
-                MenuEntry(
-                  l.name,
-                  checked: _destination?.id == l.id,
-                  onTap: () => setState(() => _destination = l),
-                ),
-            ],
-            child: RowTile(
-              leading: Icon(Icons.folder_outlined, size: 22, color: p.accent),
-              title: '存到',
-              value: _destination?.name ?? '我的單字',
-              trailing: Icon(Icons.unfold_more_rounded, size: 17, color: p.sec),
-            ),
-          ),
-        ],
-      ),
-      const Sec(children: [BookshelfRow()]),
-      Sec(
         header: '其他加入方式',
-        footer: '分享代碼 8 碼，72 小時內有效。',
         children: [
+          RowTile(
+            leading: Icon(Icons.photo_camera_outlined, size: 22, color: p.accent),
+            title: '拍照掃描',
+            onTap: () => _scanWords(gallery: false),
+          ),
+          RowTile(
+            leading: Icon(Icons.photo_library_outlined, size: 22, color: p.accent),
+            title: '從相簿選取照片',
+            onTap: () => _scanWords(gallery: true),
+          ),
           RowTile(
             leading: Icon(
               Icons.description_outlined,
@@ -241,7 +269,14 @@ class _AddTabState extends State<AddTab> {
               color: p.accent,
             ),
             title: '貼上單字清單',
-            trailing: PillButton(label: '貼上', height: 32, onTap: _paste),
+            // iOS 的 CompactPillButtonStyle(prominent: true)：主題色實心、高 36、15 semibold
+            trailing: PillButton(
+              height: 36,
+              fill: p.accent,
+              fg: p.onAccent,
+              onTap: _paste,
+              child: Text('貼上', style: ts(F.sub, w: w6, c: p.onAccent)),
+            ),
           ),
           RowTile(
             leading: Icon(Icons.download_rounded, size: 22, color: p.accent),
@@ -250,6 +285,7 @@ class _AddTabState extends State<AddTab> {
           ),
         ],
       ),
+      const Sec(children: [BookshelfRow()]),
       if (shown.isEmpty)
         Sec(
           header: '最近新增',
@@ -284,12 +320,30 @@ class _AddTabState extends State<AddTab> {
           _destination = null;
         return LargePage(
           title: '新增',
-          search: SearchBox(
-            controller: _search,
-            focus: _focus,
-            hint: '輸入英文單字或中文意思',
-            onChanged: (_) => setState(() {}),
-            onSubmit: _submit,
+          search: Row(
+            children: [
+              Expanded(
+                child: SearchBox(
+                  controller: _search,
+                  focus: _focus,
+                  hint: '輸入英文單字或中文意思',
+                  onChanged: (_) => setState(() {}),
+                  onSubmit: _submit,
+                ),
+              ),
+              const SizedBox(width: 10),
+              MenuBtn(
+                label: '存到',
+                entries: _destinationEntries,
+                child: Container(
+                  width: 48,
+                  height: 48,
+                  alignment: Alignment.center,
+                  decoration: inkDecoration(p, radius: 24),
+                  child: Icon(Icons.move_to_inbox_rounded, size: 22, color: p.ink),
+                ),
+              ),
+            ],
           ),
           slivers: _query.isEmpty ? _mainSlivers(p) : _suggestionSlivers(p),
         );

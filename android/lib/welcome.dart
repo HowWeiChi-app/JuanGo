@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'ink.dart';
 import 'account_page.dart';
 import 'cloud.dart';
 import 'onboarding.dart';
@@ -120,10 +121,7 @@ class _IntroState extends State<_Intro> with SingleTickerProviderStateMixin {
                   Container(
                     width: 120 * _t(.45, .85, Curves.easeOut),
                     height: 5,
-                    decoration: BoxDecoration(
-                      color: p.accent,
-                      borderRadius: BorderRadius.circular(3),
-                    ),
+                    decoration: inkDecoration(p, fill: p.accent, radius: 3),
                   ),
                   const SizedBox(height: 14),
                   Opacity(
@@ -249,10 +247,7 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                       horizontal: 16,
                       vertical: 4,
                     ),
-                    decoration: BoxDecoration(
-                      color: p.card,
-                      borderRadius: BorderRadius.circular(Radii.lg),
-                    ),
+                    decoration: inkDecoration(p, fill: p.card, radius: Radii.lg),
                     child: TextField(
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
@@ -272,12 +267,12 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                   const SizedBox(height: 14),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: () => setState(() {
+                    child: TextBtn(
+                      label: '換一個 Email',
+                      onTap: () => setState(() {
                         _sentTo = null;
                         _code.clear();
                       }),
-                      child: Text('換一個 Email', style: ts(F.sub, c: p.accent)),
                     ),
                   ),
                 ],
@@ -294,12 +289,12 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                   onTap: !_canGo ? null : (sent == null ? _send : _verify),
                 ),
                 const SizedBox(height: 6),
-                TextButton(
-                  onPressed: _busy
+                TextBtn(
+                  label: '先不登入',
+                  style: ts(F.body, c: p.sec),
+                  onTap: _busy
                       ? null
-                      : () =>
-                            AppSettings.shared.update((s) => s.welcomed = true),
-                  child: Text('先不登入', style: ts(F.body, c: p.sec)),
+                      : () => AppSettings.shared.update((s) => s.welcomed = true),
                 ),
               ],
             ),

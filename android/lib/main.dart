@@ -15,6 +15,7 @@ import 'dev_log.dart';
 import 'demo.dart';
 import 'content_patch.dart';
 import 'dictionary.dart';
+import 'senses.dart';
 import 'exam.dart';
 import 'explore_tab.dart';
 import 'friends.dart';
@@ -23,12 +24,14 @@ import 'profile_tab.dart';
 import 'services.dart';
 import 'settings.dart';
 import 'store.dart';
+import 'morph_menu.dart';
 import 'theme.dart';
 import 'welcome.dart';
 import 'widgets.dart';
 import 'words_tab.dart';
 import 'word_quota.dart';
 import 'word_report.dart';
+import 'squircle.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -52,7 +55,10 @@ class _JuanGoAppState extends State<JuanGoApp> {
         AppStore.shared.load(),
         ExamStore.load(),
         Cloud.shared.load(),
+        SenseStore.shared.load(),
       ]).then((_) {
+        // 對照字與片語：本機有就用，超過 6 小時再向伺服器要（失敗沿用本機）
+        SenseStore.shared.refreshIfNeeded();
         DevLog.add(
           'app',
           '開啟 · ${DevLog.deviceSummary} · ${Cloud.shared.signedIn ? '已登入' : '未登入'}',
@@ -228,16 +234,13 @@ class MainTabs extends StatefulWidget {
 }
 
 class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
+  // 圖示用 iOS 的 juango.* SVG（assets/icons/），選取與否只換顏色
   static const _tabs = [
-    (Icons.home_outlined, Icons.home_rounded, '主頁'),
-    (
-      Icons.auto_awesome_motion_outlined,
-      Icons.auto_awesome_motion_rounded,
-      '探索',
-    ),
-    (Icons.add_circle_outline_rounded, Icons.add_circle_rounded, '新增'),
-    (Icons.menu_book_outlined, Icons.menu_book_rounded, '字庫'),
-    (Icons.account_circle_outlined, Icons.account_circle_rounded, '我的'),
+    ('home', '主頁'),
+    ('cards', '探索'),
+    ('add', '新增'),
+    ('book', '字庫'),
+    ('person', '我的'),
   ];
 
   int _tab = demoOn ? 1 : 0;
@@ -365,6 +368,11 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
 
   /// Android 的返回鍵：先退分頁裡的頁面，再回主頁，最後才離開 App
   void _back() {
+    // 開著的選單（字庫、篩選）先收起來
+    if (openMorphMenus.isNotEmpty) {
+      openMorphMenus.last();
+      return;
+    }
     final nav = _navs[_tab].currentState;
     if (nav != null && nav.canPop()) {
       nav.pop();
@@ -431,13 +439,13 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
               NavigationRail(
                 selectedIndex: _tab,
                 onDestinationSelected: _select,
-                labelType: NavigationRailLabelType.all,
+                labelType: NavigationRailLabelType.none,
                 scrollable: true,
                 destinations: [
-                  for (final (icon, selected, label) in _tabs)
+                  for (final (name, label) in _tabs)
                     NavigationRailDestination(
-                      icon: Icon(icon),
-                      selectedIcon: Icon(selected),
+                      icon: SymbolIcon(name, size: 24, color: p.sec),
+                      selectedIcon: SymbolIcon(name, size: 24, color: p.ink),
                       label: Text(label),
                     ),
                 ],
@@ -455,37 +463,50 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
                       color: p.bg,
                       padding: EdgeInsets.only(
                         top: 4,
-                        bottom: MediaQuery.of(context).padding.bottom > 8 ? MediaQuery.of(context).padding.bottom : 8,
+                        bottom: MediaQuery.of(context).padding.bottom > 8
+                            ? MediaQuery.of(context).padding.bottom
+                            : 8,
                       ),
                       child: SizedBox(
                         height: 48,
                         child: Row(
                           children: [
-                            for (final (i, (icon, selected, label)) in _tabs.indexed)
+                            for (final (i, (name, label)) in _tabs.indexed)
                               Expanded(
                                 child: Semantics(
                                   button: true,
                                   selected: i == _tab,
-                                  label: '$label\nTab ${i + 1} of ${_tabs.length}',
+                                  label:
+                                      '$label\nTab ${i + 1} of ${_tabs.length}',
                                   excludeSemantics: true,
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.opaque,
                                     onTap: () => _select(i),
                                     child: Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
                                         Container(
                                           width: 56,
                                           height: 28,
                                           alignment: Alignment.center,
-                                          decoration: BoxDecoration(
-                                            color: i == _tab ? p.accent.withValues(alpha: .22) : Colors.transparent,
-                                            borderRadius: BorderRadius.circular(14),
+                                          decoration: ShapeDecoration(
+                                            color: i == _tab
+                                                ? p.accent.withValues(
+                                                    alpha: .22,
+                                                  )
+                                                : Colors.transparent,
+                                            shape: SquircleBorder(
+                                              radius: 14,
+                                              side: BorderSide.none,
+                                            ),
                                           ),
-                                          child: Icon(i == _tab ? selected : icon, size: 22, color: i == _tab ? p.ink : p.sec),
+                                          child: SymbolIcon(
+                                            name,
+                                            size: 22,
+                                            color: i == _tab ? p.ink : p.sec,
+                                          ),
                                         ),
-                                        const SizedBox(height: 2),
-                                        Text(label, style: ts(F.cap, w: i == _tab ? w6 : w5, c: i == _tab ? p.ink : p.sec)),
                                       ],
                                     ),
                                   ),

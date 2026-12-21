@@ -5,20 +5,25 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'ink.dart';
 import 'cloud.dart';
 import 'cloud_ai.dart';
 import 'dictionary.dart';
 import 'exam.dart';
 import 'models.dart';
+import 'morph_menu.dart';
 import 'services.dart';
 import 'settings.dart';
 import 'sheets.dart';
 import 'store.dart';
+import 'textbook.dart';
+import 'textbook_pages.dart';
 import 'study_flow.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'word_quota.dart';
 import 'word_report.dart';
+import 'squircle.dart';
 
 AppStore get _store => AppStore.shared;
 
@@ -140,12 +145,9 @@ class _WordsTabState extends State<WordsTab> {
                   width: 4,
                   height: 5,
                   margin: const EdgeInsets.symmetric(vertical: 1),
-                  decoration: BoxDecoration(
-                    color: k <= w.srsLevel
+                  decoration: ShapeDecoration(color: k <= w.srsLevel
                         ? p.accent
-                        : p.sec.withValues(alpha: .18),
-                    borderRadius: BorderRadius.circular(1),
-                  ),
+                        : p.sec.withValues(alpha: .18), shape: SquircleBorder(radius: 1, side: BorderSide.none)),
                 ),
             ],
           ),
@@ -154,11 +156,21 @@ class _WordsTabState extends State<WordsTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  w.term,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: ts(F.headline, w: w7),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        w.term,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ts(F.headline, w: w7),
+                      ),
+                    ),
+                    if (w.pos.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      DetailTag(w.pos),
+                    ],
+                  ],
                 ),
                 if (AppSettings.shared.listShowMeaning) ...[
                   const SizedBox(height: 2),
@@ -187,6 +199,10 @@ class _WordsTabState extends State<WordsTab> {
                 : levelName(w.srsLevel),
             style: ts(F.cap, w: w6, c: p.sec),
           ),
+          if (!_selecting) ...[
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right_rounded, size: 20, color: p.sec),
+          ],
         ],
       ),
     );
@@ -409,8 +425,12 @@ class _WordsTabState extends State<WordsTab> {
               ),
               actions: [
                 if (_segment == 0) ...[
-                  MenuBtn(
-                    label: '排序',
+                  // 右上角兩顆分開的圓鈕（照 iOS）：排序展開成選單，選取切換選取模式
+                  MorphMenu(
+                    closedSize: const Size(44, 44),
+                    chrome: false,
+                    anchor: Alignment.topRight,
+                    width: 260,
                     entries: () => [
                       for (final s in WordSort.values)
                         MenuEntry(
@@ -419,15 +439,17 @@ class _WordsTabState extends State<WordsTab> {
                           onTap: () => setState(() => _sort = s),
                         ),
                     ],
-                    child: const AbsorbPointer(
-                      child: BarIcon(icon: Icons.swap_vert_rounded),
+                    closed: (c, open) => BarIcon(
+                      icon: Icons.swap_vert_rounded,
+                      label: '排序',
+                      onTap: open,
+                      color: Palette.of(c).accent,
                     ),
                   ),
                   BarIcon(
-                    icon: _selecting
-                        ? Icons.check_rounded
-                        : Icons.checklist_rounded,
+                    icon: _selecting ? Icons.check_rounded : Icons.checklist_rounded,
                     label: _selecting ? '完成' : '選取',
+                    color: Palette.of(context).accent,
                     onTap: () => setState(() {
                       _selecting = !_selecting;
                       _selection.clear();
@@ -443,16 +465,21 @@ class _WordsTabState extends State<WordsTab> {
                       items: [
                         (0, '全部 ${_store.words.length}'),
                         (1, '清單'),
-                        (2, '內建字庫'),
+                        (2, '課文'),
+                        (3, '內建字庫'),
                       ],
                       value: _segment,
-                      onChanged: (v) => setState(() => _segment = v),
+                      onChanged: (v) {
+                        setState(() => _segment = v);
+                        if (v == 2) unawaited(Shelf.shared.load());
+                      },
                     ),
                   ),
                 ),
                 ...switch (_segment) {
                   0 => _allWords(p),
                   1 => _myLists(p),
+                  2 => bookshelfCoverSlivers(context),
                   _ => _decks(p),
                 },
               ],
@@ -836,13 +863,29 @@ class _WordDetailPageState extends State<WordDetailPage> {
 
   /// 打開時選一次；每次重畫都換的話，字詞會在手指底下跳掉
   late final List<DictEntry> _related = () {
+    final lv = cefrToExam[w.cefr] ?? w.cefr;
+    final syn = _synonyms.map((e) => e.w).toSet();
     final pool =
-        Dict.entriesOfLevel(w.cefr)
-            .where((e) => e.w != w.term && _store.word(e.w) == null)
+        Dict.entriesOfLevel(lv)
+            .where(
+              (e) =>
+                  e.w != w.term &&
+                  !syn.contains(e.w) &&
+                  _store.word(e.w) == null,
+            )
             .toList()
           ..shuffle(rng);
     return pool.take(4).toList();
   }();
+
+  /// 這個字的所有中文意思：自己存的在前，字典的補在後面（同義字配對用）
+  List<String> get _wordMeanings => [
+    ...w.meanings,
+    for (final z in Dict.lookup(w.term)?.zh ?? const <String>[])
+      if (!w.meanings.contains(z)) z,
+  ];
+
+  List<DictEntry> get _synonyms => Dict.similar(w.term, _wordMeanings, w.pos);
 
   Word get w => widget.word;
 
@@ -969,7 +1012,12 @@ class _WordDetailPageState extends State<WordDetailPage> {
     child: Text(t, style: ts(F.sub, w: w7)),
   );
 
-  Widget _wordGrid(Palette p, String title, List<DictEntry> entries) => Column(
+  Widget _wordGrid(
+    Palette p,
+    String title,
+    List<DictEntry> entries, {
+    List<String>? matchMeanings,
+  }) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       _title(title),
@@ -986,10 +1034,7 @@ class _WordDetailPageState extends State<WordDetailPage> {
                   horizontal: 12,
                   vertical: 8,
                 ),
-                decoration: BoxDecoration(
-                  color: p.card,
-                  borderRadius: BorderRadius.circular(Radii.md),
-                ),
+                decoration: inkDecoration(p, fill: p.card, radius: Radii.md),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1001,7 +1046,9 @@ class _WordDetailPageState extends State<WordDetailPage> {
                           Text(e.w, style: ts(F.sub, w: w7)),
                           const SizedBox(height: 1),
                           Text(
-                            e.zh.isEmpty ? '' : e.zh.first,
+                            matchMeanings != null
+                                ? Dict.matchingMeaning(e, matchMeanings)
+                                : (e.zh.isEmpty ? '' : e.zh.first),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: ts(F.cap, c: p.sec),
@@ -1061,11 +1108,7 @@ class _WordDetailPageState extends State<WordDetailPage> {
       listenable: AppStore.shared,
       builder: (context, _) {
         final lv = cefrToExam[w.cefr] ?? w.cefr;
-        final synonyms = Dict.similar(
-          w.term,
-          Dict.lookup(w.term)?.zh ?? w.meanings,
-          w.pos,
-        );
+        final synonyms = _synonyms;
         final lists = _store.lists
             .where((l) => w.lists.contains(l.id))
             .map((l) => l.name)
@@ -1094,8 +1137,9 @@ class _WordDetailPageState extends State<WordDetailPage> {
             MenuBtn(
               label: '更多',
               entries: _more,
-              child: const AbsorbPointer(
-                child: BarIcon(icon: Icons.more_horiz_rounded),
+              // 內層給空的 onTap，不然 CircleBtn 會畫成停用（變淡）；點擊由外層的 MenuBtn 處理
+              child: AbsorbPointer(
+                child: BarIcon(icon: Icons.more_horiz_rounded, onTap: () {}),
               ),
             ),
           ],
@@ -1208,7 +1252,7 @@ class _WordDetailPageState extends State<WordDetailPage> {
                                 ),
                               ),
                             ),
-                          Tap(
+                          if (w.exampleZh.isNotEmpty) Tap(
                             onTap: () => setState(
                               () => _showTranslation = !_showTranslation,
                             ),
@@ -1236,12 +1280,13 @@ class _WordDetailPageState extends State<WordDetailPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             TappableSentence(
+                              echo: p.echo,
                               sentence: w.example,
                               highlight: w.term,
                               style: ts(F.callout, w: w6),
                               onTap: (t) => showWordConfirm(context, t),
                             ),
-                            if (_showTranslation) ...[
+                            if (_showTranslation && w.exampleZh.isNotEmpty) ...[
                               const SizedBox(height: 6),
                               Text(
                                 w.exampleZh,
@@ -1254,7 +1299,7 @@ class _WordDetailPageState extends State<WordDetailPage> {
                       gap,
                     ],
                     if (synonyms.isNotEmpty) ...[
-                      _wordGrid(p, '同義字', synonyms),
+                      _wordGrid(p, '同義字', synonyms, matchMeanings: _wordMeanings),
                       gap,
                     ],
                     if (_related.isNotEmpty) ...[

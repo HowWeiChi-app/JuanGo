@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:qr/qr.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'ink.dart';
 import 'battle.dart';
 import 'cloud.dart';
 import 'theme.dart';
@@ -225,10 +226,7 @@ class QrView extends StatelessWidget {
       width: size + 24,
       height: size + 24,
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFFFFF),
-        borderRadius: BorderRadius.circular(16),
-      ),
+      decoration: inkDecoration(Palette.of(context), fill: Color.alphaBlend(const Color(0xFFFFFFFF), Palette.of(context).card), radius: 16),
       child: RepaintBoundary(
         child: CustomPaint(size: Size.square(size), painter: _QrPainter(data)),
       ),

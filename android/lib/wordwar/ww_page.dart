@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
+import '../ink.dart';
 import '../account_page.dart';
 import '../cloud.dart';
 import '../pro.dart';
@@ -26,9 +27,9 @@ import 'ww_run.dart';
 import 'ww_sync.dart';
 import 'ww_spot.dart';
 import 'ww_update.dart';
+import '../squircle.dart';
 
 const _posName = {'v': '動', 'n': '名', 'a': '形', 'd': '副', '': '他'};
-const _coin = Color(0xFFE0A100);
 
 class _Drag {
   final String? unit, gear;
@@ -447,21 +448,33 @@ class _WordWarPageState extends State<WordWarPage> {
     return Stack(children: [
     Positioned.fill(child: Scaffold(
       backgroundColor: p.bg,
-      appBar: (rules != null && offer == null && r == null && !needsLogin) ? null : AppBar(
-        backgroundColor: p.bg,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        automaticallyImplyLeading: false,
-        centerTitle: true,
-        toolbarHeight: 56,
-        leadingWidth: 64,
-        leading: Padding(padding: const EdgeInsets.only(left: 16), child: Align(alignment: Alignment.centerLeft, child: CircleBtn(icon: Icons.close_rounded, size: 40, label: '關閉', onTap: () => Navigator.pop(context)))),
-        title: GestureDetector(onLongPress: kDebugMode && r != null ? _debugCloze : null, child: Text(title, style: ts(F.headline, w: w6, c: p.ink))),
-        actions: [
-          if (r != null && rules != null && !needsLogin) BarText('放棄', onTap: _confirmQuit),
-          if (r != null && rules != null && !needsLogin) GestureDetector(onLongPress: kDebugMode ? () => _playMerge('project', 1, 2) : null, child: CircleBtn(icon: Icons.help_outline_rounded, size: 40, label: '說明', onTap: _help)),
-          const SizedBox(width: 16),
-        ],
+      appBar: (rules != null && offer == null && r == null && !needsLogin) ? null : PreferredSize(
+        // 和 NavPage 的頁首一樣：狀態列 + 8、44 高的圓鈕，右側按鈕離邊 16
+        preferredSize: Size.fromHeight(MediaQuery.paddingOf(context).top + 58),
+        child: Container(
+          color: p.bg,
+          padding: EdgeInsets.fromLTRB(16, MediaQuery.paddingOf(context).top + 8, 16, 6),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: CircleBtn(icon: Icons.close_rounded, size: 44, label: '關閉', onTap: () => Navigator.pop(context)),
+              ),
+              GestureDetector(onLongPress: kDebugMode && r != null ? _debugCloze : null, child: Text(title, style: ts(F.headline, w: w6, c: p.ink))),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (r != null && rules != null && !needsLogin) BarText('放棄', onTap: _confirmQuit),
+                    if (r != null && rules != null && !needsLogin) GestureDetector(onLongPress: kDebugMode ? () => _playMerge('project', 1, 2) : null, child: CircleBtn(icon: Icons.help_outline_rounded, size: 44, label: '說明', onTap: _help)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
       body: Stack(children: [
         Positioned.fill(
@@ -544,18 +557,16 @@ class _WordWarPageState extends State<WordWarPage> {
         ),
       );
 
-  Widget _pill(Palette p, String text, VoidCallback? onTap, {bool primary = true, IconData? icon, double h = 50}) => Opacity(
-        opacity: onTap == null ? .5 : 1,
-        child: Material(
-          color: primary ? p.accent : p.card,
-          shape: const StadiumBorder(),
-          child: InkWell(
-            customBorder: const StadiumBorder(),
-            onTap: onTap,
-            child: Container(
-              height: h,
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+  Widget _pill(Palette p, String text, VoidCallback? onTap, {bool primary = true, IconData? icon, double h = 50}) => InkPress(
+        onTap: onTap,
+        label: text,
+        fill: primary ? p.accent : p.card,
+        radius: h / 2,
+        child: SizedBox(
+          height: h,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Center(
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (icon != null) ...[Icon(icon, size: 20, color: primary ? p.onAccent : p.ink), const SizedBox(width: 8)],
                 Text(text, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: primary ? p.onAccent : p.ink)),
@@ -582,7 +593,7 @@ class _WordWarPageState extends State<WordWarPage> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(progress < all.length ? next.title : '全部通過', style: ts(F.largeTitle, w: w7)),
               const SizedBox(height: 10),
-              ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: done / tierIdx.length, minHeight: 6, color: p.accent, backgroundColor: p.fill)),
+              ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 4)), child: LinearProgressIndicator(value: done / tierIdx.length, minHeight: 6, color: p.accent, backgroundColor: p.fill)),
               const SizedBox(height: 8),
               Text('J${next.tier} 還剩 ${tierIdx.length - done} 關・已通過 $progress 關', style: ts(F.cap, c: p.sec)),
             ]),
@@ -626,7 +637,7 @@ class _WordWarPageState extends State<WordWarPage> {
                         child: Container(
                           width: w,
                           height: 56,
-                          decoration: BoxDecoration(color: p.accent.withValues(alpha: all[i].promotion ? .35 : .12), borderRadius: BorderRadius.circular(18)),
+                          decoration: inkDecoration(p, fill: Color.alphaBlend(p.accent.withValues(alpha: all[i].promotion ? .35 : .12), p.card), radius: 18),
                           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                             Text(all[i].promotion ? '晉升賽' : '${all[i].tier}-${all[i].floor}', style: const TextStyle(fontWeight: FontWeight.bold)),
                             Icon(!offline && i < progress ? Icons.check : offline || i <= progress ? Icons.play_arrow : Icons.lock, size: 14),
@@ -649,12 +660,12 @@ class _WordWarPageState extends State<WordWarPage> {
         children: [
           Row(children: [const Icon(Icons.favorite, color: Color(0xFFFF2D55), size: 20), const SizedBox(width: 4), Text('${x.health}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))]),
           Row(children: [
-            const Icon(Icons.monetization_on, color: _coin, size: 20),
+            Icon(Icons.monetization_on, color: p.coinGold, size: 20),
             const SizedBox(width: 4),
             Text('${x.gold}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-            Text(' (+${rl.interest(x.gold)})', style: TextStyle(fontSize: 14, color: p.sec)),
+            Text(' (+${rl.interest(x.gold)})', style: TextStyle(fontSize: 14, color: p.coinGold.withValues(alpha: .7))),
           ]),
-          Row(children: [Icon(Icons.storefront, color: p.hsnuNavy, size: 20), const SizedBox(width: 4), Text('Lv.${x.level}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))]),
+          Row(children: [Icon(Icons.storefront, color: p.accent, size: 20), const SizedBox(width: 4), Text('Lv.${x.level}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))]),
         ],
       );
 
@@ -665,7 +676,7 @@ class _WordWarPageState extends State<WordWarPage> {
           child: Container(
             height: 24,
             margin: const EdgeInsets.symmetric(horizontal: 3),
-            decoration: BoxDecoration(color: live ? p.accent : p.card, borderRadius: BorderRadius.circular(12)),
+            decoration: inkDecoration(p, fill: Color.alphaBlend(live ? p.accent : p.card, p.card), radius: 12),
             child: Icon(icon, size: 13, color: live ? p.onAccent : past ? p.sec : p.ink),
           ),
         );
@@ -768,10 +779,11 @@ class _WordWarPageState extends State<WordWarPage> {
             width: double.infinity,
             padding: const EdgeInsets.all(16),
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: p.card,
-              borderRadius: BorderRadius.circular(Radii.section),
-              border: selected ? Border.all(color: p.accent, width: 3) : null,
+            decoration: inkDecoration(
+              p,
+              radius: Radii.section,
+              outline: selected ? p.accent : p.inkOutline,
+              outlineWidth: selected ? 3 : inkLine,
             ),
             child: art ??
                 Column(mainAxisSize: MainAxisSize.min, children: [
@@ -796,7 +808,7 @@ class _WordWarPageState extends State<WordWarPage> {
                   Positioned(
                     right: -6,
                     top: -8,
-                    child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(12)), child: Text('已有', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: p.onAccent))),
+                    child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: inkDecoration(p, fill: p.accent, radius: 12), child: Text('已有', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: p.onAccent))),
                   ),
               ]),
             ),
@@ -809,7 +821,7 @@ class _WordWarPageState extends State<WordWarPage> {
               width: 150,
               height: 128,
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(Radii.section), border: Border.all(color: p.ter)),
+              decoration: ShapeDecoration(shape: SquircleBorder(radius: Radii.section, side: BorderSide(color: p.ter, width: 1.0))),
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 _artIcon(p, 40),
                 const SizedBox(height: 4),
@@ -980,7 +992,7 @@ class _WordWarPageState extends State<WordWarPage> {
       );
     } else {
       body = Container(
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(Radii.section), border: Border.all(color: p.sec.withValues(alpha: .3))),
+        decoration: ShapeDecoration(shape: SquircleBorder(radius: Radii.section, side: BorderSide(color: p.sec.withValues(alpha: .3), width: 1.0))),
         alignment: Alignment.center,
         child: Text('${s + 1}', style: TextStyle(fontSize: 11, color: p.ter)),
       );
@@ -1000,7 +1012,7 @@ class _WordWarPageState extends State<WordWarPage> {
         }
       },
       builder: (c, cand, _) => Container(
-        decoration: cand.isNotEmpty ? BoxDecoration(borderRadius: BorderRadius.circular(Radii.section), border: Border.all(color: p.ink, width: 3)) : null,
+        decoration: cand.isNotEmpty ? ShapeDecoration(shape: SquircleBorder(radius: Radii.section, side: BorderSide(color: p.ink, width: 3))) : null,
         child: body,
       ),
     );
@@ -1010,10 +1022,9 @@ class _WordWarPageState extends State<WordWarPage> {
     final late = x.stage != null && WWStage.at(x.stage!).tier >= WWBalance.i('lateTier');
     final p = Palette.of(context);
     Widget f(String a, String b) => Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [Text(a, style: TextStyle(color: p.sec)), const Spacer(), Text(b)]));
-    showModalBottomSheet(
-        context: context,
-        backgroundColor: p.card,
-        builder: (c) => SafeArea(
+    presentSheet(
+        context,
+        (c) => SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1028,8 +1039,9 @@ class _WordWarPageState extends State<WordWarPage> {
                   f('裝備', x.gear(u.name).isEmpty ? '無' : x.gear(u.name).map(WWItem.name).join('、')),
                   for (final g in x.gear(u.name)) Text('${WWItem.name(g)}：${WWItem.effect(g)}', style: TextStyle(fontSize: 12, color: p.sec)),
                   if (x.gear(u.name).isNotEmpty)
-                    late ? Text('J5 起裝備綁定角色', style: TextStyle(color: p.sec)) : TextButton(onPressed: () { Navigator.pop(c); _act((r) => r.unequip(u.name)); }, child: const Text('卸下裝備（全部）')),
-                  TextButton(onPressed: () { Navigator.pop(c); _act((r) => r.sell(u.name, rl)); }, child: Text('賣出　+${x.sellPrice(u.name, rl)} 金幣', style: const TextStyle(color: Colors.red))),
+                    late ? Text('J5 起裝備綁定角色', style: TextStyle(color: p.sec)) : PillButton(label: '卸下裝備（全部）', height: 44, width: double.infinity, onTap: () { Navigator.pop(c); _act((r) => r.unequip(u.name)); }),
+                  const SizedBox(height: 8),
+                  PillButton(label: '賣出　+${x.sellPrice(u.name, rl)} 金幣', height: 44, width: double.infinity, fg: p.destructive, onTap: () { Navigator.pop(c); _act((r) => r.sell(u.name, rl)); }),
                 ]),
               ),
             ));
@@ -1047,7 +1059,7 @@ class _WordWarPageState extends State<WordWarPage> {
                 width: 36,
                 height: 52,
                 margin: const EdgeInsets.only(bottom: 8),
-                decoration: BoxDecoration(color: wwPosColor(p, pos).withValues(alpha: n >= 2 ? .55 : .12), borderRadius: BorderRadius.circular(Radii.section)),
+                decoration: inkDecoration(p, fill: Color.alphaBlend(wwPosColor(p, pos).withValues(alpha: n >= 2 ? .55 : .12), p.card), radius: Radii.section),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Text(_posName[pos]!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   Text(n >= 2 ? 'Lv.${(n ~/ 2).clamp(0, 3)}' : '—', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
@@ -1069,7 +1081,7 @@ class _WordWarPageState extends State<WordWarPage> {
               child: Container(
                 height: 44,
                 margin: const EdgeInsets.symmetric(horizontal: 4),
-                decoration: BoxDecoration(color: p.ink.withValues(alpha: .09), borderRadius: BorderRadius.circular(22)),
+                decoration: inkDecoration(p, fill: Color.alphaBlend(p.ink.withValues(alpha: .09), p.card), radius: 22),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(icon, size: 18, color: p.accent), const SizedBox(width: 4), Flexible(child: Text(text, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: p.accent)))]),
               ),
             ),
@@ -1079,7 +1091,7 @@ class _WordWarPageState extends State<WordWarPage> {
       key: kShop,
       margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
-      decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(30)),
+      decoration: inkDecoration(p, radius: 30),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         GestureDetector(
           onTap: () => setState(() => shopOpen = !shopOpen),
@@ -1088,7 +1100,7 @@ class _WordWarPageState extends State<WordWarPage> {
         if (shopOpen) ...[
           Row(children: [
             for (var i = 0; i < rl.slots; i++)
-              Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: i < x.shelf.length && x.shelf[i].sold != true ? _offerCard(p, x, x.shelf[i]) : Container(height: 84, decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(Radii.section))))),
+              Expanded(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: i < x.shelf.length && x.shelf[i].sold != true ? _offerCard(p, x, x.shelf[i]) : Container(height: 84, decoration: inkDecoration(p, fill: Color.alphaBlend(p.fill, p.card), radius: Radii.section)))),
           ]),
           const SizedBox(height: 8),
           Row(children: [
@@ -1120,7 +1132,7 @@ class _WordWarPageState extends State<WordWarPage> {
         onTap: blocked ? null : () { if (x.buy(o, rl)) { setState(() {}); _save(); _ask(o); } },
         child: Container(
           height: 84,
-          decoration: BoxDecoration(color: wwCost(p, o.cost), borderRadius: BorderRadius.circular(Radii.section), border: Border.all(color: wwEdge(p), width: 1.2)),
+          decoration: ShapeDecoration(color: wwCost(p, o.cost), shape: SquircleBorder(radius: Radii.section, side: BorderSide(color: wwEdge(p), width: 1.2))),
           child: Stack(alignment: Alignment.center, children: [
             Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               Icon(o.isNew ? Icons.person_search : Icons.arrow_circle_up, size: 22),
@@ -1139,7 +1151,7 @@ class _WordWarPageState extends State<WordWarPage> {
     Widget chip(IconData icon, String text, {bool dashed = false}) => Container(
           height: 36,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(color: p.ink.withValues(alpha: .09), borderRadius: BorderRadius.circular(18)),
+          decoration: inkDecoration(p, fill: Color.alphaBlend(p.ink.withValues(alpha: .09), p.card), radius: 18),
           child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 16, color: p.accent), const SizedBox(width: 4), Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: p.accent))]),
         );
     final i = x.shopItem;
@@ -1167,7 +1179,7 @@ class _WordWarPageState extends State<WordWarPage> {
             child: LongPressDraggable<_Drag>(
               data: _Drag.gear(item, k),
               delay: const Duration(milliseconds: 120),
-              feedback: Material(color: Colors.transparent, child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(20)), child: Text(WWItem.name(item), style: TextStyle(fontWeight: FontWeight.bold, color: p.onAccent)))),
+              feedback: Material(color: Colors.transparent, child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), decoration: inkDecoration(p, fill: p.accent, radius: 20), child: Text(WWItem.name(item), style: TextStyle(fontWeight: FontWeight.bold, color: p.onAccent)))),
               childWhenDragging: Opacity(opacity: .3, child: chip(Icons.backpack, WWItem.name(item))),
               child: GestureDetector(
                 onTap: () => showAlert(context, WWItem.name(item), message: WWItem.effect(item)),
@@ -1177,7 +1189,7 @@ class _WordWarPageState extends State<WordWarPage> {
           ),
         ),
       for (var k = 0; k < (3 - x.bag.length).clamp(0, 3); k++)
-        Container(width: 76, height: 36, margin: const EdgeInsets.only(right: 6, top: 5, bottom: 5), decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: p.sec.withValues(alpha: .3)))),
+        Container(width: 76, height: 36, margin: const EdgeInsets.only(right: 6, top: 5, bottom: 5), decoration: ShapeDecoration(shape: SquircleBorder(radius: 18, side: BorderSide(color: p.sec.withValues(alpha: .3), width: 1.0)))),
     ]);
   }
 
@@ -1238,6 +1250,9 @@ class _WordWarPageState extends State<WordWarPage> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Palette.of(context).bg,
+      // 和其他 sheet 一樣：頂部超圓角
+      shape: const SquircleBorder(radius: Radii.section, topOnly: true),
+      clipBehavior: Clip.antiAlias,
       isDismissible: false,
       enableDrag: false,
       builder: (c) => SizedBox(
@@ -1321,7 +1336,7 @@ class _WordWarPageState extends State<WordWarPage> {
                   scale: .6 + .4 * v,
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(99)),
+                    decoration: inkDecoration(p, fill: p.accent, radius: 99),
                     child: Text(tierUp ? '晉升 +$steps 段' : '+$steps 段', style: ts(F.headline, w: w7, c: p.onAccent)),
                   ),
                 ),
@@ -1354,7 +1369,7 @@ class _WordWarPageState extends State<WordWarPage> {
         Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
-          decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(Radii.section)),
+          decoration: inkDecoration(p, radius: Radii.section),
           child: Column(children: [
             Text(x.lesson == true ? '教學完成' : x.practice == true ? (cleared ? '練習完成' : '練習失敗') : cleared ? '通關！' : '挑戰失敗', style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: col)),
             const SizedBox(height: 24),

@@ -102,6 +102,42 @@ class Dict {
 
   static bool hasChinese(String s) => s.runes.any((r) => r > 0x2E80);
 
+  /// 查不到的字：內建字裡拼字只差一個字母的那個（給「你是不是要找」用）
+  static String? nearSpelling(String term) {
+    final t = term.toLowerCase();
+    if (t.length < 3 || !RegExp(r'^[a-z]+$').hasMatch(t)) return null;
+    for (final e in all) {
+      final w = e.w.toLowerCase();
+      if (w != t && (w.length - t.length).abs() <= 1 && _withinOneEdit(w, t)) {
+        return e.w;
+      }
+    }
+    return null;
+  }
+
+  static bool _withinOneEdit(String a, String b) {
+    var i = 0, j = 0, edits = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] == b[j]) {
+        i++;
+        j++;
+        continue;
+      }
+      edits++;
+      if (edits > 1) return false;
+      if (a.length > b.length) {
+        i++;
+      } else if (a.length < b.length) {
+        j++;
+      } else {
+        i++;
+        j++;
+      }
+    }
+    edits += (a.length - i) + (b.length - j);
+    return edits <= 1;
+  }
+
   static List<DictEntry> suggestions(String query, {int limit = 8}) {
     final q = query.toLowerCase().trim();
     if (q.isEmpty) return const [];
@@ -231,6 +267,60 @@ class Dict {
             : listed)
         .take(limit)
         .toList();
+  }
+
+  static const _meaningStop = {
+    '的', '地', '得', '之', '一', '不', '人', '事', '物', '者', '使', '於', '為', '在', '了', '有', '與', '和', '或', '到', '著', '…', '(', ')', '（', '）', ' ', '、', '，', '；',
+  };
+
+  /// 同義字的中文要對到「這個字」的意思，不能一律拿第一個（calibre 的 ability 要顯示「才幹」不是「口徑」）
+  static String matchingMeaning(DictEntry candidate, List<String> meanings) {
+    if (candidate.zh.isEmpty) return '';
+    final first = candidate.zh.first;
+    if (meanings.isEmpty) return first;
+    String strip(String s) =>
+        s.replaceAll(RegExp(r'[（(][^）)]*[）)]'), '').trim();
+    final targets = [
+      for (final m in meanings)
+        if (strip(m).isNotEmpty) strip(m),
+    ];
+    final cands = [
+      for (final z in candidate.zh) (raw: z, clean: strip(z)),
+    ];
+    // 1. 完全相同（先看被查字的第一個意思）
+    for (final t in targets) {
+      for (final c in cands) {
+        if (c.clean == t) return c.raw;
+      }
+    }
+    // 2. 互相包含，或有共同的中文字
+    var bestScore = 0;
+    var bestText = first;
+    for (final c in cands) {
+      if (c.clean.isEmpty) continue;
+      final cChars = c.clean.split('').toSet().difference(_meaningStop);
+      var score = 0;
+      for (var ti = 0; ti < targets.length; ti++) {
+        final t = targets[ti];
+        int s;
+        if (c.clean.length >= 2 &&
+            t.length >= 2 &&
+            (c.clean.contains(t) || t.contains(c.clean))) {
+          s = 100 - ti;
+        } else {
+          final shared = cChars
+              .intersection(t.split('').toSet().difference(_meaningStop))
+              .length;
+          s = shared > 0 ? shared * 10 - ti : 0;
+        }
+        if (s > score) score = s;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestText = c.raw;
+      }
+    }
+    return bestText;
   }
 
   static const _irregular = {

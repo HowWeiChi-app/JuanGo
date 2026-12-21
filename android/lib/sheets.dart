@@ -7,8 +7,12 @@ import 'dart:math';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'ai_translate.dart';
+import 'ink.dart';
 import 'dictionary.dart';
 import 'models.dart';
+import 'sense_views.dart';
+import 'senses.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -24,10 +28,16 @@ Future<void> showWordConfirm(
   String term, {
   WordList? destination,
   ValueChanged<Word>? onAdded,
+  /// 指定的意思（同形異義字按了哪一個意思）；有就用它，不查字典
+  DictEntry? preset,
 }) => presentSheet(
   c,
-  (_) =>
-      WordConfirmSheet(term: term, destination: destination, onAdded: onAdded),
+  (_) => WordConfirmSheet(
+    term: term,
+    destination: destination,
+    onAdded: onAdded,
+    preset: preset,
+  ),
   height: 500,
 );
 
@@ -37,10 +47,12 @@ class WordConfirmSheet extends StatefulWidget {
     required this.term,
     this.destination,
     this.onAdded,
+    this.preset,
   });
   final String term;
   final WordList? destination;
   final ValueChanged<Word>? onAdded;
+  final DictEntry? preset;
   @override
   State<WordConfirmSheet> createState() => _WordConfirmSheetState();
 }
@@ -50,12 +62,18 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
   late List<String> chosen;
   Word? saved;
 
+  /// 查不到時，拼字只差一個字母的內建字
+  String? spelling;
+
   @override
   void initState() {
     super.initState();
     saved = _store.word(widget.term);
     final d = saved == null ? Dict.lookup(widget.term) : null;
-    if (saved != null) {
+    if (widget.preset != null) {
+      entry = widget.preset!;
+      chosen = List.of(entry.zh);
+    } else if (saved != null) {
       entry = saved!.toEntry();
       chosen = List.of(saved!.meanings);
     } else if (d != null) {
@@ -65,6 +83,7 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
       // 字典沒有的字：iOS 版會用 AI 翻譯，Android 版先讓使用者自己填
       entry = DictEntry.custom(widget.term, '');
       chosen = [];
+      spelling = Dict.nearSpelling(widget.term);
     }
   }
 
@@ -193,6 +212,14 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
                   ),
                   const SizedBox(height: 14),
                   _meaning(p),
+                  if (spelling != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      '你是不是要找「$spelling」？',
+                      textAlign: TextAlign.center,
+                      style: ts(F.foot, c: p.sec),
+                    ),
+                  ],
                   const Spacer(),
                   if (s != null && s.inMyWords)
                     PillButton(label: '取消加入', onTap: () => _unsave(s))
@@ -369,6 +396,9 @@ class _EditWordSheetState extends State<_EditWordSheet> {
   late final _ex = TextEditingController(text: widget.entry.ex);
   late final _exZh = TextEditingController(text: widget.entry.exZh);
   final _custom = TextEditingController();
+  // AI 翻譯（離線 ML Kit）：翻譯結果只填進輸入框，要按「新增這個意思」才會加入
+  bool _aiBusy = false;
+  String? _aiMsg;
   late final _zh = List.of(widget.entry.zh);
   late final _selected = List.of(widget.selected);
 
@@ -404,6 +434,27 @@ class _EditWordSheetState extends State<_EditWordSheet> {
         ),
       ),
     );
+  }
+
+  Future<void> _aiTranslate() async {
+    final term = _w.text.trim();
+    if (term.isEmpty || _aiBusy) return;
+    setState(() {
+      _aiBusy = true;
+      _aiMsg = null;
+    });
+    var ok = await AiTranslate.ready();
+    if (!ok) ok = await AiTranslate.download();
+    final r = ok ? await AiTranslate.translate(term) : null;
+    if (!mounted) return;
+    setState(() {
+      _aiBusy = false;
+      if (r != null) {
+        _custom.text = r;
+      } else {
+        _aiMsg = ok ? '翻譯失敗，請再試一次或自己填' : '翻譯模型還沒準備好（需要網路下載一次），請稍後再試';
+      }
+    });
   }
 
   void _addCustom() {
@@ -479,6 +530,10 @@ class _EditWordSheetState extends State<_EditWordSheet> {
             Row(
               children: [
                 Expanded(child: _field(_custom, '新增自己的意思')),
+                TextBtn(
+                  label: _aiBusy ? '翻譯中…' : 'AI 翻譯',
+                  onTap: _aiBusy ? null : _aiTranslate,
+                ),
                 Tap(
                   label: '新增這個意思',
                   onTap: _custom.text.trim().isEmpty ? null : _addCustom,
@@ -493,6 +548,11 @@ class _EditWordSheetState extends State<_EditWordSheet> {
                 ),
               ],
             ),
+            if (_aiMsg != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+                child: Text(_aiMsg!, style: ts(F.foot, c: p.sec)),
+              ),
           ],
         ),
         Sec(
@@ -722,7 +782,32 @@ class _CandidatesSheet extends StatefulWidget {
 }
 
 class _CandidatesSheetState extends State<_CandidatesSheet> {
-  late final _selected = widget.cands.known.map((e) => e.w).toSet();
+  // 字典裡的一般字預設全選；同形異義字要先選意思，選了才會加入
+  late final _selected = _plain.map((e) => e.w).toSet();
+  final _chosen = <String, DictEntry>{};
+
+  List<DictEntry> get _plain => [
+    for (final e in widget.cands.known)
+      if (!SenseStore.shared.isContrast(e.w)) e,
+  ];
+  List<String> get _contrast => [
+    for (final e in widget.cands.known)
+      if (SenseStore.shared.isContrast(e.w)) e.w,
+  ];
+
+  /// 同形異義字：開選意思的頁面，選定後才加入
+  Future<void> _pickSense(String term) => presentSheet<void>(
+    context,
+    (_) => SenseChoiceSheet(
+      terms: [term],
+      onChoose: (m) => setState(() {
+        final s = m[term];
+        if (s == null) return;
+        _chosen[term] = s.dictEntry(term);
+        _selected.add(term);
+      }),
+    ),
+  );
 
   Widget _row(Palette p, String term, String meaning, String? level) {
     final on = _selected.contains(term);
@@ -760,7 +845,7 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
   void _tryAdd() {
     final entries = [
       for (final e in widget.cands.known)
-        if (_selected.contains(e.w)) e,
+        if (_selected.contains(e.w)) _chosen[e.w] ?? e,
       for (final (term, meaning) in widget.cands.unknown)
         if (_selected.contains(term)) DictEntry.custom(term, meaning),
     ];
@@ -771,7 +856,7 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
     var n = 0;
     for (final e in widget.cands.known) {
       if (_selected.contains(e.w) &&
-          _store.add(e, list: widget.destination) != null)
+          _store.add(_chosen[e.w] ?? e, list: widget.destination) != null)
         n += 1;
     }
     for (final (term, meaning) in widget.cands.unknown) {
@@ -783,15 +868,17 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
               null)
         n += 1;
     }
-    widget.onDone?.call(n);
+    // 先關面板再通知：onDone 會跳出「已加入」提示，要是先通知，pop 會把提示關掉，面板留在畫面上
     Navigator.of(context).pop();
+    widget.onDone?.call(n);
   }
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final c = widget.cands;
-    final allKnown = _selected.length == c.known.length;
+    final plain = _plain;
+    final allKnown = plain.every((e) => _selected.contains(e.w));
     return NavPage(
       title: '選擇要加入的字',
       leading: BarText(
@@ -820,7 +907,7 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
                 onTap: () => setState(() {
                   _selected
                     ..clear()
-                    ..addAll(allKnown ? const [] : c.known.map((e) => e.w));
+                    ..addAll(allKnown ? const [] : plain.map((e) => e.w));
                 }),
               ),
             ),
@@ -833,12 +920,33 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
               message: '換一份內容再試一次。',
             ),
           ),
-        if (c.known.isNotEmpty)
+        if (_contrast.isNotEmpty)
+          Sec(
+            header: '同形異義字需選擇意思',
+            footer: '這些單字有兩種意思，請選擇要加入的詞義。',
+            children: [
+              for (final term in _contrast)
+                RowTile(
+                  leading: Icon(
+                    _chosen.containsKey(term)
+                        ? Icons.check_circle_rounded
+                        : Icons.circle_outlined,
+                    size: 23,
+                    color: _chosen.containsKey(term) ? p.accent : p.sec,
+                  ),
+                  title: term,
+                  value: _chosen[term]?.zh.firstOrNull ?? '選擇意思',
+                  chevron: true,
+                  onTap: () => _pickSense(term),
+                ),
+            ],
+          ),
+        if (plain.isNotEmpty)
           Sec(
             header: '字典裡有的單字',
-            count: c.known.length,
+            count: plain.length,
             builder: (_, i) {
-              final e = c.known[i];
+              final e = plain[i];
               return _row(
                 p,
                 e.w,
@@ -966,10 +1074,7 @@ Future<void> showDateWheel(
               children: [
                 Container(
                   height: 44,
-                  decoration: BoxDecoration(
-                    color: p.fill,
-                    borderRadius: BorderRadius.circular(Radii.md),
-                  ),
+                  decoration: inkDecoration(p, fill: Color.alphaBlend(p.fill, p.card), radius: Radii.md),
                 ),
                 Row(
                   children: [
@@ -1052,10 +1157,7 @@ Future<void> showTimeWheel(
               children: [
                 Container(
                   height: 44,
-                  decoration: BoxDecoration(
-                    color: p.fill,
-                    borderRadius: BorderRadius.circular(Radii.md),
-                  ),
+                  decoration: inkDecoration(p, fill: Color.alphaBlend(p.fill, p.card), radius: Radii.md),
                 ),
                 Row(
                   children: [

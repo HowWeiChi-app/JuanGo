@@ -630,6 +630,20 @@ class Cloud extends ChangeNotifier {
   // MARK: 對戰
 
   /// 呼叫 supabase/05_對戰基礎.sql 裡的 battle_* 函式
+  /// 公開的表格讀取（GET /rest/v1/<table>），給公開可讀的表用，例如考試日期
+  Future<Object?> select(
+    String table, {
+    Map<String, String> query = const {},
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final body = await _send(
+      _rest(table, query),
+      'GET',
+      timeout: timeout,
+    );
+    return body.isEmpty ? null : jsonDecode(body);
+  }
+
   Future<Object?> rpc(
     String name, [
     Map<String, dynamic> args = const {},

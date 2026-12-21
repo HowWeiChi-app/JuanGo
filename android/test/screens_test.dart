@@ -64,6 +64,17 @@ extension on WidgetTester {
     }
   }
 
+  /// 頁首的圖示按鈕（例如設定頁的勾勾完成）沒有文字，用無障礙標籤找；找不到再退回文字
+  Future<void> tapDone(String label) async {
+    final bySem = find.bySemanticsLabel(label);
+    if (bySem.evaluate().isNotEmpty) {
+      await tap(bySem.first, warnIfMissed: false);
+      await settle();
+      return;
+    }
+    await tapText(label);
+  }
+
   Future<void> tapText(String text) async {
     await scrollTo(text);
     await ensureVisible(find.text(text).first);
@@ -82,7 +93,15 @@ extension on WidgetTester {
     final bar = find.byWidgetPredicate(
       (w) => w.key == const ValueKey('tabbar') || w is NavigationRail,
     );
-    await tap(find.descendant(of: bar, matching: find.text(label)));
+    // 分頁列只留圖示：用無障礙標籤（「名稱\nTab i of n」）找，找不到再用文字
+    final bySem = find.descendant(
+      of: bar,
+      matching: find.byWidgetPredicate(
+        (w) => w is Semantics && (w.properties.label ?? '').split('\n').first == label,
+      ),
+    );
+    final byText = find.descendant(of: bar, matching: find.text(label));
+    await tap(bySem.evaluate().isNotEmpty ? bySem : byText);
     await settle();
   }
 
@@ -219,7 +238,7 @@ void main() {
       expect(find.text('顯示例句翻譯'), findsOneWidget);
       await t.shot('${tag}_settings_display');
       await t.back();
-      await t.tapText('完成');
+      await t.tapDone('完成');
       await _close(t);
     });
 
@@ -242,7 +261,7 @@ void main() {
       expect(find.text('開啟系統設定'), findsNothing);
       Reminders.denied.value = false;
       await t.back();
-      await t.tapText('完成');
+      await t.tapDone('完成');
       await _close(t);
     });
 
@@ -318,9 +337,9 @@ void main() {
       await t.shot('${tag}_countdown_settings');
       await t.tapText('考試日期');
       await t.shot('${tag}_countdown_date');
-      await t.tapText('完成');
+      await t.tapDone('完成');
       await t.back();
-      await t.tapText('完成');
+      await t.tapDone('完成');
       AppSettings.shared.update((x) => x.examOn = false);
       await _close(t);
     });
@@ -349,6 +368,25 @@ void main() {
       expect(find.text(ProStore.notOpen), findsOneWidget);
       await t.shot('${tag}_pro_buy');
       await _close(t);
+    });
+
+    testWidgets('字庫戰爭（$label螢幕）', (t) async {
+      await _open(t, size);
+      await t.tapText('字庫戰爭');
+      await t.settle(1500);
+      await t.shot('${tag}_wordwar');
+      // 連不上伺服器時改離線練習，才能看到局內的畫面（只在小螢幕、要截圖時才跑；沒載 CJK 字型時過場字會溢出）
+      if (label == '小' && _shots.isNotEmpty) {
+        const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(pathChannel, (call) async => Directory.systemTemp.createTempSync('ww').path);
+        await t.tapText('開始離線模式');
+        await t.settle(1500);
+        await t.shot('${tag}_wordwar_run');
+      }
+      await _close(t);
+      // 局內的計時器要等它跑完，不然測試結束時會有懸著的 Timer
+      await t.pump(const Duration(seconds: 30));
     });
 
     testWidgets('關於與授權（$label螢幕）', (t) async {
@@ -479,7 +517,7 @@ void main() {
       showTimeWheel(context, 20 * 60 + 30, (_) {});
       await t.settle();
       await t.shot('${tag}_sheet_time');
-      await t.tapText('完成');
+      await t.tapDone('完成');
       showWordDetail(context, AppStore.shared.word('maintain')!);
       await t.settle();
       await t.shot('${tag}_sheet_detail');

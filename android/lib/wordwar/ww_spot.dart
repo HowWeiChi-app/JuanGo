@@ -1,6 +1,8 @@
 // 教學關的聚光燈：依序把畫面上的一塊亮出來，其餘壓暗，旁邊給說明
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import '../ink.dart';
+import '../widgets.dart';
 
 class WWSpotStep {
   final String id, title, text;
@@ -39,9 +41,8 @@ Future<void> showSpotlight(BuildContext context, List<WWSpotStep> steps) async {
         right: 16,
         top: below ? r.bottom + 12 : null,
         bottom: below ? null : size.height - r.top + 12,
-        child: Material(
-          borderRadius: BorderRadius.circular(16),
-          color: Theme.of(c).colorScheme.surface,
+        child: InkBox(
+          radius: 16,
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -50,12 +51,13 @@ Future<void> showSpotlight(BuildContext context, List<WWSpotStep> steps) async {
               Text(s.text),
               Align(
                 alignment: Alignment.centerRight,
-                child: TextButton(
-                    onPressed: () {
+                child: PillButton(
+                    height: 40,
+                    label: i == steps.length - 1 ? '完成' : '下一步（${i + 1}/${steps.length}）',
+                    onTap: () {
                       i++;
                       show();
-                    },
-                    child: Text(i == steps.length - 1 ? '完成' : '下一步（${i + 1}/${steps.length}）')),
+                    }),
               ),
             ]),
           ),

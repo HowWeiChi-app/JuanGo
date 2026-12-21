@@ -1,6 +1,7 @@
 // 單字對戰：十題即時對戰，有段位和賽季。答案、時間和分數都由 supabase/05_對戰基礎.sql 決定，App 只顯示狀態和送出點選。
 // 排版照 iOS 版 Battle.swift。
 
+import 'ink.dart';
 import 'local_battle.dart';
 
 import 'dart:async';
@@ -13,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'account_page.dart';
+import 'battle_season.dart';
 import 'cloud.dart';
 import 'dictionary.dart';
 import 'exam.dart' show AnswerOption, AnswerState;
@@ -25,6 +27,7 @@ import 'store.dart';
 import 'study_flow.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'squircle.dart';
 
 class BattleSide {
   BattleSide(Map<String, dynamic> j)
@@ -1487,14 +1490,14 @@ class _BattlePageState extends State<BattlePage> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
-            FilledButton(onPressed: _m.goOffline, child: const Text('開始離線模式')),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () {
+            PrimaryButton(label: '開始離線模式', width: double.infinity, onTap: _m.goOffline),
+            const SizedBox(height: 12),
+            Tap(
+              onTap: () {
                 _m.error = null;
                 unawaited(_m.load());
               },
-              child: const Text('重試'),
+              child: Text('重試', style: ts(F.body, c: Palette.of(context).accent)),
             ),
           ],
         ),
@@ -1544,6 +1547,16 @@ class _Home extends StatefulWidget {
 
 class _HomeState extends State<_Home> {
   final _code = TextEditingController();
+  // 主題橫幅：打開時讀一次，快取約 6 小時（battle_season.dart）
+  BattleSeasonBundle? _season;
+
+  @override
+  void initState() {
+    super.initState();
+    BattleSeasonStore.bundle().then((b) {
+      if (mounted) setState(() => _season = b);
+    });
+  }
 
   @override
   void dispose() {
@@ -1578,6 +1591,8 @@ class _HomeState extends State<_Home> {
                     ),
                   ],
                 ),
+              if (_season != null)
+                Sec(children: [BattleSeasonBanner(bundle: _season!)]),
               // 排位賽：戰績、開始配對、賽季排行包在同一個 section，說明放在 section 下方
               Sec(
                 header: me?.season == null ? '排位賽' : '${me!.season} 排位賽',
@@ -1651,6 +1666,8 @@ class _HomeState extends State<_Home> {
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
+                                            TierBadge(me.tier, size: 22),
+                                            const SizedBox(width: 5),
                                             Text(
                                               me.tierText,
                                               style: ts(
@@ -2011,10 +2028,7 @@ class _SearchingState extends State<_Searching>
                           horizontal: 14,
                           vertical: 7,
                         ),
-                        decoration: BoxDecoration(
-                          color: p.card,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
+                        decoration: inkDecoration(p, fill: p.card, radius: 99),
                         child: Text(
                           range,
                           style: ts(F.sub, w: w6, c: p.sec),
@@ -2436,10 +2450,7 @@ class _Seat extends StatelessWidget {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-        decoration: BoxDecoration(
-          color: p.fill,
-          borderRadius: BorderRadius.circular(Radii.lg),
-        ),
+        decoration: inkDecoration(p, fill: Color.alphaBlend(p.fill, p.card), radius: Radii.lg),
         child: Column(
           children: [
             Container(
@@ -2541,15 +2552,12 @@ class _TimeBarState extends State<_TimeBar>
         : ((ends - widget.now()) / widget.length).clamp(0.0, 1.0);
     return Semantics(
       label: '剩餘 ${(left * widget.length / 1000).ceil()} 秒',
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(4),
-        child: LinearProgressIndicator(
+      child: ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 4)), child: LinearProgressIndicator(
           value: left,
           minHeight: 8,
           backgroundColor: p.accent.withValues(alpha: .14),
           color: left < .3 ? p.hsnuMagenta : p.accent,
-        ),
-      ),
+        )),
     );
   }
 }
@@ -2771,10 +2779,7 @@ class _GameState extends State<_Game> {
     final o = s.opponent;
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: p.card,
-        borderRadius: BorderRadius.circular(Radii.lg),
-      ),
+      decoration: inkDecoration(p, radius: Radii.section),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2968,10 +2973,7 @@ class _ResultState extends State<_Result> {
                     vertical: 20,
                     horizontal: 16,
                   ),
-                  decoration: BoxDecoration(
-                    color: p.card,
-                    borderRadius: BorderRadius.circular(Radii.lg),
-                  ),
+                  decoration: inkDecoration(p, radius: Radii.section),
                   child: Column(
                     children: [
                       _PopIn(
@@ -3055,10 +3057,7 @@ class _ResultState extends State<_Result> {
                     child: Text('這局的積分', style: ts(F.sub, c: p.sec)),
                   ),
                   Container(
-                    decoration: BoxDecoration(
-                      color: p.card,
-                      borderRadius: BorderRadius.circular(Radii.lg),
-                    ),
+                    decoration: inkDecoration(p, radius: Radii.section),
                     child: Column(
                       children: [
                         for (final (label, v) in r.breakdown)
@@ -3092,10 +3091,7 @@ class _ResultState extends State<_Result> {
                     child: Text('這場的單字', style: ts(F.sub, c: p.sec)),
                   ),
                   Container(
-                    decoration: BoxDecoration(
-                      color: p.card,
-                      borderRadius: BorderRadius.circular(Radii.lg),
-                    ),
+                    decoration: inkDecoration(p, radius: Radii.section),
                     child: Column(
                       children: [
                         for (final w in r.words)
@@ -3262,10 +3258,7 @@ class _IntroState extends State<_Intro> with SingleTickerProviderStateMixin {
     Widget card(BattleSide x, bool mine) => Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-        decoration: BoxDecoration(
-          color: p.card,
-          borderRadius: BorderRadius.circular(Radii.lg),
-        ),
+        decoration: inkDecoration(p, radius: Radii.section),
         child: Column(
           children: [
             Opacity(
@@ -3590,10 +3583,7 @@ class _BossTakeoverState extends State<_BossTakeover>
                       horizontal: 26,
                       vertical: 14,
                     ),
-                    decoration: BoxDecoration(
-                      color: p.onAccent,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
+                    decoration: inkDecoration(p, fill: Color.alphaBlend(p.onAccent, p.card), radius: 999),
                     child: Text(
                       '「${widget.line}」',
                       style: ts(F.title3, w: w7, c: p.accent),
@@ -3777,15 +3767,12 @@ class _TierProgress extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: LinearProgressIndicator(
+        ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 4)), child: LinearProgressIndicator(
             value: ((rating - f) / (n - f)).clamp(0.0, 1.0),
             minHeight: 6,
             backgroundColor: p.accent.withValues(alpha: .14),
             color: p.accent,
-          ),
-        ),
+          )),
         const SizedBox(height: 6),
         Text(
           '離${nextName ?? '下一段'}還差 ${math.max(0, n - rating)} 分',
@@ -3964,7 +3951,15 @@ class _TierDetailPageState extends State<TierDetailPage> {
           children: [
             Padding(
               padding: const EdgeInsets.all(16),
-              child: Column(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (myTier != null && myTier >= 1) ...[
+                    TierBadge(myTier, size: 38, framed: true),
+                    const SizedBox(width: 12),
+                  ],
+                  Expanded(
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
@@ -3996,6 +3991,9 @@ class _TierDetailPageState extends State<TierDetailPage> {
                   ],
                 ],
               ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -4005,6 +4003,11 @@ class _TierDetailPageState extends State<TierDetailPage> {
           children: [
             for (final t in tiers)
               RowTile(
+                leading: TierBadge(
+                  t['index'] as int,
+                  size: 24,
+                  active: t['index'] == myTier,
+                ),
                 title: t['name'] as String,
                 titleColor: t['index'] == myTier ? p.accent : null,
                 // 分數範圍和占比放副標題，右邊只放勝率，窄螢幕才不會被截斷

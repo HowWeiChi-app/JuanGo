@@ -12,8 +12,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'cloud.dart';
+import 'ink.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'squircle.dart';
 
 class ContentPatch {
   static int version = 0;
@@ -225,12 +227,12 @@ class _DownloadDialogState extends State<_DownloadDialog> {
     return PopScope(
       canPop: false,
       child: Dialog(
-        backgroundColor: menuSurface(p),
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
         insetPadding: const EdgeInsets.symmetric(horizontal: 44),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Radii.section),
-        ),
-        child: Padding(
+        child: InkBox(
+          fill: menuSurface(p),
           padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -246,14 +248,11 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                   curve: Curves.easeOut,
                   builder: (_, v, _) => Column(
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
+                      ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 4)), child: LinearProgressIndicator(
                           value: v,
                           minHeight: 8,
                           color: p.accent,
-                        ),
-                      ),
+                        )),
                       const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,

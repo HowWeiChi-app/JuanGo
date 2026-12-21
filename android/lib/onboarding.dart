@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'ink.dart';
 import 'dictionary.dart';
 import 'exam.dart';
 import 'models.dart';
@@ -14,6 +15,7 @@ import 'settings.dart';
 import 'sheets.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'squircle.dart';
 
 AppSettings get _settings => AppSettings.shared;
 
@@ -87,18 +89,28 @@ class _OnboardingViewState extends State<OnboardingView> {
   // MARK: 各頁
 
   /// 頁面標題靠左，像作業單的題目，下面一行說明這個選擇做什麼
-  Widget _header(String title, String note) {
+  /// stamp 有給時，標題右邊放一個插畫印章（iOS 的 Onboarding 語言頁）
+  Widget _header(String title, String note, {String? stamp}) {
     final p = Palette.of(context);
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: ts(34, w: w7, h: 1.2)),
+        const SizedBox(height: 6),
+        Text(note, style: ts(F.sub, c: p.sec)),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 28, 24, 22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: ts(34, w: w7, h: 1.2)),
-          const SizedBox(height: 6),
-          Text(note, style: ts(F.sub, c: p.sec)),
-        ],
-      ),
+      child: stamp == null
+          ? text
+          : Row(
+              children: [
+                Expanded(child: text),
+                const SizedBox(width: 14),
+                IllusStamp(stamp, size: 42),
+              ],
+            ),
     );
   }
 
@@ -107,11 +119,7 @@ class _OnboardingViewState extends State<OnboardingView> {
     final p = Palette.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Container(
-        decoration: BoxDecoration(
-          color: p.card,
-          borderRadius: BorderRadius.circular(Radii.lg),
-        ),
+      child: InkBox(
         child: Column(
           children: [
             for (final (i, r) in rows.indexed) ...[
@@ -141,7 +149,7 @@ class _OnboardingViewState extends State<OnboardingView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _header('解釋語言', '單字的意思會用這個語言顯示。'),
+        _header('解釋語言', '單字的意思會用這個語言顯示。', stamp: 'IllusLanguage'),
         _sheet([
           for (final (code, name, sample) in langs)
             Opacity(
@@ -240,10 +248,7 @@ class _OnboardingViewState extends State<OnboardingView> {
       constraints: const BoxConstraints(minHeight: 120),
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: p.hsnuNavy.withValues(alpha: .05),
-        borderRadius: BorderRadius.circular(Radii.md),
-      ),
+      decoration: inkDecoration(p, fill: Color.alphaBlend(p.hsnuNavy.withValues(alpha: .05), p.card), radius: Radii.md),
       child: Stack(
         children: [
           Padding(
@@ -356,6 +361,8 @@ class _OnboardingViewState extends State<OnboardingView> {
     return Column(
       children: [
         const SizedBox(height: 56),
+        IllusStamp('IllusLevel', size: 52, tint: p.hsnuNavy, filled: true),
+        const SizedBox(height: 12),
         Text('你的推定程度', style: ts(F.title2, w: w7)),
         const SizedBox(height: 8),
         Text(
@@ -408,13 +415,8 @@ class _OnboardingViewState extends State<OnboardingView> {
         _header('每日新字', '每天學幾個新字？要複習的字會另外排進來，之後隨時能改。'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Container(
-            width: double.infinity,
+          child: InkBox(
             padding: const EdgeInsets.fromLTRB(16, 22, 16, 22),
-            decoration: BoxDecoration(
-              color: p.card,
-              borderRadius: BorderRadius.circular(Radii.lg),
-            ),
             child: Column(
               children: [
                 Row(
@@ -580,10 +582,10 @@ class _OnboardingViewState extends State<OnboardingView> {
     return Row(
       children: [
         if (_page > 0 && !widget.testOnly) ...[
-          PillButton(
+          CircleBtn(
             icon: Icons.chevron_left_rounded,
-            width: 64,
-            semantic: '上一步',
+            size: 44,
+            label: '上一步',
             onTap: _back,
           ),
           const SizedBox(width: 10),
@@ -711,10 +713,7 @@ class PageDots extends StatelessWidget {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 240),
               height: 4,
-              decoration: BoxDecoration(
-                color: i <= index ? p.accent : p.sec.withValues(alpha: .3),
-                borderRadius: BorderRadius.circular(2),
-              ),
+              decoration: ShapeDecoration(color: i <= index ? p.accent : p.sec.withValues(alpha: .3), shape: SquircleBorder(radius: 2, side: BorderSide.none)),
             ),
           ),
         ],
@@ -734,14 +733,7 @@ class MarkBox extends StatelessWidget {
       duration: const Duration(milliseconds: 200),
       width: 24,
       height: 28,
-      decoration: BoxDecoration(
-        color: on ? p.accent : Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(
-          color: on ? p.accent : p.sec.withValues(alpha: .6),
-          width: 1.5,
-        ),
-      ),
+      decoration: ShapeDecoration(color: on ? p.accent : Colors.transparent, shape: SquircleBorder(radius: 6, side: BorderSide(color: on ? p.accent : p.sec.withValues(alpha: .6), width: 1.5))),
       child: on ? Icon(Icons.check_rounded, size: 16, color: p.onAccent) : null,
     );
   }
@@ -754,10 +746,7 @@ class SoonTag extends StatelessWidget {
     final p = Palette.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: p.sec.withValues(alpha: .14),
-        borderRadius: BorderRadius.circular(20),
-      ),
+      decoration: inkDecoration(p, fill: Color.alphaBlend(p.sec.withValues(alpha: .14), p.card), radius: 20),
       child: Text(
         '之後推出',
         style: ts(F.cap2, w: w7, c: p.sec),
@@ -776,10 +765,7 @@ class ThemePreview extends StatelessWidget {
       label: '預覽',
       child: Container(
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: p.card,
-          borderRadius: BorderRadius.circular(Radii.lg),
-        ),
+        decoration: inkDecoration(p, radius: Radii.section),
         child: IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -818,17 +804,14 @@ class ThemePreview extends StatelessWidget {
                       Row(
                         children: [
                           Expanded(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(3),
-                              child: LinearProgressIndicator(
+                            child: ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 3)), child: LinearProgressIndicator(
                                 value: .6,
                                 minHeight: 6,
                                 color: p.accent,
                                 backgroundColor: p.accent.withValues(
                                   alpha: .15,
                                 ),
-                              ),
-                            ),
+                              )),
                           ),
                           const SizedBox(width: 10),
                           Text('今天 6 / 10', style: ts(F.cap, c: p.sec)),

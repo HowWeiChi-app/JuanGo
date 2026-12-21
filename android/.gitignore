@@ -18,3 +18,5 @@ ios/
 # 字典與考古題由 tool/產生Android專案.sh 從 ../ios/JuanGo 複製
 assets/words.json
 assets/exams.json
+assets/phrases.json
+assets/illus/
