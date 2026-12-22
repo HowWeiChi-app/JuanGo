@@ -94,7 +94,7 @@ node --test supabase/functions/test/
    | `BETA_IPA_PATH` | `JuanGo-0.2.1.ipa`（`beta-builds` 裡的檔名） |
    | `BETA_APK_PATH` | `JuanGo-0.2.1.apk`（`beta-builds` 裡的檔名） |
    | `BETA_ADMIN_KEY` | 後台密碼，至少 16 個字元，在本機後台輸入。太短的話後台會顯示「BETA_ADMIN_KEY 太短」。產生一組：`openssl rand -base64 18` |
-   | `REVENUECAT_SECRET_KEY` | RevenueCat › Project settings › API keys 的 **Secret** key（`sk_` 開頭，v1） |
+   | `REVENUECAT_SECRET_KEY` | RevenueCat › Project settings › API keys 的 **Secret** key（`sk_` 開頭，v1）。內容不對時開 Pro 會失敗，log 會寫「REVENUECAT_SECRET_KEY 內容不對」 |
    | `TURNSTILE_SECRET_KEY`、`PROMO_IP_SALT` | 跟社群活動共用，設過就不用再設 |
    | `BREVO_API_KEY` | 跟社群活動共用；沒設的話照樣能申請、開 Pro，只是不寄信 |
    | `BETA_NOTIFY_EMAIL` | 選填，通知信寄到哪裡，沒設就寄到 `GMAIL_USER`（現在只當收件地址用，不再用 Gmail 寄信） |
@@ -105,7 +105,7 @@ node --test supabase/functions/test/
 
    ```bash
    supabase secrets set BETA_IPA_PATH=JuanGo-0.2.1.ipa BETA_APK_PATH=JuanGo-0.2.1.apk \
-     BETA_ADMIN_KEY='<至少 16 個字元>' REVENUECAT_SECRET_KEY='sk_…'
+     BETA_ADMIN_KEY='<至少 16 個字元>' REVENUECAT_SECRET_KEY='<換成真的 sk_ 金鑰>'
    ```
 
 4. 部署。`beta-signup`、`beta-download` 是官網和瀏覽器直接打開的，不檢查 JWT：

@@ -245,6 +245,10 @@ test("beta-admin grant：沒帳號、RevenueCat 失敗不標記、成功送 juan
 
   r = await grant(me.id, env({ REVENUECAT_SECRET_KEY: undefined }));
   assert.equal((await r.json()).error, "config");
+  // 把範例文字當成金鑰存進去：不送出，直接回失敗
+  r = await grant(me.id, env({ REVENUECAT_SECRET_KEY: "sk_…" }));
+  assert.equal((await r.json()).error, "revenuecat");
+  assert.equal(calls.length, 0);
   r = await grant(me.id, env(), rc(500));
   assert.equal(r.status, 502);
   assert.equal((await r.json()).error, "revenuecat");

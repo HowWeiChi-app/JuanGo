@@ -40,14 +40,27 @@ HowWeiChi`;
 
 // RevenueCat 送 promotional entitlement，再寫進資料庫並標記。回傳資料庫的那一列；失敗回 null 和是哪一步
 export async function grantPro(db: Db, env: Env, fetcher: typeof fetch, g: { id: string; user_id: string; expires_at: string }): Promise<{ row: Record<string, unknown> | null; at?: "revenuecat" | "server" }> {
+  // 貼到 Secrets 時常多帶空白、換行或引號
+  const key = (env("REVENUECAT_SECRET_KEY") ?? "").trim().replace(/^["']+|["']+$/g, "");
+  if (!/^[A-Za-z0-9_-]+$/.test(key)) {
+    // 送出去只會得到看不懂的 TypeError。只記長相，不記金鑰本身
+    console.error(`REVENUECAT_SECRET_KEY 內容不對：${key.startsWith("sk_") ? "" : "不是 "}sk_ 開頭，長度 ${key.length}，含空白、換行、星號或其他符號`);
+    return { row: null, at: "revenuecat" };
+  }
   try {
     const res = await fetcher(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(g.user_id)}/entitlements/${ENTITLEMENT}/promotional`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${env("REVENUECAT_SECRET_KEY")}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({ end_time_ms: Date.parse(g.expires_at) }),
     });
-    if (!res.ok) return { row: null, at: "revenuecat" };
-  } catch {
+    if (!res.ok) {
+      // 只記代碼和說明，回覆裡沒有 Email；之後看 log 才知道是金鑰、帳號還是對方的問題
+      const e = await res.json().catch(() => null) as { code?: unknown; message?: unknown } | null;
+      console.error("RevenueCat", res.status, e?.code ?? "", String(e?.message ?? "").slice(0, 200));
+      return { row: null, at: "revenuecat" };
+    }
+  } catch (e) {
+    console.error("RevenueCat 連不上", e instanceof Error ? e.name : "");
     return { row: null, at: "revenuecat" };
   }
   const marked = await db.rpc("beta_mark_granted", { p_id: g.id, p_user: g.user_id, p_expires: g.expires_at });
