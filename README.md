@@ -77,12 +77,11 @@ Android 版的功能和 iPhone 版相同，包含新手導覽、單字對戰、�
 | `tools/similar/` | 產生相似字詞，寫進 `words.json` |
 | `tools/battle/` | 從 `words.json` 產生對戰題庫 `supabase/06_對戰題庫.sql` |
 | `tools/發版.sh` | 編譯要發布的 APK 和 IPA |
-| `tools/舊開發版更新檔.sh` | 把 Android 安裝檔放上 Supabase，給舊的 1.0.0 開發版抓更新（說明在 `docs/帳號與資料庫管理.md`） |
 | `docs/` | 專案架構（`專案架構.md`）、介面設計規則（`DESIGN.md`）、單字對戰規則（`單字對戰規則.md`）、帳號與資料庫管理（`帳號與資料庫管理.md`）、iPhone 安裝教學（`iPhone安裝教學.md`） |
 | `.github/workflows/` | 自動化流程：編譯 Android App、編譯 iPhone App |
 | `release/` | 更新資訊 `latest.json`：已經安裝的 App 讀它檢查有沒有新版，`tools/發版.sh` 發版時重寫 |
-| `dist/` | 本機的發版輸出，不進 repo；舊的截圖放在 `dist/archive/` |
-| `截圖/`、`*.command` | 本機的實機截圖和開發用捷徑（自動對戰、裝到手機並上傳），不進 repo |
+| `dist/` | 本機的發版輸出，不進 repo |
+| `*.command` | 本機的開發用捷徑（自動對戰、裝到手機並上傳），不進 repo |
 
 ## 授權
 

@@ -43,7 +43,7 @@
 | 開發 | `18_開發帳號.sql` | 開發帳號名單、舊的 Android 開發版更新檔、開發版回報問題 |
 | 開發 | `32_TestFlight版本.sql` | `juango_testflight`：TestFlight 最新版號與更新項目，供 App 提醒測試者更新，可以重跑 |
 | 開發 | `33_字典修正檔.sql` | `juango_content_patch`：Android 字典與考古題線上修正檔，可以重跑 |
-| 開發 | `38_更新導覽.sql` | `juango_whats_new`：iOS／Android 「本次更新內容」導覽，可以重跑 |
+| 開發 | `51_更新導覽.sql` | `juango_whats_new`：iOS／Android 「本次更新內容」導覽，可以重跑 |
 | 開發 | `40_App更新.sql` | `juango_app_releases`：Android 新版檢查表，可以重跑 |
 | 對戰 | `34_電腦擴充.sql` | 電腦玩家擴充至 200 台與依段位出題。要在 `08_對戰社交.sql` 之後，可以重跑 |
 | 字庫戰爭 | `35_字庫戰爭.sql` | `juango_wordwar_plays`：字庫戰爭每日場次限制（免費版每天 1 局，Pro 不限）；2026-12-25 00:00（台灣）起停止服務，擋下開局。要在 `07`、`12` 之後，可以重跑 |

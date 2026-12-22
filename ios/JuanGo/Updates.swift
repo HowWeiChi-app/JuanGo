@@ -2,7 +2,7 @@ import SwiftUI
 import StoreKit
 
 /// 更新提醒（App Store 或 TestFlight 有新版）和更新後的導覽。
-/// 項目全放在 Supabase 的 juango_whats_new（supabase/38_更新導覽.sql），出新版時加一列即可，App 裡沒有內建；讀不到（離線）就不跳導覽。導覽只在版號或 build 號變了的時候出現一次，全新安裝不出現。
+/// 項目全放在 Supabase 的 juango_whats_new（supabase/51_更新導覽.sql），出新版時加一列即可，App 裡沒有內建；讀不到（離線）就不跳導覽。導覽只在版號或 build 號變了的時候出現一次，全新安裝不出現。
 enum WhatsNew {
     struct Item { let build: Int; var version = "1.0.0"; let icon: String; let title: String; let body: String }
     @MainActor static var items: [Item] = []

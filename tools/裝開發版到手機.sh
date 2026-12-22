@@ -1,6 +1,6 @@
 #!/bin/bash
 # 建最佳化（Release）版的「捲字 Dev」並裝到手機：bundle id、icon、名稱都是 Dev，不會蓋到正式版。
-# 用法：bash tools/install_dev.sh [UDID]
+# 用法：bash tools/裝開發版到手機.sh [UDID]
 set -euo pipefail
 UDID="${1:-00008140-0010351008E3C01C}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

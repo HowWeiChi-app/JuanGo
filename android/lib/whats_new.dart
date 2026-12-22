@@ -55,7 +55,7 @@ const _icons = <String, IconData>{
 class WhatsNew {
   // Android 的 build 號要跟著 versionCode 一路加上去（不能退），所以 1.1.0 的項目都記成 build 1：版號一樣就一起算。
   static List<WhatsNewItem> items =
-      []; // 全部從 Supabase 的 juango_whats_new 讀（supabase/38_更新導覽.sql），App 裡沒有內建
+      []; // 全部從 Supabase 的 juango_whats_new 讀（supabase/51_更新導覽.sql），App 裡沒有內建
 
   /// 從 Supabase 讀最新的項目（只取 all／android）；讀不到就維持原樣（不跳導覽）
   static Future<void> refresh() async {

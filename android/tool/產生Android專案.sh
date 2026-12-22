@@ -400,14 +400,14 @@ open(manifest, "w", encoding="utf-8").write(m)
 print("推播設定已更新")
 PY
 
-# 12. Dev 版（-Pdev=true）：和 iOS 的 tools/install_dev.sh 一樣，套件 .dev、名稱「捲字 Dev」、Dev 圖示，不蓋正式版
+# 12. Dev 版（-Pdev=true）：和 iOS 的 tools/裝開發版到手機.sh 一樣，套件 .dev、名稱「捲字 Dev」、Dev 圖示，不蓋正式版
 python3 - android/app/build.gradle.kts android/app/src/main/AndroidManifest.xml <<'PY'
 import re
 import sys
 path, manifest = sys.argv[1:]
 g = open(path, encoding="utf-8").read()
 if "val isDev" not in g:
-    g = g.replace("val allowDebugSigning = project.hasProperty(\"demo\") || ", '''// dev：和 iOS 的 tools/install_dev.sh 一樣，套件 .dev、名稱「捲字 Dev」、Dev 圖示，不蓋正式版
+    g = g.replace("val allowDebugSigning = project.hasProperty(\"demo\") || ", '''// dev：和 iOS 的 tools/裝開發版到手機.sh 一樣，套件 .dev、名稱「捲字 Dev」、Dev 圖示，不蓋正式版
 val isDev = project.hasProperty("dev")
 val allowDebugSigning = project.hasProperty("demo") || isDev || ''', 1)
     demo = '        if (project.hasProperty("demo")) applicationIdSuffix = ".demo"\n'

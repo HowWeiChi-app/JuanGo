@@ -74,7 +74,7 @@ final class Push {
         }
     }
 
-    /// 開發簽名的 App（tools/install_dev.sh 也是）拿到的代碼屬於 Apple 的測試環境，要看描述檔才準；上架版沒有描述檔
+    /// 開發簽名的 App（tools/裝開發版到手機.sh 也是）拿到的代碼屬於 Apple 的測試環境，要看描述檔才準；上架版沒有描述檔
     private static let sandbox: Bool = {
         #if targetEnvironment(simulator)
         return true

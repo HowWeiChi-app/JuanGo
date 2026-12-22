@@ -2,9 +2,9 @@
 # 把「捲字 Dev」裝到別人的 iPhone 測閃退，並收集紀錄。Dev 版和正式版／TestFlight 版分開，不會動到對方資料。
 # 對方手機：用線接上、解鎖、按「信任」，並打開「設定 › 隱私權與安全性 › 開發者模式」（打開後會重開機）。
 # 用法：
-#   bash tools/test_on_phone.sh            # 列出接著的手機
-#   bash tools/test_on_phone.sh 裝 <UDID>   # 建置、註冊這支手機、安裝，然後開啟並即時記錄
-#   bash tools/test_on_phone.sh 收 <UDID>   # 收：設定項目與翻譯步驟、捲字的閃退報告（裝之前就能先收 TestFlight 版的） → dist/phone-test/<時間>/
+#   bash tools/手機閃退測試.sh            # 列出接著的手機
+#   bash tools/手機閃退測試.sh 裝 <UDID>   # 建置、註冊這支手機、安裝，然後開啟並即時記錄
+#   bash tools/手機閃退測試.sh 收 <UDID>   # 收：設定項目與翻譯步驟、捲字的閃退報告（裝之前就能先收 TestFlight 版的） → dist/phone-test/<時間>/
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ID=me.howweichi.juango.dev
@@ -15,9 +15,9 @@ cmd="${1:-}"; UDID="${2:-}"
 if [ -z "$cmd" ]; then
   echo "接著的手機（不含你自己的 𝓒𝓨𝓨）："
   xcrun devicectl list devices 2>/dev/null | grep physical | grep -v "$MINE"
-  echo; echo "下一步：bash tools/test_on_phone.sh 裝 <上面那串 UDID>"; exit 0
+  echo; echo "下一步：bash tools/手機閃退測試.sh 裝 <上面那串 UDID>"; exit 0
 fi
-[ -n "$UDID" ] || { echo "要給 UDID，先跑 bash tools/test_on_phone.sh 看"; exit 1; }
+[ -n "$UDID" ] || { echo "要給 UDID，先跑 bash tools/手機閃退測試.sh 看"; exit 1; }
 OUT="$ROOT/dist/phone-test/$(date +%m%d-%H%M)"
 
 case "$cmd" in
