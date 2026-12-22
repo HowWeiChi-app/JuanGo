@@ -163,6 +163,13 @@ final class SenseStore {
         return nil
     }
 
+    /// 課本印的片語對應到的內建片語：「run out (of)」「look forward to sth」也找得到
+    func phrase(like term: String) -> PhraseMatch? {
+        let plain = term.replacingOccurrences(of: #"\([^)]*\)"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        for t in [term, plain] { if let p = phrase(matching: t) { return PhraseMatch(phrase: p, matched: t) } }
+        return matches(in: plain).first
+    }
+
     /// 整句裡找片語：最長的優先，不重疊
     func matches(in sentence: String) -> [PhraseMatch] {
         let tokens = Self.tokens(sentence)

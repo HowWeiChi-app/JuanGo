@@ -1,0 +1,177 @@
+[
+ {
+  "title": "not only … but (also) …",
+  "note": "不但……而且……",
+  "re": "\\b(not only)\\b.+\\b(but(?: also)?)\\b"
+ },
+ {
+  "title": "so … that …",
+  "note": "如此……以致於……",
+  "re": "\\b(so)\\s+(?!(?:that|far|if|the|a|an|this|these|those|my|his|her|our|their|i|you|he|she|it|we|they|there)\\b)(?:\\w+\\s+){1,3}?(that)\\b"
+ },
+ {
+  "title": "such … that …",
+  "note": "如此……以致於……",
+  "re": "\\b(such)\\s+(?!as\\b)(?:[\\w-]+\\s+){1,4}?(that)\\b"
+ },
+ {
+  "title": "too … to V",
+  "note": "太……而不能……",
+  "re": "\\b(too)\\s+(?!to\\b)\\w+\\s+(?:for\\s+\\w+\\s+)?(to)\\s+\\w+"
+ },
+ {
+  "title": "… enough to V",
+  "note": "足夠……可以……",
+  "re": "\\b(enough)\\s+(?:for\\s+\\w+\\s+)?(to)\\s+\\w+"
+ },
+ {
+  "title": "as … as …",
+  "note": "和……一樣……",
+  "re": "\\b(as)\\s+(?!well\\b|soon\\b|long\\b|far\\b|such\\b|the\\b|a\\b|an\\b)(?:\\w+\\s+){1,3}?(as)\\b"
+ },
+ {
+  "title": "as soon as …",
+  "note": "一……就……",
+  "re": "\\b(as soon as)\\b"
+ },
+ {
+  "title": "either … or …",
+  "note": "不是……就是……",
+  "re": "\\b(either)\\b.+\\b(or)\\b"
+ },
+ {
+  "title": "neither … nor …",
+  "note": "既不……也不……",
+  "re": "\\b(neither)\\b.+\\b(nor)\\b"
+ },
+ {
+  "title": "both … and …",
+  "note": "……和……都",
+  "re": "\\b(both)\\s+(?!of\\b)(?:[\\w'-]+\\s+){1,6}?(and)\\b"
+ },
+ {
+  "title": "whether … or …",
+  "note": "無論是……或……",
+  "re": "\\b(whether)\\b.+\\b(or)\\b"
+ },
+ {
+  "title": "the more …, the more …",
+  "note": "愈……就愈……",
+  "re": "\\b(the (?:more|less|better|worse|sooner|later|longer|harder|higher|faster|older|greater|bigger|larger|stronger|closer|earlier|fewer|easier|smaller|lower|further|deeper|richer|happier))\\b[^.;]*?,?\\s+(the (?:more|less|better|worse|sooner|later|longer|harder|higher|faster|older|greater|bigger|larger|stronger|closer|earlier|fewer|easier|smaller|lower|further|deeper|richer|happier))\\b"
+ },
+ {
+  "title": "no matter + 疑問詞",
+  "note": "無論……",
+  "re": "\\b(no matter (?:what|who|which|when|where|how))\\b"
+ },
+ {
+  "title": "as if／as though …",
+  "note": "彷彿……",
+  "re": "\\b(as (?:if|though))\\b"
+ },
+ {
+  "title": "even though／even if …",
+  "note": "即使……",
+  "re": "\\b(even (?:though|if))\\b"
+ },
+ {
+  "title": "despite／in spite of + N",
+  "note": "儘管……（後接名詞）",
+  "re": "\\b(despite|in spite of)\\b"
+ },
+ {
+  "title": "S + used to V",
+  "note": "過去曾經……",
+  "re": "\\b(?:i|you|he|she|it|we|they|there|who|people)\\s+(used to)\\s+(?!the\\b|a\\b|an\\b|it\\b|this\\b)\\w+"
+ },
+ {
+  "title": "would rather … than …",
+  "note": "寧可……也不……",
+  "re": "\\b(would rather)\\b.+\\b(than)\\b"
+ },
+ {
+  "title": "not … until …",
+  "note": "直到……才……",
+  "re": "\\b((?:not|\\w+n't))\\b.+\\b(until)\\b"
+ },
+ {
+  "title": "no sooner … than …",
+  "note": "一……就……",
+  "re": "\\b(no sooner)\\b.+\\b(than)\\b"
+ },
+ {
+  "title": "It is／was … that …",
+  "note": "以 it 作虛主詞，或強調句",
+  "re": "\\b(it(?: is|'s| was))\\s+(?:[\\w-]+\\s+){1,5}?(that)\\b"
+ },
+ {
+  "title": "It is + adj. + to V",
+  "note": "以 it 作虛主詞，真主詞是 to V",
+  "re": "\\b(it(?: is| was|'s| can be| may be))\\s+(?:\\w+ly\\s+)?(?!(?:going|used|able|about|said|known|likely|due|not|supposed|in|on|at|a|an|the|\\w+ed)\\b)\\w+(?:\\s+(?:for|of)(?:\\s+\\w+){1,3}?)?\\s+(to)\\s+\\w+"
+ },
+ {
+  "title": "It takes … to V",
+  "note": "做……需要（時間、數量）",
+  "re": "\\b(it (?:takes|took|will take))\\b.+?\\b(to)\\s+[a-z]+"
+ },
+ {
+  "title": "If …, S + would／could／might …",
+  "note": "假設語氣或條件句",
+  "re": "\\b(if)\\b[^,.;]+,\\s*[^.;?]*?\\b(would|could|might)\\b"
+ },
+ {
+  "title": "S + wish + S + V",
+  "note": "與事實相反的願望",
+  "re": "\\b(?:i|you|he|she|it|we|they|there)\\s+(wish(?:es|ed)?)\\s+(?:i|you|he|she|it|we|they|there)\\b"
+ },
+ {
+  "title": "so that …",
+  "note": "為了……、以便……",
+  "re": "\\b(so that)\\b"
+ },
+ {
+  "title": "in order to／so as to V",
+  "note": "為了……",
+  "re": "\\b(in order to|so as to)\\b"
+ },
+ {
+  "title": "否定副詞倒裝",
+  "note": "否定副詞放句首，主詞和助動詞倒裝",
+  "re": "^\\W*((?:never|seldom|rarely|hardly|nowhere)(?: before)?\\s+(?:do|does|did|have|has|had|is|are|was|were|can|could|will|would|should))\\b"
+ },
+ {
+  "title": "分詞構文 V-ing …, S + V",
+  "note": "兩句主詞相同，省略連接詞和主詞",
+  "re": "^\\W*(?!(?:during|according|including|everything|nothing|something|anything|morning|evening|spring|king|concerning|regarding|following|depending)\\b)(\\w{2,}ing)\\b[^,]{3,},\\s*(?:i|you|he|she|it|we|they|there|the|a|an|many|some|people)\\b"
+ },
+ {
+  "title": "…, which／who …",
+  "note": "非限定關係子句，補充說明前面的名詞",
+  "re": "\\w,\\s+(which|who|whose|whom)\\b(?!.*\\?)"
+ },
+ {
+  "title": "介系詞 + which／whom",
+  "note": "關係代名詞當介系詞的受詞",
+  "re": "\\b((?:in|on|at|for|from|with|by|to|of|through) (?:which|whom))\\b"
+ },
+ {
+  "title": "have／has been + V-ing",
+  "note": "現在完成進行式：從過去持續到現在",
+  "re": "\\b((?:have|has) been \\w+ing)\\b"
+ },
+ {
+  "title": "keep／stop／prevent … from V-ing",
+  "note": "阻止……做……",
+  "re": "\\b(keeps?|kept|stop(?:s|ped)?|prevent(?:s|ed)?)\\s+(?:[\\w']+\\s+){1,5}?(from)\\s+\\w+ing\\b"
+ },
+ {
+  "title": "cannot help V-ing",
+  "note": "忍不住……",
+  "re": "\\b((?:cannot|can't|couldn't|could not) help \\w+ing)\\b"
+ },
+ {
+  "title": "spend … V-ing",
+  "note": "花（時間、金錢）做……",
+  "re": "\\b(spen(?:d|ds|t|ding))\\s+(?:[\\w']+\\s+){1,5}?(\\w+ing)\\b"
+ }
+]

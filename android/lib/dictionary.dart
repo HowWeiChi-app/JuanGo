@@ -12,9 +12,10 @@ import 'models.dart';
 List<DictEntry> _parse(
   String json, [
   List<Map<String, dynamic>> patch = const [],
-]) => ContentPatch.apply(jsonDecode(json) as List, patch)
-    .map((e) => DictEntry.fromJson(e as Map<String, dynamic>))
-    .toList();
+]) => ContentPatch.apply(
+  jsonDecode(json) as List,
+  patch,
+).map((e) => DictEntry.fromJson(e as Map<String, dynamic>)).toList();
 
 List<DictEntry> _parsePatched((String, List<Map<String, dynamic>>) a) =>
     _parse(a.$1, a.$2);
@@ -66,6 +67,43 @@ class Dict {
       _deckCache.putIfAbsent(d, () => all.where(d.contains).toList());
 
   static final _edges = RegExp(r"^[\s\p{P}]+|[\s\p{P}]+$", unicode: true);
+
+  static String? _allMeanings;
+
+  /// 掃描單字表時讀錯一個字的意思，用字典裡同一個字的意思修回來（和 iOS 的 repairMisread 一樣）
+  static List<String> repairMisread(List<String> meanings, String term) {
+    final e = lookup(term);
+    if (e == null || e.w != term.toLowerCase()) return meanings;
+    final all = _allMeanings ??= [for (final d in _index.values) ...d.zh]
+        .join('|');
+    final out = <String>[];
+    for (final raw in meanings) {
+      for (final part in e.zh.contains(raw) ? [raw] : raw.split('、')) {
+        var m = part.trim();
+        if (m.isEmpty) continue;
+        // 開頭的註記（例如「(明令)」）留著，只比後面的字
+        final note = RegExp(r'^[(（][^)）]*[)）]\s*').stringMatch(m) ?? '';
+        m = m.substring(note.length);
+        final core = m.runes.toList();
+        if (core.length >= 2 && !e.zh.contains(m) && !all.contains(m)) {
+          for (final z in e.zh) {
+            final a = z.runes.toList();
+            if (a.length != core.length) continue;
+            var diff = 0;
+            for (var k = 0; k < a.length; k++) {
+              if (a[k] != core[k]) diff++;
+            }
+            if (diff == 1) {
+              m = z;
+              break;
+            }
+          }
+        }
+        if (!out.contains('$note$m')) out.add('$note$m');
+      }
+    }
+    return out;
+  }
 
   static DictEntry? lookup(String term) {
     final t = term.toLowerCase().replaceAll("'", '’').replaceAll(_edges, '');
@@ -270,7 +308,36 @@ class Dict {
   }
 
   static const _meaningStop = {
-    '的', '地', '得', '之', '一', '不', '人', '事', '物', '者', '使', '於', '為', '在', '了', '有', '與', '和', '或', '到', '著', '…', '(', ')', '（', '）', ' ', '、', '，', '；',
+    '的',
+    '地',
+    '得',
+    '之',
+    '一',
+    '不',
+    '人',
+    '事',
+    '物',
+    '者',
+    '使',
+    '於',
+    '為',
+    '在',
+    '了',
+    '有',
+    '與',
+    '和',
+    '或',
+    '到',
+    '著',
+    '…',
+    '(',
+    ')',
+    '（',
+    '）',
+    ' ',
+    '、',
+    '，',
+    '；',
   };
 
   /// 同義字的中文要對到「這個字」的意思，不能一律拿第一個（calibre 的 ability 要顯示「才幹」不是「口徑」）
@@ -284,9 +351,7 @@ class Dict {
       for (final m in meanings)
         if (strip(m).isNotEmpty) strip(m),
     ];
-    final cands = [
-      for (final z in candidate.zh) (raw: z, clean: strip(z)),
-    ];
+    final cands = [for (final z in candidate.zh) (raw: z, clean: strip(z))];
     // 1. 完全相同（先看被查字的第一個意思）
     for (final t in targets) {
       for (final c in cands) {

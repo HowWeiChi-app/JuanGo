@@ -163,7 +163,7 @@ class ContentPatch {
       context(),
       '下載更新？',
       message: [
-        summary.isEmpty ? '有新的內容' : summary,
+        summary.isEmpty ? '有新內容' : summary,
         if (size > 0) '大小約 ${(size / 1024).ceil()} KB',
       ].join('\n'),
       actions: [
@@ -248,11 +248,16 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                   curve: Curves.easeOut,
                   builder: (_, v, _) => Column(
                     children: [
-                      ClipPath(clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 4)), child: LinearProgressIndicator(
+                      ClipPath(
+                        clipper: ShapeBorderClipper(
+                          shape: SquircleBorder(radius: 4),
+                        ),
+                        child: LinearProgressIndicator(
                           value: v,
                           minHeight: 8,
                           color: p.accent,
-                        )),
+                        ),
+                      ),
                       const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,

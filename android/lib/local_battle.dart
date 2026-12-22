@@ -32,7 +32,7 @@ class LocalBattle {
 
   /// 離線的自己：不是登入帳號，沒有段位
   static Map<String, dynamic> me() => {
-    'name': '你',
+    'name': '您',
     'pid': 'offline-me',
     'rating': 1000,
     'tier': 1,
@@ -44,7 +44,14 @@ class LocalBattle {
   };
 
   static Map<String, dynamic> side(bool bot, [int score = 0]) => bot
-      ? {'name': '電腦', 'pid': 'demo-bot', 'rating': 1236, 'tier': 3, 'tier_name': '至尊星耀', 'score': score}
+      ? {
+          'name': '電腦',
+          'pid': 'demo-bot',
+          'rating': 1236,
+          'tier': 3,
+          'tier_name': '至尊星耀',
+          'score': score,
+        }
       : {...me(), 'score': score};
 
   static Map<String, dynamic> waiting({required bool withBot}) => {
@@ -61,37 +68,59 @@ class LocalBattle {
   /// 從字典隨機抽題（電腦約七成答對）
   static List<LocalRound> makeRounds([int count = 10]) {
     String first(List<String> zh) => zh.isEmpty ? '' : zh.first;
-    final pool = Dict.all.where((e) => e.zh.isNotEmpty && !e.w.contains(' ') && first(e.zh).length <= 8).toList();
+    final pool = Dict.all
+        .where(
+          (e) =>
+              e.zh.isNotEmpty && !e.w.contains(' ') && first(e.zh).length <= 8,
+        )
+        .toList();
     if (pool.length < 20) return const [];
     return [
-      for (var i = 0; i < count; i++) () {
-        final e = pool[_rng.nextInt(pool.length)];
-        final toZh = _rng.nextBool();
-        final same = pool.where((x) => x.w != e.w && x.pos == e.pos).toList();
-        final base = same.length >= 3 ? same : pool.where((x) => x.w != e.w).toList();
-        base.shuffle(_rng);
-        final others = base.take(3).toList();
-        final answerText = toZh ? first(e.zh) : e.w;
-        final options = [for (final o in others) toZh ? first(o.zh) : o.w, answerText]..shuffle(_rng);
-        final answer = max(0, options.indexOf(answerText));
-        final wrong = [for (var k = 0; k < 4; k++) if (k != answer) k];
-        final bot = _rng.nextDouble() < .7 ? answer : wrong[_rng.nextInt(wrong.length)];
-        return LocalRound(
-          prompt: toZh ? e.w : first(e.zh),
-          zh: toZh ? first(e.zh) : e.w,
-          pos: e.pos,
-          toZh: toZh,
-          options: options,
-          answer: answer,
-          bot: bot,
-          botMs: 2200 + _rng.nextDouble() * 4300,
-        );
-      }(),
+      for (var i = 0; i < count; i++)
+        () {
+          final e = pool[_rng.nextInt(pool.length)];
+          final toZh = _rng.nextBool();
+          final same = pool.where((x) => x.w != e.w && x.pos == e.pos).toList();
+          final base = same.length >= 3
+              ? same
+              : pool.where((x) => x.w != e.w).toList();
+          base.shuffle(_rng);
+          final others = base.take(3).toList();
+          final answerText = toZh ? first(e.zh) : e.w;
+          final options = [
+            for (final o in others) toZh ? first(o.zh) : o.w,
+            answerText,
+          ]..shuffle(_rng);
+          final answer = max(0, options.indexOf(answerText));
+          final wrong = [
+            for (var k = 0; k < 4; k++)
+              if (k != answer) k,
+          ];
+          final bot = _rng.nextDouble() < .7
+              ? answer
+              : wrong[_rng.nextInt(wrong.length)];
+          return LocalRound(
+            prompt: toZh ? e.w : first(e.zh),
+            zh: toZh ? first(e.zh) : e.w,
+            pos: e.pos,
+            toZh: toZh,
+            options: options,
+            answer: answer,
+            bot: bot,
+            botMs: 2200 + _rng.nextDouble() * 4300,
+          );
+        }(),
     ];
   }
 
   /// 答對 33 分，加上最多 67 分的速度分（跟伺服器的曲線接近）
-  static int points(double ms) => 33 + (67 * (1 - (max(ms - 1000, 0).clamp(0, roundMs - 1000)) / (roundMs - 1000))).round();
+  static int points(double ms) =>
+      33 +
+      (67 *
+              (1 -
+                  (max(ms - 1000, 0).clamp(0, roundMs - 1000)) /
+                      (roundMs - 1000)))
+          .round();
 
   /// 打完一整場，每個新狀態交給 [apply]。[pick] 是玩家到目前為止對某一題的答案（選項、花了多少毫秒）。
   /// [alive] 回傳 false 就中止（離開了）。
@@ -123,9 +152,17 @@ class LocalBattle {
         'round_ms': roundMs.toInt(),
       };
       apply(s);
-      await Future<void>.delayed(Duration(milliseconds: max(0, starts - nowMs - 900).round()));
+      await Future<void>.delayed(
+        Duration(milliseconds: max(0, starts - nowMs - 900).round()),
+      );
       if (!alive()) return;
-      s['question'] = {'n': n, 'to_zh': r.toZh, 'prompt': r.prompt, 'options': r.options, 'pos': r.pos};
+      s['question'] = {
+        'n': n,
+        'to_zh': r.toZh,
+        'prompt': r.prompt,
+        'options': r.options,
+        'pos': r.pos,
+      };
       s['now'] = nowMs;
       apply(s);
       while (pick(n) == null || nowMs < starts + r.botMs) {
@@ -164,7 +201,11 @@ class LocalBattle {
         ..['opponent'] = side(true, bot)
         ..['last'] = last
         ..['result'] = {
-          'outcome': you > bot ? 'win' : you < bot ? 'loss' : 'draw',
+          'outcome': you > bot
+              ? 'win'
+              : you < bot
+              ? 'loss'
+              : 'draw',
           'reason': 'score',
           'delta': 0,
           'words': [

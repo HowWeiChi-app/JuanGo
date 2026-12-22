@@ -25,15 +25,9 @@ struct LIcon: View {
     }
 }
 
-extension Image {
-    static func pulso(_ name: String, size: CGFloat = 20) -> Image {
-        name.hasPrefix("juango.") ? Image(name) : Image(systemName: name)
-    }
-}
-
 extension Label where Title == Text, Icon == Image {
     /// Same as `Label(_:systemImage:)`; kept so the call sites didn't change when the icons went back to SF Symbols.
-    init(_ title: String, pulso: String, size: CGFloat = 20) {
+    init(_ title: String, pulso: String) {
         self.init(title, systemImage: pulso)
     }
 }

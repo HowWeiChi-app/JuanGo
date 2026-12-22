@@ -2,6 +2,8 @@
 
 import 'dart:math';
 
+import 'dev_demo.dart';
+
 final rng = Random();
 
 DateTime startOfDay(DateTime d) => DateTime(d.year, d.month, d.day);
@@ -12,9 +14,9 @@ bool sameDay(DateTime a, DateTime b) =>
 const weekdayNames = ['一', '二', '三', '四', '五', '六', '日'];
 String monthDay(DateTime d) => '${d.month}月${d.day}日';
 String monthDayWeek(DateTime d) =>
-    '${monthDay(d)} 週${weekdayNames[d.weekday - 1]}';
+    '${monthDay(d)}週${weekdayNames[d.weekday - 1]}';
 String monthDayWeekFull(DateTime d) =>
-    '${monthDay(d)} 星期${weekdayNames[d.weekday - 1]}';
+    '${monthDay(d)}星期${weekdayNames[d.weekday - 1]}';
 String hourMinute(DateTime d) =>
     '${d.hour}:${d.minute.toString().padLeft(2, '0')}';
 
@@ -99,8 +101,52 @@ List<String> posTagsOf(String pos) => pos
 
 /// 取消或拿掉（on 是 false）、之後又加回來（true）的紀錄，放進備份讓別台裝置照著做。
 /// kind：fav（喜歡）、my（我的單字）、in（清單裡的字）、list（清單本身）、progress（重設學習進度）
+/// 資料夾的完整路徑，用 / 分層。和 iOS 的 Folders 相同
+abstract final class FolderPath {
+  static List<String> _parts(String p) =>
+      p.split('/').where((s) => s.isNotEmpty).toList();
+  static String name(String p) => p.isEmpty ? '' : _parts(p).last;
+  static String parent(String p) =>
+      p.contains('/') ? p.substring(0, p.lastIndexOf('/')) : '';
+  static String join(String parent, String name) =>
+      parent.isEmpty ? name : '$parent/$name';
+  static int depth(String p) => _parts(p).length - 1;
+
+  /// 給人看的：「高一 › 英文」
+  static String display(String p) => _parts(p).join(' › ');
+
+  /// 名稱裡的 / 換成全形，不會被當成下一層
+  static String clean(String name) => name.trim().replaceAll('/', '／');
+  static bool contains(String folder, String p) =>
+      p == folder || p.startsWith('$folder/');
+
+  /// 樹狀順序；名稱裡的數字照大小排（第 2 課在第 10 課前面）
+  static int compare(String a, String b) {
+    final x = _parts(a), y = _parts(b);
+    for (var i = 0; i < x.length && i < y.length; i++) {
+      final c = compareNames(x[i], y[i]);
+      if (c != 0) return c;
+    }
+    return x.length - y.length;
+  }
+
+  static final _digits = RegExp(r'\d+');
+  static int compareNames(String a, String b) {
+    String pad(String s) =>
+        s.toLowerCase().replaceAllMapped(_digits, (m) => m[0]!.padLeft(9, '0'));
+    final c = pad(a).compareTo(pad(b));
+    return c != 0 ? c : a.compareTo(b);
+  }
+}
+
 class SyncChange {
-  const SyncChange(this.kind, this.on, this.at, {this.term = '', this.list = ''});
+  const SyncChange(
+    this.kind,
+    this.on,
+    this.at, {
+    this.term = '',
+    this.list = '',
+  });
 
   static SyncChange? fromJson(Map<String, dynamic> j) {
     final kind = j['kind'], on = j['on'], at = parseDate(j['at']);
@@ -253,23 +299,40 @@ DateTime? parseDate(Object? v) =>
     v is String ? DateTime.tryParse(v)?.toLocal() : null;
 
 class WordList {
-  WordList({required this.id, required this.name, DateTime? createdAt})
-    : createdAt = createdAt ?? DateTime.now();
+  WordList({
+    required this.id,
+    required this.name,
+    DateTime? createdAt,
+    this.folder = '',
+    this.folderAt,
+  }) : createdAt = createdAt ?? DateTime.now();
   factory WordList.fromJson(Map<String, dynamic> j) => WordList(
     id: j['id'] as int,
     name: j['name'] as String,
     createdAt: parseDate(j['createdAt']),
+    folder: j['folder'] as String? ?? '',
+    folderAt: parseDate(j['folderAt']),
   );
 
   final int id;
   String name;
   DateTime createdAt;
 
+  /// 放在哪個資料夾，沒有就是空字串。資料夾裡有清單才存在
+  String folder;
+
+  /// 上次換資料夾的時間，同步時新的贏
+  DateTime? folderAt;
+
   static const builtInNames = {'我的單字', '喜歡'};
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
     'createdAt': dateJson(createdAt),
+    if (folderAt != null) ...{
+      'folder': folder,
+      'folderAt': dateJson(folderAt!),
+    },
   };
 }
 
@@ -302,7 +365,7 @@ class ReviewLog {
 }
 
 enum Deck {
-  recommended('為你精選', '依你的程度推薦', examLevels, null),
+  recommended('為您精選', '依您的程度推薦', examLevels, null),
   basic('基礎 2000', '大考詞彙第 1–2 級', ['1', '2'], null),
   middle('進階 4000', '大考詞彙第 3–4 級', ['3', '4'], null),
   advanced('學測 6000+', '大考詞彙第 5–6 級', ['5', '6'], null),
@@ -602,10 +665,25 @@ class Stats {
     final now = DateTime.now(), today = startOfDay(now);
     final termsByDay = <DateTime, Set<String>>{};
     final newTerms = <String>{};
+    final nights = <DateTime>{}, mornings = <DateTime>{}, missed = <DateTime>{};
     for (final l in logs) {
       final d = startOfDay(l.date);
       (termsByDay[d] ??= {}).add(l.term);
       if (d == today && l.wasNew) newTerms.add(l.term);
+      final hour = l.date.hour;
+      // 過了午夜還在練，算前一天晚上
+      if (hour >= 22) nights.add(d);
+      if (hour < 4) nights.add(addDays(d, -1));
+      if (hour >= 5 && hour < 8) mornings.add(d);
+      if (l.result != 2) missed.add(d);
+    }
+    reviews = logs.length;
+    night = nights.length;
+    early = mornings.length;
+    for (final MapEntry(key: day, value: terms) in termsByDay.entries) {
+      best = max(best, terms.length);
+      if (terms.length >= 10 && !missed.contains(day)) perfect += 1;
+      if (day.weekday >= DateTime.saturday) weekend += 1;
     }
     activeDays = termsByDay.keys.toSet();
     _perDay = {for (final e in termsByDay.entries) e.key: e.value.length};
@@ -620,6 +698,7 @@ class Stats {
     for (final w in words) {
       if (w.srsLevel > 0) learnedTotal += 1;
       if (w.isMastered) masteredTotal += 1;
+      if (w.favorite) favorites += 1;
       if (w.isDue) dueCount += 1;
       if (w.srsLevel >= 0 && w.srsLevel <= 5) distribution[w.srsLevel] += 1;
     }
@@ -633,32 +712,113 @@ class Stats {
       learnedTotal = 0,
       masteredTotal = 0,
       dueCount = 0,
-      wordCount = 0;
+      wordCount = 0,
+      favorites = 0,
+      reviews = 0,
+      best = 0,
+      night = 0,
+      early = 0,
+      perfect = 0,
+      weekend = 0;
   final distribution = List.filled(6, 0);
 
   int count(DateTime day) => _perDay[startOfDay(day)] ?? 0;
 }
 
+/// 成就徽章的種類，和 iOS 的 BadgeKind 相同。圖在 badges.dart
 class BadgeKind {
-  const BadgeKind(this.id, this.title, this.tiers);
-  final String id, title;
+  const BadgeKind(this.id, this.title, this.note, this.unit, this.tiers);
+
+  /// [note]：點徽章時顯示的說明，這枚怎麼算
+  final String id, title, note;
+
+  /// 數字後面的單位：個單字、天、次；窄的地方只寫第一個字
+  final String unit;
+  String get shortUnit => unit.substring(0, 1);
   final List<int> tiers;
 
   int next(int value) =>
       tiers.firstWhere((t) => t > value, orElse: () => tiers.last);
   int earned(int value) => tiers.where((t) => value >= t).length;
 
-  int value(Stats s) => switch (id) {
+  int value(Stats s) {
+    // 開發者選項的示範
+    if (devOn(DevSwitch.badgesNone)) return 0;
+    if (devOn(DevSwitch.badgesMixed)) return tiers[all.indexOf(this) % 5];
+    if (devOn(DevSwitch.badgesTop)) return tiers.last;
+    return _value(s);
+  }
+
+  int _value(Stats s) => switch (id) {
     'streak' => s.streak,
     'imported' => s.wordCount,
     'learned' => s.learnedTotal,
-    _ => s.masteredTotal,
+    'mastered' => s.masteredTotal,
+    'days' => s.activeDays.length,
+    'best' => s.best,
+    'reviews' => s.reviews,
+    'favorites' => s.favorites,
+    'night' => s.night,
+    'early' => s.early,
+    'perfect' => s.perfect,
+    'weekend' => s.weekend,
+    _ => 0,
   };
 
+  /// 前四枚是練習結束頁顯示的
   static const all = [
-    BadgeKind('streak', '連續天數', [3, 7, 30, 100, 365]),
-    BadgeKind('imported', '匯入單字', [100, 500, 1000, 3000]),
-    BadgeKind('learned', '學過單字', [100, 500, 1000, 3000]),
-    BadgeKind('mastered', '學會單字', [10, 50, 200, 1000]),
+    BadgeKind('streak', '連續天數', '連續練習的天數', '天', [3, 7, 30, 100, 365]),
+    BadgeKind('imported', '匯入單字', '字庫裡的單字數', '個單字', [
+      100,
+      500,
+      1000,
+      3000,
+      6000,
+    ]),
+    BadgeKind('learned', '學過單字', '至少答對過一次的單字數', '個單字', [
+      100,
+      500,
+      1000,
+      3000,
+      6000,
+    ]),
+    BadgeKind('mastered', '學會單字', '達到「精通」的單字數', '個單字', [
+      10,
+      50,
+      200,
+      1000,
+      3000,
+    ]),
+    BadgeKind('days', '學習天數', '有練習的天數，不必連續', '天', [7, 30, 100, 200, 365]),
+    BadgeKind('best', '單日最多', '一天內練習最多的單字數', '個單字', [20, 50, 100, 200, 300]),
+    BadgeKind('reviews', '累積作答', '所有練習的作答次數', '次', [
+      100,
+      1000,
+      5000,
+      10000,
+      30000,
+    ]),
+    BadgeKind('favorites', '喜歡單字', '按過愛心的單字數', '個單字', [10, 50, 100, 200, 500]),
+    BadgeKind('night', '夜貓子', '晚上 10 點到凌晨 4 點練習的天數', '天', [3, 10, 30, 60, 100]),
+    BadgeKind('early', '早起鳥', '早上 5 點到 8 點練習的天數', '天', [3, 10, 30, 60, 100]),
+    BadgeKind('perfect', '全對日', '練習至少 10 個單字且全部答「會」的天數', '天', [
+      1,
+      5,
+      20,
+      50,
+      100,
+    ]),
+    BadgeKind('weekend', '週末練習', '週六、週日有練習的天數', '天', [4, 12, 26, 52, 104]),
   ];
+
+  /// 限動圖放的四枚：等級最高的優先，同級照原本順序
+  static List<BadgeKind> best(int count, Stats s) {
+    final order = {for (final (i, k) in all.indexed) k: i};
+    return ([...all]..sort((a, b) {
+          final d = b.earned(b.value(s)).compareTo(a.earned(a.value(s)));
+          return d != 0 ? d : order[a]!.compareTo(order[b]!);
+        }))
+        .take(count)
+        .toList();
+  }
 }

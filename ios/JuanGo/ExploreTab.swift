@@ -42,6 +42,7 @@ struct ExploreTab: View {
                                 onToggle: { toggle(e) },
                                 onList: { listTarget = e },
                                 onLookup: { lookup = LookupTerm(term: $0) })
+                        .tourSpot("explore")
                         .id(e.w)
                         .transition(.opacity)
                         .padding(.horizontal, deckMargin)
@@ -185,11 +186,11 @@ struct ExploreTab: View {
         } label: {
             HStack(spacing: 4) {
                 Text(deck.rawValue).font(.app(.headline, .bold))
-                LIcon("chevron.up.chevron.down").font(.app(.caption, .bold)).foregroundStyle(.textSecondary)
+                LIcon("chevron.up.chevron.down").font(.app(.caption, .bold))
             }
-            .foregroundStyle(.primary)
+            .foregroundStyle(Color.themeAccent)   // 按鈕一律主題色
         }
-        .tint(.primary)
+        .buttonStyle(.press)
     }
 
     private var filterIcon: String {
@@ -251,7 +252,7 @@ struct ExploreTab: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .modifier(LiquidPressSlide(open: $openDeck, model: deckModel))
                 } items: { deckItems }
                 // 跟卡片同一條中線（同 hingeCentered）：寬螢幕在整個畫面中央，窄的在扣掉側欄的內容區中央
@@ -425,7 +426,7 @@ struct ExploreCard: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .padding(.vertical, -8).padding(.trailing, -8)
                 .accessibilityLabel("加入清單")
             }
@@ -445,7 +446,6 @@ struct ExploreCard: View {
                     .buttonStyle(PillButtonStyle(height: 52))
                     .frame(width: 52)
                     .disabled(!canPrev)
-                    .opacity(canPrev ? 1 : 0.35)
                     .accessibilityLabel("上一個單字")
                 Button(action: onToggle) {
                     Label(isSaved ? "從我的單字移除" : "加入我的單字", pulso: isSaved ? "bookmark.slash" : "bookmark.fill")
@@ -456,7 +456,6 @@ struct ExploreCard: View {
                     .buttonStyle(PillButtonStyle(height: 52))
                     .frame(width: 52)
                     .disabled(!canNext)
-                    .opacity(canNext ? 1 : 0.35)
                     .accessibilityLabel("下一個單字")
             }
         }

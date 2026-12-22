@@ -176,61 +176,12 @@ create index if not exists battle_invites_to on public.juango_battle_invites (to
 alter table public.juango_battle_invites enable row level security;
 revoke all on public.juango_battle_invites from public, anon, authenticated;
 
--- 房主邀請好友（p_pid 是好友代碼／pid）。同一個人再邀請一次只是更新時間。
-create or replace function public.battle_room_invite(p_match uuid, p_pid text) returns void
-language plpgsql security definer set search_path = public as $$
-declare
-  me  uuid := auth.uid();
-  who uuid;
-begin
-  if not exists (select 1 from juango_battle_matches where id = p_match and p1 = me and status = 'waiting' and code is not null) then
-    raise exception '找不到這個房間';
-  end if;
-  select user_id into who from juango_battle_players where pid = lower(trim(coalesce(p_pid, '')));
-  if who is null or not exists (select 1 from juango_battle_friends where user_id = me and friend_id = who) then
-    raise exception '只能邀請好友';
-  end if;
-  if battle_blocked_between(me, who) then raise exception '無法邀請'; end if;
-  insert into juango_battle_invites (match_id, from_user, to_user) values (p_match, me, who)
-  on conflict (match_id, to_user) do update set created_at = now();
-end $$;
-
--- 收到的邀請：房間還開著、房主 15 秒內還在、還沒有房客、10 分鐘內的邀請
-create or replace function public.battle_my_invites() returns jsonb
-language sql security definer set search_path = public as $$
-  select coalesce(jsonb_agg(x order by x->>'at' desc), '[]'::jsonb) from (
-    select battle_side(i.from_user, null, null, 0, auth.uid())
-           || jsonb_build_object('id', i.id, 'code', m.code, 'at', i.created_at) as x
-    from juango_battle_invites i join juango_battle_matches m on m.id = i.match_id
-    where i.to_user = auth.uid() and i.created_at >= now() - interval '10 minutes'
-      and m.status = 'waiting' and m.code is not null and m.p2 is null and m.bot_rating is null
-      and m.p1_seen >= clock_timestamp() - interval '15 seconds'
-      and not battle_blocked_between(i.from_user, i.to_user)
-    order by i.created_at desc limit 5
-  ) s
-$$;
-
-create or replace function public.battle_invite_dismiss(p_id bigint) returns void
-language sql security definer set search_path = public as $$
-  delete from juango_battle_invites where id = p_id and to_user = auth.uid()
-$$;
-
--- 房主看自己邀請過誰（好友列表上顯示「已邀請」）
-create or replace function public.battle_room_invited(p_match uuid) returns jsonb
-language sql security definer set search_path = public as $$
-  select coalesce(jsonb_agg(p.pid), '[]'::jsonb)
-  from juango_battle_invites i join juango_battle_players p on p.user_id = i.to_user
-  where i.match_id = p_match and i.from_user = auth.uid()
-$$;
+-- 邀請的函式（battle_room_invite、battle_my_invites、battle_invite_dismiss、battle_room_invited）在 47_好友上線與邀請.sql
 
 -- ------------------------------------------------------------------ 權限
 revoke all on function public.battle_join(text, int), public.battle_quit(uuid), public.battle_room_state(uuid),
   public.battle_room_ready(uuid, boolean), public.battle_room_start(uuid), public.battle_room_kick(uuid),
-  public.battle_room_add_bot(uuid), public.battle_room_set_public(uuid, boolean),
-  public.battle_room_invite(uuid, text), public.battle_my_invites(), public.battle_invite_dismiss(bigint),
-  public.battle_room_invited(uuid) from public, anon;
+  public.battle_room_add_bot(uuid), public.battle_room_set_public(uuid, boolean) from public, anon;
 grant execute on function public.battle_join(text, int), public.battle_quit(uuid), public.battle_room_state(uuid),
   public.battle_room_ready(uuid, boolean), public.battle_room_start(uuid), public.battle_room_kick(uuid),
-  public.battle_room_add_bot(uuid), public.battle_room_set_public(uuid, boolean),
-  public.battle_room_invite(uuid, text), public.battle_my_invites(), public.battle_invite_dismiss(bigint),
-  public.battle_room_invited(uuid) to authenticated;
+  public.battle_room_add_bot(uuid), public.battle_room_set_public(uuid, boolean) to authenticated;

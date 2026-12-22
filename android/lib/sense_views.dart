@@ -47,15 +47,22 @@ class PhraseCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Flexible(
-                child: Text(
-                  phrase.phrase,
-                  style: ts(F.title3, w: w7, c: p.ink),
+              // 片語和喇叭佔滿左邊，類型才會真的靠右
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        phrase.phrase,
+                        style: ts(F.title3, w: w7, c: p.ink),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    SpeakButton(phrase.phrase),
+                  ],
                 ),
               ),
-              const SizedBox(width: 6),
-              SpeakButton(phrase.phrase),
-              const Spacer(),
+              const SizedBox(width: 8),
               Text(
                 phrase.typeLabel,
                 style: ts(F.cap, w: w6, c: p.sec),
@@ -82,7 +89,7 @@ class PhraseCard extends StatelessWidget {
                     // 卡片本身已是墨線區塊，膠囊用淡一階的底色才分得出來
                     decoration: BoxDecoration(
                       color: p.ink.withValues(alpha: .08),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(40), // iOS 是 Capsule
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -210,7 +217,13 @@ class ContrastCard extends StatelessWidget {
                   children: [
                     SpeakButton(term),
                     const SizedBox(height: 10),
-                    PillButton(label: '加入', height: 32, onTap: () => onPick(s)),
+                    PillButton(
+                      label: '加入',
+                      height: 32,
+                      fill: p.accent,
+                      fg: p.onAccent,
+                      onTap: () => onPick(s),
+                    ),
                   ],
                 ),
               ],
@@ -284,7 +297,8 @@ class _SenseChoiceSheetState extends State<SenseChoiceSheet> {
       // iOS：「加入」在頂部列，選齊每個字的意思才出現
       actions: [
         if (ready)
-          TextBtn(
+          PillButton(
+            height: 44,
             label: '加入',
             onTap: () {
               Navigator.of(context).pop();
@@ -482,6 +496,7 @@ class _ContrastQuizPageState extends State<ContrastQuizPage> {
                   label: o,
                   height: 48,
                   fill: answered && o == q.sense.meaningZh ? p.knowInk : null,
+                  fg: p.ink, // 作答選項不是操作按鈕，字維持黑白
                   onTap: answered ? null : () => _choose(o, q),
                 ),
               ),
@@ -557,7 +572,7 @@ List<Widget> senseSlivers(
       out.add(
         Sec(
           header: '同形異義字',
-          footer: '各意思的讀音依資料庫。加入單字時請選擇一個意思；同形異義字僅保留最後選擇的意思。',
+          footer: '各意思的讀音依資料庫朗讀。加入單字時請選擇一個意思；同形異義字僅保留最後選擇的意思。',
           children: [
             ContrastCard(
               term: term,

@@ -1,19 +1,84 @@
 import SwiftUI
 import SwiftData
 
+// MARK: - 分享成就
+
+/// 360×640（輸出 1080×1920，限動尺寸）的成就圖：連續天數和等級最高的四枚徽章。上下留白給限動自己的介面。
+private struct AchievementCard: View {
+    let stats: Stats
+
+    var body: some View {
+        let best = BadgeKind.best(4, stats: stats)
+        VStack(spacing: 0) {
+            Text("捲字 JuanGo").font(.app(size: 17, .bold)).padding(.top, 72)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: String(stats.streak)).font(.app(size: 84, .bold))
+                Text("天").font(.app(size: 30, .bold))
+            }
+            Text("連續學習").font(.app(size: 24, .bold))
+            VStack(spacing: 20) {
+                ForEach(0..<2, id: \.self) { row in
+                    HStack(spacing: 0) {
+                        ForEach(best[(row * 2)..<(row * 2 + 2)]) { k in medal(k) }
+                    }
+                }
+            }
+            .padding(.vertical, 18)
+            .foregroundStyle(Color.primary)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: Radius.section, style: .continuous)
+                ZStack {
+                    shape.fill(Color.primary.opacity(0.88)).offset(x: 4, y: 5)
+                    shape.fill(Color.cardFill)
+                    shape.strokeBorder(Color.primary.opacity(0.88), lineWidth: 3)
+                }
+            }
+            .padding(.horizontal, 30).padding(.top, 26)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Color.onAccent)
+        .frame(width: 360, height: 640)
+        .background(Color.themeAccent)
+        .environment(\.colorScheme, .light)
+    }
+
+    private func medal(_ k: BadgeKind) -> some View {
+        let v = BadgeKind.value(k.id, stats: stats)
+        return VStack(spacing: 4) {
+            MedalCoin(kind: k, tier: k.earned(for: v), size: 80)
+            Text(k.title).font(.app(size: 14, .semibold))
+            Text(verbatim: "\(v)").font(.app(size: 17, .bold))
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// 按一下就把成就圖送進 Instagram 限動的編輯畫面，不經過預覽或存圖。回傳要顯示的提示（沒有就是 nil）。
+/// iOS 直達限動一定要 Meta App ID（Info.plist 的 FacebookAppID）；還沒填時只能先開系統分享選單。
+@MainActor
+func shareAchievementToStory(_ stats: Stats) -> String? {
+    let r = ImageRenderer(content: AchievementCard(stats: stats))
+    r.scale = 3
+    guard let image = r.uiImage else { return "無法分享" }
+    switch InstagramStory.share(image) {
+    case .opened: return nil
+    case .notInstalled: return "此裝置未安裝 Instagram"
+    case .noAppID: presentShareSheet([image]); return nil
+    }
+}
+
 // MARK: - Celebration screens
 
 struct StreakView: View {
     let stats: Stats
     var onContinue: () -> Void
     @State private var appear = false
-    @State private var showShare = false
+    @State private var shareNotice: String?
 
     var body: some View {
         let streak = stats.streak
         VStack(spacing: 24) {
-            HStack { Spacer(); ShareLink(item: "我在 JuanGo 已連續學習 \(streak) 天了！") { GlassCircleIcon(systemName: "square.and.arrow.up") }
-                .buttonStyle(.plain) }
+            HStack { Spacer(); SearchCircleButton(icon: "square.and.arrow.up", label: "分享到 Instagram 限動") { shareNotice = shareAchievementToStory(stats) } }
             Spacer()
             calendarPage(streak)
             weekStrip
@@ -25,6 +90,7 @@ struct StreakView: View {
         .padding(24)
         .themedBackground()
         .onAppear { withAnimation(.spring(duration: 0.9, bounce: 0.35)) { appear = true } }
+        .appAlert(shareNotice ?? "", isPresented: Binding(get: { shareNotice != nil }, set: { if !$0 { shareNotice = nil } })) { Button("好") {} }
     }
 
     /// JuanGo's own streak mark: a tear-off desk-calendar page that drops into place.
@@ -50,8 +116,7 @@ struct StreakView: View {
             .background(Color.cardFill)
         }
         .frame(width: 200)
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 18, y: 10)
+        .outlinedHardShadow(radius: 26)
         .rotation3DEffect(.degrees(appear ? 0 : -80), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.6)
         .opacity(appear ? 1 : 0)
         .accessibilityElement(children: .ignore)
@@ -64,7 +129,7 @@ struct StreakView: View {
         let today = cal.startOfDay(for: .now)
         let days = (0..<7).reversed().map { cal.date(byAdding: .day, value: -$0, to: today)! }
         let fmt = Date.FormatStyle().weekday(.narrow).locale(.zh)
-        return HStack(spacing: 8) {
+        return HStack(spacing: 0) {
             ForEach(days, id: \.self) { d in
                 let done = stats.activeDays.contains(d)
                 VStack(spacing: 6) {
@@ -81,6 +146,7 @@ struct StreakView: View {
                         }
                         .frame(width: 34, height: 40)
                 }
+                .frame(maxWidth: .infinity)   // 七格平均分，左右留白一樣
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(d.formatted(.dateTime.weekday(.wide).locale(.zh)))\(done ? "，有學習" : "")")
             }
@@ -97,7 +163,7 @@ struct StreakView: View {
         let previous = tier == 0 ? 0 : kind.tiers[tier - 1]
         let progress = all ? 1 : Double(streak - previous) / Double(max(1, next - previous))
         return HStack(spacing: 14) {
-            MedalCoin(tier: all ? tier : tier + 1, symbol: kind.symbol, size: 44).opacity(all ? 1 : 0.55)
+            MedalCoin(kind: kind, tier: all ? tier : tier + 1, size: 48).compositingGroup().opacity(all ? 1 : 0.55)
             VStack(alignment: .leading, spacing: 8) {
                 Text(all ? "已取得所有連續勳章" : "再 \(next - streak) 天可取得第 \(tier + 1) 級連續勳章")
                     .font(.app(.subheadline, .semibold))
@@ -179,7 +245,7 @@ struct SummaryView: View {
                 if !results.isEmpty { resultsCard }
                 Text("成就").font(.app(.title3, .bold))
                 HStack(alignment: .top) {
-                    ForEach(BadgeKind.all) { k in BadgeMedal(kind: k, value: BadgeKind.value(k.id, stats: stats), size: 52).frame(maxWidth: .infinity) }
+                    ForEach(BadgeKind.all.prefix(4)) { k in BadgeMedal(kind: k, value: BadgeKind.value(k.id, stats: stats), size: 68).frame(maxWidth: .infinity) }
                 }
             }
             .padding(.horizontal, 20).padding(.bottom, 32)
@@ -196,16 +262,27 @@ struct SummaryView: View {
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 54, glass: true))
             }
             .padding(.horizontal, 20).padding(.vertical, 10)
-            .background {
-                LinearGradient(
-                    colors: [settings.theme.background.opacity(0), settings.theme.background.opacity(0.88), settings.theme.background],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea(edges: .bottom)
-            }
+            .bottomBarFade()
         }
     }
+}
+
+/// 固定在底部的按鈕：底下鋪頁面底色的漸層，捲到後面的內容淡掉，不會和按鈕疊在一起
+private struct BottomBarFade: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+    func body(content: Content) -> some View {
+        let bg = settings.theme.background
+        content.background {
+            LinearGradient(stops: [.init(color: bg.opacity(0), location: 0), .init(color: bg.opacity(0.94), location: 0.22), .init(color: bg, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .padding(.top, -20)
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
+}
+
+extension View {
+    func bottomBarFade() -> some View { modifier(BottomBarFade()) }
 }
 
 extension SummaryView {
@@ -241,7 +318,7 @@ extension SummaryView {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 if r.id != sorted.last?.id { Divider() }
             }
             // practising just the missed words again is the usual next step; 再練一輪 redoes the whole list
@@ -310,7 +387,7 @@ struct HistoryView: View {
                                             }
                                             .sectionRow().contentShape(Rectangle())
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(.press)
                                         .disabled(w == nil)
                                     }
                                 }

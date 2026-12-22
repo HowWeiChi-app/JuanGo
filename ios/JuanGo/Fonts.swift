@@ -66,19 +66,14 @@ final class AppFont {
 
     var option: Option { Self.options[min(Self.options.count - 1, max(0, AppSettings.shared.fontStyle))] }
 
-    static func installed(_ name: String) -> Bool { UIFont(name: name, size: 12) != nil }
-
-    /// A sample of option `i` (for the font choices themselves), with its Chinese face when it's on the device.
-    static func preview(_ i: Int, size: CGFloat) -> Font {
-        let o = options[i]
-        if let latin = o.latin {
-            var font = UIFont(name: latin[1], size: size) ?? .systemFont(ofSize: size)
-            if let names = o.cjk, installed(names[1]) { font = cascade(font, names[1]) }
-            return Font(font as CTFont)
-        }
-        if let names = o.cjk, installed(names[1]) { return .custom(names[1], fixedSize: size) }
-        return .system(size: size, design: o.swiftDesign)
+    /// 系統字級最大用到這一級（內文 23 pt，約 1.35 倍）；輔助使用的更大字級也停在這裡
+    static let largestSize = DynamicTypeSize.xxxLarge
+    private static var sizeTraits: UITraitCollection {
+        let now = UIApplication.shared.preferredContentSizeCategory
+        return UITraitCollection(preferredContentSizeCategory: now > .extraExtraExtraLarge ? .extraExtraExtraLarge : now)
     }
+
+    static func installed(_ name: String) -> Bool { UIFont(name: name, size: 12) != nil }
 
     /// Downloads the current option's Chinese faces if iOS doesn't have them yet.
     func prepare() {
@@ -201,7 +196,7 @@ final class AppFont {
 
     func uiFont(style: UIFont.TextStyle?, size: CGFloat?, weight: UIFont.Weight) -> UIFont {
         let opt = option
-        let pointSize = size ?? UIFont.preferredFont(forTextStyle: style ?? .body).pointSize
+        let pointSize = size ?? UIFont.preferredFont(forTextStyle: style ?? .body, compatibleWith: Self.sizeTraits).pointSize
         var base = UIFont.systemFont(ofSize: pointSize, weight: weight)
         if let d = base.fontDescriptor.withDesign(opt.design) { base = UIFont(descriptor: d, size: pointSize) }
         let i = weight >= .semibold ? 2 : weight <= .light ? 0 : 1
@@ -374,28 +369,32 @@ struct SearchCircleButton: View {
     let icon: String
     var color: Color? = nil
     let label: String
+    /// 放在一列裡的小顆（每日新字的加減）用 36
+    var size: CGFloat = 48
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             LIcon(icon)
-                .font(.app(.body, .medium))
-                .foregroundStyle(color.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.primary))
+                .font(.app(size < 48 ? .subheadline : .body, .medium))
+                .foregroundStyle(color ?? Color.themeAccent)   // 按鈕的圖示一律主題色
                 .contentTransition(.symbolEffect(.replace))
                 .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.14), value: icon)
-                .frame(width: 48, height: 48)
+                .frame(width: size, height: size)
         }
-        .buttonStyle(CirclePressStyle())
+        .buttonStyle(CirclePressStyle(corner: size / 2))
         .accessibilityLabel(label)
     }
 }
 
 private struct CirclePressStyle: ButtonStyle {
+    var corner: CGFloat = 24
     func makeBody(configuration: Configuration) -> some View {
-        OutlinedPressBox(isPressed: configuration.isPressed, fill: Color.cardFill, corner: 24) {
+        OutlinedPressBox(isPressed: configuration.isPressed, fill: Color.cardFill, corner: corner) {
             configuration.label
         }
+        .dimWhenDisabled()
     }
 }
 

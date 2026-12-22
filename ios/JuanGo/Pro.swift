@@ -4,11 +4,6 @@ import RevenueCat
 
 // MARK: - Build flags
 
-nonisolated enum DevFlags {
-    /// The dev build (the local battle branch) has every paid feature unlocked as GOs PRO. Always false on main.
-    static let gosPro = false
-}
-
 // MARK: - Plans
 
 /// 捲字 Pro unlocks this app; GOs PRO unlocks every HowWeiChi app, including ones released later.
@@ -46,13 +41,16 @@ enum ProExtra: String, CaseIterable, Identifiable {
 
 /// The paid features that already exist, each of which the dev build can switch off (開發者選項).
 enum ProFeature: String, CaseIterable, Identifiable {
-    case words, battles, textbook
+    case words, battles, textbook, bookWords, aiFix, cloudAI
     var id: String { rawValue }
     var title: String {
         switch self {
         case .words: "「我的單字」不限數量"
         case .battles: "單字對戰不限場次"
-        case .textbook: "課文書架不限課數與 AI 修正"
+        case .textbook: "課文書架不限課數"
+        case .bookWords: "課本單字不限課數"
+        case .aiFix: "課文 AI 修正"
+        case .cloudAI: "雲端 AI 翻譯與例句"
         }
     }
 }
@@ -74,7 +72,7 @@ final class ProStore {
     /// what the account has: a dev account's GOs PRO, else the server (subscriptions, 衝刺包, codes, promos) and
     /// the store, GOs PRO winning
     var plan: ProPlan? {
-        if devUnlocked { return .gos }
+        if devUnlocked { return devPro ? .gos : nil }
         if serverPlan == .gos || bought == .gos { return .gos }
         return serverPlan ?? bought
     }
@@ -88,22 +86,47 @@ final class ProStore {
             return f.date(from: $0) ?? ISO8601DateFormatter().date(from: $0)
         }
     }
-    /// A dev account (listed in dev_testers on the server, or any account on a dev build) gets GOs PRO while
-    /// signed in: signing out locks every Pro feature again, with the dev texts and 開發者選項 hidden.
-    var devUnlocked: Bool { Cloud.shared.signedIn && (DevFlags.gosPro || Cloud.shared.account?.tester == true) }
+    /// 開發版的 GOs PRO 和開發者選項：要「捲字 Dev」（bundle id）而且登入開發者帳號（伺服器的 juango_dev_testers），
+    /// 只有其中一項就和一般使用者一樣
+    var devUnlocked: Bool { DevPhrases.isDevBuild && Cloud.shared.signedIn && Cloud.shared.account?.tester == true }
 
     var isPro: Bool { plan != nil }
 
     /// features switched off in 開發者選項, to try the free version without leaving the dev build
     private(set) var devOff: Set<ProFeature> = Set((UserDefaults.standard.stringArray(forKey: "dev.proOff") ?? []).compactMap(ProFeature.init))
 
-    func has(_ f: ProFeature) -> Bool { isPro && !devOff.contains(f) }
+    func has(_ f: ProFeature) -> Bool { isPro && !(devUnlocked && devOff.contains(f)) }
+
+    /// 開發者選項打開的測試功能
+    private(set) var devOn: Set<DevSwitch> = Set((UserDefaults.standard.stringArray(forKey: "dev.on") ?? []).compactMap(DevSwitch.init))
+
+    func dev(_ s: DevSwitch) -> Bool { devUnlocked && devOn.contains(s) }
+
+    func setDev(_ s: DevSwitch, on: Bool) {
+        // 同一組只能擇一的（額度、徽章、單字上限），開一個就關掉其他的
+        if on, s.group.exclusive { devOn = devOn.filter { $0.group != s.group } }
+        if on { devOn.insert(s) } else { devOn.remove(s) }
+        UserDefaults.standard.set(devOn.map(\.rawValue), forKey: "dev.on")
+        if s.group == .marks { Shelf.shared.clearMarks() }
+    }
 
     func setDev(_ f: ProFeature, on: Bool) {
         if on { devOff.remove(f) } else { devOff.insert(f) }
         UserDefaults.standard.set(devOff.map(\.rawValue), forKey: "dev.proOff")
-        // the daily battle limit is counted on the server, for test accounts listed in battle_unlimited
-        if f == .battles { Task { _ = try? await Cloud.shared.rpc("battle_dev_limit", ["p_paused": !on], timeout: 10) } }
+        if f == .battles { pauseBattles(!has(f)) }
+    }
+
+    /// 開發者選項的 Pro 總開關：關掉就整個變成免費版
+    var devPro = UserDefaults.standard.object(forKey: "dev.pro") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(devPro, forKey: "dev.pro")
+            pauseBattles(!has(.battles))
+        }
+    }
+
+    /// the daily battle limit is counted on the server, for test accounts listed in battle_unlimited
+    private func pauseBattles(_ paused: Bool) {
+        Task { _ = try? await Cloud.shared.rpc("battle_dev_limit", ["p_paused": paused], timeout: 10) }
     }
 
     struct NotOpen: LocalizedError {
@@ -498,7 +521,7 @@ struct ProPaywall: View {
             .outlinedHardShadow(border: selected ? Color.themeAccent : nil, lineWidth: selected ? 2.5 : 1.5)
             .opacity(current ? 0.6 : 1)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressCard)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -507,7 +530,7 @@ struct ProPaywall: View {
             feature("infinity", "「我的單字」不限數量", "免費版最多 1000 個")
             feature("character.bubble", "AI 智慧引擎", "智慧例句、掃描校對與免填 Key 翻譯")
             feature("bolt.fill", "單字對戰不限場次", "免費版每天 10 場")
-            feature("books.vertical.fill", "課文書架不限課數", "將課文掃描為電子書，免費版可試用 1 課（3 頁）")
+            feature("books.vertical.fill", "課文書架與課本單字不限課數", "免費版各可試用 1 課（課文 3 頁）")
             feature("chart.bar.xaxis", "進階統計", "每週報告、常錯字、學測詞彙涵蓋率")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -594,6 +617,7 @@ struct ProPaywall: View {
             Button("恢復購買") { run { try await pro.restore() } }
             Button("有兌換碼？") { redeeming = true }
         }
+        .buttonStyle(.press).foregroundStyle(Color.themeAccent)
         .font(.app(.subheadline, .semibold))
     }
 
@@ -606,6 +630,7 @@ struct ProPaywall: View {
                 Link("服務條款", destination: ProStore.termsURL)
                 Link("隱私權政策", destination: ProStore.privacyURL)
             }
+            .buttonStyle(.press).foregroundStyle(Color.themeAccent)
             .font(.app(.footnote, .semibold))
         }
         .font(.app(.caption)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
@@ -640,7 +665,7 @@ struct ProSettingsView: View {
                                 }
                                 .sectionRow().contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                         if pro.isPro && !pro.devUnlocked {
                             if pro.plan != .gos || pro.devUnlocked { Divider() }
@@ -648,7 +673,7 @@ struct ProSettingsView: View {
                                 HStack { Text("管理訂閱").foregroundStyle(Color.themeAccent); Spacer() }
                                     .sectionRow().contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                         if pro.canMerge {
                             Divider()
@@ -656,53 +681,7 @@ struct ProSettingsView: View {
                                 HStack { Text("將此裝置的購買合併至帳號").foregroundStyle(Color.themeAccent); Spacer() }
                                     .sectionRow().contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                if pro.devUnlocked {
-                    SectionBox(header: "開發者選項", footer: "關閉的功能依免費版運作。登出後恢復為免費版。") {
-                        VStack(spacing: 0) {
-                            ForEach(ProFeature.allCases) { f in
-                                Toggle(f.title, isOn: Binding(get: { !pro.devOff.contains(f) }, set: { pro.setDev(f, on: $0) }))
-                                    .sectionRow()
-                                Divider()
-                            }
-                            Button {
-                                let on = pro.devOff.count == ProFeature.allCases.count
-                                for f in ProFeature.allCases { pro.setDev(f, on: on) }
-                            } label: {
-                                HStack {
-                                    Text(pro.devOff.count == ProFeature.allCases.count ? "全部打開" : "全部關閉")
-                                        .foregroundStyle(Color.themeAccent)
-                                    Spacer()
-                                }
-                                .sectionRow().contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    SectionBox(footer: "僅在點選「回報問題」時才會上傳 Log。") {
-                        VStack(spacing: 0) {
-                            NavigationLink { DevLogView() } label: {
-                                HStack {
-                                    Label("Log 紀錄", pulso: "doc.text.magnifyingglass").foregroundStyle(.primary)
-                                    Spacer()
-                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
-                                }
-                                .sectionRow().contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            Divider()
-                            NavigationLink { DevReportView() } label: {
-                                HStack {
-                                    Label("回報問題", pulso: "exclamationmark.bubble").foregroundStyle(.primary)
-                                    Spacer()
-                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
-                                }
-                                .sectionRow().contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                     }
                 }
@@ -717,7 +696,7 @@ struct ProSettingsView: View {
     }
 
     private var status: String {
-        if pro.devUnlocked { return "開發版：已解鎖所有 Pro 功能" }
+        if pro.devUnlocked, pro.devPro { return "開發版：已解鎖所有 Pro 功能" }
         guard let plan = pro.plan else { return "「我的單字」最多 1000 個，大考詞彙不計入" }
         let renew = pro.expires.map { "・\($0.formatted(.dateTime.year().month().day().locale(.zh))) 續訂" } ?? ""
         return "\(plan.blurb)\(renew)"

@@ -20,3 +20,6 @@ assets/words.json
 assets/exams.json
 assets/phrases.json
 assets/illus/
+
+# 推播設定（Firebase 主控台下載，見 tool/產生Android專案.sh 第 11 段）
+google-services.json

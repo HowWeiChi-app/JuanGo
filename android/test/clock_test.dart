@@ -25,7 +25,9 @@ void main() {
   });
 
   test('missing or malformed Date header leaves the offset alone', () {
-    ServerClock.observe(HttpDate.format(DateTime.now().toUtc().add(const Duration(minutes: 2))));
+    ServerClock.observe(
+      HttpDate.format(DateTime.now().toUtc().add(const Duration(minutes: 2))),
+    );
     final kept = ServerClock.offset;
     ServerClock.observe(null);
     ServerClock.observe('');

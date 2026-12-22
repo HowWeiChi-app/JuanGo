@@ -209,7 +209,8 @@ void main() {
 
   test('驗證碼錯誤', () async {
     final c = cloud(
-      (_) async => http.Response('{"msg":"Token has expired or is invalid"}', 403),
+      (_) async =>
+          http.Response('{"msg":"Token has expired or is invalid"}', 403),
     );
     await expectLater(
       c.verify('a@example.com', '000000'),
@@ -427,8 +428,8 @@ void main() {
     c.handle(_link());
     AppStore.shared.add(Dict.all.first);
     final file = AppStore.shared.listFile('期中考', AppStore.shared.wordList);
-    expect(await c.share(file, 'custom:1'), 'K7Q3P9XM');
-    expect(await c.share(file, 'custom:1'), 'K7Q3P9XM');
+    expect((await c.share(file, 'custom:1')).code, 'K7Q3P9XM');
+    expect((await c.share(file, 'custom:1')).code, 'K7Q3P9XM');
     sent.removeWhere((l) => l.contains('rpc/my_account'));
     expect(sent.first, startsWith('POST /rest/v1/juango_shared_lists'));
     expect(
@@ -436,6 +437,47 @@ void main() {
       startsWith('PATCH /rest/v1/juango_shared_lists?code=eq.K7Q3P9XM'),
     );
     expect(Cloud.pretty('k7q3p9xm'), 'K7Q3-P9XM');
+  });
+
+  test('分享期限：送出選的小時數；伺服器還沒有這個欄位就照舊送', () async {
+    final bodies = <Map<String, dynamic>>[];
+    final c = cloud((r) async {
+      if (!r.url.path.endsWith('juango_shared_lists')) {
+        return http.Response('{}', 200);
+      }
+      final body = jsonDecode(r.body) as Map<String, dynamic>;
+      bodies.add(body);
+      if (body.containsKey('hours')) {
+        return http.Response(
+          jsonEncode({
+            'code': 'PGRST204',
+            'message': "Could not find the 'hours' column of 'juango_shared_lists' in the schema cache",
+          }),
+          400,
+        );
+      }
+      return http.Response(
+        jsonEncode([
+          {'code': 'K7Q3P9XM', 'word_count': 1},
+        ]),
+        201,
+      );
+    });
+    c.handle(_link());
+    AppStore.shared.add(Dict.all.first);
+    final file = AppStore.shared.listFile('期中考', AppStore.shared.wordList);
+    final made = await c.share(file, 'custom:9', hours: 5);
+    expect(bodies.map((b) => b['hours']), [5, null]);
+    expect(made.hoursLeft, 72);
+    expect([1, 5, 24, 30, 72, 167, 168].map(hoursText), [
+      '1 小時',
+      '5 小時',
+      '1 天',
+      '1 天 6 小時',
+      '3 天',
+      '6 天 23 小時',
+      '1 週',
+    ]);
   });
 
   test('過期或打錯的代碼給看得懂的訊息；拿得到的清單能讀', () async {
@@ -448,7 +490,7 @@ void main() {
     );
     await expectLater(
       c.fetch('K7Q3-P9XM'),
-      throwsA(predicate((e) => '$e'.contains('72 小時'))),
+      throwsA(predicate((e) => '$e'.contains('分享期限'))),
     );
     rows = [
       {'data': list},

@@ -17,7 +17,8 @@ Future<void> _load({String? senseFile}) async {
   SenseStore.fileOverride = () async => File('${dir.path}/senses.json');
   SenseStore.bundledOverride = () async =>
       File('../ios/JuanGo/phrases.json').readAsStringSync();
-  if (senseFile != null) File('${dir.path}/senses.json').writeAsStringSync(senseFile);
+  if (senseFile != null)
+    File('${dir.path}/senses.json').writeAsStringSync(senseFile);
   await _store.load();
 }
 
@@ -26,55 +27,113 @@ http.Client _server({int phraseStatus = 200, int senseStatus = 200}) =>
       if (req.url.path.endsWith('/rpc/phrases_since')) {
         expect(req.headers['apikey'], isNotEmpty);
         return http.Response.bytes(
-          utf8.encode(jsonEncode(phraseStatus == 200 ? [
-            {
-              'phrase_key': 'above all',
-              'phrase': 'above all',
-              'type': 'prepositional_phrase',
-              'separable': false,
-              'level': 1,
-              'note_zh': '伺服器版',
-              'components': [
-                {'text': 'above', 'role': 'preposition'},
-                {'text': 'all', 'role': 'noun'},
-              ],
-              'senses': [
-                {'sense_id': 'above_all_srv', 'meaning_zh': '伺服器的意思', 'example_en': 'Above all, rest.', 'example_zh': '最重要的是休息。'},
-              ],
-              'forms': [
-                {'form_key': 'above all', 'kind': 'base'},
-              ],
-            },
-            {
-              'phrase_key': 'find out',
-              'phrase': 'find out',
-              'type': 'phrasal_verb',
-              'separable': true,
-              'level': 2,
-              'components': [
-                {'text': 'find', 'role': 'verb'},
-                {'text': 'out', 'role': 'particle'},
-              ],
-              'senses': [
-                {'sense_id': 'find_out_1', 'meaning_zh': '查明', 'example_en': 'Find out the truth.', 'example_zh': '查明真相。'},
-              ],
-              'forms': [
-                {'form_key': 'find out', 'kind': 'base'},
-                {'form_key': 'find it out', 'kind': 'separated_pronoun'},
-              ],
-            },
-          ] : [])),
+          utf8.encode(
+            jsonEncode(
+              phraseStatus == 200
+                  ? [
+                      {
+                        'phrase_key': 'above all',
+                        'phrase': 'above all',
+                        'type': 'prepositional_phrase',
+                        'separable': false,
+                        'level': 1,
+                        'note_zh': '伺服器版',
+                        'components': [
+                          {'text': 'above', 'role': 'preposition'},
+                          {'text': 'all', 'role': 'noun'},
+                        ],
+                        'senses': [
+                          {
+                            'sense_id': 'above_all_srv',
+                            'meaning_zh': '伺服器的意思',
+                            'example_en': 'Above all, rest.',
+                            'example_zh': '最重要的是休息。',
+                          },
+                        ],
+                        'forms': [
+                          {'form_key': 'above all', 'kind': 'base'},
+                        ],
+                      },
+                      {
+                        'phrase_key': 'find out',
+                        'phrase': 'find out',
+                        'type': 'phrasal_verb',
+                        'separable': true,
+                        'level': 2,
+                        'components': [
+                          {'text': 'find', 'role': 'verb'},
+                          {'text': 'out', 'role': 'particle'},
+                        ],
+                        'senses': [
+                          {
+                            'sense_id': 'find_out_1',
+                            'meaning_zh': '查明',
+                            'example_en': 'Find out the truth.',
+                            'example_zh': '查明真相。',
+                          },
+                        ],
+                        'forms': [
+                          {'form_key': 'find out', 'kind': 'base'},
+                          {
+                            'form_key': 'find it out',
+                            'kind': 'separated_pronoun',
+                          },
+                        ],
+                      },
+                    ]
+                  : [],
+            ),
+          ),
           phraseStatus,
         );
       }
       if (req.url.path.endsWith('/juango_senses')) {
         expect(req.url.queryParameters['entry_type'], 'eq.word');
         return http.Response.bytes(
-          utf8.encode(jsonEncode(senseStatus == 200 ? [
-            {'sense_id': 'record_n', 'entry_type': 'word', 'entry_key': 'record', 'pos': 'noun', 'ipa_us': '/ˈrek.ɚd/', 'stress_syllable': 1, 'contrast_type': 'stress', 'meaning_zh': '紀錄', 'example_en': 'A world record.', 'example_zh': '世界紀錄。'},
-            {'sense_id': 'record_v', 'entry_type': 'word', 'entry_key': 'record', 'pos': 'verb', 'ipa_us': '/rɪˈkɔːrd/', 'stress_syllable': 2, 'contrast_type': 'stress', 'meaning_zh': '錄製', 'example_en': 'Record the song.', 'example_zh': '錄下這首歌。'},
-            {'sense_id': 'bank_1', 'entry_type': 'word', 'entry_key': 'bank', 'pos': 'noun', 'ipa_us': null, 'stress_syllable': null, 'contrast_type': null, 'meaning_zh': '銀行', 'example_en': null, 'example_zh': null},
-          ] : [])),
+          utf8.encode(
+            jsonEncode(
+              senseStatus == 200
+                  ? [
+                      {
+                        'sense_id': 'record_n',
+                        'entry_type': 'word',
+                        'entry_key': 'record',
+                        'pos': 'noun',
+                        'ipa_us': '/ˈrek.ɚd/',
+                        'stress_syllable': 1,
+                        'contrast_type': 'stress',
+                        'meaning_zh': '紀錄',
+                        'example_en': 'A world record.',
+                        'example_zh': '世界紀錄。',
+                      },
+                      {
+                        'sense_id': 'record_v',
+                        'entry_type': 'word',
+                        'entry_key': 'record',
+                        'pos': 'verb',
+                        'ipa_us': '/rɪˈkɔːrd/',
+                        'stress_syllable': 2,
+                        'contrast_type': 'stress',
+                        'meaning_zh': '錄製',
+                        'example_en': 'Record the song.',
+                        'example_zh': '錄下這首歌。',
+                      },
+                      {
+                        'sense_id': 'bank_1',
+                        'entry_type': 'word',
+                        'entry_key': 'bank',
+                        'pos': 'noun',
+                        'ipa_us': null,
+                        'stress_syllable': null,
+                        'contrast_type': null,
+                        'meaning_zh': '銀行',
+                        'example_en': null,
+                        'example_zh': null,
+                      },
+                    ]
+                  : [],
+            ),
+          ),
           senseStatus,
         );
       }
@@ -110,18 +169,26 @@ void main() {
     await _load();
     await _store.sync(client: _server());
     expect(_store.phraseMatching('above all')?.noteZh, '伺服器版');
-    expect(_store.phraseMatching('above all')?.senses.first.meaningZh, '伺服器的意思');
+    expect(
+      _store.phraseMatching('above all')?.senses.first.meaningZh,
+      '伺服器的意思',
+    );
     expect(_store.phraseMatching('find it out')?.phraseKey, 'find out');
     expect(_store.isContrast('record'), isTrue);
     expect(_store.isContrast('bank'), isFalse);
     expect(_store.contrastTerms, ['record']);
-    expect(_store.sensesFor('RECORD').map((s) => s.senseId), ['record_n', 'record_v']);
+    expect(_store.sensesFor('RECORD').map((s) => s.senseId), [
+      'record_n',
+      'record_v',
+    ]);
   });
 
   test('同步後存進本機檔，重新啟動讀得回來', () async {
     await _load();
     await _store.sync(client: _server());
-    final saved = jsonDecode(await (SenseStore.fileOverride!()).then((f) => f.readAsString())) as Map;
+    final saved = jsonDecode(
+      await (SenseStore.fileOverride!()).then((f) => f.readAsString()),
+    ) as Map;
     expect((saved['phrases'] as List).length, 2);
     expect((saved['words'] as List).length, 3);
     await _load(senseFile: jsonEncode(saved));
@@ -149,7 +216,10 @@ void main() {
     await _store.sync(client: _server());
     final hits = _store.sensesMeaningContaining('錄');
     // 「紀錄」「錄製」都含有「錄」
-    expect(hits.map((h) => (h.$1, h.$2.senseId)), [('record', 'record_n'), ('record', 'record_v')]);
+    expect(hits.map((h) => (h.$1, h.$2.senseId)), [
+      ('record', 'record_n'),
+      ('record', 'record_v'),
+    ]);
   });
 
   test('拼字正規化與切詞', () {

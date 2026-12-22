@@ -10,10 +10,11 @@ class SFIcons {
   const SFIcons._();
 
   // MARK: 導覽、箭頭、操作
-  static const chevronRight = CupertinoIcons.chevron_right; // chevron.right
+  static const chevronRight = IconData(
+    0xE006,
+    fontFamily: 'JuanIcons',
+  ); // chevron.right
   static const chevronLeft = CupertinoIcons.chevron_left; // chevron.left
-  static const chevronRight2 =
-      CupertinoIcons.chevron_right_2; // chevron.right.2
   static const chevronUpDown =
       CupertinoIcons.chevron_up_chevron_down; // chevron.up.chevron.down
   static const checkmark = CupertinoIcons.checkmark; // checkmark
@@ -21,8 +22,6 @@ class SFIcons {
       CupertinoIcons.checkmark_circle; // checkmark.circle
   static const checkmarkCircleFill =
       CupertinoIcons.checkmark_circle_fill; // checkmark.circle.fill
-  static const checkmarkSealFill =
-      CupertinoIcons.checkmark_seal_fill; // checkmark.seal.fill
   static const xmark = CupertinoIcons.xmark; // xmark
   static const xmarkCircle = CupertinoIcons.xmark_circle; // xmark.circle
   static const xmarkCircleFill =
@@ -48,8 +47,6 @@ class SFIcons {
       CupertinoIcons.arrow_down_circle_fill; // arrow.down.circle.fill
   static const arrowCounterclockwise =
       CupertinoIcons.arrow_counterclockwise; // arrow.counterclockwise
-  static const arrowClockwise =
-      CupertinoIcons.arrow_clockwise; // arrow.clockwise
   static const arrow2Circlepath =
       CupertinoIcons.arrow_2_circlepath; // arrow.triangle.2.circlepath
   static const arrowUturnLeft =
@@ -81,20 +78,24 @@ class SFIcons {
   static const hare = CupertinoIcons.hare; // hare
 
   // MARK: 狀態、獎勵、特效
+  static const wrench = Icons.handyman_rounded; // wrench.and.screwdriver.fill
   static const sparkles = CupertinoIcons.sparkles; // sparkles
+  static const translate = IconData(
+    0xe67b,
+    fontFamily: 'MaterialIcons',
+  ); // translate（和 Material 的同一個圖）
   static const wandStars = CupertinoIcons.wand_stars; // wand.and.stars
-  static const starFill = CupertinoIcons.star_fill; // star.fill
-  static const star = CupertinoIcons.star; // star
   static const heart = CupertinoIcons.heart; // heart
   static const heartFill = CupertinoIcons.heart_fill; // heart.fill
   static const bolt = CupertinoIcons.bolt; // bolt
   static const boltFill = CupertinoIcons.bolt_fill; // bolt.fill
   static const moonStarsFill =
       CupertinoIcons.moon_stars_fill; // moon.stars.fill
-  static const timer = CupertinoIcons.timer; // timer
   static const clock = CupertinoIcons.clock; // clock
   static const calendar = CupertinoIcons.calendar; // calendar
   static const bellFill = CupertinoIcons.bell_fill; // bell.fill
+  static const megaphoneFill =
+      Icons.campaign_rounded; // megaphone.fill（CupertinoIcons 沒有）
   static const bellBadgeFill =
       Icons.notifications_active_rounded; // bell.badge.fill（CupertinoIcons 沒有）
   static const lightbulb = CupertinoIcons.lightbulb; // lightbulb
@@ -105,18 +106,15 @@ class SFIcons {
       Icons.all_inclusive_rounded; // infinity（CupertinoIcons 沒有）
   static const crownFill =
       Icons.workspace_premium_rounded; // crown.fill（CupertinoIcons 沒有）
-  static const shieldFill = CupertinoIcons.shield_fill; // shield.fill
   static const trophyFill =
       Icons.emoji_events_rounded; // trophy.fill（CupertinoIcons 沒有）
   static const circle = CupertinoIcons.circle; // circle
-  static const circleFill = CupertinoIcons.circle_fill; // circle.fill
 
   // MARK: 人、好友、帳號
   static const person = CupertinoIcons.person; // person
-  static const personFill = CupertinoIcons.person_fill; // person.fill
   static const person2Fill = CupertinoIcons.person_2_fill; // person.2.fill
-  static const personBadgePlus =
-      CupertinoIcons.person_badge_plus; // person.badge.plus
+  static const person3Fill = CupertinoIcons.person_3_fill; // person.3.fill
+  static const number = CupertinoIcons.number; // number
   static const personCircleFill =
       CupertinoIcons.person_crop_circle_fill; // person.crop.circle.fill
   static const personSlash =
@@ -125,7 +123,6 @@ class SFIcons {
   static const desktopcomputer =
       CupertinoIcons.desktopcomputer; // desktopcomputer
   static const lockFill = CupertinoIcons.lock_fill; // lock.fill
-  static const lockOpenFill = CupertinoIcons.lock_open_fill; // lock.open.fill
   static const key = Icons.key_rounded; // key（Material，CupertinoIcons 沒有）
 
   // MARK: 文件、資料夾、清單、字
@@ -133,6 +130,8 @@ class SFIcons {
   static const folderFill = CupertinoIcons.folder_fill; // folder.fill
   static const folderBadgePlus =
       CupertinoIcons.folder_badge_plus; // folder.badge.plus
+  static const folderBadgeMinus =
+      CupertinoIcons.folder_badge_minus; // folder.badge.minus
   static const bookmarkFill = CupertinoIcons.bookmark_fill; // bookmark.fill
   static const bookmarkSlash =
       Icons.bookmark_remove_rounded; // bookmark.slash（CupertinoIcons 沒有）
@@ -143,46 +142,50 @@ class SFIcons {
       CupertinoIcons.doc_text_search; // doc.text.magnifyingglass
   static const docOnClipboard =
       CupertinoIcons.doc_on_clipboard; // doc.on.clipboard
-  static const docOnDoc = CupertinoIcons.doc_on_doc; // doc.on.doc
   static const docViewfinder =
       Icons.document_scanner_rounded; // doc.viewfinder（CupertinoIcons 沒有）
-  static const viewfinder = CupertinoIcons.viewfinder; // camera.viewfinder
-  static const photoStack = CupertinoIcons.photo_on_rectangle; // photo.stack
+  static const camera = CupertinoIcons.camera_fill; // camera.fill
+  static const viewfinder = IconData(
+    0xE003,
+    fontFamily: 'JuanIcons',
+  ); // camera.viewfinder
+  static const photoStack = IconData(
+    0xE004,
+    fontFamily: 'JuanIcons',
+  ); // photo.stack
   static const list = CupertinoIcons.list_bullet; // list.bullet
-  static const listBulletRectangle =
-      CupertinoIcons.list_bullet_below_rectangle; // list.bullet.rectangle
+  static const listBulletRectangle = IconData(
+    0xE007,
+    fontFamily: 'JuanIcons',
+  ); // list.bullet.rectangle
   static const listNumber = CupertinoIcons.list_number; // list.number
-  static const checklist =
-      Icons.checklist_rounded; // checklist（CupertinoIcons 沒有）
+  static const checklist = IconData(
+    0xE001,
+    fontFamily: 'JuanIcons',
+  ); // checklist（tool/make_icons.py 畫的）
   static const rectangleStack =
       CupertinoIcons.rectangle_stack; // rectangle.stack
-  static const rectangleStackFill =
-      CupertinoIcons.rectangle_stack_fill; // rectangle.stack.fill
   static const book = CupertinoIcons.book; // book
-  static const bookClosedFill =
-      Icons.menu_book_rounded; // book.closed.fill（CupertinoIcons 沒有）
-  static const booksVertical =
-      Icons.auto_stories_rounded; // books.vertical（CupertinoIcons 沒有）
+  static const bookClosedFill = IconData(
+    0xE009,
+    fontFamily: 'JuanIcons',
+  ); // book.closed.fill
+  static const booksVertical = IconData(
+    0xE005,
+    fontFamily: 'JuanIcons',
+  ); // books.vertical
   static const tray = CupertinoIcons.tray; // tray
   static const trayFullFill = CupertinoIcons.tray_full_fill; // tray.full.fill
   static const textBadgePlus =
       CupertinoIcons.text_badge_plus; // text.badge.plus
-  static const bagFill = CupertinoIcons.bag_fill; // bag.fill
   static const backpackFill =
       Icons.backpack_rounded; // backpack.fill（CupertinoIcons 沒有）
-  static const storefrontFill =
-      Icons.storefront_rounded; // storefront.fill（CupertinoIcons 沒有）
-  static const shippingboxFill =
-      Icons.inventory_2_rounded; // shippingbox.fill（CupertinoIcons 沒有）
-  static const moneyDollarCircleFill =
-      CupertinoIcons.money_dollar_circle_fill; // dollarsign.circle.fill
 
   // MARK: 說明、提醒、錯誤
   static const question = CupertinoIcons.question; // questionmark
   static const questionCircle =
       CupertinoIcons.question_circle; // questionmark.circle
   static const info = CupertinoIcons.info; // info
-  static const infoCircle = CupertinoIcons.info_circle; // info.circle
   static const exclamationmarkCircleFill =
       CupertinoIcons.exclamationmark_circle_fill; // exclamationmark.circle.fill
   static const exclamationmarkTriangleFill = CupertinoIcons
@@ -193,17 +196,15 @@ class SFIcons {
       Icons.cloud_off_rounded; // exclamationmark.icloud（CupertinoIcons 沒有）
 
   // MARK: 以下是 iOS 用到、上面還沒列的符號（Android 版頁面對照用）
-  static const target = CupertinoIcons.scope; // target
+  static const target = IconData(0xE000, fontFamily: 'JuanIcons'); // target
+  static const bookPages = IconData(
+    0xE002,
+    fontFamily: 'JuanIcons',
+  ); // book.pages
   static const lineHorizontal3DecreaseCircle = CupertinoIcons
       .line_horizontal_3_decrease_circle; // line.3.horizontal.decrease.circle
-  static const giftFill = CupertinoIcons.gift_fill; // gift.fill
   static const chevronDown = CupertinoIcons.chevron_down; // chevron.down
   static const chevronUp = CupertinoIcons.chevron_up; // chevron.up
-  static const chevronLeft2 = CupertinoIcons.chevron_left_2; // chevron.left.2
-  static const arrowUpRightCircleFill =
-      CupertinoIcons.arrow_up_right_circle_fill; // arrow.up.forward.circle.fill
-  static const personBadgeQuestion = Icons
-      .person_search_rounded; // person.fill.questionmark（CupertinoIcons 沒有）
   static const handTap = CupertinoIcons.hand_point_right; // hand.tap（最接近的手指點按）
   static const handRaisedFill =
       CupertinoIcons.hand_raised_fill; // hand.raised.fill

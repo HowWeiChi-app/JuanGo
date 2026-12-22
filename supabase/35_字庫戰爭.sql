@@ -16,6 +16,8 @@ declare
   today date := (now() at time zone 'Asia/Taipei')::date;
   n     int;
 begin
+  -- 2026-12-25 00:00（台灣）停止服務。要用錯誤擋：回 ok=false 的話，舊版 App 會跳付費頁
+  if now() >= timestamptz '2026-12-25 00:00+08' then raise exception '字庫戰爭已停止服務'; end if;
   if me is null then raise exception '請先登入'; end if;
   if has_pro(me) or exists (select 1 from juango_battle_unlimited u where u.user_id = me and not u.paused) then
     return jsonb_build_object('ok', true, 'left', null);

@@ -1,0 +1,87 @@
+// 雲端 AI 額度（50_AI額度.sql）：用 PGlite 跑真的 SQL，跑法見 store-sql.test.ts。沒設 PGLITE 就略過
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+const path = process.env.PGLITE;
+const skip = path ? false : "沒設 PGLITE";
+const sql = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), "utf8");
+const U = "00000000-0000-0000-0000-000000000001", FREE = "00000000-0000-0000-0000-000000000002";
+
+async function setup(now = "2026-12-30 10:00+08") {
+  const { PGlite } = await import(pathToFileURL(path!).href);
+  const pg = new PGlite();
+  await pg.exec(`
+    create role anon; create role authenticated; create role service_role;
+    create schema auth; create table auth.users (id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+    create function public.has_pro(p_user uuid, p_app text default 'juango_pro') returns boolean language sql as $$ select p_user = '${U}' $$;
+    insert into auth.users values ('${U}'), ('${FREE}');`);
+  const s12 = sql("12_訂閱.sql"), from = s12.indexOf("create table if not exists public.juango_ai_usage");
+  await pg.exec(s12.slice(from, s12.indexOf("revoke all on function public.ai_take", from)));
+  await pg.exec(sql("42_AI扣次.sql"));
+  // now() 換成測試指定的時間
+  await pg.exec(`create schema fake; create function fake.now() returns timestamptz language sql stable as $$ select current_setting('test.now')::timestamptz $$;`);
+  const file = sql("50_AI額度.sql").replaceAll("now()", "fake.now()");
+  await pg.exec(file); await pg.exec(file);   // 可重跑
+  const at = (t: string) => pg.query("select set_config('test.now', $1, false)", [t]);
+  await at(now);
+  const one = async (q: string, a: unknown[] = []) => (await pg.query(q, a)).rows[0].x;
+  return {
+    pg, at,
+    use: (n: number, u = U) => one("select ai_use($1, $2) as x", [u, n]),
+    unuse: (n: number) => pg.query("select ai_unuse($1, $2)", [U, n]),
+    quota: async (u: string | null = U) => { await pg.query("select set_config('test.uid', $1, false)", [u ?? ""]); return one("select ai_quota() as x"); },
+  };
+}
+
+test("每天 100 次，隔天重置", { skip }, async () => {
+  const s = await setup();
+  assert.equal(await s.use(1, FREE), "not_pro");
+  assert.equal(await s.use(99), "ok");
+  assert.equal(await s.use(2), "quota_day");   // 不夠整批就不扣
+  assert.equal(await s.use(1), "ok");
+  assert.equal(await s.use(1), "quota_day");
+  await s.at("2026-12-31 00:00+08");
+  assert.equal(await s.use(1), "ok");
+});
+
+test("每週 500 次，星期一重置；跨年不受舊的每月紀錄影響", { skip }, async () => {
+  const s = await setup("2026-12-28 09:00+08");   // 星期一
+  await s.pg.query("insert into juango_ai_usage values ($1, '2026-12', 300), ($1, '2027-01', 300), ($1, '2026-12-27', 100)", [U]);
+  for (const d of ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"]) {
+    await s.at(`${d} 12:00+08`);
+    assert.equal(await s.use(100), "ok", d);
+  }
+  await s.at("2027-01-02 12:00+08");
+  assert.equal(await s.use(1), "quota_week");
+  await s.at("2027-01-03 23:59+08");
+  assert.equal(await s.use(1), "quota_week");
+  await s.at("2027-01-04 00:00+08");
+  assert.equal(await s.use(1), "ok");
+});
+
+test("退回；剛過半夜退在昨天", { skip }, async () => {
+  const s = await setup("2026-12-30 23:59+08");
+  await s.use(10); await s.unuse(4);
+  assert.equal((await s.quota()).day.used, 6);
+  await s.at("2026-12-31 00:01+08");
+  await s.unuse(5);
+  const q = await s.quota();
+  assert.deepEqual([q.day.used, q.week.used], [0, 1]);
+});
+
+test("App 看到的用量、上限和重置時間", { skip }, async () => {
+  const s = await setup();
+  await s.use(32);
+  const sec = (t: string) => new Date(t).getTime() / 1000;
+  assert.deepEqual(await s.quota(), {
+    day: { used: 32, limit: 100, resets_at: sec("2026-12-31T00:00+08:00") },
+    week: { used: 32, limit: 500, resets_at: sec("2027-01-04T00:00+08:00") },
+  });
+  assert.equal(await s.quota(null), null);
+  // 舊的函式還能用（換版期間）
+  assert.equal((await s.pg.query("select ai_take($1, 300, 3) as x", [U])).rows[0].x, "ok");
+  assert.equal((await s.quota()).day.used, 32);
+});

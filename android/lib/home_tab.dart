@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'battle.dart';
 import 'ink.dart';
-import 'wordwar/ww_page.dart';
 import 'dictionary.dart';
 import 'exam.dart';
 import 'models.dart';
@@ -20,6 +19,7 @@ import 'sheets.dart';
 import 'store.dart';
 import 'study_flow.dart';
 import 'theme.dart';
+import 'tour.dart';
 import 'widgets.dart';
 import 'whats_new.dart';
 import 'word_quota.dart';
@@ -89,10 +89,11 @@ class HomeTab extends StatelessWidget {
           slivers: [
             if (QuotaBanner.showing)
               const SliverPadding(
-                padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
+                padding: EdgeInsets.fromLTRB(pageX, 8, pageX, 8),
                 sliver: SliverToBoxAdapter(child: QuotaBanner()),
               ),
             Sec(
+              tour: 'today',
               // debug 版長按日期：重看「本次更新內容」導覽（驗證用）
               headerWidget: GestureDetector(
                 onLongPress: kDebugMode
@@ -100,12 +101,12 @@ class HomeTab extends StatelessWidget {
                     : null,
                 child: Text(
                   monthDayWeekFull(DateTime.now()),
-                  style: ts(F.foot, w: w5, c: Palette.of(context).sec),
+                  style: ts(F.sub, w: w6, c: Palette.of(context).sec),
                 ),
               ),
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
                   child: Column(
                     children: [
                       if (plan != null) ...[
@@ -131,7 +132,7 @@ class HomeTab extends StatelessWidget {
             ),
             // 單字對戰有自己的一張卡片，才不會像清單裡多一列
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 26),
+              padding: const EdgeInsets.fromLTRB(pageX, 0, pageX, sectionGap),
               sliver: SliverToBoxAdapter(child: _battleCard(context, p)),
             ),
             Sec(
@@ -166,6 +167,19 @@ class HomeTab extends StatelessWidget {
                   '查看每日練習的單字',
                   Icon(SFIcons.calendar, size: 20, color: p.accent),
                   () => showHistory(context, _store.logs.reversed.toList()),
+                ),
+              ],
+            ),
+            Sec(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  child: MasteryLadder(
+                    distribution: Stats(const [], studyable).distribution,
+                  ),
                 ),
               ],
             ),
@@ -207,6 +221,7 @@ class HomeTab extends StatelessWidget {
             SliverToBoxAdapter(child: _quotaUsage(p)),
             if (ExamStore.all.isNotEmpty)
               Sec(
+                tour: 'exams',
                 header: '大考考古題',
                 footer: '題目取自大考中心公布試題。',
                 children: [
@@ -226,19 +241,6 @@ class HomeTab extends StatelessWidget {
                     ),
                 ],
               ),
-            Sec(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                  child: MasteryLadder(
-                    distribution: Stats(const [], studyable).distribution,
-                  ),
-                ),
-              ],
-            ),
             Sec(
               header: '大考詞彙',
               children: [
@@ -351,6 +353,8 @@ class HomeTab extends StatelessWidget {
                     parts: [(v, p.accent)],
                     width: 12,
                     round: true,
+                    // iOS 的 stroke 畫在框線正中間，外圈比 112 再大半個線寬
+                    outset: 6,
                   ),
                   child: child,
                 ),
@@ -436,23 +440,25 @@ class HomeTab extends StatelessWidget {
     );
   }
 
-  Widget _statLine(Palette p, Widget icon, String label, String value) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      SizedBox(width: 20, child: Center(child: icon)),
-      const SizedBox(width: 8),
-      Text(label, style: ts(F.sub, c: p.sec)),
-      const SizedBox(width: 8),
-      Flexible(
-        child: Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: ts(F.sub, w: w6, c: p.ink),
+  // 放不下（小螢幕、字放大）就整行縮小，數字不能被切掉
+  Widget _statLine(Palette p, Widget icon, String label, String value) =>
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(width: 20, child: Center(child: icon)),
+            const SizedBox(width: 8),
+            Text(label, style: ts(F.sub, c: p.sec)),
+            const SizedBox(width: 8),
+            Text(
+              value,
+              style: ts(F.sub, w: w6, c: p.ink),
+            ),
+          ],
         ),
-      ),
-    ],
-  );
+      );
 
   Widget _startButton(
     BuildContext context,
@@ -493,7 +499,7 @@ class HomeTab extends StatelessWidget {
   }
 
   /// 進入單字對戰：主題色的卡片，一眼看出一場對戰是什麼樣子
-  /// 「單字遊戲」：兩張主色卡片（單字對戰、字庫戰爭），各一顆圓鈕
+  /// 「單字遊戲」：單字對戰的主色卡片，附一顆圓鈕
   Widget _battleCard(BuildContext context, Palette p) {
     final fg = p.onAccent;
     Widget chip(String t) => Container(
@@ -578,28 +584,18 @@ class HomeTab extends StatelessWidget {
             style: ts(F.sub, w: w6, c: p.sec),
           ),
         ),
-        // iOS：兩張獨立的主色卡片（單字對戰、字庫戰爭），各自一顆圓鈕
-        InkBox(
-          fill: p.accent,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: gameRow(
-            '單字對戰',
-            '即時配對，比較準確度與速度',
-            const ['10 回合', '每題 10 秒', '積分配對'],
-            'IllusBattle',
-            () => presentFull(context, const BattlePage()),
-          ),
-        ),
-        const SizedBox(height: 20),
-        InkBox(
-          fill: p.accent,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: gameRow(
-            '字庫戰爭',
-            '招募單字，組隊闖關',
-            const ['J1～J6', '70 層', '回合制'],
-            'IllusWordWar',
-            () => presentFull(context, const WordWarPage()),
+        TourSpot(
+          'battle',
+          child: InkBox(
+            fill: p.accent,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: gameRow(
+              '單字對戰',
+              '即時配對，比較準確度與速度',
+              const ['10 回合', '每題 10 秒', '積分配對'],
+              'IllusBattle',
+              () => presentFull(context, const BattlePage()),
+            ),
           ),
         ),
       ],
@@ -661,7 +657,7 @@ class HomeTab extends StatelessWidget {
       ),
       leadingWidth: 28,
       title: d.label,
-      subtitle: '${entries.length} 個單字・${d.subtitle}',
+      subtitle: '${grouped(entries.length)} 個單字・${d.subtitle}',
       chevron: true,
       onTap: () {
         final have = _store.words.map((w) => w.term.toLowerCase()).toSet();

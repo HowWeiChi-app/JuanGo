@@ -13,7 +13,9 @@ void main() {
   });
 
   test('QR code 編得出來', () {
-    final qr = QrImage(QrCode(payload: QrPayload.fromString(friendLink('a1b2c3d4e5'))));
+    final qr = QrImage(
+      QrCode(payload: QrPayload.fromString(friendLink('a1b2c3d4e5'))),
+    );
     expect(qr.moduleCount, greaterThanOrEqualTo(21));
     var dark = 0;
     for (var y = 0; y < qr.moduleCount; y++) {
@@ -25,15 +27,33 @@ void main() {
   });
 
   test('好友和公開房間資料', () {
-    final f = Friend({'name': '小明', 'pid': 'abc', 'rating': 1200, 'tier': 2, 'tier_name': '白銀', 'room': 'AB12'});
+    final f = Friend({
+      'name': '小明',
+      'pid': 'abc',
+      'rating': 1200,
+      'tier': 2,
+      'tier_name': '白銀',
+      'room': 'AB12',
+    });
     expect(f.room, 'AB12');
     expect(f.tierText, '白銀');
-    final r = PublicRoom({'name': '小華', 'pid': 'def', 'rating': 900, 'tier': 1, 'code': 'CD34'});
+    final r = PublicRoom({
+      'name': '小華',
+      'pid': 'def',
+      'rating': 900,
+      'tier': 1,
+      'code': 'CD34',
+    });
     expect(r.code, 'CD34');
   });
 
   testWidgets('QR code 畫面', (t) async {
-    await t.pumpWidget(const Directionality(textDirection: TextDirection.ltr, child: Center(child: QrView(data: 'juango://friend/ABC'))));
+    await t.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(child: QrView(data: 'juango://friend/ABC')),
+      ),
+    );
     expect(find.byType(QrView), findsOneWidget);
   });
 }

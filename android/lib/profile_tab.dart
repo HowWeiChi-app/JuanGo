@@ -7,19 +7,26 @@ import 'package:material_ui/material_ui.dart';
 
 import 'ink.dart';
 import 'about_page.dart';
+import 'achievement_share.dart';
 import 'account_page.dart';
+import 'badges.dart';
 import 'battle.dart';
+import 'friends.dart';
 import 'cloud.dart';
+import 'dev_demo.dart';
 import 'dictionary.dart';
 import 'models.dart';
 import 'onboarding.dart';
 import 'pro.dart';
+import 'push.dart';
 import 'services.dart';
 import 'settings.dart';
 import 'sheets.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'tour.dart';
 import 'widgets.dart';
+import 'word_quota.dart';
 import 'words_tab.dart';
 import 'word_report.dart';
 import 'squircle.dart';
@@ -29,9 +36,28 @@ import 'sf_icons.dart';
 AppStore get _store => AppStore.shared;
 AppSettings get _settings => AppSettings.shared;
 
+/// iOS 的時間列格式：中文時段＋12 小時制，例如「晚上 8:00」
+String _zhTime(int minutes) {
+  final h = minutes ~/ 60, m = minutes % 60;
+  final period = h < 6
+      ? '凌晨'
+      : h < 12
+      ? '上午'
+      : h == 12
+      ? '中午'
+      : h < 18
+      ? '下午'
+      : '晚上';
+  final h12 = h % 12 == 0 ? 12 : h % 12;
+  return '$period $h12:${m.toString().padLeft(2, '0')}';
+}
+
 /// 字體選項，編號和 iOS（main110 的 FontOrder）相同：1 手札、4 圓體
 const fontOptions = [(0, '系統'), (1, '手札'), (2, '襯線'), (3, '等寬'), (4, '圓體')];
 const appearanceOptions = [(0, '跟隨系統'), (1, '淺色'), (2, '深色')];
+
+/// 日曆、成就、熟練階梯三張卡片的內距（Sec 本身上下還有 4，合起來是 iOS 的 14）
+const profileCardPadding = EdgeInsets.fromLTRB(16, 10, 16, 10);
 
 class ProfileTab extends StatefulWidget {
   const ProfileTab({super.key});
@@ -101,7 +127,7 @@ class _ProfileTabState extends State<ProfileTab> {
     final chosen = _selected ?? today;
     final n = s.count(chosen);
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: profileCardPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -167,7 +193,7 @@ class _ProfileTabState extends State<ProfileTab> {
               children: [
                 Expanded(child: Text(monthDayWeek(chosen), style: ts(F.sub))),
                 Text('練習 $n 個單字', style: ts(F.sub, w: w7)),
-                if (n > 0) Icon(SFIcons.chevronRight, size: 20, color: p.ter),
+                if (n > 0) Icon(SFIcons.chevronRight, size: 17, color: p.ter),
               ],
             ),
           ),
@@ -222,41 +248,21 @@ class _ProfileTabState extends State<ProfileTab> {
     );
   }
 
-  Widget _badges(Palette p, Stats s) {
-    final earned = BadgeKind.all.fold<int>(
-      0,
-      (n, k) => n + k.earned(k.value(s)),
-    );
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text('成就', style: ts(F.headline, w: w7)),
-              ),
-              Text(
-                '已解鎖 $earned 枚',
-                style: ts(F.cap, w: w6, c: p.sec),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final k in BadgeKind.all)
-                Expanded(
-                  child: BadgeMedal(kind: k, value: k.value(s), size: 56),
-                ),
-            ],
-          ),
-        ],
+  Widget _badges(Palette p, Stats s) => Padding(
+    // 標題列有 32 高的按鈕，上面少留 5，標題才和另外兩張卡片同高
+    padding: const EdgeInsets.only(top: 5, bottom: 10),
+    child: BadgeShelf(
+      stats: s,
+      share: Tap(
+        label: '分享到 Instagram 限動',
+        onTap: () => shareAchievementToStory(context, s),
+        child: SizedBox.square(
+          dimension: 32,
+          child: Icon(SFIcons.squareArrowUp, size: 20, color: p.accent),
+        ),
       ),
-    );
-  }
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -268,11 +274,14 @@ class _ProfileTabState extends State<ProfileTab> {
         return LargePage(
           title: '我的',
           actions: [
-            BarIcon(
-              icon: SFIcons.sliderHorizontal3,
-              label: '設定',
-              color: p.accent,
-              onTap: () => presentSheet(context, (_) => const SettingsPage()),
+            TourSpot(
+              'ai',
+              child: BarIcon(
+                icon: SFIcons.sliderHorizontal3,
+                label: '設定',
+                color: p.accent,
+                onTap: () => presentSheet(context, (_) => const SettingsPage()),
+              ),
             ),
           ],
           slivers: [
@@ -280,10 +289,30 @@ class _ProfileTabState extends State<ProfileTab> {
             Sec(
               header: '統計',
               children: [
-                _statRow(p, '今天練習', s.studiedToday, Icon(SFIcons.checklist, size: 22, color: p.accent)),
-                _statRow(p, '學過的字', s.learnedTotal, Icon(SFIcons.book, size: 22, color: p.accent)),
-                _statRow(p, '精通', s.masteredTotal, SymbolIcon('crown', size: 22, color: p.accent)),
-                _statRow(p, '待複習', s.dueCount, Icon(SFIcons.arrow2Circlepath, size: 22, color: p.accent)),
+                _statRow(
+                  p,
+                  '今天練習',
+                  s.studiedToday,
+                  Icon(SFIcons.checklist, size: 22, color: p.accent),
+                ),
+                _statRow(
+                  p,
+                  '學過的字',
+                  s.learnedTotal,
+                  Icon(SFIcons.bookPages, size: 22, color: p.accent),
+                ),
+                _statRow(
+                  p,
+                  '精通',
+                  s.masteredTotal,
+                  SymbolIcon('crown', size: 22, color: p.accent),
+                ),
+                _statRow(
+                  p,
+                  '待複習',
+                  s.dueCount,
+                  Icon(SFIcons.arrow2Circlepath, size: 22, color: p.accent),
+                ),
               ],
             ),
             Sec(children: [_calendar(context, p, s)]),
@@ -291,7 +320,7 @@ class _ProfileTabState extends State<ProfileTab> {
             Sec(
               children: [
                 Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: profileCardPadding,
                   child: MasteryLadder(distribution: s.distribution),
                 ),
               ],
@@ -307,7 +336,10 @@ class _ProfileTabState extends State<ProfileTab> {
 
 /// 設定是底部頁面，裡面有自己的頁面堆疊；Android 返回鍵先退回上一層設定
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({super.key, this.openAI = false});
+
+  /// 打開後直接進「AI 功能」（新手導覽最後一步）
+  final bool openAI;
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
@@ -333,6 +365,19 @@ class _SettingsPageState extends State<SettingsPage> {
       onResume: () => unawaited(Reminders.checkPermission()),
     );
     unawaited(Reminders.checkPermission());
+    if (widget.openAI) {
+      // 等設定頁滑上來再進去，使用者才看得出這一頁在設定裡
+      Future.delayed(const Duration(milliseconds: 450), () {
+        final c = _nav.currentState?.context;
+        if (mounted && c != null && c.mounted && !_nested) {
+          _nav.currentState!.push(
+            MaterialPageRoute<void>(
+              builder: (_) => const _SettingsRoot()._aiPage(),
+            ),
+          );
+        }
+      });
+    }
   }
 
   @override
@@ -384,9 +429,12 @@ class _SubPage extends StatelessWidget {
   final List<Widget> Function(Palette) slivers;
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([appData, Reminders.denied]),
-    builder: (context, _) =>
-        NavPage(title: title, slivers: slivers(Palette.of(context))),
+    listenable: Listenable.merge([appData, Reminders.denied, Push.shared]),
+    builder: (context, _) => NavPage(
+      title: title,
+      large: true,
+      slivers: slivers(Palette.of(context)),
+    ),
   );
 }
 
@@ -426,7 +474,7 @@ class _SettingsRoot extends StatelessWidget {
 
   String _countdownNote(ExamPlan plan) {
     final why = plan.reviewOnly
-        ? '考前兩週只複習，不加新字。'
+        ? '考前兩週僅複習，不新增單字。'
         : plan.perDay == 0
         ? '目標單字均已學習，不再新增。'
         : plan.capped
@@ -441,7 +489,7 @@ class _SettingsRoot extends StatelessWidget {
     return [
       Sec(
         header: '考前倒數',
-        footer: '自動計算每天的新字量，不夠時從大考詞彙補進「我的單字」。',
+        footer: '自動計算每天的新字量，不足時將從大考詞彙補入「我的單字」。',
         children: [
           SwitchRow(
             title: '考前倒數',
@@ -533,6 +581,7 @@ class _SettingsRoot extends StatelessWidget {
       ),
       Sec(
         header: '單字程度',
+        footer: '每年 8 月初自動提高一級，最高第 6 級。',
         children: [
           for (final lv in examLevels)
             RowTile(
@@ -554,12 +603,12 @@ class _SettingsRoot extends StatelessWidget {
         header: '自動發音',
         children: [
           SwitchRow(
-            title: '練習和探索時自動唸',
+            title: '練習與探索時自動朗讀',
             value: s.autoSpeak,
             onChanged: (v) => s.update((x) => x.muted = !v),
           ),
           SwitchRow(
-            title: '打開單字詳情時自動唸',
+            title: '開啟單字詳情時自動朗讀',
             value: s.detailAutoSpeak,
             onChanged: (v) => s.update((x) => x.detailAutoSpeak = v),
           ),
@@ -572,18 +621,27 @@ class _SettingsRoot extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
             child: Row(
               children: [
-                Icon(SFIcons.tortoise, size: 18, color: p.sec),
+                Icon(SFIcons.tortoise, size: 22, color: p.sec),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Slider(
-                    value: s.speechRate.clamp(.3, .6),
-                    min: .3,
-                    max: .6,
-                    onChanged: (v) => s.update((x) => x.speechRate = v),
+                  // 照 iOS：白色圓鈕、主題色軌道
+                  child: SliderTheme(
+                    data: SliderThemeData(
+                      thumbColor: Colors.white,
+                      activeTrackColor: p.accent,
+                      inactiveTrackColor: p.sec.withValues(alpha: .25),
+                      overlayColor: Colors.transparent,
+                    ),
+                    child: Slider(
+                      value: s.speechRate.clamp(.3, .6),
+                      min: .3,
+                      max: .6,
+                      onChanged: (v) => s.update((x) => x.speechRate = v),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                Icon(SFIcons.hare, size: 18, color: p.sec),
+                Icon(SFIcons.hare, size: 22, color: p.sec),
               ],
             ),
           ),
@@ -606,24 +664,47 @@ class _SettingsRoot extends StatelessWidget {
     ];
   });
 
-  // 照 iOS 的 AI 翻譯設定：開關、目前使用、雲端 AI（Pro）的說明文字。Android 沒有自訂 API 和裝置端模型
-  Widget _aiPage() => _SubPage('AI 翻譯', (p) {
+  // 照 iOS 的 AI 翻譯設定：開關、優先使用哪個、雲端 AI（Pro）和它的額度。Android 沒有自訂 API 和裝置端模型
+  Widget _aiPage() => _SubPage('AI 功能', (p) {
     final s = _settings;
-    final cloudUsable = Cloud.shared.signedIn && ProStore.shared.isPro;
+    final cloudUsable = CloudAI.eligible;
     return [
       Sec(
-        footer: s.aiTranslate ? '字典未收錄的單字以 AI 翻譯。' : '關閉後，字典沒有的字要自己填寫意思。',
+        footer: !s.aiTranslate
+            ? '關閉後，字典未收錄的單字需自行填寫意思。'
+            : CloudAI.available
+            ? '字典未收錄的單字會先使用所選的翻譯，無法使用時自動改用另一種。'
+            : '字典未收錄的單字以 AI 翻譯。',
         children: [
           SwitchRow(
             title: 'AI 翻譯',
             value: s.aiTranslate,
             onChanged: (v) => s.update((x) => x.aiTranslate = v),
           ),
-          if (s.aiTranslate)
+          if (s.aiTranslate && CloudAI.available)
+            MenuBtn(
+              label: '優先使用',
+              entries: () => [
+                for (final cloud in const [true, false])
+                  MenuEntry(
+                    CloudAI.sourceName(cloud),
+                    checked: CloudAI.cloudFirst == cloud,
+                    onTap: () =>
+                        s.update((x) => x.aiFirst = cloud ? 'cloud' : 'device'),
+                  ),
+              ],
+              child: RowTile(
+                title: '優先使用',
+                value: CloudAI.translatorName,
+                trailing: Icon(SFIcons.chevronUpDown, size: 17, color: p.sec),
+              ),
+            )
+          else if (s.aiTranslate)
             RowTile(title: '目前使用', value: CloudAI.translatorName),
         ],
       ),
-      if (ProStore.shared.isPro)
+      if (CloudAI.eligible) const AIQuotaSection(),
+      if (ProStore.shared.has(ProFeature.cloudAI))
         Sec(
           footer: Cloud.shared.signedIn ? CloudAI.disclosure : '登入後即可使用雲端 AI。',
           children: [
@@ -678,15 +759,25 @@ class _SettingsRoot extends StatelessWidget {
 
   Future<void> _openNotificationSettings(BuildContext c) async {
     if (await Reminders.openSettings() || !c.mounted) return;
-    showAlert(c, '打不開系統設定', message: '請到系統的「設定 › 應用程式 › 捲字 › 通知」打開。');
+    showAlert(c, '無法開啟系統設定', message: '請至系統「設定 › 應用程式 › 捲字 › 通知」開啟。');
   }
 
-  Widget _reminderPage() => _SubPage('每日提醒', (p) {
+  // 每日提醒、公告通知。「開啟系統設定」只出現一次，放在第一個需要它的區塊
+  Widget _reminderPage() => _SubPage('通知', (p) {
+    final push = Push.shared;
+    final noNews = push.on && Reminders.denied.value;
     final s = _settings;
     final blocked = s.reminderOn && Reminders.denied.value;
+    final systemSettings = Builder(
+      builder: (c) => RowTile(
+        title: '開啟系統設定',
+        titleColor: p.accent,
+        onTap: () => _openNotificationSettings(c),
+      ),
+    );
     return [
       Sec(
-        footer: blocked ? '通知未開啟，收不到提醒。' : null,
+        footer: blocked ? '通知未開啟，將無法收到提醒。' : null,
         children: [
           SwitchRow(
             title: '每日提醒',
@@ -697,21 +788,27 @@ class _SettingsRoot extends StatelessWidget {
             Builder(
               builder: (c) => RowTile(
                 title: '提醒時間',
-                value: s.reminderText,
+                // 照 iOS：時間列用中文時段，例如「晚上 8:00」
+                value: _zhTime(s.reminderMinutes),
                 chevron: true,
                 onTap: () => _pickReminder(c),
               ),
             ),
-          if (blocked)
-            Builder(
-              builder: (c) => RowTile(
-                title: '開啟系統設定',
-                titleColor: p.accent,
-                onTap: () => _openNotificationSettings(c),
-              ),
-            ),
+          if (blocked) systemSettings,
         ],
       ),
+      if (push.available)
+        Sec(
+          footer: noNews ? '通知未開啟，將無法收到公告。' : '新功能、活動與服務異動時通知您。',
+          children: [
+            SwitchRow(
+              title: '公告通知',
+              value: push.on,
+              onChanged: (v) => unawaited(push.set(v)),
+            ),
+            if (noNews && !blocked) systemSettings,
+          ],
+        ),
     ];
   });
 
@@ -735,7 +832,7 @@ class _SettingsRoot extends StatelessWidget {
     } on FormatException catch (e) {
       if (c.mounted) showAlert(c, e.message);
     } catch (_) {
-      if (c.mounted) showAlert(c, '這個檔案讀不出來');
+      if (c.mounted) showAlert(c, '無法讀取此檔案');
     }
   }
 
@@ -768,6 +865,19 @@ class _SettingsRoot extends StatelessWidget {
             ),
           ],
           slivers: [
+            if (ProStore.shared.devUnlocked)
+              Sec(
+                children: [
+                  _row(
+                    context,
+                    p,
+                    SFIcons.wrench,
+                    '開發者選項',
+                    '測試開關、Log 與回報問題',
+                    () => const DevOptionsPage(),
+                  ),
+                ],
+              ),
             Sec(
               header: '帳號',
               children: [
@@ -776,7 +886,7 @@ class _SettingsRoot extends StatelessWidget {
                   p,
                   SFIcons.personCircleFill,
                   '帳號',
-                  account == null ? '登入後可雲端備份和單字對戰' : '已登入 ${account.email}',
+                  account == null ? '登入後可使用雲端備份與單字對戰' : '已登入 ${account.email}',
                   () => const AccountPage(),
                 ),
                 _row(
@@ -788,6 +898,14 @@ class _SettingsRoot extends StatelessWidget {
                       ? '免費版'
                       : '${ProStore.shared.plan!.label}${ProStore.shared.devUnlocked ? '・開發版' : ''}',
                   () => const ProSettingsPage(),
+                ),
+                _row(
+                  context,
+                  p,
+                  SFIcons.person2Fill,
+                  '好友與群組',
+                  '好友積分榜、群組與共同清單',
+                  () => const FriendsPage(),
                 ),
                 if (account != null)
                   _row(
@@ -817,9 +935,9 @@ class _SettingsRoot extends StatelessWidget {
                   context,
                   p,
                   SFIcons.bellFill,
-                  '每日提醒',
+                  '通知',
                   !s.reminderOn
-                      ? '關閉'
+                      ? '每日提醒已關閉'
                       : (Reminders.denied.value
                             ? '通知未開啟'
                             : '每天 ${s.reminderText}'),
@@ -850,7 +968,7 @@ class _SettingsRoot extends StatelessWidget {
                   context,
                   p,
                   SFIcons.sparkles,
-                  'AI 翻譯',
+                  'AI 功能',
                   CloudAI.translatorName,
                   _aiPage,
                 ),
@@ -910,7 +1028,6 @@ class _SettingsRoot extends StatelessWidget {
             ),
             Sec(
               header: '備份',
-              footer: '匯出檔不含 API key。',
               children: [
                 RowTile(
                   title: '匯出備份',
@@ -930,10 +1047,33 @@ class _SettingsRoot extends StatelessWidget {
                 RowTile(
                   title: '重看新手導覽',
                   titleColor: p.accent,
+                  onTap: () {
+                    _closeSettings(context);
+                    // 等設定頁收起來再開始
+                    Future.delayed(const Duration(milliseconds: 500), () {
+                      final c = appNavigator.currentContext;
+                      if (c != null && c.mounted) unawaited(Tour.start(c));
+                    });
+                  },
+                ),
+                RowTile(
+                  title: '重看練習教學',
+                  titleColor: p.accent,
+                  onTap: () {
+                    s.update((x) {
+                      x.studyRulesSeen = false;
+                      x.exploreTipsDone = false;
+                    });
+                    showAlert(context, '下次開始練習時將再次顯示教學。');
+                  },
+                ),
+                RowTile(
+                  title: '重做初始設定',
+                  titleColor: p.accent,
                   onTap: () => confirmAction(
                     context,
-                    '重看新手導覽？',
-                    message: '單字和學習紀錄會保留。',
+                    '重做初始設定？',
+                    message: '將重新進行程度測驗、每日新字與外觀設定。單字與學習紀錄將保留。',
                     label: '開始',
                     destructive: false,
                     onConfirm: () {
@@ -945,17 +1085,6 @@ class _SettingsRoot extends StatelessWidget {
                       );
                     },
                   ),
-                ),
-                RowTile(
-                  title: '重看學習教學',
-                  titleColor: p.accent,
-                  onTap: () {
-                    s.update((x) {
-                      x.studyRulesSeen = false;
-                      x.exploreTipsDone = false;
-                    });
-                    showAlert(context, '下次開始練習、回到探索時會再顯示教學。');
-                  },
                 ),
                 RowTile(title: '字典', value: '${Dict.all.length} 個內建單字'),
                 RowTile(title: '版本', value: '$appVersion($appBuild)'),
@@ -986,7 +1115,7 @@ class _SettingsRoot extends StatelessWidget {
                   onTap: () => confirmAction(
                     context,
                     '清除所有單字與紀錄？',
-                    message: '單字、清單和紀錄會全部刪除，包含雲端和其他裝置，無法復原。',
+                    message: '單字、清單與紀錄將全部刪除，包含雲端及其他裝置，且無法復原。',
                     label: '全部清除',
                     onConfirm: _store.wipe,
                   ),
@@ -996,6 +1125,73 @@ class _SettingsRoot extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// 雲端 AI 額度：今天和本週用了幾成、什麼時候重置。打開設定頁時讀一次，讀不到就不顯示
+class AIQuotaSection extends StatefulWidget {
+  const AIQuotaSection({super.key});
+  @override
+  State<AIQuotaSection> createState() => _AIQuotaSectionState();
+}
+
+class _AIQuotaSectionState extends State<AIQuotaSection> {
+  AIQuota? _quota;
+  bool _read = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      AIQuota.load().then((q) {
+        if (!mounted) return;
+        setState(() {
+          _quota = q;
+          _read = true;
+        });
+      }),
+    );
+  }
+
+  /// 只顯示百分比和重置時間，不寫次數（使用者決定）
+  Widget _row(Palette p, String title, AIQuotaWindow w) => MergeSemantics(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(title, style: ts(F.body, c: p.ink)),
+              ),
+              Text('已使用 ${w.percent}%', style: ts(F.body, c: p.sec)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ThinBar(value: w.percent / 100),
+          const SizedBox(height: 8),
+          Text(w.resetText(), style: ts(F.foot, c: p.sec)),
+        ],
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_read) return const SliverToBoxAdapter();
+    final p = Palette.of(context), q = _quota;
+    return Sec(
+      header: '雲端 AI 額度',
+      children: [
+        if (q == null)
+          const NoteRow('目前無法讀取用量，請稍後再試。')
+        else ...[
+          _row(p, '今日', q.day),
+          _row(p, '本週', q.week),
+        ],
+      ],
     );
   }
 }

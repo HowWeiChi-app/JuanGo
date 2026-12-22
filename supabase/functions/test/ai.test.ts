@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { handle } from "../ai/handler.ts";
 import type { Db } from "../_shared/db.ts";
 
-function setup(opts: { pro?: boolean; limit?: number; answer?: string; down?: boolean } = {}) {
+function setup(opts: { pro?: boolean; limit?: number; full?: string; answer?: string; down?: boolean } = {}) {
   const cache: Record<string, unknown> = {};
   const calls: Record<string, number> = {};
   const sent: { url: string; body: any; auth: string }[] = [];
@@ -12,18 +12,18 @@ function setup(opts: { pro?: boolean; limit?: number; answer?: string; down?: bo
     async rpc(fn, a: any = {}) {
       if (fn === "ai_cache_get") return { data: opts.pro === false ? null : Object.fromEntries(a.p_keys.filter((k: string) => cache[k]).map((k: string) => [k, cache[k]])), error: null };
       if (fn === "ai_cache_put") { Object.assign(cache, a.p_entries); return { data: null, error: null }; }
-      if (fn === "ai_refund") { calls[a.p_user] = Math.max(0, (calls[a.p_user] ?? 0) - a.p_cost); return { data: null, error: null }; }
-      assert.equal(fn, "ai_take");
+      if (fn === "ai_unuse") { calls[a.p_user] = Math.max(0, (calls[a.p_user] ?? 0) - a.p_cost); return { data: null, error: null }; }
+      assert.equal(fn, "ai_use");
       if (opts.pro === false) return { data: "not_pro", error: null };
       const n = calls[a.p_user] ?? 0;
-      if (n + a.p_cost > a.p_limit) return { data: "quota", error: null };
+      if (n + a.p_cost > (opts.limit ?? 2)) return { data: opts.full ?? "quota_day", error: null };
       calls[a.p_user] = n + a.p_cost;
       return { data: "ok", error: null };
     },
     signedUpload: async () => null,
     removeFiles: async () => {},
   };
-  const env = (k: string) => ({ ANTHROPIC_API_KEY: "sk-test", AI_MONTHLY_LIMIT: String(opts.limit ?? 2) } as Record<string, string>)[k];
+  const env = (k: string) => ({ ANTHROPIC_API_KEY: "sk-test" } as Record<string, string>)[k];
   const who = async (t: string) => (t === "good" ? "user-1" : null);
   const fetcher = (async (url: string, init: any) => {
     sent.push({ url, body: JSON.parse(init.body), auth: init.headers["x-api-key"] });
@@ -58,7 +58,12 @@ test("沒登入、沒有 Pro、配額用完", async () => {
   assert.equal((await s.call("good")).status, 200);
   const r = await s.call("good");
   assert.equal(r.status, 429);
-  assert.equal((await r.json()).error.code, "quota");
+  const e = (await r.json()).error;
+  assert.equal(e.code, "quota");
+  assert.match(e.message, /今日.*明天/);
+  const w = await (await setup({ limit: 0, full: "quota_week" }).call("good")).json();
+  assert.equal(w.error.code, "quota");
+  assert.match(w.error.message, /本週.*下週一/);
   assert.equal(s.sent.length, 1);
 });
 
@@ -94,7 +99,7 @@ test("亂打的字回給 App 但不進快取", async () => {
 });
 
 test("換一句不讀不寫快取，照樣扣次數；字級決定難度", async () => {
-  const s = setup({ limit: 6, answer: JSON.stringify({ en: "I eat an apple.", zh: "我吃蘋果。" }) });
+  const s = setup({ limit: 2, answer: JSON.stringify({ en: "I eat an apple.", zh: "我吃蘋果。" }) });
   const body = { task: "example", word: "apple", pos: "n.", meaning: "蘋果", level: "6" };
   await s.call("good", body);
   assert.equal((await s.call("good", { ...body, avoid: "I eat an apple." })).status, 200);
@@ -121,13 +126,13 @@ test("AI 漏答的字不扣", async () => {
   assert.equal(s.used(), 1);
 });
 
-test("例句和換一句各扣 3", async () => {
+test("例句和換一句各扣 1", async () => {
   const s = setup({ limit: 10, answer: JSON.stringify({ en: "I eat an apple.", zh: "我吃蘋果。" }) });
   const body = { task: "example", word: "apple", pos: "n.", meaning: "蘋果" };
   await s.call("good", body);
-  assert.equal(s.used(), 3);
+  assert.equal(s.used(), 1);
   await s.call("good", { ...body, avoid: "I eat an apple." });
-  assert.equal(s.used(), 6);
+  assert.equal(s.used(), 2);
 });
 
 test("剩的次數不夠整批就不問 AI", async () => {

@@ -61,7 +61,7 @@ class _AccountPageState extends State<AccountPage> {
             await _loadLists();
           },
         ),
-        const AlertAction('好', bold: true),
+        const AlertAction('好'),
       ],
     );
   }
@@ -127,8 +127,7 @@ class _AccountPageState extends State<AccountPage> {
   Future<void> _confirmDelete() => showAlert(
     context,
     '刪除帳號？',
-    message:
-        '會永久刪除這個帳號和雲端上的所有資料，無法復原。這台裝置上的單字和進度會保留。有訂閱的話，要另外到 Google Play 取消。',
+    message: '將永久刪除此帳號與雲端上的所有資料，且無法復原。此裝置上的單字與進度會保留。若有訂閱，需另行至 Google Play 取消。',
     actions: [
       const AlertAction('取消'),
       AlertAction('刪除帳號', destructive: true, bold: true, onTap: _delete),
@@ -191,7 +190,7 @@ class _AccountPageState extends State<AccountPage> {
 
   List<Widget> _signedIn(Palette p, CloudSession s) => [
     Sec(
-      footer: '同一個 Email 的裝置會自動同步。點使用者 ID 可拷貝。',
+      footer: '使用相同 Email 的裝置會自動同步。點選使用者 ID 可拷貝。',
       children: [
         RowTile(title: 'Email', value: s.email),
         RowTile(title: '上次同步', value: _time(_cloud.lastSync)),
@@ -240,7 +239,7 @@ class _AccountPageState extends State<AccountPage> {
         .toList();
     return Sec(
       header: '我分享的清單',
-      footer: '代碼 72 小時後失效。點按可拷貝或停止分享。',
+      footer: '代碼到期後失效，期限於分享時選擇（1 小時至 1 週）。點選可拷貝或停止分享。',
       children: [
         if (live.isEmpty)
           RowTile(title: '目前沒有分享中的清單', titleColor: p.sec)
@@ -251,7 +250,7 @@ class _AccountPageState extends State<AccountPage> {
                 l.name,
                 style: ts(F.headline, w: w6, c: p.ink),
               ),
-              subtitle: '${l.wordCount} 個字・剩 ${l.hoursLeft} 小時',
+              subtitle: '${l.wordCount} 個字・${l.left}',
               trailing: Text(
                 Cloud.pretty(l.code),
                 style: ts(F.body, c: p.ink, mono: true),
@@ -268,7 +267,7 @@ class _AccountPageState extends State<AccountPage> {
     return [
       Sec(
         header: '登入',
-        footer: '登入後可雲端同步和單字對戰。',
+        footer: '登入後可使用雲端同步與單字對戰。',
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -287,7 +286,7 @@ class _AccountPageState extends State<AccountPage> {
               style: ts(F.body, c: p.ink),
               decoration: InputDecoration(
                 hintText: 'Email',
-                hintStyle: ts(F.body, c: p.sec),
+                hintStyle: ts(F.body, c: p.hint),
                 border: InputBorder.none,
               ),
             ),
@@ -303,7 +302,7 @@ class _AccountPageState extends State<AccountPage> {
       if (sent != null)
         Sec(
           header: '輸入驗證碼',
-          footer: '已寄到 $sent。若未收到，請查看垃圾郵件。',
+          footer: '已寄至 $sent。若未收到，請查看垃圾郵件。',
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -317,12 +316,12 @@ class _AccountPageState extends State<AccountPage> {
               onTap: !_verifying && _code.text.length == 6 ? _verify : null,
             ),
             RowTile(
-              title: '重新寄驗證碼',
+              title: '重新寄送驗證碼',
               titleColor: _sending ? p.sec : p.accent,
               onTap: _sending ? null : _send,
             ),
             RowTile(
-              title: '換一個 Email',
+              title: '使用其他 Email',
               titleColor: p.accent,
               onTap: () => setState(() {
                 _sentTo = null;
@@ -347,6 +346,7 @@ class _AccountPageState extends State<AccountPage> {
         }
         return NavPage(
           title: '帳號',
+          large: true,
           slivers: s == null ? _signedOut(p) : _signedIn(p, s),
         );
       },

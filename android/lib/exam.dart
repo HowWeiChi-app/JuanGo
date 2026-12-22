@@ -3,6 +3,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'dart:math';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -189,7 +191,10 @@ class ExamYearsTag extends StatelessWidget {
     final p = Palette.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: inkDecoration(p, fill: p.hsnuMagentaFill, radius: Radii.sm),
+      decoration: ShapeDecoration(
+        color: p.hsnuMagentaFill,
+        shape: SquircleBorder(radius: Radii.section, side: BorderSide.none),
+      ),
       child: Text(
         '考過 ${ys.join('・')} 學測',
         style: ts(F.cap, w: w7, c: p.hsnuMagenta),
@@ -317,7 +322,7 @@ class _ExamViewState extends State<ExamView> {
   Widget _header(Palette p) {
     final top = _run.isEmpty || _finished;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: pageX, vertical: 8),
       child: Row(
         children: [
           CircleBtn(
@@ -325,10 +330,9 @@ class _ExamViewState extends State<ExamView> {
             label: top ? '關閉' : '回到題型',
             onTap: top ? () => Navigator.of(context).pop() : _toMenu,
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   exam.title,
@@ -344,6 +348,8 @@ class _ExamViewState extends State<ExamView> {
               ],
             ),
           ),
+          // 右邊留一樣寬，標題才會在正中間（同 iOS）
+          const SizedBox(width: 52),
         ],
       ),
     );
@@ -352,7 +358,7 @@ class _ExamViewState extends State<ExamView> {
   Widget _menu(Palette p, double bottom) => CustomScrollView(
     slivers: [
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
+        padding: const EdgeInsets.fromLTRB(pageX, 8, pageX, 18),
         sliver: SliverToBoxAdapter(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -369,7 +375,7 @@ class _ExamViewState extends State<ExamView> {
               const SizedBox(height: 8),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text('只收錄大考中心公布試題的選擇題。', style: ts(F.foot, c: p.sec)),
+                child: Text('僅收錄大考中心公布試題的選擇題。', style: ts(F.foot, c: p.sec)),
               ),
             ],
           ),
@@ -386,7 +392,7 @@ class _ExamViewState extends State<ExamView> {
               RowTile(
                 title: s,
                 subtitle: switch (ExamStore.progress(exam.year, s)) {
-                  final saved? => '$n 題・做到一半，已答 ${saved.picks.length} 題',
+                  final saved? => '$n 題・作答中，已答 ${saved.picks.length} 題',
                   null =>
                     '$n 題${ExamStore.score(exam.year, s) == null ? '' : '・上次答對 ${ExamStore.score(exam.year, s)}'}',
                 },
@@ -402,58 +408,55 @@ class _ExamViewState extends State<ExamView> {
   Widget _question(Palette p, double bottom) {
     final item = _current!;
     final g = exam.groups[item.group];
-    return LayoutBuilder(
-      builder: (context, box) => Column(
-        children: [
-          if (g.passage != null) ...[
-            SizedBox(
-              height: box.maxHeight * (g.kind == 'reading' ? .5 : .42),
-              child: _Passage(
-                group: g,
-                current: item.q.n,
-                picks: _picks,
+    final body = [
+      Text(
+        '第 ${item.q.n} 題・${g.section}',
+        style: ts(F.cap, w: w7, c: p.hsnuNavy),
+      ),
+      const SizedBox(height: 12),
+      StaggerIn(
+        index: 0,
+        child: const {'cloze', 'fill', 'structure'}.contains(g.kind)
+            ? Text('選出最適合填入空格 (${item.q.n}) 的選項', style: ts(F.headline, w: w6))
+            : PassageText(
+                text: item.q.stem,
+                style: ts(F.title3, w: w6),
                 onWord: (w) => showWordConfirm(context, w),
               ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          Expanded(
-            child: ListView(
-              key: ValueKey(_index),
-              padding: EdgeInsets.fromLTRB(20, 0, 20, bottom + 24),
-              children: [
-                Text(
-                  '第 ${item.q.n} 題・${g.section}',
-                  style: ts(F.cap, w: w7, c: p.hsnuNavy),
-                ),
-                const SizedBox(height: 12),
-                StaggerIn(
-                  index: 0,
-                  child: const {'cloze', 'fill', 'structure'}.contains(g.kind)
-                      ? Text(
-                          '選出最適合填入空格 (${item.q.n}) 的選項',
-                          style: ts(F.headline, w: w6),
-                        )
-                      : PassageText(
-                          text: item.q.stem,
-                          style: ts(F.title3, w: w6),
-                          onWord: (w) => showWordConfirm(context, w),
-                        ),
-                ),
-                const SizedBox(height: 12),
-                ..._options(p, item, g),
-                if (_picks[item.q.n] case final picked?
-                    when picked != item.q.answer) ...[
-                  const SizedBox(height: 18),
-                  PrimaryButton(
-                    label: _index + 1 < _run.length ? '下一題' : '看結果',
-                    onTap: _advance,
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
+      ),
+      const SizedBox(height: 12),
+      ..._options(p, item, g),
+      if (_picks[item.q.n] case final picked? when picked != item.q.answer) ...[
+        const SizedBox(height: 18),
+        PrimaryButton(
+          label: _index + 1 < _run.length ? '下一題' : '看結果',
+          onTap: _advance,
+        ),
+      ],
+    ];
+    if (g.passage == null) {
+      return ListView(
+        key: ValueKey(_index),
+        padding: EdgeInsets.fromLTRB(20, 8, 20, bottom + 24),
+        children: body,
+      );
+    }
+    return _PassageQuestion(
+      key: ValueKey(item.group),
+      // 閱讀測驗先讀文章再看題目；其他題型要對著空格選，直接打開
+      open: g.kind != 'reading' || _picks.containsKey(item.q.n),
+      index: _index,
+      bottom: bottom,
+      passage: (height) => _Passage(
+        group: g,
+        current: item.q.n,
+        picks: _picks,
+        bottom: height,
+        onWord: (w) => showWordConfirm(context, w),
+      ),
+      question: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: body,
       ),
     );
   }
@@ -501,7 +504,7 @@ class _ExamViewState extends State<ExamView> {
             child: Center(
               child: Text(
                 '不知道',
-                style: ts(F.sub, w: w6, c: p.sec),
+                style: ts(F.sub, w: w6, c: p.accent),
               ),
             ),
           ),
@@ -586,13 +589,14 @@ class _ExamViewState extends State<ExamView> {
                 Tap(
                   dim: false,
                   onTap: () => showWordConfirm(context, e.w),
-                  child: Container(
+                  card: (shift) => Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 6,
                     ),
                     decoration: inkDecoration(
                       p,
+                      shift: shift,
                       fill: p.hsnuMagentaFill,
                       radius: 100,
                     ),
@@ -682,8 +686,12 @@ class _Passage extends StatefulWidget {
     required this.current,
     required this.picks,
     required this.onWord,
+    required this.bottom,
   });
   final ExamGroup group;
+
+  /// 底部題目卡片的高度：最後一行要能捲到它上面
+  final double bottom;
   final int current;
   final Map<int, int> picks;
   final ValueChanged<String> onWord;
@@ -730,7 +738,6 @@ class _PassageState extends State<_Passage> {
 
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
     final g = widget.group;
     final filled = <int, (String, bool)>{};
     for (final q in g.questions) {
@@ -742,42 +749,195 @@ class _PassageState extends State<_Passage> {
         pick == q.answer,
       );
     }
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 20),
-      clipBehavior: Clip.antiAlias,
-      decoration: inkDecoration(p, radius: Radii.section),
-      child: Stack(
-        children: [
-          SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: SizedBox(
-              width: double.infinity,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final (i, para) in _paras.indexed)
-                    Padding(
-                      key: _keys[i],
-                      padding: EdgeInsets.only(top: i == 0 ? 0 : 12),
-                      child: PassageText(
-                        text: para,
-                        current: g.kind == 'reading' ? null : widget.current,
-                        filled: filled,
-                        onWord: widget.onWord,
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(22, 12, 22, widget.bottom + 16),
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final (i, para) in _paras.indexed)
+              Padding(
+                key: _keys[i],
+                padding: EdgeInsets.only(top: i == 0 ? 0 : 12),
+                child: PassageText(
+                  text: para,
+                  current: g.kind == 'reading' ? null : widget.current,
+                  filled: filled,
+                  onWord: widget.onWord,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 文章鋪滿整頁，題目在底部可上下拉的卡片裡：收起來專心讀，拉上來作答（同 iOS）
+class _PassageQuestion extends StatefulWidget {
+  const _PassageQuestion({
+    super.key,
+    required this.open,
+    required this.index,
+    required this.bottom,
+    required this.passage,
+    required this.question,
+  });
+  final bool open;
+  final int index;
+  final double bottom;
+  final Widget Function(double height) passage;
+  final Widget question;
+  @override
+  State<_PassageQuestion> createState() => _PassageQuestionState();
+}
+
+class _PassageQuestionState extends State<_PassageQuestion> {
+  static const _handle = 26.0;
+  late bool _open = widget.open;
+  double _drag = 0, _content = 0;
+  bool _dragging = false;
+  final _key = GlobalKey();
+
+  void _measure() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    final h = _key.currentContext?.size?.height ?? 0;
+    if ((h - _content).abs() > .5) setState(() => _content = h);
+  });
+
+  void _set(bool open) => setState(() {
+    _open = open;
+    _drag = 0;
+    _dragging = false;
+  });
+
+  Widget _grip(Widget child) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: () => _set(!_open),
+    onVerticalDragUpdate: (d) => setState(() {
+      _dragging = true;
+      _drag += d.delta.dy;
+    }),
+    onVerticalDragEnd: (d) {
+      final v = d.primaryVelocity ?? 0;
+      final go = _drag + v * .15;
+      _set(go < -40 || (go <= 40 && _open));
+    },
+    child: child,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    _measure();
+    return LayoutBuilder(
+      builder: (context, box) {
+        final closed = 104 + widget.bottom;
+        final open = min(_handle + _content, box.maxHeight * .68);
+        final rest = _open ? max(open, closed) : closed;
+        final height = (rest - _drag).clamp(
+          closed,
+          max(closed, box.maxHeight * .86),
+        );
+        final shape = BorderRadius.vertical(
+          top: Radius.circular(Radii.section),
+        );
+        return Stack(
+          children: [
+            Positioned.fill(child: widget.passage(rest)),
+            Positioned(
+              left: -inkLine,
+              right: -inkLine,
+              bottom: -inkLine,
+              child: AnimatedContainer(
+                duration: _dragging
+                    ? Duration.zero
+                    : const Duration(milliseconds: 280),
+                curve: Curves.easeOutCubic,
+                height: height.toDouble(),
+                clipBehavior: Clip.antiAlias,
+                foregroundDecoration: BoxDecoration(
+                  borderRadius: shape,
+                  border: Border.all(color: p.inkOutline, width: inkLine),
+                ),
+                decoration: BoxDecoration(color: p.bg, borderRadius: shape),
+                child: Stack(
+                  children: [
+                    const Positioned.fill(
+                      child: IgnorePointer(child: PaperGrain()),
+                    ),
+                    Positioned.fill(
+                      child: Column(
+                        children: [
+                          Semantics(
+                            button: true,
+                            label: _open ? '收起題目' : '展開題目',
+                            child: _grip(
+                              SizedBox(
+                                height: _handle,
+                                width: double.infinity,
+                                child: Center(
+                                  child: Container(
+                                    width: 40,
+                                    height: 5,
+                                    decoration: BoxDecoration(
+                                      color: p.sec.withValues(alpha: .45),
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Stack(
+                              children: [
+                                SingleChildScrollView(
+                                  key: ValueKey(widget.index),
+                                  physics: _open
+                                      ? null
+                                      : const NeverScrollableScrollPhysics(),
+                                  child:
+                                      NotificationListener<
+                                        SizeChangedLayoutNotification
+                                      >(
+                                        onNotification: (_) {
+                                          _measure();
+                                          return true;
+                                        },
+                                        child: SizeChangedLayoutNotifier(
+                                          child: Padding(
+                                            key: _key,
+                                            padding: EdgeInsets.fromLTRB(
+                                              20 + inkLine,
+                                              0,
+                                              20 + inkLine,
+                                              widget.bottom + 16,
+                                            ),
+                                            child: widget.question,
+                                          ),
+                                        ),
+                                      ),
+                                ),
+                                // 收起來時整張都是拉柄：點一下就展開，不會誤選到露出來的選項
+                                if (!_open)
+                                  Positioned.fill(
+                                    child: _grip(const SizedBox.expand()),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          Positioned(
-            left: 0,
-            top: 14,
-            bottom: 14,
-            child: Container(width: 3, color: p.hsnuNavy),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 }
@@ -822,6 +982,7 @@ class _PassageTextState extends State<PassageText> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     _clear();
+    final style = widget.style ?? ts(F.body, h: 1.5);
     final spans = <InlineSpan>[];
     for (final (i, s)
         in widget.text.split(' ').where((t) => t.isNotEmpty).indexed) {
@@ -860,7 +1021,9 @@ class _PassageTextState extends State<PassageText> {
     }
     return Text.rich(
       TextSpan(children: spans),
-      style: widget.style ?? ts(F.body, h: 1.5),
+      style: style,
+      // 彎引號、破折號會換到備用字體，行高固定才不會忽寬忽窄
+      strutStyle: StrutStyle.fromTextStyle(style, forceStrutHeight: true),
       semanticsLabel: widget.text.replaceAllMapped(
         _blank,
         (m) => '第${m[1]}題空格',
@@ -895,7 +1058,7 @@ class AnswerOption extends StatelessWidget {
     return Tap(
       dim: false,
       onTap: onTap,
-      child: Opacity(
+      card: (shift) => Opacity(
         opacity: state == AnswerState.used ? .45 : 1,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
@@ -903,6 +1066,7 @@ class AnswerOption extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: inkDecoration(
             p,
+            shift: shift,
             fill: Color.alphaBlend(
               right ? p.hsnuSkyFill : (wrong ? p.hsnuMagentaFill : p.card),
               p.card,
@@ -914,14 +1078,13 @@ class AnswerOption extends StatelessWidget {
               AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 width: 30,
-                height: 34,
+                height: 30,
                 alignment: Alignment.center,
                 decoration: ShapeDecoration(
                   color: right
                       ? p.hsnuSky
                       : (wrong ? p.hsnuMagenta : Colors.transparent),
-                  shape: SquircleBorder(
-                    radius: 6,
+                  shape: CircleBorder(
                     side: BorderSide(
                       color: marked
                           ? Colors.transparent

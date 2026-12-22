@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 # 1. 字典和考古題：iOS 版的檔案是唯一來源，這裡只複製，不另外維護一份
 mkdir -p assets
-cp ../ios/JuanGo/words.json ../ios/JuanGo/exams.json ../ios/JuanGo/phrases.json assets/
+cp ../ios/JuanGo/words.json ../ios/JuanGo/exams.json ../ios/JuanGo/phrases.json ../ios/JuanGo/grammar_patterns.json assets/
 
 # 1b. 插畫與段位徽章：同樣從 iOS 的 imageset 複製（單色 template，Flutter 端用主題色著色）
 mkdir -p assets/illus
@@ -94,6 +94,18 @@ provider = """
 if ".StoryProvider" not in m:
     m = m.replace("</application>", provider + "\n    </application>", 1)
 
+# 4b. 相機套件（拍照掃描）會帶進錄音和儲存空間權限，App 只拍照、不錄影，拿掉；沒有相機的裝置也能安裝
+if "xmlns:tools" not in m:
+    m = m.replace("<manifest ", '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
+if "RECORD_AUDIO" not in m:
+    extra = """
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required"/>"""
+    i = m.index(">", m.index("<manifest")) + 1
+    m = m[:i] + extra + m[i:]
+
 # 5. 桌面上顯示的名稱：中文系統是「捲字」，其他語言是 JuanGo（和 iOS 版相同）
 m = re.sub(r'android:label="[^"]*"', 'android:label="@string/app_name"', m, count=1)
 open(path, "w", encoding="utf-8").write(m)
@@ -135,6 +147,10 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         // 設定 › 每日提醒：通知被關掉時，直接帶去系統的通知設定
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "juango/system").setMethodCallHandler { call, result ->
+            if (call.method == "package") {   // 推播登記要知道是正式版還是 Dev（push.dart）
+                result.success(packageName)
+                return@setMethodCallHandler
+            }
             if (call.method != "notificationSettings") {
                 result.notImplemented()
                 return@setMethodCallHandler
@@ -159,23 +175,30 @@ class MainActivity : FlutterActivity() {
             val name = File(call.argument<String>("path") ?: "").name
             val appId = call.argument<String>("appId") ?: ""
             val uri = Uri.parse("content://$packageName.story/$name")
-            val intent = Intent("com.instagram.share.ADD_TO_STORY").apply {
-                setDataAndType(uri, "image/png")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                // 2023 年起一定要帶 Meta App ID，不然 Instagram 會說「不支援分享到限時動態」
-                putExtra("source_application", appId)
+            val pkg = "com.instagram.android"
+            if (packageManager.getLaunchIntentForPackage(pkg) == null) {
+                result.success("notInstalled")
+                return@setMethodCallHandler
             }
-            when {
-                packageManager.resolveActivity(intent, 0) == null -> result.success("notInstalled")
-                appId.isEmpty() -> result.success("noAppId")
-                else -> try {
-                    grantUriPermission("com.instagram.android", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    startActivity(intent)
-                    result.success("opened")
+            // 依序試：1. Meta 文件上的 ADD_TO_STORY（要 App ID）。2. Instagram 自己的「限時動態」圖片分享入口（不用 ID；
+            // 類別名稱不在文件裡，所以每次用名稱找）。都開不起來就讓 Flutter 端跳系統分享選單
+            val send = Intent(Intent.ACTION_SEND).setType("image/png").setPackage(pkg)
+            val entry = packageManager.queryIntentActivities(send, 0)
+                .firstOrNull { it.activityInfo.name.contains("StoryShare") }?.activityInfo
+            val tries = listOfNotNull(
+                Intent("com.instagram.share.ADD_TO_STORY").setPackage(pkg).setDataAndType(uri, "image/png")
+                    .putExtra("source_application", appId).takeIf { appId.isNotEmpty() },
+                entry?.let { send.setClassName(it.packageName, it.name).putExtra(Intent.EXTRA_STREAM, uri) })
+            grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val opened = tries.any {
+                try {
+                    startActivity(it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                    true
                 } catch (e: Exception) {
-                    result.error("share", e.message, null)
+                    false
                 }
             }
+            result.success(if (opened) "opened" else "noEntry")
         }
     }
 }
@@ -330,4 +353,73 @@ if 'hasProperty("allAbis")' not in g:
     g = g.replace(anchor, block + anchor, 1)
 open(path, "w", encoding="utf-8").write(g)
 print("build.gradle.kts 已設定只打包 arm64")
+PY
+
+# 11. 推播公告（lib/push.dart）：把 Firebase 主控台下載的 google-services.json 放在 android/ 資料夾（不進 git），
+#     編譯時照套件名稱寫進 App。沒有這個檔也能編譯，只是 App 裡沒有公告通知。
+python3 - android/app/build.gradle.kts android/app/src/main/AndroidManifest.xml <<'PY'
+import sys
+path, manifest = sys.argv[1:]
+g = open(path, encoding="utf-8").read()
+if "google-services.json" not in g:
+    g += '''
+// 推播（tool/產生Android專案.sh 第 11 段）：和 google-services 外掛寫進去的值相同，但沒有設定檔時不會讓編譯失敗
+val firebaseFile = rootProject.file("../google-services.json")
+if (firebaseFile.exists()) {
+    @Suppress("UNCHECKED_CAST")
+    val json = groovy.json.JsonSlurper().parse(firebaseFile) as Map<String, Any>
+    val info = json["project_info"] as Map<*, *>
+    val clients = (json["client"] as List<*>).map { it as Map<*, *> }
+    fun appOf(c: Map<*, *>) = c["client_info"] as Map<*, *>
+    val id = "me.howweichi.juango" + (if (project.hasProperty("demo")) ".demo" else if (project.hasProperty("dev")) ".dev" else "")
+    val client = clients.firstOrNull { (appOf(it)["android_client_info"] as Map<*, *>)["package_name"] == id }
+    if (client == null) logger.warn("google-services.json 裡沒有 $id，這份 App 不會有推播")
+    else android {
+        buildFeatures { resValues = true }
+        defaultConfig {
+            resValue("string", "google_app_id", appOf(client)["mobilesdk_app_id"] as String)
+            resValue("string", "gcm_defaultSenderId", info["project_number"] as String)
+            resValue("string", "project_id", info["project_id"] as String)
+            resValue("string", "google_api_key", ((client["api_key"] as List<*>).first() as Map<*, *>)["current_key"] as String)
+        }
+    }
+}
+'''
+open(path, "w", encoding="utf-8").write(g)
+m = open(manifest, encoding="utf-8").read()
+# 使用者同意收公告之前不要產生裝置代碼，也不收集使用數據
+for name, attr in [
+    ("firebase_messaging_auto_init_enabled", 'android:value="false"'),
+    ("firebase_analytics_collection_enabled", 'android:value="false"'),
+    ("com.google.firebase.messaging.default_notification_icon", 'android:resource="@mipmap/ic_notification"'),
+    ("com.google.firebase.messaging.default_notification_channel_id", 'android:value="announcements"'),
+]:
+    if name not in m:
+        m = m.replace("</application>", f'        <meta-data android:name="{name}" {attr} />\n    </application>', 1)
+open(manifest, "w", encoding="utf-8").write(m)
+print("推播設定已更新")
+PY
+
+# 12. Dev 版（-Pdev=true）：和 iOS 的 tools/install_dev.sh 一樣，套件 .dev、名稱「捲字 Dev」、Dev 圖示，不蓋正式版
+python3 - android/app/build.gradle.kts android/app/src/main/AndroidManifest.xml <<'PY'
+import re
+import sys
+path, manifest = sys.argv[1:]
+g = open(path, encoding="utf-8").read()
+if "val isDev" not in g:
+    g = g.replace("val allowDebugSigning = project.hasProperty(\"demo\") || ", '''// dev：和 iOS 的 tools/install_dev.sh 一樣，套件 .dev、名稱「捲字 Dev」、Dev 圖示，不蓋正式版
+val isDev = project.hasProperty("dev")
+val allowDebugSigning = project.hasProperty("demo") || isDev || ''', 1)
+    demo = '        if (project.hasProperty("demo")) applicationIdSuffix = ".demo"\n'
+    assert demo in g and "val isDev" in g, "找不到 demo 設定"
+    g = g.replace(demo, demo + '''        if (isDev) applicationIdSuffix = ".dev"
+        manifestPlaceholders["appLabel"] = if (isDev) "捲字 Dev" else "@string/app_name"
+        manifestPlaceholders["launcherIcon"] = if (isDev) "@mipmap/ic_launcher_dev" else "@mipmap/ic_launcher"
+''', 1)
+open(path, "w", encoding="utf-8").write(g)
+m = open(manifest, encoding="utf-8").read()
+m = re.sub(r'android:label="[^"]*"', 'android:label="${appLabel}"', m, count=1)
+m = re.sub(r'android:icon="[^"]*"', 'android:icon="${launcherIcon}"', m, count=1)
+open(manifest, "w", encoding="utf-8").write(m)
+print("Dev 版設定已更新")
 PY

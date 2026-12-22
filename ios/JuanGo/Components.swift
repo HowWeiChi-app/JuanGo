@@ -106,7 +106,7 @@ struct SpeakButton: View {
     var ipa: String? = nil
     var body: some View {
         Button { Speech.say(text, ipa: ipa) } label: { LIcon("speaker.wave.2.fill") }.accessibilityLabel("念出來")
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .foregroundStyle(.tint)
     }
 }
@@ -146,13 +146,14 @@ struct WordConfirmSheet: View {
     var preset: DictEntry? = nil
     var onAdded: ((Word) -> Void)? = nil
 
-    @Environment(AppSettings.self) private var appSettings
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
     @State private var entry: DictEntry?
     @State private var chosen: [String] = []
     @State private var translating = false
-    @State private var config: TranslationSession.Configuration?
+    /// Apple 翻譯支援，但手機還沒下載英文／繁體中文
+    @State private var needsLanguages = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var aiSource: String?
     /// 查不到時，拼字只差一個字母的內建字
     @State private var spelling: String?
@@ -172,14 +173,8 @@ struct WordConfirmSheet: View {
                 .containerBackground(.clear, for: .navigation)
         }
         // on the stack, not the page inside it: there the half height was ignored and the sheet filled the screen
-        .presentationDetents([.height(500), .large], selection: $detent)
+        .presentationDetents([.height(500), .large], selection: $detent).calmSheet()
         .onAppear { detent = .height(500) }
-        .presentationBackground {
-            ZStack {
-                appSettings.theme.background
-                PaperGrainView()
-            }
-        }
     }
 
     @ViewBuilder private var page: some View {
@@ -195,6 +190,11 @@ struct WordConfirmSheet: View {
             meaningPicker
             if let aiSource, !translating {
                 Text("AI 生成・非內建字庫（\(aiSource)），可能有誤").font(.app(.caption)).foregroundStyle(.textTertiary)
+            }
+            if needsLanguages, !translating, noMeaning {
+                Text("下載「英文」與「繁體中文」後即可使用 Apple 翻譯：\n設定 › App › 翻譯 › 已下載的語言")
+                    .font(.app(.footnote)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             if let saved, saved.inMyWords {
@@ -214,12 +214,8 @@ struct WordConfirmSheet: View {
         }
         .padding(22)
         .task { await load() }
-        .translationTask(config) { session in
-            defer { translating = false }
-            guard let r = try? await session.translate(term) else { return }
-            let m = r.targetText.trimmingCharacters(in: .whitespaces)
-            entry = .custom(term, meaning: m)
-            chosen = m.isEmpty ? [] : [m]
+        .onChange(of: scenePhase) { _, now in
+            if now == .active, needsLanguages, !translating, noMeaning { Task { await appleTranslate() } }
         }
         .sheet(isPresented: $showLists) {
             AddToListSheet { list in
@@ -244,7 +240,7 @@ struct WordConfirmSheet: View {
         } else if let entry, !entry.pos.isEmpty, entry.zh.count <= 1, let m = chosen.first {
             Text("\(entry.pos) \(m)").font(.app(.title3, .semibold)).foregroundStyle(.textSecondary)
         } else if let entry, entry.zh.count > 1 {
-            AppPopMenu {
+            AppPopMenu(centered: true) {   // 按鈕在正中間，選單也對著它置中（和「為你精選」一樣）
                 ForEach(entry.zh, id: \.self) { m in
                     AppMenuRow(title: m, on: chosen.first == m) { chosen = [m] + entry.zh.filter { $0 != m } }
                 }
@@ -252,10 +248,11 @@ struct WordConfirmSheet: View {
             } label: {
                 HStack(spacing: 4) { Text((aiSource != nil && !entry.pos.isEmpty ? entry.pos + " " : "") + (chosen.first ?? entry.zh[0])); LIcon("chevron.up.chevron.down").font(.app(.caption)) }
                     .font(.app(.subheadline, .semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.themeAccent)
                     .padding(.horizontal, 14).padding(.vertical, 6)
                     .outlinedHardShadow(radius: 18)
             }
+            .buttonStyle(.pressCard)
         } else {
             Text(chosen.first ?? "查無解釋，可自行編輯")
                 .font(.app(.title3, .semibold)).foregroundStyle(.textSecondary)
@@ -263,6 +260,8 @@ struct WordConfirmSheet: View {
     }
 
     private func load() async {
+        DevLog.add("translate", "\(term): 打開確認單字")
+        await DevLog.settings("確認單字")
         saved = Library.word(term, in: ctx)
         if let preset {
             entry = preset; chosen = preset.zh
@@ -280,23 +279,39 @@ struct WordConfirmSheet: View {
             translating = true
             // AI (the user's API / Apple Intelligence, when turned on) gives part of speech + several meanings; Apple Translation is the fallback
             let translator = WordTranslator.shared
+            DevLog.add("translate", "\(term): AI \(translator.providerName)")
             if let r = await translator.translate(term) {
+                DevLog.add("translate", "\(term): AI ok")
                 entry = r.entry(for: term); chosen = r.meanings; aiSource = r.source ?? "AI"
                 translating = false
             } else if translator.unknown.contains(term.lowercased()) {
                 translating = false   // not a word: no made-up meaning, and no Apple Translation spelling it out
             } else {
-                // only when the English→Chinese files are already on the device: otherwise translationTask presents
-                // Apple's download sheet over this sheet, which crashed iOS 27.2.1 (_UISceneHostingController
-                // _setSheetConfiguration: unrecognized selector, TestFlight 1.1.0 (11) on an iPhone 12)
-                let from = Locale.Language(identifier: "en"), to = Locale.Language(identifier: "zh-Hant")
-                if await LanguageAvailability().status(from: from, to: to) == .installed {
-                    config = .init(source: from, target: to)
-                } else {
-                    translating = false
-                }
+                await appleTranslate()
             }
         }
+    }
+
+    /// Only with the English→Chinese files already on the device, and never through .translationTask: its download
+    /// sheet crashes iOS 27.2.1 (_UISceneHostingController _setSheetConfiguration: unrecognized selector, TestFlight
+    /// 1.1.0 (11) on an iPhone 12). A session on installed languages shows no UI; without them the page says where to
+    /// download them, and this runs again when the user comes back.
+    private func appleTranslate() async {
+        translating = true
+        defer { translating = false }
+        let from = Locale.Language(identifier: "en"), to = Locale.Language(identifier: "zh-Hant")
+        let status = await LanguageAvailability().status(from: from, to: to)
+        DevLog.add("translate", "\(term): Apple 翻譯語言包 \(status)")
+        needsLanguages = status == .supported
+        guard status == .installed else { return }
+        DevLog.add("translate", "\(term): Apple 翻譯開始")
+        guard let r = try? await TranslationSession(installedSource: from, target: to).translate(term) else {
+            DevLog.add("translate", "\(term): Apple 翻譯失敗"); return
+        }
+        DevLog.add("translate", "\(term): Apple 翻譯完成")
+        let m = r.targetText.trimmingCharacters(in: .whitespaces)
+        entry = .custom(term, meaning: m)
+        chosen = m.isEmpty ? [] : [m]
     }
 
     private func add(myWords: Bool) {
@@ -314,7 +329,31 @@ struct WordConfirmSheet: View {
 
 // MARK: - Add to list sheet
 
+/// 「加入到：我的單字」：拍照掃描、匯入文字時選存到哪個清單，也可以當場建立一個
+struct DestinationRow: View {
+    @Binding var list: WordList?   // nil 是我的單字
+    @State private var choosing = false
+
+    var body: some View {
+        Button { choosing = true } label: {
+            HStack(spacing: 10) {
+                LIcon(list == nil ? "tray.full.fill" : "list.bullet.rectangle").foregroundStyle(Color.themeAccent)
+                Text("加入到").foregroundStyle(.primary)
+                Spacer()
+                Text(list?.name ?? "我的單字").foregroundStyle(.textSecondary).lineLimit(1)
+                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
+            }
+            .padding(.vertical, 6).contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+        .sheet(isPresented: $choosing) { AddToListSheet(title: "加入到", current: .some(list)) { list = $0 } }
+    }
+}
+
 struct AddToListSheet: View {
+    var title = "加入其他清單"
+    /// 選「加入到哪裡」時目前選的清單（打勾，.some(nil) 是我的單字）；新建立的清單直接選起來
+    var current: WordList?? = nil
     var onPick: (WordList?) -> Void
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
@@ -324,6 +363,10 @@ struct AddToListSheet: View {
     @AppStorage("ownBar") private var ownBar = true
     @State private var search = ""
     private var shown: [WordList] { lists.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) } }
+
+    @ViewBuilder private func check(_ l: WordList?) -> some View {
+        if let current, current?.persistentModelID == l?.persistentModelID { LIcon("checkmark").foregroundStyle(Color.themeAccent) }
+    }
 
     var body: some View {
         NavigationStack {
@@ -339,7 +382,7 @@ struct AddToListSheet: View {
                             }
                             .sectionRow().contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                     }
                     SectionBox(horizontalPadding: 0) {
                         VStack(spacing: 0) {
@@ -347,15 +390,23 @@ struct AddToListSheet: View {
                                 HStack {
                                     Label { Text("我的單字").foregroundStyle(.primary) } icon: { LIcon("tray.full.fill").foregroundStyle(Color.themeAccent) }
                                     Spacer()
+                                    check(nil)
                                 }
                                 .padding(.horizontal, 16).sectionRow().contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                             ForEach(shown) { l in
                                 Divider().padding(.horizontal, 16)
                                 SwipeToDeleteRow(edgeInset: 16, onTap: { onPick(l); dismiss() }, onDelete: { Library.remove([l], in: ctx) }) {
-                                    LabeledContent { Text("\(l.words.count)").foregroundStyle(.textSecondary).monospacedDigit() } label: {
-                                        Label { Text(l.name).foregroundStyle(.primary) } icon: { LIcon("list.bullet.rectangle").foregroundStyle(Color.themeAccent) }
+                                    LabeledContent {
+                                        HStack(spacing: 8) { Text("\(l.words.count)").foregroundStyle(.textSecondary).monospacedDigit(); check(l) }
+                                    } label: {
+                                        Label {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(l.name).foregroundStyle(.primary)
+                                                if !l.folder.isEmpty { Text(Folders.display(l.folder)).font(.app(.caption)).foregroundStyle(.textSecondary) }
+                                            }
+                                        } icon: { LIcon("list.bullet.rectangle").foregroundStyle(Color.themeAccent) }
                                     }
                                     .sectionRow()
                                 }
@@ -368,7 +419,7 @@ struct AddToListSheet: View {
             .themedBackground()
             .foregroundStyle(.primary)
             .scrollDismissesKeyboard(.immediately)
-            .navigationTitle("加入其他清單")
+            .navigationTitle(title)
             .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
             .toolbar {
                 if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } } }
@@ -377,8 +428,11 @@ struct AddToListSheet: View {
                 TextField("清單名稱", text: $newName)
                 Button("建立") {
                     let n = newName.trimmingCharacters(in: .whitespaces)
-                    if WordList.isNewName(n, in: ctx) { ctx.insert(WordList(name: n)); try? ctx.save() }
                     newName = ""
+                    guard WordList.isNewName(n, in: ctx) else { return }
+                    let l = WordList(name: n)
+                    ctx.insert(l); try? ctx.save()
+                    if current != nil { onPick(l); dismiss() }
                 }
                 .disabled(!WordList.isNewName(newName, in: ctx))
                 Button("取消", role: .cancel) { newName = "" }
@@ -423,14 +477,14 @@ struct EditWordSheet: View {
                                     .sectionRow()
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                                 .foregroundStyle(.primary)
                             }
                             if !entry.zh.isEmpty { Divider() }
                             HStack {
                                 TextField("新增自訂意思", text: $custom)
                                 Button { addCustom() } label: { LIcon("plus.circle.fill").font(.app(.title2)).foregroundStyle(Color.themeAccent) }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.press)
                                     .accessibilityLabel("新增這個意思")
                                     .disabled(custom.trimmingCharacters(in: .whitespaces).isEmpty)
                             }
@@ -518,11 +572,11 @@ struct MasteryCard: View {
 
     private var ladder: some View {
         let top = max(1, distribution.max() ?? 1)
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("熟練階梯").font(.app(.headline, .bold))
                 Spacer()
-                Button { showInfo = true } label: { LIcon("questionmark.circle") }.accessibilityLabel("說明").buttonStyle(.borderless).foregroundStyle(.textSecondary)
+                Button { showInfo = true } label: { LIcon("questionmark.circle") }.accessibilityLabel("說明").buttonStyle(.press).foregroundStyle(Color.themeAccent)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 ForEach(0..<6, id: \.self) { i in
@@ -539,98 +593,6 @@ struct MasteryCard: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - Achievement badge
-
-/// JuanGo's achievement: a struck metal medal. The rim's metal climbs with the tier
-/// (bronze, silver, gold, platinum, diamond); the face is the theme colour with a raised icon.
-struct BadgeMedal: View {
-    let kind: BadgeKind
-    let value: Int
-    var size: CGFloat = 64
-    var body: some View {
-        let tier = kind.earned(for: value)
-        let earned = tier > 0
-        VStack(spacing: 6) {
-            MedalCoin(tier: tier, symbol: kind.symbol, size: size)
-            HStack(spacing: 3) {
-                ForEach(0..<kind.tiers.count, id: \.self) { i in
-                    Capsule().fill(i < tier ? MedalCoin.metal(i + 1).mid : Color.secondary.opacity(0.25)).frame(width: 8, height: 3)
-                }
-            }
-            Text(kind.title).font(.app(.caption2, .semibold)).foregroundStyle(.textSecondary)
-            Text("\(value) / \(kind.next(for: value))").font(.app(.caption, .bold)).monospacedDigit()
-        }
-        // one element: "連續天數，第 1 級（共 5 級），1 / 3"
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(kind.title)，\(earned ? "第 \(tier) 級（共 \(kind.tiers.count) 級）" : "還沒達成")，\(value) / \(kind.next(for: value))")
-    }
-}
-
-/// The medal itself. Tapping an earned one flips it round once.
-struct MedalCoin: View {
-    let tier: Int
-    let symbol: String
-    var size: CGFloat = 64
-    @State private var spin = 0.0
-
-    static func metal(_ tier: Int) -> (light: Color, mid: Color, dark: Color) {
-        let m: [(UInt32, UInt32, UInt32)] = [
-            (0xF2C29A, 0xC27C47, 0x7A4421),   // bronze
-            (0xFFFFFF, 0xC3C9CF, 0x767E87),   // silver
-            (0xFFF0A8, 0xDDAE34, 0x8E6610),   // gold
-            (0xF2FAFF, 0xAFCBD8, 0x5F7D8B),   // platinum
-            (0xF1E7FF, 0xB59DEE, 0x5A45A3),   // diamond
-        ]
-        let t = m[min(max(tier, 1), m.count) - 1]
-        return (Color(hex: t.0), Color(hex: t.1), Color(hex: t.2))
-    }
-
-    var body: some View {
-        let m = Self.metal(tier)
-        ZStack {
-            if tier > 0 {
-                // rim: brushed metal catching the light at two points
-                Circle().fill(AngularGradient(colors: [m.light, m.mid, m.dark, m.mid, m.light, m.mid, m.dark, m.mid, m.light], center: .center))
-                // bevel down into the face
-                Circle().inset(by: size * 0.085).fill(LinearGradient(colors: [m.dark, m.light], startPoint: .top, endPoint: .bottom))
-                Circle().inset(by: size * 0.105).fill(Color.themeAccent)
-                Circle().inset(by: size * 0.105)
-                    .fill(LinearGradient(colors: [.white.opacity(0.34), .clear, .black.opacity(0.24)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                Circle().inset(by: size * 0.16).stroke(m.light.opacity(0.65), lineWidth: max(1, size * 0.018))
-                LIcon(symbol).font(.app(size: size * 0.34, .bold))
-                    .foregroundStyle(LinearGradient(colors: [.white, m.light], startPoint: .top, endPoint: .bottom))
-                    .shadow(color: .black.opacity(0.35), radius: 0.5, x: 0, y: size * 0.02)
-                // a soft highlight across the top
-                Ellipse().fill(LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0)], startPoint: .top, endPoint: .bottom))
-                    .frame(width: size * 0.66, height: size * 0.36).offset(y: -size * 0.22)
-            } else {
-                Circle().fill(Color.secondary.opacity(0.12))
-                Circle().inset(by: size * 0.1).stroke(Color.secondary.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
-                LIcon(symbol).font(.app(size: size * 0.34, .bold)).foregroundStyle(Color.secondary.opacity(0.55))
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .compositingGroup()
-        .shadow(color: .black.opacity(tier > 0 ? 0.25 : 0), radius: size * 0.05, y: size * 0.04)
-        .rotation3DEffect(.degrees(spin), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
-        .contentShape(Circle())
-        .onTapGesture {
-            guard tier > 0 else { return }
-            withAnimation(.spring(duration: 0.9, bounce: 0.2)) { spin += 360 }
-        }
-    }
-}
-
-/// Square label for round icon buttons (back, close, share).
-struct GlassCircleIcon: View {
-    let systemName: String
-    var body: some View {
-        LIcon(systemName).font(.app(size: 17, .semibold))
-            .frame(width: 29, height: 29)
     }
 }
 
@@ -913,7 +875,7 @@ private struct AppMenu<Items: View>: ViewModifier {
                     .presentationCompactAdaptation(.popover)
                     .onDisappear(perform: finish)
                 }
-                .appOverlay(cover, onDismiss: finish) {
+                .appOverlay(cover, takesKeyboard: false, onDismiss: finish) {
                     LiquidMenuPanel(model: model, close: { open = false }, maxWidth: width) {
                         VStack(alignment: .leading, spacing: 0, content: items)
                     }
@@ -1127,14 +1089,17 @@ struct AppAlertShade: View {
 extension View {
     /// 蓋在獨立的最上層 UIWindow，不用 fullScreenCover：玻璃按下時變大小的手勢掛在整個視窗上，
     /// 同一個視窗裡的話，後面的按鈕照樣收得到（會動但不執行）。進退場動畫由內容自己做
-    func appOverlay<V: View>(_ shown: Bool, onDismiss: @escaping () -> Void, @ViewBuilder content: @escaping () -> V) -> some View {
-        background(AppOverlay(shown: shown, onDismiss: onDismiss, content: content))
+    func appOverlay<V: View>(_ shown: Bool, takesKeyboard: Bool = true, onDismiss: @escaping () -> Void, @ViewBuilder content: @escaping () -> V) -> some View {
+        background(AppOverlay(shown: shown, takesKeyboard: takesKeyboard, onDismiss: onDismiss, content: content))
     }
 }
 
 /// 疊層視窗：`passThrough` 時整個視窗不吃觸控（選單開始收起的那一刻起，手指直接落到底下的頁面）
 final class AppOverlayWindow: UIWindow {
     var passThrough = false
+    /// 選單不用打字，就不搶主視窗：搶了再還，系統會連被 sheet 蓋住的搜尋框焦點也一起恢復，鍵盤自己彈出來
+    var takesKeyboard = true
+    override var canBecomeKey: Bool { takesKeyboard }
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         passThrough ? nil : super.hitTest(point, with: event)
     }
@@ -1156,6 +1121,7 @@ struct MenuWindowGate: View {
 
 private struct AppOverlay<V: View>: UIViewRepresentable {
     let shown: Bool
+    let takesKeyboard: Bool
     let onDismiss: () -> Void
     let content: () -> V
 
@@ -1163,6 +1129,7 @@ private struct AppOverlay<V: View>: UIViewRepresentable {
 
     func updateUIView(_ view: Probe, context: Context) {
         view.onDismiss = onDismiss
+        view.takesKeyboard = takesKeyboard
         // the other window starts with an empty environment: hand over the whole of this one
         view.root = shown ? AnyView(content().environment(\.self, context.environment)) : nil
         view.scheme = context.environment.colorScheme
@@ -1177,6 +1144,9 @@ private struct AppOverlay<V: View>: UIViewRepresentable {
         var scheme = ColorScheme.light
         private var overlay: AppOverlayWindow?
         private weak var before: UIWindow?
+        var takesKeyboard = true
+        /// 打開前正在輸入的欄位（被 sheet 蓋住的不算），關掉後還給它
+        private weak var typing: UIView?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -1198,7 +1168,14 @@ private struct AppOverlay<V: View>: UIViewRepresentable {
                 w.accessibilityViewIsModal = true
                 w.rootViewController = host
                 before = scene.keyWindow
-                w.makeKeyAndVisible()
+                typing = before?.activeField
+                w.takesKeyboard = takesKeyboard
+                if takesKeyboard {
+                    w.makeKeyAndVisible()
+                } else {
+                    typing?.resignFirstResponder()   // 鍵盤在最上層，不收會蓋住選單
+                    w.isHidden = false
+                }
                 overlay = w
             }
             overlay?.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
@@ -1209,8 +1186,31 @@ private struct AppOverlay<V: View>: UIViewRepresentable {
             overlay = nil
             w.isHidden = true
             w.rootViewController = nil
-            before?.makeKey()
+            if takesKeyboard { before?.makeKey() }
+            if let typing {
+                typing.becomeFirstResponder()
+            } else if takesKeyboard, let before {
+                before.endEditing(true)
+                DispatchQueue.main.async { if before.isKeyWindow { before.endEditing(true) } }
+            }
         }
+    }
+}
+
+private extension UIView {
+    var firstResponder: UIView? {
+        if isFirstResponder { return self }
+        for v in subviews { if let r = v.firstResponder { return r } }
+        return nil
+    }
+}
+
+private extension UIWindow {
+    /// 最上層頁面裡正在輸入的欄位；底下那頁的欄位可能還掛著焦點，但鍵盤早就收了，不算
+    var activeField: UIView? {
+        var top = rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+        return top?.view.firstResponder
     }
 }
 
@@ -1220,9 +1220,18 @@ private enum AppAlertMetrics {
 }
 
 /// The same capsule as the buttons, so a field's corners follow the card's too.
+/// The keyboard is up as soon as an alert that asks for text opens, as in the system's alert.
+private struct AppAlertFocus: ViewModifier {
+    @FocusState private var focused: Bool
+    func body(content: Content) -> some View {
+        content.focused($focused).task { focused = true }
+    }
+}
+
 private struct AppAlertField: TextFieldStyle {
     func _body(configuration: TextField<Self._Label>) -> some View {
         configuration
+            .modifier(AppAlertFocus())
             .padding(.horizontal, 18)
             .frame(minHeight: AppAlertMetrics.button)
             .background(Capsule().fill(Color.primary.opacity(0.08)))
@@ -1241,19 +1250,14 @@ private struct AppAlertButton: PrimitiveButtonStyle {
         }
         .buttonStyle(PillButtonStyle(
             fill: primary ? .themeAccent : .cardFill,
-            foreground: role == .destructive ? .red : primary ? .onAccent : .primary,
+            foreground: role == .destructive ? .red : primary ? .onAccent : .themeAccent,
             height: AppAlertMetrics.button,
             glass: primary
         ))
-        .layoutValue(key: AppAlertCancel.self, value: role == .cancel)
     }
 }
 
-private struct AppAlertCancel: LayoutValueKey {
-    static let defaultValue = false
-}
-
-/// Buttons and fields in the order written, except cancel, which goes last as in the system's alert.
+/// Buttons and fields in the order written: the main action first, cancel last.
 private struct AppAlertStack: Layout {
     private let gap: CGFloat = 8
 
@@ -1265,7 +1269,7 @@ private struct AppAlertStack: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
-        for v in subviews.filter({ !$0[AppAlertCancel.self] }) + subviews.filter({ $0[AppAlertCancel.self] }) {
+        for v in subviews {
             let p = ProposedViewSize(width: bounds.width, height: nil)
             v.place(at: CGPoint(x: bounds.minX, y: y), proposal: p)
             y += v.sizeThatFits(p).height + gap
@@ -1328,7 +1332,7 @@ struct AppMenuRow: View {
             .contentShape(Rectangle())
             .foregroundStyle(destructive ? Color.red : Color.primary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityAddTraits(on ? .isSelected : [])
         .background {
             Capsule().fill(.primary.opacity(menu?.highlight == id ? 0.1 : 0)).padding(.horizontal, 8).padding(.vertical, 1)
@@ -1382,7 +1386,7 @@ struct AppMenuPicker<Value: Hashable>: View {
             .font(.app(.body))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 }
 
@@ -1411,7 +1415,7 @@ struct AppDateRow: View {
             .font(.app(.body))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressCard)
         // a short sheet: the calendar is too wide for a pop-up beside the row
         .sheet(isPresented: $open) {
             NavigationStack {
@@ -1433,7 +1437,7 @@ struct AppDateRow: View {
                 .ownBarItems([OwnBarButton(title: "完成", icon: "checkmark") { open = false }], back: false)
                 .toolbar { if !ownBar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { open = false } } } }
             }
-            .presentationDetents([.height(time ? 320 : 480)])
+            .presentationDetents([.height(time ? 320 : 480)]).calmSheet()
         }
     }
 }

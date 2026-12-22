@@ -7,6 +7,8 @@ struct ProfileTab: View {
     @Query(sort: \ReviewLog.date) private var logs: [ReviewLog]
     @State private var selectedDay: Date?
     @State private var showSettings = false
+    @State private var openAI = false   // 打開設定後直接進「AI 功能」（新手導覽最後一步）
+    @State private var shareNotice: String?
     #if DEBUG
     @State private var debugPaywall = false   // 截圖用：JUANGO_PAYWALL=1 直接打開付費頁
     #endif
@@ -37,8 +39,8 @@ struct ProfileTab: View {
                             statRow("待複習", stats.dueCount, "arrow.triangle.2.circlepath")
                         }
                     }
-                    SectionBox(verticalPadding: 12) { calendarCard }
-                    SectionBox(verticalPadding: 12) { badgesCard }
+                    SectionBox(verticalPadding: 14) { calendarCard }
+                    SectionBox(verticalPadding: 14) { badgesCard }
                     SectionBox(verticalPadding: 14) { MasteryCard(distribution: stats.distribution, boxed: false) }
                 }
                 .padding(.horizontal, 18)
@@ -49,11 +51,13 @@ struct ProfileTab: View {
             .scrollsToTopOnReselect(.profile)
             .navigationTitle("我的")
             .themedBackground(title: "我的")
-            .ownBarItems([OwnBarButton(title: "設定", icon: "slider.horizontal.3") { showSettings = true }], back: false)
+            .ownBarItems([OwnBarButton(title: "設定", icon: "slider.horizontal.3", tour: "ai") { showSettings = true }], back: false)
             .toolbar { if !ownBar { ToolbarItem(placement: isDuo ? .topBarLeading : .automatic) { Button("設定", pulso: "slider.horizontal.3") { showSettings = true } } } }
             // Duo 的 sheet 四邊內縮：右上角會繞著時間那欄切一個弧，✓ 也對不上側欄，改全螢幕
-            .sheet(isPresented: Binding(get: { showSettings && !isDuo }, set: { showSettings = $0 })) { SettingsView() }
-            .fullScreenCover(isPresented: Binding(get: { showSettings && isDuo }, set: { showSettings = $0 })) { SettingsView() }
+            .sheet(isPresented: Binding(get: { showSettings && !isDuo }, set: { showSettings = $0 })) { SettingsView(openAI: openAI) }
+            .fullScreenCover(isPresented: Binding(get: { showSettings && isDuo }, set: { showSettings = $0 })) { SettingsView(openAI: openAI) }
+            .onChange(of: Tour.shared.opensAI) { _, on in if on { Tour.shared.opensAI = false; openAI = true; showSettings = true } }
+            .onChange(of: showSettings) { _, on in if !on { openAI = false } }
             .sheet(item: $dayLogs) { HistoryView(logs: $0.logs) }
             #if DEBUG
             .task { if ProcessInfo.processInfo.environment["JUANGO_SETTINGS"] != nil { showSettings = true } }   // simulator testing
@@ -134,7 +138,7 @@ struct ProfileTab: View {
                                             .foregroundStyle(n > 0 && Double(n) / Double(top) > 0.4 ? Color.onAccent : Color.secondary)
                                     }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                             .disabled(future)
                             .frame(maxWidth: .infinity)
                             .accessibilityLabel("\(d.formatted(.dateTime.month().day().locale(.zh)))，\(n == 0 ? "沒有練習" : "練了 \(n) 個字")")
@@ -155,34 +159,26 @@ struct ProfileTab: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .disabled(stats.count(on: chosen) == 0)
             .font(.app(.subheadline))
         }
-        .padding(.vertical, 10)
     }
 
     private var badgesCard: some View {
-        let earned = BadgeKind.all.map { $0.earned(for: BadgeKind.value($0.id, stats: stats)) }.reduce(0, +)
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("成就").font(.app(.headline, .bold))
-                Spacer()
-                Text("已解鎖 \(earned) 枚").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
-            }
-            HStack(alignment: .top) {
-                ForEach(BadgeKind.all) { k in
-                    BadgeMedal(kind: k, value: BadgeKind.value(k.id, stats: stats), size: 56).frame(maxWidth: .infinity)
-                }
-            }
+        BadgeShelf(stats: stats) {
+            Button { shareNotice = shareAchievementToStory(stats) } label: { LIcon("square.and.arrow.up").font(.app(.body)).frame(width: 32, height: 32).contentShape(Rectangle()) }
+                .buttonStyle(.press).foregroundStyle(Color.themeAccent).accessibilityLabel("分享到 Instagram 限動")
         }
-        .padding(.vertical, 10)
+        .appAlert(shareNotice ?? "", isPresented: Binding(get: { shareNotice != nil }, set: { if !$0 { shareNotice = nil } })) { Button("好") {} }
     }
 }
 
 // MARK: - Settings
 
 struct SettingsView: View {
+    var openAI = false
+    @State private var showAI = false
     @AppStorage("ownBar") private var ownBar = true
     @Environment(AppSettings.self) private var settings
     @Environment(\.modelContext) private var ctx
@@ -202,6 +198,11 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if ProStore.shared.devUnlocked {
+                        SectionBox(verticalPadding: 6) {
+                            settingsLink(DevOptionsView(), "wrench.and.screwdriver.fill", "開發者選項", "測試開關、Log 與回報問題")
+                        }
+                    }
                     SectionBox(header: "帳號", verticalPadding: 6) {
                         VStack(spacing: 0) {
                             settingsLink(AccountView(), "person.crop.circle.fill", "帳號",
@@ -209,6 +210,8 @@ struct SettingsView: View {
                             Divider().padding(.leading, 42)
                             settingsLink(ProSettingsView(), "sparkles", "捲字 Pro",
                                          ProStore.shared.plan.map { $0.name + (ProStore.shared.devUnlocked ? "・開發版" : "") } ?? "免費版")
+                            Divider().padding(.leading, 42)
+                            settingsLink(FriendsView(), "person.2.fill", "好友與群組", "好友積分榜、群組與共同清單")
                             if Cloud.shared.signedIn {
                                 Divider().padding(.leading, 42)
                                 settingsLink(BattleSettingsView(), "hand.raised.fill", "排行榜與封鎖", "不顯示在排行榜、已封鎖的玩家")
@@ -219,7 +222,7 @@ struct SettingsView: View {
                         VStack(spacing: 0) {
                             settingsLink(DailyPlanSettings(), "smallcircle.filled.circle", "每日計畫", planSummary)
                             Divider().padding(.leading, 42)
-                            settingsLink(ReminderSettings(), "bell.fill", "每日提醒", reminderSummary)
+                            settingsLink(ReminderSettings(), "bell.fill", "通知", reminderSummary)
                         }
                     }
                     SectionBox(header: "單字", verticalPadding: 6) {
@@ -257,12 +260,14 @@ struct SettingsView: View {
                     }
                     SectionBox(header: "說明") {
                         VStack(spacing: 0) {
-                            settingsButton("重看新手導覽") { confirmReplay = true }
+                            settingsButton("重看新手導覽") { dismiss(); Tour.shared.start(after: 0.7) }
                             Divider()
-                            settingsButton("重看學習教學") {
+                            settingsButton("重看練習教學") {
                                 settings.studyRulesSeen = false; settings.exploreTipsDone = false
-                                message = "下次開始練習或回到探索時將再次顯示教學。"
+                                message = "下次開始練習時將再次顯示教學。"
                             }
+                            Divider()
+                            settingsButton("重做初始設定") { confirmReplay = true }
                             Divider()
                             LabeledContent("字典", value: "\(Dictionary_.all.count) 個內建單字").sectionRow()
                             Divider()
@@ -277,7 +282,7 @@ struct SettingsView: View {
                                 .sectionRow()
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                     }
                     SectionBox(header: "重設與清除") {
@@ -294,6 +299,12 @@ struct SettingsView: View {
                 .hingeCentered()
             }
             .themedBackground(title: "設定")
+            .navigationDestination(isPresented: $showAI) { AITranslationSettings() }
+            .task {   // 等設定頁滑上來再進去，使用者才看得出這一頁在設定裡
+                guard openAI else { return }
+                try? await Task.sleep(for: .milliseconds(500))
+                if !Task.isCancelled { showAI = true }
+            }
             .navigationTitle("設定")
             .ownBarItems([OwnBarButton(title: "完成", icon: "checkmark") { dismiss() }], back: false)
             .toolbar { if !ownBar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } } }
@@ -315,10 +326,10 @@ struct SettingsView: View {
             .appAlert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("好") { message = nil }
             }
-            .appAlert("重看新手導覽？", isPresented: $confirmReplay) {
+            .appAlert("重做初始設定？", isPresented: $confirmReplay) {
                 Button("開始") { settings.welcomed = true; settings.onboarded = false; dismiss() }
                 Button("取消", role: .cancel) {}
-            } message: { Text("單字與學習紀錄將保留。") }
+            } message: { Text("將重新進行程度測驗、每日新字與外觀設定。單字與學習紀錄將保留。") }
             .appAlert("重設所有學習進度？", isPresented: $confirmReset) {
                 Button("重設", role: .destructive) { resetProgress() }
                 Button("取消", role: .cancel) {}
@@ -348,7 +359,7 @@ struct SettingsView: View {
     }
 
     private var reminderSummary: String {
-        guard settings.reminderOn else { return "關閉" }
+        guard settings.reminderOn else { return "每日提醒已關閉" }
         return NotificationAccess.shared.denied ? "通知未開啟" : "每天 \(settings.reminderText)"
     }
 
@@ -373,7 +384,7 @@ struct SettingsView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 
     private func settingsButton(_ title: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
@@ -385,7 +396,7 @@ struct SettingsView: View {
             .sectionRow()
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 
     private func row(_ icon: String, _ title: String, _ sub: String) -> some View {
@@ -434,12 +445,17 @@ struct DailyPlanSettings: View {
                         if let plan {
                             Text("\(plan.perDay) 個 / 天")
                         } else {
-                            Stepper("\(settings.dailyGoal) 個 / 天", value: $settings.dailyGoal, in: 1...100)
+                            HStack(spacing: 8) {
+                                Text("\(settings.dailyGoal) 個 / 天").monospacedDigit()
+                                Spacer()
+                                goalButton("minus", "減少", -1)
+                                goalButton("plus", "增加", 1)
+                            }
                         }
                     }
                     .sectionRow()
                 }
-                SectionBox(header: "單字程度") {
+                SectionBox(header: "單字程度", footer: "每年 8 月初自動提高一級，最高第 6 級。") {
                     VStack(spacing: 0) {
                         ForEach(Array(examLevels.enumerated()), id: \.element) { i, lv in
                             if i > 0 { Divider() }
@@ -454,7 +470,7 @@ struct DailyPlanSettings: View {
                                 .sectionRow()
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                     }
                 }
@@ -465,6 +481,15 @@ struct DailyPlanSettings: View {
         .navigationTitle("每日計畫")
     }
 
+    /// 按住可以連續加減
+    private func goalButton(_ icon: String, _ label: String, _ by: Int) -> some View {
+        SearchCircleButton(icon: icon, label: label, size: 36) {
+            settings.dailyGoal = min(100, max(1, settings.dailyGoal + by))
+        }
+        .buttonRepeatBehavior(.enabled)
+        .disabled(by < 0 ? settings.dailyGoal <= 1 : settings.dailyGoal >= 100)
+    }
+
     private func note(_ plan: ExamPlan) -> String {
         let why = plan.reviewOnly ? "考前兩週僅複習，不新增單字。"
             : plan.perDay == 0 ? "目標單字均已學習，不再新增。"
@@ -473,7 +498,7 @@ struct DailyPlanSettings: View {
     }
 }
 
-/// 設定 › 每日提醒
+/// 設定 › 通知：每日提醒、公告通知
 struct ReminderSettings: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.openURL) private var openURL
@@ -490,25 +515,45 @@ struct ReminderSettings: View {
                             Divider()
                             AppDateRow(title: "提醒時間", date: $settings.reminderDate, time: true).sectionRow()
                         }
-                        if blocked {
-                            Divider()
-                            Button {
-                                if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
-                            } label: {
-                                HStack { Text("開啟系統設定").foregroundStyle(Color.themeAccent); Spacer() }
-                                    .sectionRow().contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
+                        if blocked { systemSettings }
                     }
                 }
+                AnnouncementSection { if !blocked { systemSettings } }
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
-        .themedBackground(title: "每日提醒")
-        .navigationTitle("每日提醒")
+        .themedBackground(title: "通知")
+        .navigationTitle("通知")
+        .task { await Push.shared.refresh() }
+    }
+
+    @ViewBuilder private var systemSettings: some View {
+        Divider()
+        Button {
+            if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+        } label: {
+            HStack { Text("開啟系統設定").foregroundStyle(Color.themeAccent); Spacer() }
+                .sectionRow().contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
     }
 }
+
+/// 公告通知的開關（設定 › 通知、初始設定共用說明文字）
+private struct AnnouncementSection<Fix: View>: View {
+    @ViewBuilder let fix: () -> Fix
+    private var push: Push { .shared }
+    var body: some View {
+        let blocked = push.on && push.denied
+        SectionBox(footer: blocked ? "通知未開啟，將無法收到公告。" : "新功能、活動與服務異動時通知您。") {
+            VStack(spacing: 0) {
+                Toggle("公告通知", isOn: Binding(get: { push.on }, set: { push.set($0) })).sectionRow()
+                if blocked { fix() }
+            }
+        }
+    }
+}
+
 
 /// 設定 › 發音與震動
 struct SoundSettings: View {
@@ -527,14 +572,14 @@ struct SoundSettings: View {
                 }
                 SectionBox(header: "發音速度") {
                     VStack(spacing: 0) {
-                        Slider(value: $settings.speechRate, in: 0.3...0.6) { Text("速度") } minimumValueLabel: { LIcon("tortoise") } maximumValueLabel: { LIcon("hare") }
+                        Slider(value: $settings.speechRate, in: 0.3...0.6) { Text("速度") } minimumValueLabel: { LIcon("tortoise").foregroundStyle(.textSecondary) } maximumValueLabel: { LIcon("hare").foregroundStyle(.textSecondary) }
                             .sectionRow()
                         Divider()
                         Button { Speech.say("resilient") } label: {
                             HStack { Text("試聽").foregroundStyle(Color.themeAccent); Spacer() }
                                 .sectionRow().contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                     }
                 }
                 SectionBox {
@@ -582,15 +627,41 @@ struct AITranslationSettings: View {
     @State private var testResult: String?
     private var translator: WordTranslator { .shared }
     private var chunker: ChunkerModel { .shared }
+    @State private var quota: AIQuota?
+    @State private var quotaRead = false
+
+    /// 只顯示百分比和重置時間，不寫次數（使用者決定）
+    private func quotaRow(_ title: String, _ w: AIQuota.Window) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text("已使用 \(w.percent)%").foregroundStyle(.textSecondary).monospacedDigit()
+            }
+            ProgressView(value: Double(w.percent) / 100).tint(Color.themeAccent)
+            Text(w.resetText()).font(.app(.footnote)).foregroundStyle(.textSecondary)
+        }
+        .padding(.vertical, 4)
+        .sectionRow()
+        .accessibilityElement(children: .combine)
+    }
 
     var body: some View {
         @Bindable var settings = settings
+        // 有兩種以上的 AI 能用才需要選先用哪個
+        let choices = translator.available
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                SectionBox(footer: settings.aiTranslate ? "字典未收錄的單字以 AI 翻譯。" : "Apple 翻譯較快，但只有一個意思。") {
+                SectionBox(footer: choices.count > 1 ? "翻譯與例句會先使用所選的 AI，無法使用時自動改用其他。"
+                           : settings.aiTranslate ? "字典未收錄的單字以 AI 翻譯。" : "Apple 翻譯較快，但只有一個意思。") {
                     VStack(spacing: 0) {
                         Toggle("AI 翻譯", isOn: $settings.aiTranslate).sectionRow()
-                        if settings.aiTranslate {
+                        if choices.count > 1 {
+                            Divider()
+                            AppMenuPicker(title: "優先使用",
+                                          selection: Binding(get: { translator.sources.first ?? .none }, set: { settings.aiFirst = $0.rawValue }),
+                                          options: choices.map { (translator.name($0), $0) }).sectionRow()
+                        } else if settings.aiTranslate {
                             Divider()
                             LabeledContent("目前使用", value: translator.providerName).sectionRow()
                         }
@@ -609,17 +680,28 @@ struct AITranslationSettings: View {
                                 HStack { Text(f).foregroundStyle(.textSecondary); Spacer(); Text("重試").foregroundStyle(Color.themeAccent) }
                                     .font(.app(.footnote)).sectionRow().contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                     }
                 }
                 .onAppear { chunker.ensure() }
-                if ProStore.shared.isPro {
-                    // Apple Intelligence answers on the device, so there the cloud is never asked
-                    let usable = Cloud.shared.signedIn && !ExampleStore.onDevice
-                    SectionBox(footer: ExampleStore.onDevice
-                               ? "此裝置支援 Apple Intelligence，翻譯與例句均於裝置上完成，不會使用雲端 AI。"
-                               : Cloud.shared.signedIn ? CloudAI.disclosure : "登入後即可使用雲端 AI。") {
+                if ProStore.shared.has(.cloudAI) {
+                    let usable = Cloud.shared.signedIn
+                    if usable, quotaRead {
+                        SectionBox(header: "雲端 AI 額度") {
+                            if let quota {
+                                VStack(spacing: 0) {
+                                    quotaRow("今日", quota.day)
+                                    Divider()
+                                    quotaRow("本週", quota.week)
+                                }
+                            } else {
+                                Text("目前無法讀取用量，請稍後再試。").foregroundStyle(.textSecondary)
+                                    .sectionRow().frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    SectionBox(footer: usable ? CloudAI.disclosure : "登入後即可使用雲端 AI。") {
                         Toggle("雲端 AI（Anthropic Claude）", isOn: usable ? $settings.cloudAI : .constant(false))
                             .disabled(!usable)
                             .sectionRow()
@@ -647,7 +729,7 @@ struct AITranslationSettings: View {
                                     HStack { Text(saved ? "更新 key" : "儲存 key").foregroundStyle(Color.themeAccent); Spacer() }
                                         .sectionRow().contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                                 .disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
                                 if saved {
                                     Divider()
@@ -655,7 +737,7 @@ struct AITranslationSettings: View {
                                         HStack { Text(testing ? "測試中…" : "測試翻譯 serendipity").foregroundStyle(Color.themeAccent); Spacer() }
                                             .sectionRow().contentShape(Rectangle())
                                     }
-                                    .buttonStyle(.plain).disabled(testing)
+                                    .buttonStyle(.press).disabled(testing)
                                     if let testResult {
                                         Divider()
                                         Text(testResult).font(.app(.footnote)).foregroundStyle(.textSecondary).sectionRow()
@@ -665,19 +747,18 @@ struct AITranslationSettings: View {
                                         HStack { Text("移除 key").foregroundStyle(.red); Spacer() }
                                             .sectionRow().contentShape(Rectangle())
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.press)
                                 }
                             }
                         }
+                        .disclosureGroupStyle(RowDisclosureStyle())
                         .sectionRow()
-                    }
-                    if translator.cache.count > 0 {
-                        SectionBox { LabeledContent("已翻譯", value: "\(translator.cache.count) 個字").sectionRow() }
                     }
                 }
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
+        .task(id: CloudAI.eligible) { if CloudAI.eligible { quota = await AIQuota.load(); quotaRead = true } }
         .themedBackground(title: "AI 功能")
         .navigationTitle("AI 功能")
     }
@@ -725,7 +806,7 @@ struct AccountView: View {
                                 HStack { Text(cloud.syncing ? "同步中…" : "立即同步").foregroundStyle(Color.themeAccent); Spacer() }
                                     .sectionRow().contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain).disabled(cloud.syncing)
+                            .buttonStyle(.press).disabled(cloud.syncing)
                             Divider()
                             Button {
                                 if let id = cloud.account?.id { UIPasteboard.general.string = id; message = "已拷貝使用者 ID" }
@@ -736,10 +817,10 @@ struct AccountView: View {
                                 .foregroundStyle(.primary)
                                 .sectionRow()
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                     }
-                    SectionBox(header: "我分享的清單", footer: "代碼 72 小時後失效。點選可拷貝或停止分享。", horizontalPadding: 0) {
+                    SectionBox(header: "我分享的清單", footer: "代碼到期後失效，期限於分享時選擇（1 小時至 1 週）。點選可拷貝或停止分享。", horizontalPadding: 0) {
                         let active = lists.filter { $0.hoursLeft > 0 }
                         if active.isEmpty {
                             Text("目前沒有分享中的清單").foregroundStyle(.textSecondary).sectionRow().padding(.horizontal, 16)
@@ -751,7 +832,7 @@ struct AccountView: View {
                                         HStack {
                                             VStack(alignment: .leading) {
                                                 Text(l.name).font(.app(.headline)).foregroundStyle(.primary)
-                                                Text("\(l.word_count) 個字・剩 \(l.hoursLeft) 小時").font(.app(.footnote)).foregroundStyle(.textSecondary)
+                                                Text("\(l.word_count) 個字・剩 \(ShareHours.text(l.hoursLeft))").font(.app(.footnote)).foregroundStyle(.textSecondary)
                                             }
                                             Spacer()
                                             Text(Cloud.pretty(l.code)).font(.body.monospaced()).foregroundStyle(.primary)
@@ -771,13 +852,13 @@ struct AccountView: View {
                                 HStack { Text(signingOut ? "登出中…" : "登出").foregroundStyle(.red); Spacer() }
                                     .sectionRow().contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain).disabled(signingOut)
+                            .buttonStyle(.press).disabled(signingOut)
                             Divider()
                             Button { confirmDelete = true } label: {
                                 HStack { Text(deleting ? "刪除中…" : "刪除帳號").foregroundStyle(.red); Spacer() }
                                     .sectionRow().contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain).disabled(deleting)
+                            .buttonStyle(.press).disabled(deleting)
                         }
                     }
                 } else {
@@ -794,7 +875,7 @@ struct AccountView: View {
                                     HStack { Text(sending ? "寄送中…" : "寄驗證碼").foregroundStyle(Color.themeAccent); Spacer() }
                                         .sectionRow().contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                                 .disabled(sending || !email.contains("@") || !email.contains("."))
                             }
                         }
@@ -809,19 +890,19 @@ struct AccountView: View {
                                     HStack { Text(verifying ? "登入中…" : "登入").foregroundStyle(Color.themeAccent); Spacer() }
                                         .sectionRow().contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).disabled(verifying || code.count != 6)
+                                .buttonStyle(.press).disabled(verifying || code.count != 6)
                                 Divider()
                                 Button { Task { await sendCode() } } label: {
                                     HStack { Text("重新寄送驗證碼").foregroundStyle(Color.themeAccent); Spacer() }
                                         .sectionRow().contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).disabled(sending)
+                                .buttonStyle(.press).disabled(sending)
                                 Divider()
                                 Button { self.sentTo = nil; code = "" } label: {
                                     HStack { Text("使用其他 Email").foregroundStyle(Color.themeAccent); Spacer() }
                                         .sectionRow().contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                             }
                         }
                     }
@@ -835,9 +916,9 @@ struct AccountView: View {
                presenting: openList) { l in
             Button("拷貝代碼") { UIPasteboard.general.string = Cloud.pretty(l.code) }
             Button("停止分享", role: .destructive) { stopSharing(l) }
-            Button("好") {}
+            Button("好", role: .cancel) {}
         } message: { l in
-            Text("代碼 \(Cloud.pretty(l.code))・\(l.word_count) 個字・剩 \(l.hoursLeft) 小時")
+            Text("代碼 \(Cloud.pretty(l.code))・\(l.word_count) 個字・剩 \(ShareHours.text(l.hoursLeft))")
         }
         .task { await loadLists(); if cloud.signedIn, cloud.account == nil { await cloud.loadAccount() } }
         .appAlert("登出？", isPresented: $confirmSignOut) {
@@ -932,5 +1013,25 @@ struct CodeBoxes: View {
         .onTapGesture { focused = true }
         .onAppear { focused = true }
         .padding(.vertical, 4)
+    }
+}
+
+/// 可展開的一列：標題用主題色，箭頭和其他列一樣是次要色（系統的箭頭會是全白）
+private struct RowDisclosureStyle: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(spacing: 0) {
+            Button { withAnimation(.snappy) { configuration.isExpanded.toggle() } } label: {
+                HStack {
+                    configuration.label.foregroundStyle(Color.themeAccent)
+                    Spacer()
+                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+            .accessibilityValue(configuration.isExpanded ? "已展開" : "已收合")
+            if configuration.isExpanded { configuration.content }
+        }
     }
 }

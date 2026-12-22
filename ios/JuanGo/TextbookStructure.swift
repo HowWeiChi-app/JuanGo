@@ -808,7 +808,7 @@ nonisolated struct LessonIndex {
     private(set) var entries: [TBEntry] = []
     private(set) var grammar: [TBGrammar] = []
     private var single: [String: TBEntry] = [:]
-    private var phrases: [(tokens: [String], kind: String)] = []
+    private var phrases: [(tokens: [String], entry: TBEntry)] = []
 
     init(pages: [TBPage]) {
         var seenG = Set<String>()
@@ -817,13 +817,11 @@ nonisolated struct LessonIndex {
                 entries.append(e)
                 let toks = e.t.lowercased().split(separator: " ").map(String.init)
                 if toks.count == 1 { if single[toks[0]] == nil { single[toks[0]] = e } }
-                else { phrases.append((toks, e.kind)) }
+                else { phrases.append((toks, e)) }
             }
             for g in p.content.grammar ?? [] where seenG.insert(g.title).inserted { grammar.append(g) }
         }
     }
-
-    var isEmpty: Bool { entries.isEmpty && grammar.isEmpty }
 
     /// the word list's row for a word in the text ("benches" → bench)
     func entry(for word: String) -> TBEntry? { Self.forms(word).lazy.compactMap { single[$0] }.first }
@@ -889,9 +887,9 @@ nonisolated struct LessonIndex {
 
     /// For each word on the page: its kind in the word list (word, general or phrase) and whether it's part of
     /// a listed phrase.
-    func marks(_ page: TBPage) -> (kinds: [TBPos: String], phrase: Set<TBPos>) {
-        var kinds: [TBPos: String] = [:], phrase = Set<TBPos>()
-        guard !entries.isEmpty, !page.content.isVocab else { return (kinds, phrase) }
+    func marks(_ page: TBPage) -> (kinds: [TBPos: String], phrase: Set<TBPos>, entries: [TBPos: TBEntry]) {
+        var kinds: [TBPos: String] = [:], phrase: [TBPos: TBEntry] = [:]
+        guard !entries.isEmpty, !page.content.isVocab else { return (kinds, [], phrase) }
         for (p, para) in page.content.paragraphs.enumerated() {
             for (s, sen) in para.sentences.enumerated() {
                 let words = sen.words.indices.map { page.shown(TBPos(p: p, s: s, w: $0)) }
@@ -901,18 +899,19 @@ nonisolated struct LessonIndex {
                 for ph in phrases {
                     for start in words.indices where Self.token(ph.tokens[0], matches: words[start]) || Self.placeholders.contains(ph.tokens[0]) {
                         guard let hit = Self.match(ph.tokens, words, 0, start), !hit.isEmpty else { continue }
-                        for w in hit { phrase.insert(TBPos(p: p, s: s, w: w)) }
+                        for w in hit where phrase[TBPos(p: p, s: s, w: w)] == nil { phrase[TBPos(p: p, s: s, w: w)] = ph.entry }
                         break
                     }
                 }
             }
         }
-        return (kinds, phrase)
+        return (kinds, Set(phrase.keys), phrase)
     }
 
     static func kindName(_ kind: String) -> String {
         switch kind {
         case "general": "一般生字"
+        case "key": "重點單字"
         case "phrase": "片語"
         case "grammar": "文法重點"
         default: "生字"
@@ -1101,7 +1100,7 @@ extension Shelf {
     /// Kept until a page changes: working the list out walks every word of the lesson, too slow for each redraw.
     func lessonWords(_ lesson: UUID) -> [LessonWord] {
         let all = pages(in: lesson)
-        let key = all.map { "\($0.id)\($0.updatedAt.timeIntervalSince1970)" }.joined()
+        let key = all.map { "\($0.id)\($0.updatedAt.timeIntervalSince1970)" }.joined() + "\(SenseStore.shared.formIndex.count)"
         if let c = wordsCache[lesson], c.key == key { return c.words }
         let words = findLessonWords(lesson)
         wordsCache[lesson] = (key, words)
@@ -1120,6 +1119,19 @@ extension Shelf {
             let inText = bold.first { LessonIndex.forms($0.word).contains(e.t.lowercased()) }?.sentence
             out.append(LessonWord(entry: entry, kind: e.kind, meanings: e.zh, example: e.ex ?? inText))
         }
+        // 沒有單字表：先列重點單字（跟課文上標的一樣），再列粗體字和其他字；粗體是看印刷粗細猜的，不搶在前面
+        let names = LessonScan.names(ps)
+        func scan(_ kind: String, _ wanted: (DictEntry) -> Bool) {
+            for p in ps {
+                for (pos, _) in p.content.allWords {
+                    let core = p.shown(pos)
+                    guard core.count >= 2, !names.contains(core.lowercased()), let e = Dictionary_.lookup(core), !e.zh.isEmpty,
+                          wanted(e), seen.insert(e.w).inserted else { continue }
+                    out.append(LessonWord(entry: e, kind: kind, meanings: nil, example: p.sentence(p: pos.p, s: pos.s)))
+                }
+            }
+        }
+        if LessonScan.markWords, idx.entries.isEmpty { scan("key", LessonScan.isKey) }
         for b in bold where idx.entry(for: b.word) == nil {
             // no dictionary entry: the word as printed, with no meaning made up for it
             let entry = Dictionary_.lookup(b.word) ?? DictEntry.custom(b.word.lowercased(), meaning: "")
@@ -1127,19 +1139,14 @@ extension Shelf {
             out.append(LessonWord(entry: entry, kind: "bold", meanings: nil, example: b.sentence, unsure: b.unsure))
         }
         guard idx.entries.isEmpty else { return out }
-        var names = Set<String>()
+        scan("dict") { (Int($0.lv) ?? 0) >= 2 || $0.tags?.contains("toeic") == true }
+        // 課文裡用到的片語，例句就是課文那一句
         for p in ps {
-            for (pos, _) in p.content.allWords where pos.w > 0 {
-                let core = p.shown(pos)
-                if core.first?.isUppercase == true { names.insert(core.lowercased()) }
-            }
-        }
-        for p in ps {
-            for (pos, _) in p.content.allWords {
-                let core = p.shown(pos)
-                guard core.count >= 2, !names.contains(core.lowercased()), let e = Dictionary_.lookup(core), !e.zh.isEmpty,
-                      (Int(e.lv) ?? 0) >= 2 || e.tags?.contains("toeic") == true, seen.insert(e.w).inserted else { continue }
-                out.append(LessonWord(entry: e, kind: "dict", meanings: nil))
+            for (pos, hit) in LessonScan.phrases(p).sorted(by: { ($0.key.p, $0.key.s, $0.key.w) < ($1.key.p, $1.key.s, $1.key.w) }) {
+                guard seen.insert(hit.phrase.phrase).inserted else { continue }
+                let zh = hit.phrase.senses?.first?.meaningZh ?? ""
+                out.append(LessonWord(entry: .custom(hit.phrase.phrase, meaning: zh), kind: "phrase", meanings: zh.isEmpty ? nil : [zh],
+                                      example: p.sentence(p: pos.p, s: pos.s)))
             }
         }
         return out

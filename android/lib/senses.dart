@@ -139,10 +139,7 @@ class PhraseEntry {
     ],
     forms: [
       for (final f in (j['forms'] as List?) ?? const [])
-        (
-          formKey: (f as Map)['form_key'] as String,
-          kind: f['kind'] as String?,
-        ),
+        (formKey: (f as Map)['form_key'] as String, kind: f['kind'] as String?),
     ],
   );
 
@@ -167,10 +164,7 @@ class PhraseEntry {
     ],
     forms: [
       for (final f in (j['forms'] as List?) ?? const [])
-        (
-          formKey: (f as Map)['formKey'] as String,
-          kind: f['kind'] as String?,
-        ),
+        (formKey: (f as Map)['formKey'] as String, kind: f['kind'] as String?),
     ],
   );
 
@@ -245,12 +239,16 @@ class SenseStore extends ChangeNotifier {
 
   /// phrase_key → 片語（附帶的＋伺服器的，同一個 key 以伺服器為準）
   final Map<String, PhraseEntry> _phraseByKey = {};
+
   /// 伺服器給的片語；只有這些會存進本機檔案
   Map<String, PhraseEntry> _remote = {};
+
   /// 附帶的片語（不存檔，所以新版刪掉哪一個，它就真的消失）
   List<PhraseEntry> _bundled = const [];
+
   /// 小寫拼字 → 這個拼字的所有意思（只有對照字會有兩筆以上）
   final Map<String, List<Sense>> _wordSenses = {};
+
   /// 小寫變化形 → phrase_key（最長匹配用）
   final Map<String, String> _formIndex = {};
 
@@ -262,8 +260,6 @@ class SenseStore extends ChangeNotifier {
 
   /// 目前所有片語（給「全部片語」之類的頁面用）
   Iterable<PhraseEntry> get phrases => _phraseByKey.values;
-
-  bool get loaded => _phraseByKey.isNotEmpty || _wordSenses.isNotEmpty;
 
   /// 啟動時呼叫：先讀附帶與本機檔，畫面馬上能用；之後再看要不要同步
   Future<void> load() async {
@@ -323,23 +319,25 @@ class SenseStore extends ChangeNotifier {
         headers: _headers,
         body: jsonEncode({'p_since': since}),
       );
-      if (pRes.statusCode != 200) throw Exception('phrases_since ${pRes.statusCode}');
+      if (pRes.statusCode != 200)
+        throw Exception('phrases_since ${pRes.statusCode}');
       final newPhrases = [
         for (final p in jsonDecode(utf8.decode(pRes.bodyBytes)) as List)
           PhraseEntry.fromRow(p as Map<String, dynamic>),
       ];
 
-      final wUri = Uri.parse('${CloudConfig.url}/rest/v1/juango_senses').replace(
-        queryParameters: {
-          'select':
-              'sense_id,entry_type,entry_key,pos,ipa_us,stress_syllable,contrast_type,meaning_zh,example_en,example_zh',
-          'entry_type': 'eq.word',
-          'deleted_at': 'is.null',
-          'limit': '5000',
-        },
-      );
+      final wUri = Uri.parse('${CloudConfig.url}/rest/v1/juango_senses')
+          .replace(
+            queryParameters: {
+              'select': 'sense_id,entry_type,entry_key,pos,ipa_us,stress_syllable,contrast_type,meaning_zh,example_en,example_zh',
+              'entry_type': 'eq.word',
+              'deleted_at': 'is.null',
+              'limit': '5000',
+            },
+          );
       final wRes = await c.get(wUri, headers: _headers);
-      if (wRes.statusCode != 200) throw Exception('juango_senses ${wRes.statusCode}');
+      if (wRes.statusCode != 200)
+        throw Exception('juango_senses ${wRes.statusCode}');
       final words = [
         for (final s in jsonDecode(utf8.decode(wRes.bodyBytes)) as List)
           Sense.fromRow(s as Map<String, dynamic>),
@@ -365,7 +363,8 @@ class SenseStore extends ChangeNotifier {
   // MARK: 查詢
 
   /// 這個拼字的意思（不分大小寫）；只有一筆也回傳，呼叫端自己判斷是不是對照字
-  List<Sense> sensesFor(String term) => _wordSenses[term.toLowerCase()] ?? const [];
+  List<Sense> sensesFor(String term) =>
+      _wordSenses[term.toLowerCase()] ?? const [];
 
   /// 對照字：同拼字有兩個以上意思
   bool isContrast(String term) => sensesFor(term).length >= 2;
@@ -388,6 +387,15 @@ class SenseStore extends ChangeNotifier {
   PhraseEntry? phraseMatching(String query) {
     final key = _formIndex[normalize(query)];
     return key == null ? null : _phraseByKey[key];
+  }
+
+  /// 課本印的片語對應到的內建片語：「run out (of)」「look forward to sth」也找得到
+  PhraseMatch? phraseLike(String term) {
+    final plain = term.replaceAll(RegExp(r'\([^)]*\)'), ' ').trim();
+    for (final t in [term, plain]) {
+      if (phraseMatching(t) case final p?) return PhraseMatch(p, t);
+    }
+    return matchesIn(plain).firstOrNull;
   }
 
   /// 整句裡找片語：最長的優先，不重疊
@@ -414,7 +422,10 @@ class SenseStore extends ChangeNotifier {
   }
 
   /// 中文查詢：列出意思含有這段文字的所有意思（每筆帶拼字）
-  List<(String, Sense)> sensesMeaningContaining(String query, {int limit = 12}) {
+  List<(String, Sense)> sensesMeaningContaining(
+    String query, {
+    int limit = 12,
+  }) {
     final q = query.trim();
     if (q.isEmpty) return const [];
     final out = <(String, Sense)>[];
@@ -432,11 +443,12 @@ class SenseStore extends ChangeNotifier {
   List<Sense> get allWordSenses => [for (final l in _wordSenses.values) ...l];
 
   /// 練習用：所有對照字的拼字
-  List<String> get contrastTerms => (_wordSenses.entries
-      .where((e) => e.value.length >= 2)
-      .map((e) => e.key)
-      .toList()
-    ..sort());
+  List<String> get contrastTerms =>
+      (_wordSenses.entries
+          .where((e) => e.value.length >= 2)
+          .map((e) => e.key)
+          .toList()
+        ..sort());
 
   static String normalize(String s) => s
       .toLowerCase()
@@ -497,7 +509,10 @@ class SenseStore extends ChangeNotifier {
     final snap = {
       'syncedAt': _syncedAt?.toIso8601String(),
       'phrases': [for (final p in _remote.values) p.toJson()],
-      'words': [for (final l in _wordSenses.values) for (final s in l) s.toJson()],
+      'words': [
+        for (final l in _wordSenses.values)
+          for (final s in l) s.toJson(),
+      ],
     };
     try {
       final f = await (fileOverride?.call() ?? _defaultFile());

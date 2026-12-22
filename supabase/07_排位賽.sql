@@ -1349,7 +1349,9 @@ begin
              'battle_room_add_bot', 'battle_room_set_public', 'battle_public_rooms', 'battle_join_public',
              'battle_add_friend', 'battle_remove_friend', 'battle_friend_list', 'battle_tier_detail',
              'battle_room_state', 'battle_room_ready', 'battle_room_start', 'battle_room_kick',
-             'battle_room_invite', 'battle_my_invites', 'battle_invite_dismiss', 'battle_room_invited'])
+             'battle_room_invite', 'battle_my_invites', 'battle_invite_dismiss', 'battle_room_invited',
+             -- 47_好友上線與邀請.sql
+             'battle_invite_answer', 'battle_room_invites'])
   loop
     execute format('revoke all on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated', f);

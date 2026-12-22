@@ -22,24 +22,11 @@ drop policy if exists "anyone reads" on public.juango_whats_new;
 create policy "anyone reads" on public.juango_whats_new for select to anon, authenticated using (true);
 comment on table public.juango_whats_new is '更新後的「本次更新內容」導覽項目（iOS、Android 共用）';
 
+-- 字庫戰爭停止服務（2026-12）：1.1.0 講字庫戰爭的項目不再顯示，免得從 1.0.0 升級的人看到已經沒有的功能
+delete from public.juango_whats_new where version = '1.1.0' and build <= 6 and title in (
+  '敵人傷害浮動與致命突襲', '教學關', '補給與遭遇', '更多內容可下載', '遊戲更新下載', '備戰畫面調整', '更多段攻擊', '裝備改版', '傷害改版', '行動條與詞條', '敵人屬性與拉條手', '戰鬥詳情與結算', '詞條提示與裝備綁定', '換季改成退階', '字庫戰爭', '字庫戰爭排行', '單字遊戲');
+
 insert into public.juango_whats_new (version, build, sort, icon, title, body, platform) values
-  ('1.1.0', 6, 30, 'bolt.trianglebadge.exclamationmark', '敵人傷害浮動與致命突襲', '敵人每一下傷害在範圍內抽取；新詞條「致命突襲」讓敵人可能暴擊。', 'all'),
-  ('1.1.0', 5, 24, 'graduationcap', '教學關', '第一次玩字庫戰爭會先走一場教學，每樣新東西第一次遇到都有說明；對局裡也能隨時看玩法。', 'all'),
-  ('1.1.0', 5, 23, 'arrow.triangle.2.circlepath', '補給與遭遇', '補給三選一同時拿角色和裝備；遭遇事件新增野外休息、路邊拾荒，戰鬥敵人可點擊看各波屬性。', 'all'),
-  ('1.1.0', 5, 22, 'square.and.arrow.down', '更多內容可下載', '裝備、投資策略與戰鬥數值日後可直接線上更新。', 'all'),
-  ('1.1.0', 4, 21, 'arrow.down.circle', '遊戲更新下載', '字庫戰爭有新數值時會詢問，下載完才能玩。', 'all'),
-  ('1.1.0', 4, 20, 'hand.tap', '備戰畫面調整', '裝備列可左右捲動，旁邊直接購買裝備。', 'all'),
-  ('1.1.0', 4, 19, 'burst', '更多段攻擊', '一次出手打 6 到 8 段。', 'all'),
-  ('1.1.0', 3, 18, 'backpack', '裝備改版', '每個角色三件，拖到角色上裝備；新增疊層裝備和詞性徽章。', 'all'),
-  ('1.1.0', 3, 17, 'burst', '傷害改版', '多段攻擊、幸運與暴擊，各羈絆打不同傷害，魔王分擔給小怪。', 'all'),
-  ('1.1.0', 3, 16, 'forward', '行動條與詞條', '延後和提前在行動條標示；每一階都有詞條。', 'all'),
-  ('1.1.0', 2, 15, 'arrow.left.arrow.right', '敵人屬性與拉條手', '打中弱點讓敵人延後，有些單字能拉隊友提前行動。', 'all'),
-  ('1.1.0', 2, 14, 'list.bullet.clipboard', '戰鬥詳情與結算', '戰鬥中可看陣容和傷害分布，打完看金幣明細。', 'all'),
-  ('1.1.0', 2, 13, 'exclamationmark.triangle', '詞條提示與裝備綁定', '開局列出詞條；J5 起裝備綁定角色。', 'all'),
-  ('1.1.0', 2, 12, 'calendar', '換季改成退階', '換季退三個大階，不再歸零。', 'all'),
-  ('1.1.0', 1, 11, 'gamecontroller', '字庫戰爭', '招募單字組隊闖關，回合制，免費版每天 1 場。', 'all'),
-  ('1.1.0', 1, 10, 'list.number', '字庫戰爭排行', '每四個月一季，可以看本季和上季排名。', 'all'),
-  ('1.1.0', 1, 9, 'rectangle.stack', '單字遊戲', '單字對戰和字庫戰爭放在首頁同一區。', 'all'),
   ('1.0.0', 14, 8, 'text.quote', '例句重新編寫', '依單字級別與大考程度調整難度。', 'all'),
   ('1.0.0', 14, 7, 'arrow.triangle.2.circlepath', '換一句改善', '換出的句子不再重複，難度符合字級。', 'all'),
   ('1.0.0', 14, 6, 'arrow.down.circle', '線上內容更新', '單字和考古題的修正可以直接下載。', 'all'),

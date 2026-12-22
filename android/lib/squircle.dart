@@ -1,13 +1,18 @@
-// iOS 超圓角（RoundedRectangle style: .continuous）的自畫版本。
-// Flutter 的 ContinuousRectangleBorder 形狀跟 iOS 不同，所以直接畫超橢圓角。
-// 參數來自 iOS 截圖上 Dev 版卡片角落的輪廓擬合：角的範圍約 1.32 倍半徑、超橢圓指數約 2.85。
+// iOS 超圓角（RoundedRectangle、Capsule 的 .continuous）的自畫版本，和 iPhone 是同一條曲線。
+// Flutter 的 ContinuousRectangleBorder 形狀跟 iOS 不同，所以直接畫貝茲曲線。
+// 係數是從 SwiftUI 的 RoundedRectangle(cornerRadius:style:.continuous).path(in:) 讀出來的，單位是半徑。
 
 import 'dart:math';
 import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/painting.dart';
 
 class SquircleBorder extends ShapeBorder {
-  const SquircleBorder({this.radius = 0, this.side = BorderSide.none, this.topOnly = false});
+  const SquircleBorder({
+    this.radius = 0,
+    this.side = BorderSide.none,
+    this.topOnly = false,
+  });
 
   /// iOS 的圓角數值（pt），例如 section 是 26
   final double radius;
@@ -16,28 +21,23 @@ class SquircleBorder extends ShapeBorder {
   /// 只圓上面兩個角（底下兩角是直的）：給 sheet 用，和 iOS 的 sheet 一樣
   final bool topOnly;
 
-  /// 角落範圍與半徑的比（擬合值）
-  static const double _extent = 1.32;
-
-  /// 超橢圓指數（擬合值）
-  static const double _n = 2.85;
-
-  static const int _steps = 24;
-
   @override
   EdgeInsetsGeometry get dimensions => EdgeInsets.all(side.width);
 
   @override
   Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
-      _path(rect.deflate(side.width));
+      _path(rect.deflate(side.width), radius - side.width);
 
   @override
-  Path getOuterPath(Rect rect, {TextDirection? textDirection}) => _path(rect);
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
+      _path(rect, radius);
 
   @override
   void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
     if (side.width == 0) return;
-    canvas.drawPath(_path(rect.deflate(side.width / 2)), side.toPaint());
+    // iOS 的 strokeBorder：外框往內縮半條線，半徑也減半條線
+    final half = side.width / 2;
+    canvas.drawPath(_path(rect.deflate(half), radius - half), side.toPaint());
   }
 
   @override
@@ -62,43 +62,58 @@ class SquircleBorder extends ShapeBorder {
         )
       : super.lerpTo(b, t);
 
-  /// 角落的超橢圓：(cx, cy) 是外框角點，sx、sy 是水平、垂直方向的範圍，
-  /// sx、sy 都會被夾到半個寬、半個高，所以高度不夠時整條邊都是曲線（沒有直線段）
-  void _corner(Path p, double cx, double cy, double sx, double sy, double dx, double dy,
-      {required bool reverse, required double n}) {
-    for (var i = 0; i <= _steps; i++) {
-      final t = (reverse ? (_steps - i) : i) / _steps * pi / 2;
-      final a = pow(cos(t), 2 / n).toDouble();
-      final b = pow(sin(t), 2 / n).toDouble();
-      final x = cx + dx * sx * (1 - a);
-      final y = cy + dy * sy * (1 - b);
-      if (i == 0 && p.computeMetrics().isEmpty) {
-        p.moveTo(x, y);
-      } else {
-        p.lineTo(x, y);
-      }
-    }
+  /// 角落沿著一條邊的三個點（單位是半徑）：曲線起點、第一段的兩個控制點。
+  /// 邊夠長時用完整的曲線，不夠長就從邊的中點開始，控制點跟著靠近（SwiftUI 的算法）
+  static (double, double, double) _edge(double half) {
+    const full = 1.52866495;
+    if (half >= full) return (full, 1.08849001, .86840701);
+    final k = (half - 1) / (full - 1);
+    return (half, .96 + .12849001 * k, .82 + .04840701 * k);
   }
 
-  Path _path(Rect r) {
-    // 固定半徑：超過半個寬或半個高就夾住，整段都是超圓角（等比例，端點不會被拉扁）
-    final want = radius * _extent;
-    final s = min(min(want, r.width / 2), r.height / 2);
-    // 被夾住時（膠囊按鈕、圓鈕）端點接近半圓，改用正圓的指數；沒夾住用擬合的超橢圓
-    final n = want > s ? 2.0 : _n;
+  Path _path(Rect rect, double radius) {
+    // 半徑超過半個寬或半個高就夾住（膠囊、圓鈕）
+    final r = min(radius, min(rect.width, rect.height) / 2);
+    if (r <= 0) return Path()..addRect(rect);
+    final (x0, x1, x2) = _edge(rect.width / 2 / r);
+    final (y0, y1, y2) = _edge(rect.height / 2 / r);
+    const a = .63149399, b = .07491140, c = .37282401, d = .16906001;
     final p = Path();
-    if (s <= 0) return p..addRect(r);
+    // 一個角：從水平邊畫到垂直邊，back 是反方向。(cx, cy) 是外框角點，dx、dy 指向內側
+    void corner(double cx, double cy, double dx, double dy, bool back) {
+      void curve(List<double> v) => p.cubicTo(
+        cx + dx * v[0] * r,
+        cy + dy * v[1] * r,
+        cx + dx * v[2] * r,
+        cy + dy * v[3] * r,
+        cx + dx * v[4] * r,
+        cy + dy * v[5] * r,
+      );
+      if (back) {
+        p.lineTo(cx, cy + dy * y0 * r);
+        curve([0, y1, 0, y2, b, a]);
+        curve([d, c, c, d, a, b]);
+        curve([x2, 0, x1, 0, x0, 0]);
+      } else {
+        p.lineTo(cx + dx * x0 * r, cy);
+        curve([x1, 0, x2, 0, a, b]);
+        curve([c, d, d, c, b, a]);
+        curve([0, y2, 0, y1, 0, y0]);
+      }
+    }
+
     // 順時針：左上 → 右上 → 右下 → 左下
-    _corner(p, r.left, r.top, s, s, 1, 1, reverse: false, n: n);
-    _corner(p, r.right, r.top, s, s, -1, 1, reverse: true, n: n);
+    p.moveTo(rect.left, rect.top + y0 * r);
+    corner(rect.left, rect.top, 1, 1, true);
+    corner(rect.right, rect.top, -1, 1, false);
     if (topOnly) {
       // 底下兩角直接連成直線（sheet 貼著螢幕底邊）
-      p.lineTo(r.right, r.bottom);
-      p.lineTo(r.left, r.bottom);
+      p.lineTo(rect.right, rect.bottom);
+      p.lineTo(rect.left, rect.bottom);
       return p..close();
     }
-    _corner(p, r.right, r.bottom, s, s, -1, -1, reverse: false, n: n);
-    _corner(p, r.left, r.bottom, s, s, 1, -1, reverse: true, n: n);
+    corner(rect.right, rect.bottom, -1, -1, true);
+    corner(rect.left, rect.bottom, 1, -1, false);
     return p..close();
   }
 }

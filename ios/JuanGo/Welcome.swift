@@ -113,7 +113,7 @@ private struct WelcomeLogin: View {
                             .outlinedHardShadow()
                     } else {
                         CodeBoxes(code: $code).onChange(of: code) { _, c in if c.count == 6 { Task { await verify() } } }
-                        Button("使用其他 Email") { sentTo = nil; code = "" }.font(.app(.subheadline, .semibold))
+                        Button("使用其他 Email") { sentTo = nil; code = "" }.buttonStyle(.press).foregroundStyle(Color.themeAccent).font(.app(.subheadline, .semibold))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -125,7 +125,7 @@ private struct WelcomeLogin: View {
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
                     .disabled(busy || (sentTo == nil ? !email.contains("@") || !email.contains(".") : code.count != 6))
                 Button("暫不登入") { settings.welcomed = true }
-                    .buttonStyle(PillButtonStyle(foreground: .secondary))
+                    .buttonStyle(PillButtonStyle())
                     .disabled(busy)
             }
             .padding(.horizontal, 20).padding(.bottom, 14)

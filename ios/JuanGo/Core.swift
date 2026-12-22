@@ -88,7 +88,7 @@ struct DictEntry: Codable, Hashable, Identifiable {
     var def: String
     var ex: String
     var exZh: String
-    /// 另一句例句（tools/examples/claude另一句.py）：字庫戰爭挖空題輪流用，換一句優先換成它
+    /// 另一句例句（tools/examples/claude另一句.py）：換一句優先換成它
     var ex2: String? = nil
     var ex2Zh: String? = nil
     /// 大考中心 level "1"..."6"
@@ -153,7 +153,6 @@ enum Deck: String, CaseIterable, Identifiable {
     /// 大考 decks, then the school / test-prep word lists
     static var examDecks: [Deck] { [.basic, .middle, .advanced] }
     static var testDecks: [Deck] { [.elementary, .toeic, .ielts, .toefl] }
-    static var studyDecks: [Deck] { examDecks + testDecks }
 }
 
 /// 大考中心《高中英文參考詞彙表》levels.
@@ -310,7 +309,6 @@ enum Dictionary_ {
         }
         return nil
     }
-    static func contains(_ term: String) -> Bool { lookup(term) != nil }
 
 
     /// 每個條目的小寫字頭，建一次：搜尋每打一個字都要比對，不要每次對一萬多個字做 lowercased()
@@ -401,6 +399,24 @@ enum SRS {
     var welcomed: Bool { didSet { d.set(welcomed, forKey: "welcomed") } }
     var language: String { didSet { d.set(language, forKey: "language") } }
     var level: String { didSet { d.set(level, forKey: "level") } }
+    /// 單字程度已經算到哪個學年（8 月 1 日換學年，記西元年）；0＝還沒記過。跟著備份走，兩支手機才不會各升一次
+    var levelYear: Int { didSet { d.set(levelYear, forKey: "levelYear") } }
+
+    static func schoolYear(_ now: Date) -> Int {
+        // 不用 Calendar.current：手機設成民國曆時年份會不同
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: now)
+        return c.month! >= 8 ? c.year! : c.year! - 1
+    }
+
+    /// 每年 8 月初單字程度自動提高一級，最高第 6 級。真的有提高才回傳新的程度。Android 的在 settings.dart，兩邊要一起改
+    func raiseLevelForNewYear(now: Date = .now) -> String? {
+        let year = Self.schoolYear(now), last = levelYear
+        guard onboarded, year > last else { return nil }
+        levelYear = year
+        guard last > 0, let i = examLevels.firstIndex(of: level), i < examLevels.count - 1 else { return nil }
+        level = examLevels[min(examLevels.count - 1, i + year - last)]
+        return level
+    }
     /// Set once all 18 questions of the level test are answered; online battles need it.
     var levelTested: Bool { didSet { d.set(levelTested, forKey: "levelTested") } }
     /// The server asked for the level test again (ranked battles); cleared once the new level is sent.
@@ -427,6 +443,8 @@ enum SRS {
     var aiTranslate: Bool { didSet { d.set(aiTranslate, forKey: "aiTranslate") } }
     /// 同意把單字和例句要求送到第三方 AI（雲端 AI）；預設沒有同意
     var cloudAI: Bool { didSet { d.set(cloudAI, forKey: "cloudAI") } }
+    /// 翻譯和例句優先用哪個 AI（WordTranslator.Provider 的名稱；空的＝自訂 API → Apple Intelligence → 雲端 AI）。只記在這支手機
+    var aiFirst: String { didSet { d.set(aiFirst, forKey: "aiFirst") } }
     /// any OpenAI-compatible chat API; the key lives in the Keychain (APIKey)
     var apiBaseURL: String { didSet { d.set(apiBaseURL, forKey: "apiBaseURL") } }
     var apiModel: String { didSet { d.set(apiModel, forKey: "apiModel") } }
@@ -442,6 +460,11 @@ enum SRS {
     var goal: Int { examGoal ?? dailyGoal }
 
     init() {
+        // 捲字 Dev 裝到別人手機測閃退（tools/test_on_phone.sh 以 -crashTest YES 開啟）：跳過初始設定、導覽和更新說明
+        if DevPhrases.isDevBuild, d.bool(forKey: "crashTest") {
+            for key in ["onboarded", "welcomed", "tourSeen"] { d.set(true, forKey: key) }
+            if (d.string(forKey: "whatsNewSeen") ?? "").isEmpty { d.set(WhatsNew.stamp, forKey: "whatsNewSeen") }
+        }
         // 字體順序改過一次（FontOrder）：只在第一次啟動時轉換已存的索引；新安裝沒有舊值，不轉換。
         // 讀取的是 App 自己的 plist 網域，不含 -fontStyle 這類啟動參數，截圖參數不會被轉換。
         if !d.bool(forKey: FontOrder.migratedKey) {
@@ -459,6 +482,7 @@ enum SRS {
         language = d.string(forKey: "language")!
         let storedLevel = d.string(forKey: "level")!
         level = cefrToExam[storedLevel] ?? storedLevel
+        levelYear = d.integer(forKey: "levelYear")
         levelTested = d.bool(forKey: "levelTested")
         levelRetest = d.bool(forKey: "levelRetest")
         dailyGoal = d.integer(forKey: "dailyGoal")
@@ -479,6 +503,7 @@ enum SRS {
         exploreShowIPA = d.bool(forKey: "exploreShowIPA")
         aiTranslate = d.bool(forKey: "aiTranslate")
         cloudAI = d.bool(forKey: "cloudAI")
+        aiFirst = d.string(forKey: "aiFirst") ?? ""
         // the old preset, written by a restored backup: gone unless the user saved a key to use it
         let preset = d.string(forKey: "apiBaseURL")!.contains("agnes-ai.com") && APIKey.value.isEmpty
         apiBaseURL = preset ? "" : d.string(forKey: "apiBaseURL")!
@@ -744,8 +769,6 @@ extension Color {
     /// 墨線描邊與硬邊位移陰影（淺色為深墨黑、深色模式改為柔和微亮外框＋深黑陰影，不刺眼）
     static let inkOutline = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor.white.withAlphaComponent(0.24) : UIColor.black.withAlphaComponent(0.82) })
     static let inkShadow = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor.black.withAlphaComponent(0.72) : UIColor.black.withAlphaComponent(0.82) })
-    /// 金幣：淺色模式用深一點的琥珀色才看得到，深色模式用亮金
-    static let coinGold = dyn(light: 0xB86E00, dark: 0xFFC94D)
     private static func dyn(light: UInt32, dark: UInt32) -> Color {
         func ui(_ h: UInt32) -> UIColor { UIColor(red: CGFloat((h >> 16) & 0xFF) / 255, green: CGFloat((h >> 8) & 0xFF) / 255, blue: CGFloat(h & 0xFF) / 255, alpha: 1) }
         return Color(UIColor { $0.userInterfaceStyle == .dark ? ui(dark) : ui(light) })
@@ -771,24 +794,36 @@ struct CardBackground: ViewModifier {
     }
 }
 
-extension View {
-    /// 套用墨線外框＋實心硬邊位移陰影到任意圓角卡片（依圓角邊緣裁切內容，不額外加內容 padding）
-    func outlinedHardShadow(radius: CGFloat = Radius.section, fill: Color = .cardFill,
-                            border: Color? = nil, lineWidth: CGFloat = 1.5) -> some View {
+private struct HardShadowBox: ViewModifier {
+    let radius: CGFloat, fill: Color, border: Color?, lineWidth: CGFloat
+    @Environment(\.cardPressed) private var pressed
+
+    func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return self
+        content
+            .environment(\.cardPressed, false)   // 只壓最外層這張，裡面的小卡不跟著動
+            .opacity(pressed ? 0.72 : 1)
             .background(fill)
             .clipShape(shape)
             .overlay {
                 shape.strokeBorder(border ?? .inkOutline, lineWidth: lineWidth)
                     .allowsHitTesting(false)
             }
+            .offset(x: pressed ? 1.5 : 0, y: pressed ? 2 : 0)
             .background {
                 shape.fill(Color.inkShadow).offset(x: 1.5, y: 2)
             }
             .padding(.trailing, 1.5)
             .padding(.bottom, 2)
             .containerShape(shape)   // nested ConcentricRectangle shapes follow this card's corners
+    }
+}
+
+extension View {
+    /// 套用墨線外框＋實心硬邊位移陰影到任意圓角卡片（依圓角邊緣裁切內容，不額外加內容 padding）
+    func outlinedHardShadow(radius: CGFloat = Radius.section, fill: Color = .cardFill,
+                            border: Color? = nil, lineWidth: CGFloat = 1.5) -> some View {
+        modifier(HardShadowBox(radius: radius, fill: fill, border: border, lineWidth: lineWidth))
     }
 
     /// 同 outlinedHardShadow，但形狀自訂（例如 ConcentricRectangle：貼著螢幕底部的卡片，下方圓角跟螢幕同心）。
@@ -839,6 +874,8 @@ struct SectionBox<Content: View>: View {
     var fill: Color? = nil
     var verticalPadding: CGFloat = 4
     var horizontalPadding: CGFloat = 16
+    /// 新手導覽介紹到的卡片（Tour.swift）
+    var tour: String? = nil
     @ViewBuilder let content: () -> Content
 
     /// 標題與腳註的左右縮排：和卡片內文（預設 16）對齊，不再各差 2pt
@@ -857,10 +894,12 @@ struct SectionBox<Content: View>: View {
                 .padding(.vertical, verticalPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .outlinedHardShadow(radius: Radius.section, fill: fill ?? Color.cardFill)
+                .tourSpot(tour)
             if let footer {
                 Text(footer)
                     .font(.app(.footnote))
                     .foregroundStyle(.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)   // 說明長就換行，不要被擠成一行加「…」
                     .padding(.horizontal, labelInset)
             }
         }
@@ -883,6 +922,7 @@ struct SwipeToDeleteRow<Content: View>: View {
     @State private var offsetX: CGFloat = 0
     @State private var revealed = false
     @State private var dragging = false
+    @State private var tapped = false
     @State private var rowID = UUID()
 
     private let revealWidth: CGFloat = 72
@@ -904,14 +944,14 @@ struct SwipeToDeleteRow<Content: View>: View {
                         .frame(maxHeight: .infinity)
                         .outlinedHardShadow(radius: 18, fill: .againInk)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressCard)
                 .padding(.vertical, 4)
                 .padding(.trailing, 8)
                 .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 .accessibilityLabel("刪除")
             }
 
-            content()
+            PressHold(isPressed: tapped) { lit in content().opacity(lit ? 0.72 : 1) }
                 .padding(.horizontal, edgeInset)
                 .background(Color.cardFill)
                 // 手勢要在位移之前：放在位移之後，點擊範圍還是原位整列的寬度，會蓋住露出來的垃圾桶
@@ -951,8 +991,10 @@ struct SwipeToDeleteRow<Content: View>: View {
                             revealed = false
                             offsetX = 0
                         }
-                    } else {
-                        onTap?()
+                    } else if let onTap {
+                        tapped = true
+                        Task { @MainActor in try? await Task.sleep(for: .milliseconds(50)); tapped = false }
+                        onTap()
                     }
                 }
                 .offset(x: offsetX)
@@ -971,39 +1013,18 @@ struct SwipeToDeleteRow<Content: View>: View {
     }
 }
 
-/// 共用的按壓下沉容器：按下時壓進硬陰影，放開後至少停留 0.12 秒再彈回。
+/// 所有按下反饋共用的手感：系統的 isPressed 一到就亮（0.05 秒），放開後至少停留 0.12 秒再回復，按下時輕震。
 /// 不加任何手勢（加了會讓按鈕要長按才動作），只看系統的 isPressed。
-struct OutlinedPressBox<Content: View>: View {
+struct PressHold<Content: View>: View {
     let isPressed: Bool
-    let fill: Color
-    var border: Color? = nil
-    var lineWidth: CGFloat = 1.5
-    var corner: CGFloat = Radius.section
-    var shadowOffset = CGSize(width: 1.5, height: 2)
-    @ViewBuilder let content: () -> Content
+    @ViewBuilder let content: (_ lit: Bool) -> Content
 
     @State private var held = false
     @State private var since = Date.distantPast
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
-        // 壓下：系統的 isPressed 一到就動（0.05 秒）；放開後 held 撐住 0.12 秒再彈回
         let lit = isPressed || held
-        content()
-            .opacity(lit ? 0.72 : 1)
-            .background(fill)
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(border ?? .inkOutline, lineWidth: lineWidth)
-                    .allowsHitTesting(false)
-            }
-            .offset(x: lit ? shadowOffset.width : 0, y: lit ? shadowOffset.height : 0)
-            .background {
-                shape.fill(Color.inkShadow).offset(x: shadowOffset.width, y: shadowOffset.height)
-            }
-            .padding(.trailing, shadowOffset.width)
-            .padding(.bottom, shadowOffset.height)
-            .contentShape(shape)
+        content(lit)
             .animation(.snappy(duration: isPressed ? 0.05 : 0.12), value: lit)
             // 按下的瞬間輕震一下（設定裡關掉「震動回饋」就不震）
             .sensoryFeedback(trigger: isPressed) { _, now in
@@ -1021,6 +1042,87 @@ struct OutlinedPressBox<Content: View>: View {
                     }
                 }
             }
+    }
+}
+
+/// 沒有自己外框的按鈕（清單列、圖示、文字）按下時變淡；`card` 給標籤本身是墨線卡片的按鈕，整張壓進硬陰影。
+/// 全 App 用這個代替 `.plain`、`.borderless`：系統的樣式輕點時幾乎看不出來。
+struct PressStyle: ButtonStyle {
+    var card = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        PressHold(isPressed: configuration.isPressed) { lit in
+            configuration.label
+                .environment(\.cardPressed, card && lit)
+                .opacity(!enabled ? 0.4 : lit && !card ? 0.72 : 1)
+        }
+    }
+}
+
+/// 停用的墨線按鈕整顆變淡（含陰影），和 Android 的 InkPress 同值
+private struct DimWhenDisabled: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+    func body(content: Content) -> some View { content.opacity(enabled ? 1 : 0.4) }
+}
+
+extension View {
+    func dimWhenDisabled() -> some View { modifier(DimWhenDisabled()) }
+}
+
+extension ButtonStyle where Self == PressStyle {
+    static var press: PressStyle { PressStyle() }
+    static var pressCard: PressStyle { PressStyle(card: true) }
+}
+
+extension EnvironmentValues {
+    /// 外層的 `.pressCard` 按鈕正被按著：outlinedHardShadow 看到就壓下去
+    @Entry var cardPressed = false
+}
+
+/// 用點擊手勢（不是 Button）的地方，點下去也有同一種變淡反饋
+struct TapFlash: ViewModifier {
+    let action: () -> Void
+    @State private var pressed = false
+    func body(content: Content) -> some View {
+        PressHold(isPressed: pressed) { lit in content.opacity(lit ? 0.72 : 1) }
+            .onTapGesture {
+                pressed = true
+                Task { @MainActor in try? await Task.sleep(for: .milliseconds(50)); pressed = false }
+                action()
+            }
+    }
+}
+
+/// 共用的按壓下沉容器：按下時壓進硬陰影
+struct OutlinedPressBox<Content: View>: View {
+    let isPressed: Bool
+    let fill: Color
+    var border: Color? = nil
+    var lineWidth: CGFloat = 1.5
+    var corner: CGFloat = Radius.section
+    var shadowOffset = CGSize(width: 1.5, height: 2)
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        PressHold(isPressed: isPressed) { lit in
+            content()
+                .opacity(lit ? 0.72 : 1)
+                .background(fill)
+                .clipShape(shape)
+                .overlay {
+                    shape.strokeBorder(border ?? .inkOutline, lineWidth: lineWidth)
+                        .allowsHitTesting(false)
+                }
+                .offset(x: lit ? shadowOffset.width : 0, y: lit ? shadowOffset.height : 0)
+                .background {
+                    shape.fill(Color.inkShadow).offset(x: shadowOffset.width, y: shadowOffset.height)
+                }
+                .padding(.trailing, shadowOffset.width)
+                .padding(.bottom, shadowOffset.height)
+                .contentShape(shape)
+        }
     }
 }
 
@@ -1149,7 +1251,7 @@ struct PillButtonStyle: ButtonStyle {
         let isProminent = glass || fill != nil
         let bg = isProminent ? (fill ?? .themeAccent) : Color.cardFill
         let fg: AnyShapeStyle = foreground.map(AnyShapeStyle.init)
-            ?? (isProminent ? AnyShapeStyle(Color.onAccent) : AnyShapeStyle(.primary))
+            ?? AnyShapeStyle(isProminent ? Color.onAccent : Color.themeAccent)
         let corner: CGFloat = h > 56 ? Radius.section : h / 2
 
         OutlinedPressBox(isPressed: configuration.isPressed, fill: bg, corner: corner) {
@@ -1160,6 +1262,7 @@ struct PillButtonStyle: ButtonStyle {
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity, minHeight: h)
         }
+        .dimWhenDisabled()
     }
 }
 
@@ -1177,6 +1280,7 @@ struct CompactPillButtonStyle: ButtonStyle {
                 .padding(.vertical, 8)
                 .frame(minHeight: 36)
         }
+        .dimWhenDisabled()
     }
 }
 
@@ -1190,24 +1294,6 @@ struct OutlinedCardButtonStyle: ButtonStyle {
         OutlinedPressBox(isPressed: configuration.isPressed, fill: fill, corner: corner, shadowOffset: shadowOffset) {
             configuration.label
         }
-    }
-}
-
-extension View {
-    /// Segmented Picker 加上與卡片／按鈕一致的墨線外框與硬邊位移陰影
-    func segmentedOutline() -> some View {
-        let ink = Color.primary.opacity(0.82)
-        return self
-            .padding(2)
-            .background {
-                ZStack {
-                    Capsule().fill(ink).offset(x: 1.5, y: 2)
-                    Capsule().fill(Color.cardFill)
-                    Capsule().strokeBorder(ink, lineWidth: 1.5)
-                }
-            }
-            .padding(.trailing, 1.5)
-            .padding(.bottom, 2)
     }
 }
 
@@ -1367,6 +1453,7 @@ enum Library {
     /// Deletes lists; their words stay saved.
     @MainActor static func remove(_ lists: [WordList], in ctx: ModelContext) {
         for l in lists {
+            Folders.shared.create(l.folder)   // 刪掉最後一個清單，資料夾還在
             SyncRecords.mark("list", on: false, list: l.name, after: l.createdAt)
             ctx.delete(l)
         }
@@ -1386,6 +1473,7 @@ enum Library {
         for l in (try? ctx.fetch(FetchDescriptor<WordList>())) ?? [] {
             SyncRecords.mark("list", on: false, list: l.name, after: l.createdAt)
         }
+        Folders.shared.removeAll()
         SyncRecords.mark("progress", on: false)
         deleteEverything(in: ctx)
     }
@@ -1415,6 +1503,8 @@ struct Stats {
     let masteredTotal: Int
     let dueCount: Int
     let distribution: [Int]
+    let favorites: Int
+    let habits: Habits
     private let perDay: [Date: Int]
 
     init(logs: [ReviewLog], words: [Word]) {
@@ -1422,22 +1512,23 @@ struct Stats {
         self.words = words
         let day = Self.logPart(logs)
         activeDays = day.activeDays; perDay = day.perDay; newToday = day.newToday
-        studiedToday = day.studiedToday; streak = day.streak
+        studiedToday = day.studiedToday; streak = day.streak; habits = day.habits
 
-        var learned = 0, mastered = 0, due = 0
+        var learned = 0, mastered = 0, due = 0, liked = 0
         var dist = [Int](repeating: 0, count: 6)
         for w in words {
             if w.srsLevel > 0 { learned += 1 }
             if w.isMastered { mastered += 1 }
+            if w.favorite { liked += 1 }
             if w.isDue { due += 1 }
             if (0...5).contains(w.srsLevel) { dist[w.srsLevel] += 1 }
         }
-        learnedTotal = learned; masteredTotal = mastered; dueCount = due; distribution = dist
+        learnedTotal = learned; masteredTotal = mastered; dueCount = due; distribution = dist; favorites = liked
     }
 
     func count(on day: Date) -> Int { perDay[Calendar.current.startOfDay(for: day)] ?? 0 }
 
-    private struct LogPart { var activeDays: Set<Date>; var perDay: [Date: Int]; var newToday: Int; var studiedToday: Int; var streak: Int }
+    private struct LogPart { var activeDays: Set<Date>; var perDay: [Date: Int]; var newToday: Int; var studiedToday: Int; var streak: Int; var habits: Habits }
     /// Logs only ever grow, so the day-by-day part is reused until another log is added or the day changes.
     nonisolated(unsafe) private static var logMemo: (key: String, part: LogPart)?
     private static func logPart(_ logs: [ReviewLog]) -> LogPart {
@@ -1457,35 +1548,11 @@ struct Stats {
         if !active.contains(day) { day = cal.date(byAdding: .day, value: -1, to: day)! }
         var n = 0
         while active.contains(day) { n += 1; day = cal.date(byAdding: .day, value: -1, to: day)! }
-        let part = LogPart(activeDays: active, perDay: termsByDay.mapValues(\.count), newToday: newTerms.count,
-                           studiedToday: termsByDay[today]?.count ?? 0, streak: n)
+        let perDay = termsByDay.mapValues(\.count)
+        let part = LogPart(activeDays: active, perDay: perDay, newToday: newTerms.count,
+                           studiedToday: termsByDay[today]?.count ?? 0, streak: n, habits: Habits(logs, perDay: perDay))
         if Thread.isMainThread { logMemo = (key, part) }
         return part
-    }
-}
-
-struct BadgeKind: Identifiable {
-    let id: String
-    let title: String
-    let symbol: String
-    let tiers: [Int]
-    func next(for value: Int) -> Int { tiers.first { $0 > value } ?? tiers.last! }
-    func earned(for value: Int) -> Int { tiers.filter { value >= $0 }.count }
-
-    static let all: [BadgeKind] = [
-        .init(id: "streak", title: "連續天數", symbol: "juango.flame", tiers: [3, 7, 30, 100, 365]),
-        .init(id: "imported", title: "匯入單字", symbol: "square.and.arrow.down.fill", tiers: [100, 500, 1000, 3000]),
-        .init(id: "learned", title: "學過單字", symbol: "book.fill", tiers: [100, 500, 1000, 3000]),
-        .init(id: "mastered", title: "學會單字", symbol: "checkmark.seal.fill", tiers: [10, 50, 200, 1000]),
-    ]
-
-    static func value(_ id: String, stats: Stats) -> Int {
-        switch id {
-        case "streak": stats.streak
-        case "imported": stats.words.count
-        case "learned": stats.learnedTotal
-        default: stats.masteredTotal
-        }
     }
 }
 

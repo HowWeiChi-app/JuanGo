@@ -68,7 +68,7 @@ struct TierDetailView: View {
                                 HStack { Text("無法讀取段位資料，請再試一次").foregroundStyle(Color.themeAccent); Spacer() }
                                     .sectionRow().contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                             Divider()
                             Text(failed).font(.app(.footnote)).foregroundStyle(.textSecondary).sectionRow()
                         }

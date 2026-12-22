@@ -80,19 +80,7 @@ begin
   delete from juango_battle_friends where (user_id = me and friend_id = who) or (user_id = who and friend_id = me);
 end $$;
 
--- 好友列表；room 是好友現在開著、還在等人的房間代碼（可以一鍵加入），沒有就是 null
-create or replace function public.battle_friend_list() returns jsonb
-language sql security definer set search_path = public as $$
-  select coalesce(jsonb_agg(x order by (x->>'room') is null, x->>'name'), '[]'::jsonb) from (
-    select battle_side(f.friend_id, null, null, 0, auth.uid()) || jsonb_build_object('room', (
-      select m.code from juango_battle_matches m
-      where m.p1 = f.friend_id and m.status = 'waiting' and m.code is not null and m.p2 is null
-        and m.p1_seen >= clock_timestamp() - interval '15 seconds'
-      order by m.created_at desc limit 1)) as x
-    from juango_battle_friends f
-    where f.user_id = auth.uid() and not battle_blocked_between(f.user_id, f.friend_id)
-  ) s
-$$;
+-- 好友列表 battle_friend_list() 在 47_好友上線與邀請.sql
 
 -- ------------------------------------------------------------------ 電腦玩家（排行和分數分布）
 -- 每個賽季一開始，battle_bot_names() 裡的電腦平均分到 juango_battle_rules 的起始分數（900、1000…1400），
@@ -361,8 +349,8 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 權限
-revoke all on function public.battle_public_rooms(), public.battle_join_public(text, int), public.battle_add_friend(text), public.battle_remove_friend(text), public.battle_friend_list(), public.battle_tier_detail() from public, anon;
-grant execute on function public.battle_public_rooms(), public.battle_join_public(text, int), public.battle_add_friend(text), public.battle_remove_friend(text), public.battle_friend_list(), public.battle_tier_detail() to authenticated;
+revoke all on function public.battle_public_rooms(), public.battle_join_public(text, int), public.battle_add_friend(text), public.battle_remove_friend(text), public.battle_tier_detail() from public, anon;
+grant execute on function public.battle_public_rooms(), public.battle_join_public(text, int), public.battle_add_friend(text), public.battle_remove_friend(text), public.battle_tier_detail() to authenticated;
 -- 內部用：只給其他函式和觸發器呼叫，App 不能直接呼叫（新建的函式預設所有人都能執行）
 revoke all on function public.battle_bot_seed(text), public.battle_season_pool(text, int), public.battle_bot_name(uuid),
   public.battle_bot_match_rating(), public.battle_bot_match_done() from public, anon, authenticated;

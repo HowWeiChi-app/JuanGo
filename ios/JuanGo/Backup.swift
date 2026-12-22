@@ -345,6 +345,7 @@ enum Backup {
                (f.logs ?? []).contains(where: { SyncRecords.notAfter($0.date, reset) }) {
                 SyncRecords.mark("progress", on: true)
             }
+            if f.kind == .backup { for c in f.changes ?? [] where c.kind == "folder" && c.on { Folders.shared.create(c.list ?? "") } }
             SyncRecords.reconcile(ctx)
         }
 
@@ -367,7 +368,7 @@ enum Backup {
 
 extension AppSettings {
     var backupValues: [String: BackupFile.SettingValue] {
-        ["level": .string(level), "dailyGoal": .int(dailyGoal), "reminderOn": .bool(reminderOn),
+        ["level": .string(level), "levelYear": .int(levelYear), "dailyGoal": .int(dailyGoal), "reminderOn": .bool(reminderOn),
          "reminderMinutes": .int(reminderMinutes), "appearance": .int(appearance), "fontStyle": .int(fontStyle),
          "fontStyleOrder": .int(FontOrder.version),
          "themeID": .string(themeID), "muted": .bool(muted), "showTranslation": .bool(showTranslation),
@@ -382,6 +383,7 @@ extension AppSettings {
 
     func apply(backup s: [String: BackupFile.SettingValue]) {
         if let v = s["level"]?.string { level = v }
+        if let v = s["levelYear"]?.int, v > 0 { levelYear = v }
         if let v = s["dailyGoal"]?.int { dailyGoal = v }
         if let v = s["examOn"]?.bool { examOn = v }
         if let v = s["examName"]?.string { examName = v }
@@ -414,15 +416,15 @@ extension AppSettings {
     /// After signing out: every setting the account carries goes back to a new install's (onboarding stays done).
     func resetAccount() {
         // the same values as the defaults registered in AppSettings.init
-        language = "zh-Hant"; level = "3"; levelTested = false; levelRetest = false
+        language = "zh-Hant"; level = "3"; levelYear = 0; levelTested = false; levelRetest = false
         dailyGoal = 10; reminderOn = false; reminderMinutes = 20 * 60
         appearance = 0; fontStyle = 0; themeID = "phoenix"; muted = false
         showTranslation = true; haptics = true; speechRate = 0.45
         exploreTipsDone = false; studyRulesSeen = false; listShowMeaning = true
-        detailAutoSpeak = false; exploreShowIPA = true; aiTranslate = true
+        detailAutoSpeak = false; exploreShowIPA = true; aiTranslate = true; aiFirst = ""
         apiBaseURL = ""; apiModel = ""
         examOn = false; examName = "學測"; examDate = ExamPlan.defaultDate(); examTop = 6
-        UserDefaults.standard.removeObject(forKey: "practiceLimit")
+        for k in ["practiceLimit", "practiceManual", "practiceListening", "practiceTypes"] { UserDefaults.standard.removeObject(forKey: k) }
     }
 }
 
@@ -495,6 +497,7 @@ enum SyncRecords {
                 d[k] = c.on ? at : -at
             }
             defaults.set(d, forKey: changesKey)
+            Folders.shared.reload()
         }
     }
 
@@ -565,6 +568,7 @@ enum SyncRecords {
 
     static func clear() {
         for k in [removedKey, changesKey, ownerKey] { defaults.removeObject(forKey: k) }
+        Folders.shared.reload()
     }
 }
 

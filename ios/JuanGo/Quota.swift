@@ -10,7 +10,12 @@ extension WordQuota {
 
     static var unlimited: Bool { ProStore.shared.has(.words) }
 
-    static func isOver(_ words: [Word]) -> Bool { !unlimited && words.filter(counts).count > limit }
+    /// 開發者選項的示範：當作 1234 個字
+    @MainActor static var demo: Status? {
+        ProStore.shared.dev(.limitGrace) ? .grace(daysLeft: 7) : ProStore.shared.dev(.limitPaused) ? .readOnly : nil
+    }
+
+    @MainActor static func isOver(_ words: [Word]) -> Bool { demo != nil || !unlimited && words.filter(counts).count > limit }
 
     /// Where this device stands with `used` counted words.
     @MainActor static func status(_ used: Int) -> Status {
@@ -71,8 +76,6 @@ extension WordQuota {
         QuotaGate.shared.stopped()
         return false
     }
-
-    static func usage(in ctx: ModelContext) -> String? { usage(used(in: ctx), unlimited: unlimited) }
 }
 
 /// Shows 「免費版最多 1000 個單字…」 when `Library.add` turns a word away.
@@ -95,8 +98,10 @@ final class QuotaGate {
             .fontDesign(AppSettings.shared.fontDesign)
             .font(.app(.body))
             .preferredColorScheme(AppSettings.shared.colorScheme))
+        vc.view.backgroundColor = UIColor(AppSettings.shared.theme.background)
         if let sheet = vc.sheetPresentationController {
             sheet.detents = [.custom { _ in 250 }]
+            sheet.calm()
             sheet.prefersGrabberVisible = true
         }
         shown = vc
@@ -122,7 +127,7 @@ private struct QuotaFullCard: View {
             Text(WordQuota.fullMessage).font(.app(.subheadline)).foregroundStyle(.textSecondary)
                 .multilineTextAlignment(.center)
             Button("升級 Pro") { paywall = true }.buttonStyle(PillButtonStyle())
-            Button("好") { dismiss() }.font(.app(.subheadline, .semibold))
+            Button("好") { dismiss() }.buttonStyle(.press).foregroundStyle(Color.themeAccent).font(.app(.subheadline, .semibold))
         }
         .padding(.horizontal, 24).padding(.top, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -265,9 +270,9 @@ struct QuotaBanner: View {
     @State private var details = false
 
     var body: some View {
-        let used = words.filter(WordQuota.counts).count
-        if !WordQuota.unlimited, used > WordQuota.limit {
-            let status = WordQuota.status(used)
+        let used = WordQuota.demo != nil ? 1234 : words.filter(WordQuota.counts).count
+        if WordQuota.isOver(words) {
+            let status = WordQuota.demo ?? WordQuota.status(used)
             Button { details = true } label: {
                 HStack(alignment: .top, spacing: 12) {
                     LIcon(status == .readOnly ? "lock.fill" : "hourglass").font(.app(.title3)).foregroundStyle(Color.hsnuMagenta)
@@ -288,7 +293,7 @@ struct QuotaBanner: View {
                 .padding(14)
                 .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.hsnuMagentaFill))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .sheet(isPresented: $details) { QuotaOverView() }
         }
     }
@@ -304,8 +309,8 @@ struct QuotaOverView: View {
     @State private var paywall = false
 
     var body: some View {
-        let used = WordQuota.used(in: ctx)
-        let readOnly = WordQuota.status(used) == .readOnly
+        let used = WordQuota.demo != nil ? 1234 : WordQuota.used(in: ctx)
+        let readOnly = (WordQuota.demo ?? WordQuota.status(used)) == .readOnly
         let freezeDay = WordQuota.freezeDate(since: QuotaGrace.shared.since ?? .now).monthDay
         NavigationStack {
             ScrollView {
@@ -328,7 +333,7 @@ struct QuotaOverView: View {
                             .sectionRow()
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                     }
                 }
                 .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
@@ -370,7 +375,7 @@ struct QuotaReminders: ViewModifier {
                    isPresented: Binding(get: { grace.warning != nil }, set: { if !$0 { grace.acknowledge() } }),
                    presenting: grace.warning) { _ in
                 Button("升級 Pro") { grace.acknowledge(); paywall = true }
-                Button("我知道了") { grace.acknowledge() }
+                Button("我知道了", role: .cancel) { grace.acknowledge() }
             } message: { w in
                 Text("還有 \(w.daysLeft) 天。\(WordQuota.graceMessage(date: w.date))")
             }

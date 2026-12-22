@@ -50,6 +50,7 @@ struct AboutView: View {
                                     HStack(spacing: 16) {
                                         ForEach(s.links, id: \.0) { Link($0.0, destination: URL(string: $0.1)!) }
                                     }
+                                    .buttonStyle(.press).foregroundStyle(Color.themeAccent)
                                     .font(.app(.footnote, .semibold))
                                     .padding(.top, 2)
                                 }
@@ -69,6 +70,7 @@ struct AboutView: View {
                         Link("GitHub 原始碼", destination: URL(string: "https://github.com/HowWeiChi-app/JuanGo")!)
                             .frame(maxWidth: .infinity, alignment: .leading).sectionRow()
                     }
+                    .buttonStyle(.press).foregroundStyle(Color.themeAccent)
                 }
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()

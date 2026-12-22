@@ -105,9 +105,9 @@ enum ExampleLevel {
     }
 }
 
-/// Example sentences for words whose dictionary entry has none (about 98% of the 大考 list).
-/// Every 探索 card shows an example + translation, so JuanGo writes one with the on-device
-/// model the first time a word needs it and keeps it in Application Support/examples.json.
+/// Example sentences for the words that have none. Every word in the built-in dictionary ships with two, so this is
+/// only for words the dictionary doesn't have and words saved with another meaning than the dictionary's.
+/// JuanGo writes one the first time a word needs it and keeps it in Application Support/examples.json.
 @MainActor @Observable
 final class ExampleStore {
     static let shared = ExampleStore()
@@ -154,10 +154,15 @@ final class ExampleStore {
         return false
     }
 
-    /// Sentences can be written: on the device, or for Pro on an iPhone without Apple Intelligence by JuanGo's
-    /// cloud AI (Claude). The cloud only writes the sentences the student is looking at, never the background
-    /// filling of saved words, so the monthly quota isn't spent behind their back.
+    /// Sentences can be written: on the device, or for Pro by JuanGo's cloud AI (Claude) when it's turned on.
+    /// The cloud only writes the sentences the student is looking at, never the background filling of saved
+    /// words (whatever comes first in 設定), so the quota isn't spent behind their back.
     static var isAvailable: Bool { onDevice || CloudAI.available }
+
+    /// 例句先請雲端寫：手機沒有 Apple Intelligence，或使用者把雲端 AI 排在前面
+    static var cloudFirst: Bool {
+        CloudAI.available && WordTranslator.shared.sources.first { $0 != .api } == .cloud
+    }
 
     /// The entry's own example, or a generated one if we have it.
     func example(for e: DictEntry) -> Example? {
@@ -248,11 +253,11 @@ final class ExampleStore {
     func rewrite(_ w: Word) {
         let key = Self.key(term: w.term, meanings: w.meanings)
         // 先用事先備好的另一句；沒有再請雲端 AI 或 Apple 寫
-        if let alt = WWSentences.shared.take(key, notEqual: w.example) {
+        if let alt = SpareSentences.shared.take(key, notEqual: w.example) {
             w.example = alt.en; w.exampleZh = alt.zh
             cache[key] = alt; save()
             try? w.modelContext?.save()
-            Task { await WWSentences.shared.prefetch(Self.entry(for: w), key: key, base: alt.en) }
+            Task { await SpareSentences.shared.prefetch(Self.entry(for: w), key: key, base: alt.en) }
             return
         }
         guard Self.isAvailable, !replacing.contains(key) else { return }
@@ -263,15 +268,10 @@ final class ExampleStore {
         if !queue.contains(where: { $0.key == key }) && inFlight != key { replacing.remove(key) }   // refused (e.g. a junk term)
     }
 
-    /// 字庫戰爭挖空題與換一句用的另一句，不動存起來的例句。
+    /// 換一句用的另一句（雲端 AI 寫），不動存起來的例句。
     /// 句子要含這個字，而且中文翻譯要有這個字的某個中文意思，意思對不上就不用。
-    func alternate(for e: DictEntry, avoid: String, device: Bool = true) async -> Example? {
-        // 先用雲端 AI（API），不行再用裝置上的 Apple Intelligence
-        var made = await Self.cloudExample(e, avoid: avoid)
-        #if canImport(FoundationModels)
-        if made == nil, device, Self.onDevice { made = await Self.generate(e, avoid: avoid, session: Self.makeSession(), onPartial: { _ in }) }
-        #endif
-        guard let r = made, r.en != avoid, WordMatch.found(e.w, in: r.en), !r.zh.isEmpty else { return nil }
+    func alternate(for e: DictEntry, avoid: String) async -> Example? {
+        guard let r = await Self.cloudExample(e, avoid: avoid), r.en != avoid, WordMatch.found(e.w, in: r.en), !r.zh.isEmpty else { return nil }
         let ok = e.zh.contains { m in
             let k = String(m.filter { !"的地得之（）() ~".contains($0) }.prefix(2))
             return !k.isEmpty && r.zh.contains(k)
@@ -309,9 +309,10 @@ final class ExampleStore {
         let (e, key, priority) = queue.removeFirst()
         inFlight = key
         let old = avoid.removeValue(forKey: key) ?? ""
-        // Pro without Apple Intelligence: the cloud AI writes it. 換一句 asks the cloud first too (it keeps to the
-        // word's level better) and falls back to the device when it can't.
-        if !Self.onDevice || (!old.isEmpty && CloudAI.available) {
+        // The cloud writes it when there's no Apple Intelligence or the user put the cloud first; the device takes
+        // over when it can't. Background filling always stays on the device.
+        let background = priority == .background
+        if !Self.onDevice || (Self.cloudFirst && !background) {
             Task {
                 var r = await Self.cloudExample(e, avoid: old)
                 if r?.en == old { r = nil }
@@ -337,10 +338,12 @@ final class ExampleStore {
         #endif
         Task {
             #if canImport(FoundationModels)
-            let r = await Self.generate(e, avoid: old, session: session) { p in
+            var r = await Self.generate(e, avoid: old, session: session) { p in
                 Task { @MainActor in if ExampleStore.shared.inFlight == key { ExampleStore.shared.partial[key] = p } }
             }
             warmUp()   // always keep one ready: the next card's sentence then starts without loading anything
+            if r == nil, !background { r = await Self.cloudExample(e, avoid: old) }
+            if !old.isEmpty, r?.en == old { r = nil }
             #else
             let r: Example? = nil
             #endif

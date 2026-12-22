@@ -24,6 +24,10 @@ begin
   on conflict do nothing;
 
   update juango_word_reports set user_id = null where user_id = u;  -- 回報留著，但不再連到這個帳號
+  if to_regclass('public.juango_book_submissions') is not null then
+    delete from juango_book_submissions where user_id = u and status <> 'approved';
+    update juango_book_submissions set user_id = null where user_id = u;  -- 已公開的課本單字留著，但不再連到這個帳號
+  end if;
   delete from entitlements where user_id = u and entitlement = 'juango_pro';  -- gos_pro 是跨 App 的，不動
   for r in
     select c.conrelid::regclass::text t, a.attname col

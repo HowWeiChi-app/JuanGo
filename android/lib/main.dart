@@ -9,34 +9,43 @@ import 'add_tab.dart';
 import 'app_update.dart';
 import 'whats_new.dart';
 import 'battle.dart';
-import 'dev_update.dart';
+import 'battle_rules.dart';
 import 'cloud.dart';
+import 'cloud_ai.dart';
 import 'dev_log.dart';
 import 'demo.dart';
 import 'content_patch.dart';
 import 'dictionary.dart';
+import 'lesson_scan.dart';
 import 'senses.dart';
 import 'exam.dart';
 import 'explore_tab.dart';
 import 'friends.dart';
 import 'home_tab.dart';
+import 'pro.dart';
 import 'profile_tab.dart';
+import 'push.dart';
 import 'services.dart';
+import 'models.dart' show levelLabel;
 import 'settings.dart';
 import 'squircle.dart';
 import 'store.dart';
-import 'morph_menu.dart';
 import 'theme.dart';
+import 'tour.dart';
 import 'welcome.dart';
 import 'widgets.dart';
+import 'word_translator.dart';
 import 'words_tab.dart';
 import 'word_quota.dart';
 import 'word_report.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 只給直向，和 iOS 一樣（Android 16 起，平板和展開的折疊機系統會忽略這個設定）
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   await AppSettings.shared.load();
+  await readDevApp();
   runApp(const JuanGoApp());
 }
 
@@ -56,6 +65,7 @@ class _JuanGoAppState extends State<JuanGoApp> {
         ExamStore.load(),
         Cloud.shared.load(),
         SenseStore.shared.load(),
+        LessonScan.load(),
       ]).then((_) {
         // 對照字與片語：本機有就用，超過 6 小時再向伺服器要（失敗沿用本機）
         SenseStore.shared.refreshIfNeeded();
@@ -69,6 +79,8 @@ class _JuanGoAppState extends State<JuanGoApp> {
         );
         listenForShareLinks();
         listenForInvites();
+        unawaited(Push.shared.start());
+        unawaited(WordTranslator.fillMissing());
         return Cloud.shared.listenForLinks();
       });
 
@@ -250,25 +262,49 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
   // 沒點開過的分頁先不建立，探索頁才不會一開 App 就念單字
   final _visited = <int>{demoOn ? 1 : 0};
   final _navs = List.generate(5, (_) => GlobalKey<NavigatorState>());
+  // 只用來量分頁列每一顆的位置（新手導覽要亮起它），不影響外觀
+  final _tabSpots = List.generate(5, (_) => GlobalKey());
+  final _railSpot = GlobalKey();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    Tour.showTab = (i) {
+      _navs[i].currentState?.popUntil((r) => r.isFirst);
+      if (mounted && i != _tab) _select(i);
+    };
+    Tour.openAI = () {
+      if (!mounted) return;
+      unawaited(
+        presentSheet(
+          appNavigator.currentContext ?? context,
+          (_) => const SettingsPage(openAI: true),
+        ),
+      );
+    };
+    Tour.page = (i) => _navs[i].currentContext;
+    Tour.tabButton = (i) =>
+        _tabSpots[i].currentContext ??
+        (i == _tab ? _railSpot.currentContext : null);
     Reminders.sync();
     Cloud.shared.syncQuietly();
     WordReport.flush();
+    BattleRules.refresh();
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkQuota());
     Cloud.shared.addListener(_cloudChanged);
-    // 有新版就提醒下載（開發版另外查內測版）；三種視窗一個關掉才跳下一個，不疊在一起
+    // 有新版就提醒下載；三種視窗一個關掉才跳下一個，不疊在一起
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // ignore: use_build_context_synchronously
       BuildContext ctx() => appNavigator.currentContext ?? context;
       await WhatsNew.check(ctx);
       await AppUpdate.check(ctx);
       await ContentPatch.offer(ctx);
-      await DevUpdate.check(ctx);
+      _greeted = true;
+      await _raiseLevel();
+      await _askCloudAI();
     });
+    ProStore.shared.addListener(_askCloudAI);
     // 自動對戰（開發版）：一打開就進單字對戰
     unawaited(
       BattleAutoplay.read().then((_) {
@@ -277,7 +313,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
         final step = BattleAutoplay.demoStep;
         // friends：用真的帳號資料打開好友頁（截圖用）
         if (step == 'friends')
-          return unawaited(presentFull(c, const FriendsPage()));
+          return unawaited(pushPage(c, const FriendsPage()));
         // tiers：用示範資料打開段位詳細頁（截圖用）
         if (step == 'tiers')
           return unawaited(
@@ -307,6 +343,27 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     if (c != null) unawaited(QuotaCountdown.check(c));
   }
 
+  /// 啟動的提醒都關掉了；之後登入或升級 Pro 才輪到問雲端 AI，視窗不疊在一起
+  bool _greeted = false;
+
+  /// 每年 8 月初單字程度提高一級，告訴使用者一聲
+  Future<void> _raiseLevel() async {
+    if (!_greeted || !mounted) return;
+    final lv = AppSettings.shared.raiseLevelForNewYear();
+    if (lv == null) return;
+    await showAlert(
+      appNavigator.currentContext ?? context,
+      '新學年開始，單字程度已提高至${levelLabel(lv)}。如需更改，請至「設定 › 每日計畫」。',
+    );
+  }
+
+  Future<void> _askCloudAI() async {
+    // 付費頁或別的視窗還開著就先不問：回到 App、換分頁時會再檢查
+    if (!_greeted || !mounted) return;
+    if (appNavigator.currentState?.canPop() ?? true) return;
+    await CloudAI.ask(() => appNavigator.currentContext ?? context);
+  }
+
   Object? _quotaKey;
 
   /// 帳號、方案或同步有變化時再檢查一次（在別台手機訂閱、同步進很多字）
@@ -321,12 +378,14 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     if (key == _quotaKey) return;
     _quotaKey = key;
     _checkQuota();
+    unawaited(_askCloudAI());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     Cloud.shared.removeListener(_cloudChanged);
+    ProStore.shared.removeListener(_askCloudAI);
     super.dispose();
   }
 
@@ -342,6 +401,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
       Cloud.shared.backgroundPush();
     } else if (state == AppLifecycleState.resumed) {
       _checkQuota();
+      unawaited(_raiseLevel().then((_) => _askCloudAI()));
       WordReport.flush();
       Cloud.shared.syncQuietly();
     }
@@ -359,6 +419,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
       _tab = i;
       _visited.add(i);
     });
+    unawaited(_askCloudAI());
   }
 
   Widget _page(int i) => switch (i) {
@@ -371,11 +432,6 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
 
   /// Android 的返回鍵：先退分頁裡的頁面，再回主頁，最後才離開 App
   void _back() {
-    // 開著的選單（字庫、篩選）先收起來
-    if (openMorphMenus.isNotEmpty) {
-      openMorphMenus.last();
-      return;
-    }
     final nav = _navs[_tab].currentState;
     if (nav != null && nav.canPop()) {
       nav.pop();
@@ -450,7 +506,12 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
                   for (final (name, label) in _tabs)
                     NavigationRailDestination(
                       icon: SymbolIcon(name, size: 24, color: p.sec),
-                      selectedIcon: SymbolIcon(name, size: 24, color: p.ink),
+                      selectedIcon: SymbolIcon(
+                        name,
+                        key: name == _tabs[_tab].$1 ? _railSpot : null,
+                        size: 24,
+                        color: p.ink,
+                      ),
                       label: Text(label),
                     ),
                 ],
@@ -494,6 +555,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
                                             MainAxisAlignment.center,
                                         children: [
                                           Container(
+                                            key: _tabSpots[i],
                                             width: 73,
                                             height: 40,
                                             alignment: Alignment.center,

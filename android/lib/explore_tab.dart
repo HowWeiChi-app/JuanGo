@@ -4,7 +4,6 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 
 import 'ink.dart';
-import 'morph_menu.dart';
 import 'cloud_ai.dart';
 import 'demo.dart';
 import 'dictionary.dart';
@@ -15,8 +14,10 @@ import 'settings.dart';
 import 'sheets.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'tour.dart';
 import 'widgets.dart';
 import 'sf_icons.dart';
+import 'words_tab.dart' show PosChip;
 
 class ExploreTab extends StatefulWidget {
   const ExploreTab({super.key});
@@ -110,7 +111,7 @@ class _ExploreTabState extends State<ExploreTab> {
     for (final d in Deck.values)
       MenuEntry(
         d.label,
-        subtitle: '${Dict.entriesOfDeck(d).length} 個單字・${d.subtitle}',
+        subtitle: '${grouped(Dict.entriesOfDeck(d).length)} 個單字・${d.subtitle}',
         checked: d == _deck,
         onTap: () => _update(() => _deck = d),
       ),
@@ -201,23 +202,26 @@ class _ExploreTabState extends State<ExploreTab> {
         child: Padding(
           key: ValueKey(e.w),
           padding: EdgeInsets.symmetric(horizontal: margin),
-          child: ExploreCard(
-            entry: e,
-            isSaved: _store.word(e.w)?.inMyWords ?? false,
-            canPrev: i > 0,
-            canNext: i + 1 < _feed.length,
-            onPrev: () => _go(i - 1),
-            onNext: () => _go(i + 1),
-            onToggle: () => _toggle(e),
-            onList: () => showAddToList(context, (list) {
-              final was = _store.word(e.w)?.inMyWords ?? false;
-              _store.add(e, list: list, myWords: list == null || was);
-              // 收進我的單字才震動（照 iOS sensoryFeedback 的 isSaved 變化）
-              if (!was && (_store.word(e.w)?.inMyWords ?? false)) {
-                Feedback2.success();
-              }
-            }),
-            onLookup: (t) => showWordConfirm(context, t),
+          child: TourSpot(
+            'explore',
+            child: ExploreCard(
+              entry: e,
+              isSaved: _store.word(e.w)?.inMyWords ?? false,
+              canPrev: i > 0,
+              canNext: i + 1 < _feed.length,
+              onPrev: () => _go(i - 1),
+              onNext: () => _go(i + 1),
+              onToggle: () => _toggle(e),
+              onList: () => showAddToList(context, (list) {
+                final was = _store.word(e.w)?.inMyWords ?? false;
+                _store.add(e, list: list, myWords: list == null || was);
+                // 收進我的單字才震動（照 iOS sensoryFeedback 的 isSaved 變化）
+                if (!was && (_store.word(e.w)?.inMyWords ?? false)) {
+                  Feedback2.success();
+                }
+              }),
+              onLookup: (t) => showWordConfirm(context, t),
+            ),
           ),
         ),
       ),
@@ -289,16 +293,13 @@ class _ExploreTabState extends State<ExploreTab> {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    // 字庫：中間的膠囊，點了從膠囊往下長成選單（照 iOS）
-                    MorphMenu(
-                      // 和右邊的 ownbar 同高（44）、同一套墨線硬陰影與位移空間
-                      closedSize: OwnBar.sizeFor(1, w: 136),
-                      chrome: false,
-                      anchor: Alignment.topCenter,
+                    // 字庫：中間的膠囊，點了從膠囊本身展開成選單
+                    MenuBtn(
+                      centered: true,
                       width: 280,
                       entries: _deckEntries,
                       // 和右邊的 ownbar 同一套長膠囊（OwnBar w:），按下、陰影、位移都一樣
-                      closed: (c, open) => OwnBar(
+                      button: (open) => OwnBar(
                         w: 136,
                         children: [
                           Tap(
@@ -314,14 +315,18 @@ class _ExploreTabState extends State<ExploreTab> {
                                       _deck.label,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: ts(F.sub, w: w7),
+                                      style: ts(
+                                        F.sub,
+                                        w: w7,
+                                        c: Palette.of(context).accent,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(width: 4),
                                   Icon(
                                     SFIcons.chevronUpDown,
                                     size: F.cap2,
-                                    color: Palette.of(c).sec,
+                                    color: Palette.of(context).accent,
                                   ),
                                 ],
                               ),
@@ -330,28 +335,23 @@ class _ExploreTabState extends State<ExploreTab> {
                         ],
                       ),
                     ),
-                    // 右邊：聲音＋篩選，同一塊膠囊長成篩選選單（照 iOS）
+                    // 右邊：聲音＋篩選，從膠囊本身展開成篩選選單
                     Align(
                       alignment: Alignment.centerRight,
-                      child: MorphMenu(
-                        closedSize: OwnBar.sizeFor(2),
-                        chrome: false,
-                        anchor: Alignment.topRight,
-                        width: 260,
+                      child: MenuBtn(
                         entries: _filterEntries,
-                        closed: (c, open) {
-                          final accent = Palette.of(c).accent;
+                        button: (open) {
+                          final accent = Palette.of(context).accent;
                           final filtered = _levels.isNotEmpty || _pos != null;
                           return OwnBar(
                             children: [
                               Tap(
                                 dim: false,
                                 label: _settings.autoSpeak
-                                    ? '關閉自動唸單字'
-                                    : '開啟自動唸單字',
+                                    ? '關閉自動朗讀單字'
+                                    : '開啟自動朗讀單字',
                                 onTap: () {
                                   _settings.update((s) => s.muted = !s.muted);
-                                  Feedback2.light();
                                 },
                                 child: Center(
                                   child: Icon(
@@ -402,7 +402,7 @@ class _ExploreTabState extends State<ExploreTab> {
                       child: EmptyState(
                         '沒有符合的單字',
                         icon: SFIcons.lineHorizontal3DecreaseCircle,
-                        message: '調整篩選條件或換一個字庫。',
+                        message: '請調整篩選條件或選擇其他字庫。',
                       ),
                     )
                   : _specimen(p, margin),
@@ -411,7 +411,7 @@ class _ExploreTabState extends State<ExploreTab> {
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: Text(
-                  '${_index + 1} / ${_feed.length}',
+                  '${grouped(_index + 1)} / ${grouped(_feed.length)}',
                   style: ts(F.cap, w: w7, c: p.sec).copyWith(
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -504,20 +504,21 @@ class _ExploreCardState extends State<ExploreCard> {
               return Tap(
                 label: '${s.w}，$meaning',
                 onTap: () => widget.onLookup(s.w),
-                child: Container(
+                card: (shift) => Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
                     vertical: 7,
                   ),
-                  decoration: inkDecoration(p, radius: 20),
+                  decoration: inkDecoration(p, radius: 20, shift: shift),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.baseline,
                     textBaseline: TextBaseline.alphabetic,
                     children: [
-                      Text(
+                      RowWord(
                         s.w,
                         style: ts(F.sub, w: w6, c: p.ink),
+                        after: s.pos.isEmpty ? null : PosChip(text: s.pos),
                       ),
                       const SizedBox(width: 5),
                       Flexible(
@@ -636,7 +637,7 @@ class _ExploreCardState extends State<ExploreCard> {
         const SizedBox(width: 10),
         Expanded(
           child: PillButton(
-            label: saved ? '從我的單字移除' : '收進我的單字',
+            label: saved ? '從我的單字移除' : '加入我的單字',
             icon: saved ? SFIcons.bookmarkSlash : SFIcons.bookmarkFill,
             fill: saved ? null : p.accent,
             fg: saved ? null : p.onAccent,
@@ -674,7 +675,7 @@ class _ExploreCardState extends State<ExploreCard> {
         width: 52,
         height: 52,
         child: Center(
-          child: Icon(icon, size: F.headline, color: p.ink),
+          child: Icon(icon, size: F.headline, color: p.accent),
         ),
       ),
     ),
@@ -701,7 +702,7 @@ class _ExploreCardState extends State<ExploreCard> {
   }
 }
 
-/// Pro：字典沒有例句的字，請雲端 AI 寫一句（按了才問，不會在背景用掉每月次數）
+/// Pro：字典沒有例句的字，請雲端 AI 寫一句（按了才問，不會在背景用掉額度）
 class _CloudExample extends StatefulWidget {
   const _CloudExample({required this.entry, required this.onLookup});
   final DictEntry entry;
@@ -723,7 +724,7 @@ class _CloudExampleState extends State<_CloudExample> {
     try {
       final r = await CloudAI.example(widget.entry);
       if (mounted) {
-        setState(() => r == null ? _error = 'AI 這次沒寫出合適的句子，再試一次' : _ex = r);
+        setState(() => r == null ? _error = 'AI 未能產生合適的例句，請再試一次' : _ex = r);
       }
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -770,7 +771,7 @@ class _CloudExampleState extends State<_CloudExample> {
                 Icon(SFIcons.sparkles, size: 18, color: p.accent),
                 const SizedBox(width: 6),
                 Text(
-                  _busy ? 'AI 寫例句中…' : 'AI 寫一句例句',
+                  _busy ? '正在產生例句…' : 'AI 寫一句例句',
                   style: ts(F.sub, w: w6, c: p.accent),
                 ),
               ],

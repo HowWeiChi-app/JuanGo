@@ -8,20 +8,58 @@ import UIKit
 enum CloudConfig {
     static let url = URL(string: "https://zqvxfundqjegjveifqus.supabase.co")!
     static let key = "sb_publishable_gUOXTGlBLJQPrfEE1edEag_NAo5mI68"
-    static let redirect = "juango://login-callback"
     static var configured: Bool { !url.absoluteString.contains("PROJECT") }
 }
 
 /// JuanGo's cloud AI for Pro (supabase/functions/ai): an OpenAI-compatible endpoint that forwards to Anthropic (Claude) with the
-/// key kept on the server, within a monthly quota. Used when the iPhone has no Apple Intelligence.
+/// key kept on the server, within a daily and a weekly quota (supabase/50_AI額度.sql). Off until the user turns it on in 設定 › AI 功能.
 enum CloudAI {
     static let baseURL = CloudConfig.url.appendingPathComponent("functions/v1/ai").absoluteString
     /// the server picks the model; sent only because the API shape expects one
     static let model = "claude-haiku-5-5"
     /// 可以用雲端 AI 的帳號（還要使用者同意才會送出任何內容）
-    static var eligible: Bool { ProStore.shared.isPro && Cloud.shared.signedIn }
+    static var eligible: Bool { ProStore.shared.has(.cloudAI) && Cloud.shared.signedIn }
     static var available: Bool { eligible && AppSettings.shared.cloudAI }
     static let disclosure = "字典未收錄的單字及需要例句的單字（含詞性、意思）會經由捲字伺服器傳送至 Anthropic 公司的 Claude AI 產生翻譯與例句，不會附上您的姓名或 Email。產生的解釋與例句會儲存於捲字資料庫供其他使用者共用，且不記錄查詢者。您可隨時於設定中關閉。"
+}
+
+/// 雲端 AI 的額度：今天和本週用了多少、什麼時候重置（supabase/50_AI額度.sql 的 ai_quota）
+struct AIQuota: Decodable {
+    struct Window: Decodable {
+        var used: Int, limit: Int, resets_at: Double
+
+        /// 有用過就至少 1%，還沒用完就不會顯示 100%
+        var percent: Int {
+            guard used > 0, limit > 0 else { return 0 }
+            return used >= limit ? 100 : min(99, max(1, Int((Double(used) / Double(limit) * 100).rounded())))
+        }
+        func resetText(now: Date = .now) -> String {
+            let date = Date(timeIntervalSince1970: resets_at)
+            let minutes = Int((date.timeIntervalSince(now) / 60).rounded(.up))
+            if minutes <= 0 { return "即將重置" }
+            if minutes < 60 { return "\(minutes) 分鐘後重置" }
+            if minutes < 24 * 60 { return "\(minutes / 60) 小時 \(minutes % 60) 分後重置" }
+            let f = DateFormatter(); f.locale = Locale(identifier: "zh_Hant_TW"); f.dateFormat = "EEE HH:mm"
+            return f.string(from: date) + " 重置"
+        }
+    }
+    var day: Window, week: Window
+
+    private static func demo(full: Bool) -> AIQuota {
+        let now = Date.now.timeIntervalSince1970
+        return AIQuota(day: Window(used: full ? 100 : 32, limit: 100, resets_at: now + 12_000), week: Window(used: 210, limit: 500, resets_at: now + 300_000))
+    }
+
+    /// 讀不到（沒網路、伺服器還沒開通）就是 nil，設定頁寫「目前無法讀取用量」
+    @MainActor static func load() async -> AIQuota? {
+        #if DEBUG
+        if Cloud.demoAccount { return demo(full: false) }
+        #endif
+        if ProStore.shared.dev(.quotaFull) { return demo(full: true) }
+        if ProStore.shared.dev(.quotaUsing) { return demo(full: false) }
+        guard let data = try? await Cloud.shared.rpc("ai_quota") else { return nil }
+        return try? JSONDecoder().decode(AIQuota.self, from: data)
+    }
 }
 
 /// Account (email sign-in link), backup sync and share codes, talking to Supabase's REST API directly.
@@ -63,7 +101,7 @@ final class Cloud {
     struct Account: Decodable {
         /// 10-character user ID (the battle friend code)
         var id: String
-        /// listed in dev_testers: the account gets the dev build's GOs PRO and 開發者選項
+        /// listed in dev_testers: signed in on 捲字 Dev, the account gets GOs PRO and 開發者選項
         var tester: Bool
         /// the level the 18-question test placed this account at, kept on the server
         var placed_level: Int?
@@ -182,7 +220,6 @@ final class Cloud {
         guard signedIn, let d = try? await rpc("my_account", timeout: 10),
               let a = try? JSONDecoder().decode(Account.self, from: d), signedIn else { return }
         account = a
-        DevLog.on = DevFlags.gosPro || a.tester
         let s = AppSettings.shared
         if let placed = a.placed_level, !s.levelTested {
             s.level = String(placed)
@@ -223,7 +260,6 @@ final class Cloud {
         }
         store(nil)
         account = nil
-        DevLog.on = DevFlags.gosPro
         forgetSync()
         QuotaGrace.shared.reset()
     }
@@ -233,7 +269,6 @@ final class Cloud {
         _ = try await send(rest("rpc/delete_my_app_data"), method: "POST", json: ["p_app": "juango"])
         store(nil)
         account = nil
-        DevLog.on = DevFlags.gosPro
         forgetSync()
         SyncRecords.clear()
     }
@@ -265,7 +300,9 @@ final class Cloud {
             cloudStamp = nil
             UserDefaults.standard.removeObject(forKey: "cloud.stamp")
         }
+        let account = session?.userID
         session = s
+        if s?.userID != account { Push.shared.sync() }
         Task { await ProStore.shared.syncStore() }
         if signingIn { Task { await loadAccount() } }
         if let s, let d = try? JSONEncoder().encode(s) { Keychain.write("session", d) } else { Keychain.delete("session") }
@@ -412,32 +449,40 @@ final class Cloud {
 
     // MARK: Share codes
 
-    /// Uploads a list and returns its code; sharing the same list again updates it under the same code
-    /// and gives it another 72 hours (the server sets the expiry).
-    func share(_ f: BackupFile, key: String) async throws -> String {
+    /// Uploads a list and returns its code and expiry; sharing the same list again updates it under the same code
+    /// and restarts the clock. hours: 1 到 168（1 週）；伺服器還沒有這個欄位時照舊是 72 小時
+    func share(_ f: BackupFile, key: String, hours: Int) async throws -> SharedList {
+        do { return try await share(f, key: key, limit: hours) }
+        catch let e as Failure where e.message.contains("'hours'") { return try await share(f, key: key, limit: nil) }
+    }
+
+    private func share(_ f: BackupFile, key: String, limit: Int?) async throws -> SharedList {
         let name = String((f.lists.first?.name ?? "清單").prefix(60))
-        let body: [String: Any] = ["name": name, "data": try Self.json(f), "word_count": f.words.count,
+        var body: [String: Any] = ["name": name, "data": try Self.json(f), "word_count": f.words.count,
                                    "updated_at": ISO8601DateFormatter().string(from: .now)]
+        if let limit { body["hours"] = limit }
+        let columns = URLQueryItem(name: "select", value: "code,name,word_count,updated_at,expires_at")
         let codes = UserDefaults.standard.dictionary(forKey: "cloud.shareCodes") as? [String: String] ?? [:]
         if let code = codes[key] {
             var c = URLComponents(url: rest("juango_shared_lists"), resolvingAgainstBaseURL: false)!
-            c.queryItems = [URLQueryItem(name: "code", value: "eq.\(code)")]
+            c.queryItems = [URLQueryItem(name: "code", value: "eq.\(code)"), columns]
             let d = try await send(c.url!, method: "PATCH", json: body, prefer: "return=representation")
-            if let rows = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]], !rows.isEmpty { return code }
+            if let l = try? JSONDecoder().decode([SharedList].self, from: d).first { return l }
         }
-        let d = try await send(rest("juango_shared_lists"), method: "POST", json: body, prefer: "return=representation")
-        guard let rows = try JSONSerialization.jsonObject(with: d) as? [[String: Any]], let code = rows.first?["code"] as? String
-        else { throw Failure(message: "建立分享代碼失敗") }
-        var updated = codes; updated[key] = code
+        var c = URLComponents(url: rest("juango_shared_lists"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [columns]
+        let d = try await send(c.url!, method: "POST", json: body, prefer: "return=representation")
+        guard let made = try? JSONDecoder().decode([SharedList].self, from: d).first else { throw Failure(message: "建立分享代碼失敗") }
+        var updated = codes; updated[key] = made.code
         UserDefaults.standard.set(updated, forKey: "cloud.shareCodes")
-        return code
+        return made
     }
 
     /// Anyone (signed in or not) can fetch a list by its code.
     func fetch(code: String) async throws -> BackupFile {
         let d = try await send(rest("rpc/get_shared_list"), method: "POST", json: ["p_code": code], auth: session != nil)
         guard let rows = try JSONSerialization.jsonObject(with: d) as? [[String: Any]], let data = rows.first?["data"] else {
-            throw Failure(message: "找不到代碼「\(Self.pretty(code))」的清單，代碼可能有誤，或已超過 72 小時")
+            throw Failure(message: "找不到代碼「\(Self.pretty(code))」的清單，代碼可能有誤，或已超過分享期限")
         }
         return try Self.decode(data)
     }
@@ -492,8 +537,13 @@ final class Cloud {
         do {
             return try await send(rest("rpc/" + name), method: "POST", json: args, auth: auth, timeout: timeout)
         } catch let f as Failure where f.message.contains("Could not find the function") {
-            throw Failure(message: "對戰伺服器尚未開通")
+            throw Failure(message: name.hasPrefix("battle_") ? "對戰伺服器尚未開通" : "此功能尚未開通")
         }
+    }
+
+    /// 推播登記：沒登入也可以；登入時帶上帳號（supabase/46_推播公告.sql）
+    func push(_ name: String, _ args: [String: Any]) async throws {
+        _ = try await send(rest("rpc/" + name), method: "POST", json: args, auth: signedIn)
     }
 
     // MARK: HTTP

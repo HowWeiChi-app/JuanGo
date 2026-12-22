@@ -12,7 +12,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'clock.dart';
 import 'dev_log.dart';
-import 'pro.dart' show devGosPro;
 import 'settings.dart';
 import 'store.dart';
 import 'textbook.dart';
@@ -21,8 +20,10 @@ import 'textbook.dart';
 class CloudConfig {
   static const url = 'https://zqvxfundqjegjveifqus.supabase.co';
   static const key = 'sb_publishable_gUOXTGlBLJQPrfEE1edEag_NAo5mI68';
-  static const redirect = 'juango://login-callback';
 }
+
+/// 給使用者看的錯誤文字：去掉後面的 HTTP 狀態碼
+String serverMessage(Object e) => '$e'.replaceFirst(RegExp(r'（\d+）$'), '');
 
 class CloudFailure implements Exception {
   const CloudFailure(this.message);
@@ -128,7 +129,6 @@ class Cloud extends ChangeNotifier {
       final j = await rpc('my_account', const {}, const Duration(seconds: 10));
       if (j is! Map<String, dynamic> || !signedIn) return;
       account = j;
-      DevLog.on = devGosPro || j['tester'] == true;
       final placed = (j['placed_level'] as num?)?.toInt();
       final s = AppSettings.shared;
       if (placed != null && !s.levelTested) {
@@ -341,7 +341,6 @@ class Cloud extends ChangeNotifier {
     final token = session?.accessToken;
     _store(null);
     account = null;
-    DevLog.on = devGosPro;
     final forgotten = _forgetSync();
     notifyListeners();
     try {
@@ -371,7 +370,6 @@ class Cloud extends ChangeNotifier {
     );
     _store(null);
     account = null;
-    DevLog.on = devGosPro;
     AppStore.shared.clearRecords();
     final forgotten = _forgetSync();
     notifyListeners();
@@ -661,6 +659,10 @@ class Cloud extends ChangeNotifier {
     return body.isEmpty ? null : jsonDecode(body);
   }
 
+  /// 推播登記：沒登入也可以；登入時帶上帳號（supabase/46_推播公告.sql）
+  Future<void> push(String name, Map<String, dynamic> args) =>
+      _send(_rest('rpc/$name'), 'POST', json: args, auth: signedIn);
+
   Future<Object?> rpc(
     String name, [
     Map<String, dynamic> args = const {},
@@ -676,30 +678,39 @@ class Cloud extends ChangeNotifier {
       return body.isEmpty ? null : jsonDecode(body);
     } on _HttpFailure catch (e) {
       if (e.message.contains('Could not find the function')) {
-        throw const CloudFailure('對戰伺服器還沒開通');
+        throw CloudFailure(
+          name.startsWith('battle_') ? '對戰伺服器尚未開通' : '此功能尚未開通',
+        );
       }
       rethrow;
     }
   }
 
-  /// 開發版：把私人空間 dev-builds 裡的安裝檔換成 10 分鐘有效的下載網址（只有內測名單的帳號可以）
-  Future<String> signDevBuild(String path) async {
-    final body = jsonDecode(
-      await _send(
-        Uri.parse('${CloudConfig.url}/storage/v1/object/sign/dev-builds/$path'),
-        'POST',
-        json: {'expiresIn': 600},
-      ),
-    ) as Map<String, dynamic>;
-    return '${CloudConfig.url}/storage/v1${body['signedURL']}&download=JuanGo-dev.apk';
-  }
-
   // MARK: 分享代碼
 
   static const _shareCodesKey = 'cloud.shareCodes';
+  static const _shareColumns = {'select': 'code,name,word_count,expires_at'};
 
-  /// 上傳一個清單，回傳代碼；同一個清單再分享一次會更新同一個代碼，並重新計算 72 小時（由伺服器決定）
-  Future<String> share(Map<String, dynamic> listFile, String key) async {
+  /// 上傳一個清單，回傳分享代碼和期限；同一個清單再分享一次會更新同一個代碼，並從現在重新計時。
+  /// [hours] 是 1 小時到 1 週；伺服器還沒有這個欄位時照舊是 72 小時
+  Future<SharedList> share(
+    Map<String, dynamic> listFile,
+    String key, {
+    int hours = 72,
+  }) async {
+    try {
+      return await _share(listFile, key, hours);
+    } on _HttpFailure catch (e) {
+      if (!e.message.contains("'hours'")) rethrow;
+      return _share(listFile, key, null);
+    }
+  }
+
+  Future<SharedList> _share(
+    Map<String, dynamic> listFile,
+    String key,
+    int? hours,
+  ) async {
     final lists = listFile['lists'] as List;
     final raw = lists.isEmpty
         ? '清單'
@@ -709,6 +720,7 @@ class Cloud extends ChangeNotifier {
       'name': name,
       'data': listFile,
       'word_count': (listFile['words'] as List).length,
+      'hours': ?hours,
     };
     final prefs = await SharedPreferences.getInstance();
     final codes = Map<String, String>.from(
@@ -718,27 +730,29 @@ class Cloud extends ChangeNotifier {
     if (old != null) {
       final rows = jsonDecode(
         await _send(
-          _rest('juango_shared_lists', {'code': 'eq.$old'}),
+          _rest('juango_shared_lists', {'code': 'eq.$old', ..._shareColumns}),
           'PATCH',
           json: body,
           prefer: 'return=representation',
         ),
       ) as List;
-      if (rows.isNotEmpty) return old;
+      if (rows.isNotEmpty) {
+        return SharedList.fromJson(rows.first as Map<String, dynamic>);
+      }
     }
     final rows = jsonDecode(
       await _send(
-        _rest('juango_shared_lists'),
+        _rest('juango_shared_lists', _shareColumns),
         'POST',
         json: body,
         prefer: 'return=representation',
       ),
     ) as List;
-    final code = rows.isEmpty ? null : (rows.first as Map)['code'] as String?;
-    if (code == null) throw const CloudFailure('建立分享代碼失敗');
-    codes[key] = code;
+    if (rows.isEmpty) throw const CloudFailure('建立分享代碼失敗');
+    final made = SharedList.fromJson(rows.first as Map<String, dynamic>);
+    codes[key] = made.code;
     await prefs.setString(_shareCodesKey, jsonEncode(codes));
-    return code;
+    return made;
   }
 
   /// 不用登入也能用代碼拿清單
@@ -752,7 +766,7 @@ class Cloud extends ChangeNotifier {
       ),
     ) as List;
     if (rows.isEmpty) {
-      throw CloudFailure('找不到代碼「${pretty(code)}」的清單，代碼可能有誤，或已超過 72 小時');
+      throw CloudFailure('找不到代碼「${pretty(code)}」的清單，代碼可能有誤，或已超過分享期限');
     }
     try {
       return AppStore.parseMap(
@@ -761,7 +775,7 @@ class Cloud extends ChangeNotifier {
     } on FormatException catch (e) {
       throw CloudFailure(e.message);
     } on TypeError {
-      throw const CloudFailure('清單的格式不對');
+      throw const CloudFailure('清單格式不正確');
     }
   }
 
@@ -769,7 +783,7 @@ class Cloud extends ChangeNotifier {
     final rows = jsonDecode(
       await _send(
         _rest('juango_shared_lists', {
-          'select': 'code,name,word_count,expires_at',
+          ..._shareColumns,
           'order': 'updated_at.desc',
         }),
         'GET',
@@ -861,7 +875,9 @@ class Cloud extends ChangeNotifier {
     ServerClock.observe(res.headers['date'] ?? res.headers['Date']);
     if (res.statusCode >= 200 && res.statusCode < 300) return res.bodyBytes;
     final text = utf8.decode(res.bodyBytes, allowMalformed: true);
-    if (res.statusCode == 429) throw _HttpFailure(429, '操作過於頻繁，請稍後再試');
+    if (res.statusCode == 429) {
+      throw _HttpFailure(429, _quotaMessage(text) ?? '操作過於頻繁，請稍後再試');
+    }
     String? message;
     try {
       final o = jsonDecode(text) as Map<String, dynamic>;
@@ -885,12 +901,29 @@ class Cloud extends ChangeNotifier {
   }
 }
 
+/// 雲端 AI 額度用完（{error: {code: "quota", message}}）：伺服器會說是今天還是本週
+String? _quotaMessage(String body) {
+  try {
+    final e = (jsonDecode(body) as Map)['error'];
+    return e is Map && e['code'] == 'quota' ? e['message'] as String? : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 class _HttpFailure extends CloudFailure {
   const _HttpFailure(this.status, super.message);
   final int status;
 }
 
 /// 自己分享出去的清單
+/// 「1 週」「3 天」「1 天 6 小時」「5 小時」
+String hoursText(int h) {
+  if (h == 168) return '1 週';
+  final d = h ~/ 24, r = h % 24;
+  return [if (d > 0) '$d 天', if (r > 0 || d == 0) '$r 小時'].join(' ');
+}
+
 class SharedList {
   SharedList({
     required this.code,
@@ -907,6 +940,9 @@ class SharedList {
   final String code, name;
   final int wordCount;
   final DateTime? expiresAt;
+
+  /// 「剩 5 小時」「剩 3 天」
+  String get left => '剩 ${hoursText(hoursLeft)}';
 
   /// 還剩幾小時失效（無條件進位，過期是 0）
   int get hoursLeft {

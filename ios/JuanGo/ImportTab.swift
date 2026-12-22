@@ -13,19 +13,9 @@ struct ImportTab: View {
     @State private var lookup: LookupTerm?
     /// HWC Chunker 在搜尋的整句裡找到、內建清單沒有的片語
     @State private var chunkerHits: (query: String, terms: [String]) = ("", [])
-    @State private var sharedFile: BackupFile?
-    @State private var askCode = false
-    @State private var codeInput = ""
+    @State private var ways = AddWays()
     @State private var detail: Word?
     @State private var destination: WordList?
-    @State private var toast: String?
-    @State private var photoItem: PhotosPickerItem?
-    @State private var showPhotoPicker = false
-    @State private var showCamera = false
-    @State private var showFileImporter = false
-    @State private var candidates: OCRCandidates?
-    @State private var scan: ScanResult?
-    @State private var busy = false
     @State private var showShelf = false
     @State private var openDestination = false
 
@@ -54,42 +44,15 @@ struct ImportTab: View {
                     if !query.trimmingCharacters(in: .whitespaces).isEmpty {
                         suggestionList
                     } else {
-                        SectionBox(header: "其他加入方式") {
+                        SectionBox(header: "其他加入方式", tour: "ways") { AddWaysRows(ways: ways) }
+                        SectionBox(header: "課本專區 (Beta)", tour: "shelf") {
                             VStack(spacing: 0) {
-                                sourceRow("拍照掃描", "camera.viewfinder") { showCamera = true }
+                                Button { showShelf = true } label: { bookRow("課文書架", "拍下課文，點任何一個字都能查意思", "books.vertical", .textbook) }
+                                    .buttonStyle(.press)
                                 Divider().padding(.leading, 38)
-                                sourceRow("從相簿選取照片", "photo.stack") { showPhotoPicker = true }
-                                Divider().padding(.leading, 38)
-                                sourceRow("匯入檔案", "doc.text") { showFileImporter = true }
-                                Divider().padding(.leading, 38)
-                                HStack(spacing: 14) {
-                                    LIcon("doc.on.clipboard").foregroundStyle(Color.themeAccent).frame(width: 24)
-                                    Text("貼上單字清單").foregroundStyle(.primary)
-                                    Spacer()
-                                    Button(action: paste) { Text("貼上").font(.app(.subheadline, .semibold)) }
-                                        .buttonStyle(CompactPillButtonStyle(prominent: true))
-                                }
-                                .sectionRow()
-                                Divider().padding(.leading, 38)
-                                sourceRow("輸入分享代碼", "square.and.arrow.down.fill") { codeInput = ""; askCode = true }
+                                NavigationLink { BookWordsView() } label: { bookRow("課本單字", "搜尋或投稿課本每一課的單字", "book", .bookWords) }
+                                    .buttonStyle(.press)
                             }
-                        }
-                        SectionBox(header: "課文書架") {
-                            Button { showShelf = true } label: {
-                                HStack(spacing: 14) {
-                                    LIcon("books.vertical").foregroundStyle(Color.themeAccent).frame(width: 24)
-                                    Text("加入課文").foregroundStyle(.primary)
-                                    Spacer()
-                                    if !ProStore.shared.has(.textbook) {
-                                        Label("Pro", pulso: "lock.fill").labelStyle(.titleAndIcon)
-                                            .font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
-                                    }
-                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
-                                }
-                                .sectionRow()
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
                         }
                         SectionBox(header: "最近新增", horizontalPadding: 0) { recentList }
                     }
@@ -101,11 +64,7 @@ struct ImportTab: View {
             }
             .scrollsToTopOnReselect(.importing)
             .scrollDismissesKeyboard(.immediately)
-            // 加入結果、錯誤一律用 alert（以前是畫面下方自己跳出來的提示）
-            .appAlert(toast ?? "", isPresented: Binding(get: { toast != nil }, set: { if !$0 { toast = nil } })) {
-                Button("好") {}
-            }
-            .liquidProgress(busy ? (1, 1) : nil) { _, _ in "正在辨識文字…" }
+            .addWays(ways, destination: destination)
             .navigationTitle("新增")
             .themedBackground(title: "新增")
             .navigationDestination(isPresented: $showShelf) { BookshelfView() }
@@ -120,58 +79,11 @@ struct ImportTab: View {
             .sheet(item: $lookup) { item in
                 WordConfirmSheet(term: item.term, destination: destination, preset: item.preset) { w in
                     query = ""; UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    withAnimation { toast = destination.map { "已加入「\($0.name)」" } ?? "已加入我的單字" }
+                    withAnimation { ways.notice = destination.map { "已加入「\($0.name)」" } ?? "已加入我的單字" }
                 }
             }
-            .backupImport($sharedFile, ctx: ctx) { r in withAnimation { toast = r } }
-            .appAlert("輸入分享代碼", isPresented: $askCode) {
-                TextField("例如 K7Q3-P9XM", text: $codeInput).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                Button("取消", role: .cancel) {}
-                Button("查詢") {
-                    let code = codeInput
-                    Task {
-                        busy = true; defer { busy = false }
-                        do { sharedFile = try await Cloud.shared.fetch(code: code) }
-                        catch { withAnimation { toast = error.localizedDescription } }
-                    }
-                }
-            } message: { Text("分享代碼 8 碼，72 小時內有效。") }
             .task {   // simulator testing: SIMCTL_CHILD_JUANGO_LOOKUP=word opens the 確認單字 sheet
                 if let t = ProcessInfo.processInfo.environment["JUANGO_LOOKUP"] { lookup = LookupTerm(term: t) }
-            }
-            .sheet(item: $candidates) { c in OCRPickerView(candidates: c, destination: destination) { n in
-                withAnimation { toast = "已加入 \(n) 個單字" }
-            } }
-            .fullScreenCover(item: $scan) { r in
-                ScanView(result: r, destination: destination) { n in withAnimation { toast = "已加入 \(n) 個單字" } }
-            }
-            .fullScreenCover(isPresented: $showCamera) {
-                CameraPicker { image in Task { await recognize(image) } }.ignoresSafeArea()
-            }
-            .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
-            #if DEBUG
-            .task {   // simulator testing: SIMCTL_CHILD_JUANGO_SCAN_IMAGE=/path/to/page.jpg
-                if let p = ProcessInfo.processInfo.environment["JUANGO_SCAN_IMAGE"], let img = UIImage(contentsOfFile: p) { await recognize(img) }
-            }
-            #endif
-            .onChange(of: photoItem) { _, item in
-                guard let item else { return }
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) {
-                        await recognize(img)
-                    }
-                    photoItem = nil
-                }
-            }
-            .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.plainText, .commaSeparatedText, .text, .json]) { result in
-                guard case .success(let url) = result else { return }
-                if url.pathExtension.lowercased() == "json" {   // a JuanGo list or backup someone shared
-                    do { sharedFile = try Backup.read(url) } catch { withAnimation { toast = error.localizedDescription } }
-                    return
-                }
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                if let text = try? String(contentsOf: url, encoding: .utf8) { candidates = OCRCandidates(text: text, fromFile: true) }
             }
         }
     }
@@ -184,17 +96,19 @@ struct ImportTab: View {
         }
     }
 
-    private func sourceRow(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                LIcon(icon).foregroundStyle(Color.themeAccent).frame(width: 24)
+    /// 課本專區的一列：都是 Pro 功能，免費版各可試用 1 課
+    private func bookRow(_ title: String, _ sub: String, _ icon: String, _ feature: ProFeature) -> some View {
+        HStack(spacing: 14) {
+            LIcon(icon).foregroundStyle(Color.themeAccent).frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(.primary)
-                Spacer()
+                Text(sub).font(.app(.footnote)).foregroundStyle(.textSecondary).multilineTextAlignment(.leading)
             }
-            .sectionRow()
-            .contentShape(Rectangle())
+            Spacer(minLength: 8)
+            if !ProStore.shared.has(feature) { ProLock() }
+            LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
         }
-        .buttonStyle(.plain)
+        .sectionRow().contentShape(Rectangle())
     }
 
     private var chunkerQuery: String {
@@ -237,7 +151,7 @@ struct ImportTab: View {
                                 .sectionRow()
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                     }
                 }
@@ -274,7 +188,7 @@ struct ImportTab: View {
                                 .sectionRow()
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                     }
                 }
@@ -300,7 +214,7 @@ struct ImportTab: View {
                         .sectionRow()
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 }
                 if list.first?.w != query.lowercased() {
                     if !list.isEmpty { Divider() }
@@ -312,7 +226,7 @@ struct ImportTab: View {
                         .sectionRow()
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 }
             }
         }
@@ -347,14 +261,6 @@ struct ImportTab: View {
         }
     }
 
-    /// Opens the clipboard's text in the word picker. For text from another app iOS asks the reader first;
-    /// answering 不允許 reads the same as an empty clipboard.
-    private func paste() {
-        let text = ChunkerMode.on ? ChunkerMode.article : (UIPasteboard.general.strings?.joined(separator: "\n") ?? "")
-        if text.isEmpty { toast = "未讀取到可貼上的文字" }
-        else { candidates = OCRCandidates(text: text, fromFile: true) }
-    }
-
     private func submit() {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
@@ -362,34 +268,6 @@ struct ImportTab: View {
             lookup = LookupTerm(term: first.w)
         } else {
             lookup = LookupTerm(term: q.lowercased())
-        }
-    }
-
-    private func recognize(_ image: UIImage) async {
-        busy = true
-        defer { busy = false }
-        guard let r = await PhotoScanner.scan(image) else { return }
-        if r.tokens.isEmpty {
-            candidates = OCRCandidates(text: "", fromFile: false)   // shows "未找到英文單字"
-        } else {
-            try? await Task.sleep(for: .milliseconds(350))   // let the camera / picker finish dismissing
-            scan = r
-        }
-    }
-}
-
-extension CGImagePropertyOrientation {
-    init(_ o: UIImage.Orientation) {
-        switch o {
-        case .up: self = .up
-        case .down: self = .down
-        case .left: self = .left
-        case .right: self = .right
-        case .upMirrored: self = .upMirrored
-        case .downMirrored: self = .downMirrored
-        case .leftMirrored: self = .leftMirrored
-        case .rightMirrored: self = .rightMirrored
-        @unknown default: self = .up
         }
     }
 }
@@ -442,7 +320,7 @@ struct OCRCandidates: Identifiable {
 
 struct OCRPickerView: View {
     let candidates: OCRCandidates
-    var destination: WordList?
+    @State var destination: WordList?
     var onDone: (Int) -> Void
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
@@ -459,6 +337,10 @@ struct OCRPickerView: View {
     private var contrastKnown: [String] { candidates.known.map(\.w).filter { SenseStore.shared.isContrast($0) } }
     private var plainKnown: [DictEntry] { candidates.known.filter { !SenseStore.shared.isContrast($0.w) } }
 
+    private var allKnown: Bool { plainKnown.allSatisfy { selected.contains($0.w) } }
+    /// 同形異義字還沒選意思就不會跟著選起來
+    private func toggleAll() { selected = allKnown ? [] : selected.union(plainKnown.map(\.w)) }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -466,6 +348,8 @@ struct OCRPickerView: View {
                     if candidates.known.isEmpty && candidates.unknown.isEmpty {
                         EmptyState("未找到英文單字", icon: "text.viewfinder", message: "請改用更清晰的照片後再試一次。")
                             .frame(maxWidth: .infinity).padding(.top, 40)
+                    } else {
+                        SectionBox { DestinationRow(list: $destination).sectionRow() }
                     }
                     // 片語放最上面：下面的單字清單很長，錄影／截圖才拍得到
                     if DevPhrases.enabled || ChunkerMode.on, phrasesLoading || !phrases.isEmpty {
@@ -494,7 +378,7 @@ struct OCRPickerView: View {
                                         }
                                         .sectionRow().contentShape(Rectangle())
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.press)
                                 }
                             }
                         }
@@ -528,10 +412,8 @@ struct OCRPickerView: View {
             .navigationBarTitleDisplayMode(.inline)
             .ownLeadingButton(icon: "xmark", label: "取消") { dismiss() }
             .ownBarItems([
-                OwnBarButton(title: selected.count == candidates.known.count ? "全不選" : "選取字典收錄的單字",
-                             icon: selected.count == candidates.known.count ? "checklist.unchecked" : "checklist.checked") {
-                    selected = selected.count == candidates.known.count ? [] : Set(candidates.known.map(\.w))
-                },
+                OwnBarButton(title: allKnown ? "全不選" : "選取字典收錄的單字",
+                             icon: allKnown ? "checklist.unchecked" : "checklist.checked") { toggleAll() },
             ] + (selected.isEmpty ? [] : [OwnBarButton(title: "加入 \(selected.count) 個", icon: "checkmark") { tryAdd() }]), back: false)
             .toolbar {
                 if !ownBar {
@@ -540,9 +422,7 @@ struct OCRPickerView: View {
                         Button("加入 \(selected.count) 個") { tryAdd() }.disabled(selected.isEmpty)
                     }
                     ToolbarItem(placement: .bottomBar) {
-                        Button(selected.count == candidates.known.count ? "全不選" : "選取字典收錄的單字") {
-                            selected = selected.count == candidates.known.count ? [] : Set(candidates.known.map(\.w))
-                        }
+                        Button(allKnown ? "全不選" : "選取字典收錄的單字") { toggleAll() }
                     }
                 }
             }
@@ -580,7 +460,7 @@ struct OCRPickerView: View {
             .sectionRow()
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .foregroundStyle(.primary)
     }
 

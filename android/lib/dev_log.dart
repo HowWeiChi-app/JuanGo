@@ -30,10 +30,10 @@ class DevLog {
 
   static String _two(int n) => n.toString().padLeft(2, '0');
 
-  /// 開發帳號（或開發版）才記 log；Cloud 拿到帳號資訊和登出時更新
-  static bool on = devGosPro;
+  /// 只有「捲字 Dev」記 log
+  static bool get on => isDevApp;
 
-  /// 記一行，例如 DevLog.add('cloud', 'POST /rest/v1/pages → 403 …')。只有開發帳號會記
+  /// 記一行，例如 DevLog.add('cloud', 'POST /rest/v1/pages → 403 …')。只有「捲字 Dev」會記
   static void add(String tag, String message) {
     if (!on || disabled) return;
     final t = DateTime.now();
@@ -219,7 +219,7 @@ class _DevReportPageState extends State<DevReportPage> {
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     hintText: '請描述問題內容與發生經過',
-                    hintStyle: ts(F.body, c: p.ter),
+                    hintStyle: ts(F.body, c: p.hint),
                     border: InputBorder.none,
                   ),
                 ),

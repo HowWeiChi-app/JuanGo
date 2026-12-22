@@ -33,6 +33,9 @@ dependencies:
   cupertino_ui: ^1.1.8                # 提供 CupertinoIcons 的名稱（flutter/cupertino.dart 已經棄用）
   google_mlkit_translation: ^1.0.3
   flutter_open_chinese_convert: ^1.0.0
+  firebase_core: ^5.3.0
+  firebase_messaging: ^17.2.0
+  camera: ^0.12.2                       # 拍照掃描：App 裡的相機頁
 
 dev_dependencies:
   flutter_test:
@@ -46,13 +49,16 @@ flutter:
     - assets/words.json
     - assets/exams.json
     - assets/phrases.json
+    - assets/grammar_patterns.json
     - assets/content_patch.json
-    - assets/wordwar_rules.json
     - assets/illus/
     - assets/icons/
     - assets/fonts/
   # 字體：手札 = 小賴 Xiaolai（OFL 1.1，取 Big5 字集，英文用 Patrick Hand OFL 1.1 備援）；圓體 = Huninn 粉圓（OFL 1.1）。授權檔在 assets/fonts/
   fonts:
+    - family: JuanIcons
+      fonts:
+        - asset: assets/fonts/JuanIcons.ttf
     - family: Xiaolai
       fonts:
         - asset: assets/fonts/Xiaolai.ttf

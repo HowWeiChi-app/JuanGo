@@ -1,5 +1,6 @@
 // 和手機系統打交道的部分：念單字、每日提醒、震動。
 // 全部包 try/catch：語音引擎或通知不能用時，App 其他功能照常。
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'models.dart';
+import 'push.dart';
 import 'settings.dart';
 import 'store.dart';
 
@@ -120,8 +122,68 @@ class Reminders {
       const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_notification'),
       ),
+      onDidReceiveNotificationResponse: (r) => _tapped(r.payload),
     );
     _ready = true;
+  }
+
+  static void Function(Map<String, dynamic>)? _onAnnouncement;
+  static void _tapped(String? payload) {
+    final data = decodeAnnouncement(payload);
+    if (data != null) _onAnnouncement?.call(data);
+  }
+
+  static const _announcements = AndroidNotificationChannel(
+    'announcements',
+    '公告',
+    description: '新功能、活動與服務異動',
+    importance: Importance.high,
+  );
+
+  /// 公告的通知頻道，和點了 App 自己顯示的公告要做什麼（push.dart）
+  static Future<void> announcementChannel(
+    void Function(Map<String, dynamic>) onTap,
+  ) async {
+    _onAnnouncement = onTap;
+    await _init();
+    await _android?.createNotificationChannel(_announcements);
+    final launch = await _plugin.getNotificationAppLaunchDetails();
+    if (launch?.didNotificationLaunchApp ?? false) {
+      _tapped(launch?.notificationResponse?.payload);
+    }
+  }
+
+  /// App 開著時收到公告：系統不會顯示，自己顯示
+  static Future<void> announce(Map<String, dynamic> data) async {
+    final id = int.tryParse('${data['announcement']}');
+    if (id == null) return;
+    await _plugin.show(
+      100000 + id, // 0–13 是每日提醒
+      '${data['title'] ?? ''}',
+      '${data['body'] ?? ''}',
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          _announcements.id,
+          _announcements.name,
+          icon: '@mipmap/ic_notification',
+          importance: Importance.high,
+          priority: Priority.high,
+          styleInformation: BigTextStyleInformation('${data['body'] ?? ''}'),
+        ),
+      ),
+      payload: jsonEncode(data),
+    );
+  }
+
+  /// 跳出系統的權限詢問（已經決定過就只查狀態）
+  static Future<void> askPermission() async {
+    try {
+      await _init();
+      final ok = await _android?.requestNotificationsPermission();
+      if (ok != null) denied.value = !ok;
+    } catch (e) {
+      debugPrint('無法詢問通知權限：$e');
+    }
   }
 
   /// 排未來兩週，每天一則。今天練過就不排今天，所以每次進背景都重排一次
@@ -163,10 +225,10 @@ class Reminders {
         final due = dueDates.where((x) => x.isBefore(end)).length;
         await _plugin.zonedSchedule(
           d,
-          '該複習單字囉',
+          '單字複習提醒',
           due > 0
-              ? '今天有 $due 個字到期，花幾分鐘複習完，別讓剛學的字又忘光。'
-              : '花幾分鐘把今天到期的字複習完，別讓剛學的字又忘光。',
+              ? '今日有 $due 個單字到期，建議撥幾分鐘完成複習，以鞏固記憶。'
+              : '建議撥幾分鐘複習今日到期的單字，以鞏固記憶。',
           // 算好的是絕對時間，所以用 UTC 表示就好，不必知道手機的時區名稱
           tz.TZDateTime.from(at.toUtc(), tz.UTC),
           const NotificationDetails(

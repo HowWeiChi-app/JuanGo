@@ -71,7 +71,7 @@ begin
   foreach t in array array[
     'juango_ai_usage', 'juango_battle_badges', 'juango_battle_banned_words', 'juango_battle_blocks', 'juango_battle_bot_removed', 'juango_battle_friends',
     'juango_battle_invites', 'juango_battle_locked_names', 'juango_battle_players', 'juango_battle_ratings', 'juango_battle_rules', 'juango_battle_snapshots',
-    'juango_battle_unlimited', 'juango_battle_words', 'juango_books', 'juango_dev_builds', 'juango_dev_reports', 'juango_dev_testers', 'entitlements', 'juango_lessons',
+    'juango_battle_unlimited', 'juango_battle_words', 'juango_book_submissions', 'juango_group_lists', 'juango_group_members', 'juango_groups', 'juango_books', 'juango_dev_reports', 'juango_dev_testers', 'entitlements', 'juango_lessons',
     'juango_nickname_reports', 'juango_pages', 'promo_campaigns', 'promo_claims', 'promo_codes', 'promo_hits', 'juango_shared_lists',
     'juango_user_backups', 'user_subscriptions', 'juango_word_reports']
   loop
@@ -119,7 +119,7 @@ language sql immutable as $$
     when a.db_user in ('anon', 'authenticated') and replace(a.tbl, 'public.juango_', 'public.') in ('public.entitlements', 'public.dev_testers',
          'public.user_subscriptions', 'public.promo_codes', 'public.promo_campaigns', 'public.promo_claims',
          'public.battle_unlimited', 'public.battle_rules', 'public.battle_words', 'public.battle_banned_words',
-         'public.dev_builds', 'public.battle_ratings', 'public.battle_players')
+         'public.battle_ratings', 'public.battle_players')
          then '直接改了只有後台和伺服器函式能改的表'
     -- AI 函式每次呼叫都記用量，是日常寫入；刪除仍然通知
     when a.role = 'service_role' and a.op in ('INSERT', 'UPDATE')

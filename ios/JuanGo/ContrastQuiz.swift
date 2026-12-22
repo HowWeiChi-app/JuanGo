@@ -68,7 +68,7 @@ struct ContrastQuizView: View {
             .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
             .toolbar { if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } } }
         }
-        .presentationBackground(appSettings.theme.background)
+        .presentationBackground { ZStack { appSettings.theme.background; PaperGrainView() } }
         .task {
             questions = Self.make()
             loaded = true
@@ -93,8 +93,8 @@ struct ContrastQuizView: View {
                     Button { choose(o, for: q) } label: {
                         Text(o).frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(PillButtonStyle(fill: optionFill(o, q), foreground: picked == nil ? nil : .primary))
-                    .disabled(picked != nil)
+                    .buttonStyle(PillButtonStyle(fill: optionFill(o, q), foreground: .primary))
+                    .allowsHitTesting(picked == nil)   // 答完要看對錯的顏色，不用 disabled 變淡
                 }
             }
             if picked != nil {

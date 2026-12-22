@@ -513,9 +513,10 @@ class Shelf extends ChangeNotifier {
 
   /// 每課的單字表索引（textbook_structure.dart），頁面改了才重算
   final indexCache = <String, (String, Object)>{};
+  final marksCache = <String, (String, Object)>{};
   final marking = <String>{};
   Directory? _dir;
-  bool _loaded = false;
+  Future<void>? _loading;
 
   /// 測試用：不寫檔、不同步
   @visibleForTesting
@@ -532,9 +533,11 @@ class Shelf extends ChangeNotifier {
     return _dir = d;
   }
 
-  Future<void> load() async {
-    if (_loaded || ephemeral) return;
-    _loaded = true;
+  /// 每次都等同一次載入：讀到一半就去同步的話，會用空書架同步、再把檔案裡的書加進來一次
+  Future<void> load() => _loading ??= _load();
+
+  Future<void> _load() async {
+    if (ephemeral) return;
     try {
       final f = File('${(await _folder()).path}/shelf.json');
       if (await f.exists()) {
@@ -558,6 +561,9 @@ class Shelf extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _saving = Future.value();
+
+  /// 存檔排隊：連續改兩次時，兩次同時寫同一個暫存檔會撞在一起，後面那次就存不進去
   Future<void> _save() async {
     notifyListeners();
     if (ephemeral) return;
@@ -568,6 +574,10 @@ class Shelf extends ChangeNotifier {
       'cursor': _cursor,
       'owner': _owner,
     });
+    await (_saving = _saving.catchError((_) {}).then((_) => _write(data)));
+  }
+
+  Future<void> _write(String data) async {
     final f = File('${(await _folder()).path}/shelf.json');
     final tmp = File('${f.path}.tmp');
     await tmp.writeAsString(data, flush: true);
@@ -885,6 +895,7 @@ class Shelf extends ChangeNotifier {
     _cursor = null;
     _owner = null;
     indexCache.clear();
+    marksCache.clear();
     marking.clear();
     syncMessage = null;
     await _save();
@@ -901,7 +912,7 @@ class Shelf extends ChangeNotifier {
     // 超過免費或頁數上限，伺服器永遠收不下剩下的，不能因此把人困在帳號裡
     final m = syncMessage;
     final limit =
-        m != null && (m.startsWith('免費版只能同步') || m.startsWith('已經到 1000 頁'));
+        m != null && (m.startsWith('免費版僅可同步') || m.startsWith('已達 1000 頁'));
     return !hasUnsynced || limit;
   }
 
@@ -921,11 +932,11 @@ class Shelf extends ChangeNotifier {
       final t = e.message;
       DevLog.add('textbook', '同步失敗：$t');
       if (t.contains('textbook_free_limit')) {
-        syncMessage = '免費版只能同步 1 課、3 頁，升級 Pro 可同步全部。';
+        syncMessage = '免費版僅可同步 1 課、3 頁，升級 Pro 可同步全部內容。';
       } else if (t.contains('textbook_page_limit')) {
-        syncMessage = '已經到 1000 頁的上限，刪掉一些頁面才能再上傳。';
+        syncMessage = '已達 1000 頁上限，請刪除部分頁面後再上傳。';
       } else if (t.contains('row-level security')) {
-        syncMessage = '有一本書無法上傳（不屬於這個帳號），請刪掉它後再同步。';
+        syncMessage = '有一本書無法上傳（不屬於此帳號），請刪除後再同步。';
       } else if (t.contains('Could not find the table') ||
           t.contains('relation')) {
         syncMessage = '課文書架雲端尚未開通，資料暫存於此裝置。';
@@ -1266,7 +1277,9 @@ class OcrFixer {
   /// Pro：字典修不了的可疑字，再請雲端 AI（Claude）校對一次。失敗（沒網路、配額用完）就只用字典的結果
   static Future<List<TBCorrection>> suggestWithCloud(TBContent c) async {
     final out = suggest(c);
-    if (!CloudAI.available) return out;
+    if (!CloudAI.available || !ProStore.shared.has(ProFeature.aiFix)) {
+      return out;
+    }
     final done = {for (final x in out) (x.p, x.s, x.w)};
     final rest = candidates(c)
         .where((x) => !done.contains((x.pos.p, x.pos.s, x.pos.w)))
@@ -1540,7 +1553,7 @@ class PageImporter {
     for (final (i, path) in paths.indexed) {
       if (shelf.pagesLeft <= 0) break;
       progress(i + 1, paths.length);
-      final photo = await _upright(path);
+      final photo = await upright(path);
       if (photo == null) continue;
       try {
         final content = await read(
@@ -1582,9 +1595,13 @@ class PageImporter {
 
   /// 照 EXIF 轉正、長邊縮到 2400 px 以內，存成暫存的 JPEG。辨識和量粗體用同一張，字的框才對得上
   static Future<({String path, List<int> bytes, double width, double height})?>
-  _upright(String path) async {
+  upright(String path) async {
     try {
-      final r = await compute(_normalize, await File(path).readAsBytes());
+      final bytes = await File(path).readAsBytes();
+      // HEIC 這類 image 套件不認得的格式，交給系統解碼
+      final r =
+          await compute(_normalize, bytes) ??
+          await compute(_normalize, await _systemDecode(bytes));
       if (r == null) {
         DevLog.add('textbook', '照片讀不出來：$path');
         return null;
@@ -1603,6 +1620,24 @@ class PageImporter {
       DevLog.add('textbook', '照片讀不出來：$e');
       return null;
     }
+  }
+
+  static Future<Uint8List> _systemDecode(Uint8List bytes) async {
+    final codec = await ui.instantiateImageCodecWithSize(
+      await ui.ImmutableBuffer.fromUint8List(bytes),
+      getTargetSize: (w, h) {
+        final k = min(1.0, 2400 / max(w, h));
+        return ui.TargetImageSize(
+          width: (w * k).round(),
+          height: (h * k).round(),
+        );
+      },
+    );
+    final image = (await codec.getNextFrame()).image;
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    codec.dispose();
+    return png!.buffer.asUint8List();
   }
 
   static (Uint8List, int, int)? _normalize(Uint8List bytes) {

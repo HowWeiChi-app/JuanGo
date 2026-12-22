@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'ink.dart';
 import 'cloud.dart';
+import 'dev_demo.dart';
 import 'models.dart';
 import 'pro.dart';
 import 'store.dart';
@@ -107,10 +108,11 @@ class WordQuota {
       : 1;
 
   /// date 是開始暫停新增的日期（「12/28」格式，和 iOS 一樣）
-  static String graceMessage(String date) => '$date 起超過 1000 個會暫停新增，存好的字不會刪除。';
+  static String graceMessage(String date) =>
+      '$date 起超過 1000 個會暫停新增，已儲存的單字不會刪除。';
 
   static const overMessage =
-      '單字都會保留，可以照常瀏覽和複習；僅暫停新增；刪減至 1000 個以內或訂閱 Pro 後即可繼續新增。';
+      '所有單字均會保留，仍可瀏覽與複習，僅暫停新增；刪減至 1000 個以內或訂閱 Pro 後即可繼續新增。';
 
   // —— App 裡的用法 ——
 
@@ -123,6 +125,14 @@ class WordQuota {
   );
 
   static bool get unlimited => ProStore.shared.has(ProFeature.words);
+
+  /// 開發者選項的示範：當作 1234 個字
+  static ({QuotaState state, int daysLeft})? get demo =>
+      devOn(DevSwitch.limitGrace)
+      ? (state: QuotaState.grace, daysLeft: 7)
+      : devOn(DevSwitch.limitPaused)
+      ? (state: QuotaState.readOnly, daysLeft: 0)
+      : null;
 
   static int used([Iterable<Word>? words]) =>
       (words ?? AppStore.shared.words).where(countsWord).length;
@@ -303,7 +313,7 @@ void addWithinQuota(
   if (fits == 0) return WordQuota.stopped();
   confirmAction(
     c,
-    '只能加入前 $fits 個',
+    '僅能加入前 $fits 個',
     message: WordQuota.fullMessage,
     label: '加入 $fits 個',
     destructive: false,
@@ -436,22 +446,24 @@ class QuotaBanner extends StatelessWidget {
   const QuotaBanner({super.key});
 
   static bool get showing =>
+      WordQuota.demo != null ||
       !WordQuota.unlimited && WordQuota.used() > WordQuota.limit;
 
   @override
   Widget build(BuildContext context) {
     if (!showing) return const SizedBox.shrink();
-    final used = WordQuota.used();
+    final used = WordQuota.demo != null ? 1234 : WordQuota.used();
     final over = WordQuota.over(used);
-    final now = WordQuota.current(used);
+    final now = WordQuota.demo ?? WordQuota.current(used);
     final grace = now.state == QuotaState.grace;
     final p = Palette.of(context);
     return Tap(
       onTap: () => presentFull(context, const QuotaOverPage()),
-      child: Container(
+      card: (shift) => Container(
         padding: const EdgeInsets.all(14),
         decoration: inkDecoration(
           p,
+          shift: shift,
           fill: p.hsnuMagentaFill,
           radius: Radii.section,
         ),
@@ -503,8 +515,10 @@ class _QuotaOverPageState extends State<QuotaOverPage> {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final used = WordQuota.used();
-    final readOnly = WordQuota.current(used).state == QuotaState.readOnly;
+    final used = WordQuota.demo != null ? 1234 : WordQuota.used();
+    final readOnly =
+        (WordQuota.demo ?? WordQuota.current(used)).state ==
+        QuotaState.readOnly;
     final note = readOnly
         ? WordQuota.overMessage
         : WordQuota.graceMessage(WordQuota.freezeDay);
@@ -528,7 +542,7 @@ class _QuotaOverPageState extends State<QuotaOverPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '免費版的「我的單字」最多 ${WordQuota.limit} 個，不含大考詞彙和考古題。你現在有 $used 個。',
+                    '免費版的「我的單字」最多 ${WordQuota.limit} 個，不含大考詞彙和考古題。您目前有 $used 個。',
                     style: ts(F.sub, c: p.ink),
                   ),
                   const SizedBox(height: 8),
@@ -539,12 +553,12 @@ class _QuotaOverPageState extends State<QuotaOverPage> {
           ],
         ),
         Sec(
-          header: '你可以',
-          footer: '把「我的單字」刪到 ${WordQuota.limit} 個以內亦可。',
+          header: '您可以',
+          footer: '亦可將「我的單字」刪減至 ${WordQuota.limit} 個以內。',
           children: [
             RowTile(
               leading: Icon(SFIcons.crownFill, color: p.accent),
-              title: '訂閱 Pro，不限個數',
+              title: '訂閱 Pro，不限數量',
               titleColor: p.accent,
               onTap: () async {
                 final nav = Navigator.of(context);

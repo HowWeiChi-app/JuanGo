@@ -16,15 +16,30 @@ void main() {
     final cur = appVersion;
     final rows = <dynamic>[
       {'version': '0.0.1', 'build': 99, 'notes': '舊', 'url': 'https://x/a.apk'},
-      {'version': '9.0.0', 'build': 1, 'notes': '不是 https', 'url': 'http://x/b.apk'},
+      {
+        'version': '9.0.0',
+        'build': 1,
+        'notes': '不是 https',
+        'url': 'http://x/b.apk',
+      },
       {'version': '9.0.0', 'build': 2, 'notes': '新', 'url': 'https://x/c.apk'},
-      {'version': '9.0.0', 'build': 1, 'notes': '較舊的 9.0.0', 'url': 'https://x/d.apk'},
+      {
+        'version': '9.0.0',
+        'build': 1,
+        'notes': '較舊的 9.0.0',
+        'url': 'https://x/d.apk',
+      },
       'not a map',
     ];
     expect(AppUpdate.newest(rows)?['notes'], '新');
     expect(AppUpdate.newest([rows[0], rows[1]]), isNull);
-    expect(AppUpdate.newest([{'version': cur, 'build': appBuild, 'url': 'https://x/e.apk'}]), isNull,
-        reason: '同版本同 build 不算新');
+    expect(
+      AppUpdate.newest([
+        {'version': cur, 'build': appBuild, 'url': 'https://x/e.apk'},
+      ]),
+      isNull,
+      reason: '同版本同 build 不算新',
+    );
   });
 
   test('本次更新內容：只列沒看過、而且已發的項目', () {

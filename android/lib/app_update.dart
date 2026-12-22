@@ -29,11 +29,17 @@ class AppUpdate {
       final r = e.cast<String, dynamic>();
       final v = '${r['version'] ?? '0'}';
       final b = (r['build'] as num?)?.toInt() ?? 0;
-      if (!'${r['url'] ?? ''}'.startsWith('https://') || !isNewer(v, b, appVersion, appBuild)) {
+      if (!'${r['url'] ?? ''}'.startsWith('https://') ||
+          !isNewer(v, b, appVersion, appBuild)) {
         continue;
       }
       if (best == null ||
-          isNewer(v, b, '${best['version']}', (best['build'] as num?)?.toInt() ?? 0)) {
+          isNewer(
+            v,
+            b,
+            '${best['version']}',
+            (best['build'] as num?)?.toInt() ?? 0,
+          )) {
         best = r;
       }
     }
@@ -70,28 +76,45 @@ class AppUpdate {
       final c = context();
       if (_asked || !c.mounted) return;
       _asked = true;
-      final notes = '${a['notes'] ?? ''}'.trim();
-      await showAlert(
+      await show(
         c,
-        '有新版本',
-        message: [
-          '捲字 ${a['version']}（$build）',
-          if (notes.isNotEmpty) notes,
-          '下載完點開安裝檔就會更新，學習紀錄都會留著。',
-        ].join('\n\n'),
-        actions: [
-          const AlertAction('稍後'),
-          AlertAction(
-            '下載',
-            bold: true,
-            onTap: () => unawaited(
-              launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
-            ),
-          ),
-        ],
+        version: '${a['version']}',
+        build: build,
+        notes: '${a['notes'] ?? ''}'.trim(),
+        url: url,
       );
     } catch (e) {
       debugPrint('檢查更新失敗：$e');
     }
   }
+
+  /// 有新版本的提醒；開發者選項會不帶 [url] 直接打開來看
+  static Future<void> show(
+    BuildContext c, {
+    required String version,
+    required int build,
+    required String notes,
+    String? url,
+  }) => showAlert(
+    c,
+    '有新版本',
+    message: [
+      '捲字 $version（$build）',
+      if (notes.isNotEmpty) notes,
+      '下載完成後點開安裝檔即可更新，學習紀錄將保留。',
+    ].join('\n\n'),
+    actions: [
+      const AlertAction('稍後'),
+      AlertAction(
+        '下載',
+        bold: true,
+        onTap: () {
+          if (url == null) return;
+          unawaited(
+            launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+          );
+        },
+      ),
+    ],
+  );
 }

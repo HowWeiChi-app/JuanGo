@@ -113,6 +113,9 @@ struct ExamView: View {
     @State private var finished = false
     @State private var lookup: LookupTerm?
     @State private var added = false
+    @State private var panelOpen = true
+    @State private var panelDrag: CGFloat = 0
+    @State private var panelContent: CGFloat = 0
 
     var body: some View {
         NavigationStack {
@@ -179,7 +182,7 @@ struct ExamView: View {
                                 }
                                 .sectionRow().contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                     }
                 }
@@ -203,29 +206,102 @@ struct ExamView: View {
     @ViewBuilder private var question: some View {
         if let item = current {
             let g = exam.groups[item.group]
-            GeometryReader { geo in
-                VStack(spacing: 12) {
-                    if let passage = g.passage {
-                        passageView(passage, group: item.group, current: item.q.n)
-                            .frame(height: geo.size.height * (g.kind == "reading" ? 0.5 : 0.42))
-                    }
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 12) { prompt(item, g) }
-                                .modifier(StaggerIn(index: -1))
-                            options(item, g)
-                            next(item)
-                        }
-                        .padding(.horizontal, 20).padding(.bottom, 24)
-                    }
+            if let passage = g.passage {
+                GeometryReader { geo in
+                    let height = panelHeight(in: geo.size.height)
+                    // 文章鋪滿整頁，題目在底部可上下拉的卡片裡：收起來專心讀，拉上來作答
+                    passageView(passage, group: item.group, current: item.q.n, bottom: height)
+                        .id(item.group)
+                        .overlay(alignment: .bottom) { panel(item, g, height: height) }
+                }
+                // 閱讀測驗先讀文章再看題目；其他題型要對著空格選，直接打開
+                .onChange(of: item.group, initial: true) { panelOpen = g.kind != "reading" || picks[item.q.n] != nil }
+            } else {
+                ScrollView { questionBody(item, g).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24) }
                     .scrollIndicators(.hidden)
                     .id(index)
-                }
             }
         }
     }
 
-    private func passageView(_ passage: String, group: Int, current: Int) -> some View {
+    private func questionBody(_ item: Item, _ g: ExamGroup) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) { prompt(item, g) }
+                .modifier(StaggerIn(index: -1))
+            options(item, g)
+            next(item)
+        }
+    }
+
+    // MARK: 題目卡片（底部，可上下拉）
+
+    private static let panelHandle: CGFloat = 26
+    private static let panelClosed: CGFloat = 112
+
+    private func panelHeight(in page: CGFloat) -> CGFloat {
+        let open = min(Self.panelHandle + panelContent, page * 0.68)
+        let base = panelOpen ? max(open, Self.panelClosed) : Self.panelClosed
+        return min(max(base - panelDrag, Self.panelClosed), page * 0.86)
+    }
+
+    private func panel(_ item: Item, _ g: ExamGroup, height: CGFloat) -> some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: Radius.section, topTrailingRadius: Radius.section, style: .continuous)
+        return VStack(spacing: 0) {
+            Capsule().fill(Color.secondary.opacity(0.45)).frame(width: 40, height: 5)
+                .frame(maxWidth: .infinity).frame(height: Self.panelHandle)
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(.snappy) { panelOpen.toggle() } }
+                .gesture(panelGesture)
+                .accessibilityElement()
+                .accessibilityLabel(panelOpen ? "收起題目" : "展開題目")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { withAnimation(.snappy) { panelOpen.toggle() } }
+            ScrollView {
+                questionBody(item, g)
+                    .padding(.horizontal, 20).padding(.bottom, 16)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { panelContent = $0 }
+            }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDisabled(!panelOpen)
+            .id(index)
+            // 收起來時整張都是拉柄：點一下就展開，不會誤選到露出來的選項
+            .overlay {
+                if !panelOpen {
+                    Color.clear.contentShape(Rectangle())
+                        .onTapGesture { withAnimation(.snappy) { panelOpen = true } }
+                        .gesture(panelGesture)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .frame(height: height, alignment: .top)
+        .clipped()
+        .background {
+            ZStack {
+                shape.fill(settings.theme.background)
+                PaperGrainView().clipShape(shape)
+                shape.stroke(Color.inkOutline, lineWidth: 1.5)
+            }
+            .padding(.horizontal, -1.5)
+            .ignoresSafeArea(edges: .bottom)
+        }
+        .animation(.snappy, value: panelContent)
+    }
+
+    private var panelGesture: some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .onChanged { panelDrag = $0.translation.height }
+            .onEnded { v in
+                withAnimation(.snappy) {
+                    if v.predictedEndTranslation.height < -40 { panelOpen = true }
+                    else if v.predictedEndTranslation.height > 40 { panelOpen = false }
+                    panelDrag = 0
+                }
+            }
+    }
+
+    private func passageView(_ passage: String, group: Int, current: Int, bottom: CGFloat) -> some View {
         let paras = passage.components(separatedBy: "\n\n")
         var filled: [Int: (String, Bool)] = [:]
         let g = exam.groups[group]
@@ -244,12 +320,10 @@ struct ExamView: View {
                             .id(i)
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, 22).padding(.top, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.cardFill))
-            .overlay(alignment: .leading) { Rectangle().fill(Color.hsnuNavy).frame(width: 3).padding(.vertical, 14) }
-            .padding(.horizontal, 20)
+            .contentMargins(.bottom, bottom + 16, for: .scrollContent)   // 最後一行能捲到題目卡片上面
             .onAppear { if let here { proxy.scrollTo(here, anchor: .top) } }
             .onChange(of: current) { if let here { withAnimation { proxy.scrollTo(here, anchor: .top) } } }
         }
@@ -286,7 +360,8 @@ struct ExamView: View {
         }
         if picked == nil {
             Button("不知道") { choose(-1, item) }
-                .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
+                .buttonStyle(.press)
+                .font(.app(.subheadline, .semibold)).foregroundStyle(Color.themeAccent)
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
     }
@@ -393,7 +468,7 @@ struct ExamView: View {
                                     .padding(.horizontal, 10).padding(.vertical, 6)
                                     .background(Capsule().fill(Color.hsnuMagentaFill))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                             }
                         }
                         Button(added ? "已加入我的單字" : "全部加入我的單字") {
@@ -430,9 +505,9 @@ struct AnswerOption: View {
             HStack(spacing: 12) {
                 Text(letter).font(.app(.subheadline, .bold)).monospaced()
                     .foregroundStyle(marked ? Color.white : Color.hsnuNavy)
-                    .frame(width: 30, height: 34)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(state == .right ? Color.hsnuSky : state == .wrong ? Color.hsnuMagenta : .clear))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.hsnuNavy.opacity(marked ? 0 : 0.5), lineWidth: 1.5))
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(state == .right ? Color.hsnuSky : state == .wrong ? Color.hsnuMagenta : .clear))
+                    .overlay(Circle().strokeBorder(Color.hsnuNavy.opacity(marked ? 0 : 0.5), lineWidth: 1.5))
                 Text(text).font(.app(.headline)).multilineTextAlignment(.leading)
                     .foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                     .minimumScaleFactor(0.8)

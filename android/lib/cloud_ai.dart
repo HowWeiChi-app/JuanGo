@@ -1,40 +1,69 @@
-// 捲字雲端 AI（Pro）：伺服器（supabase/functions/ai）轉送到 Anthropic 的 Claude，每月配額內免費。和 iPhone 版走同一個端點。
+// 捲字雲端 AI（Pro）：伺服器（supabase/functions/ai）轉送到 Anthropic 的 Claude，Pro 每天 100 次、每週 500 次（supabase/50_AI額度.sql）。和 iPhone 版走同一個端點。
 // App 不帶任何 AI 金鑰，用登入的帳號呼叫；伺服器檢查 Pro、配額，提示詞也在伺服器組。iPhone 版對照 ios/JuanGo/Cloud.swift 的 CloudAI。
 
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart' show BuildContext;
+
 import 'cloud.dart';
+import 'dev_demo.dart';
 import 'dev_log.dart';
 import 'settings.dart';
 import 'models.dart';
 import 'pro.dart';
+import 'widgets.dart' show AlertAction, showAlert;
 
 class CloudAI {
   static Uri get endpoint =>
       Uri.parse('${CloudConfig.url}/functions/v1/ai/chat/completions');
 
   /// 有 Pro 而且登入了（iPhone 的 CloudAI.eligible）
-  static bool get eligible => ProStore.shared.isPro && Cloud.shared.signedIn;
+  static bool get eligible =>
+      ProStore.shared.has(ProFeature.cloudAI) && Cloud.shared.signedIn;
 
   /// 有 Pro、登入了，而且設定裡打開了「雲端 AI」才能用（和 iPhone 的 CloudAI.available 一樣）
   static bool get available => eligible && AppSettings.shared.cloudAI;
 
   /// 要問「使用雲端 AI？」：登入後第一次、還沒同意也還沒拒絕過（iOS 的 RootView.askCloudAI；Android 沒有內建模型，所以不看 onDevice）。
-  /// 由 main.dart 的啟動流程呼叫，跳出同意視窗
-  static bool get shouldAsk {
+  static bool get _shouldAsk {
     final s = AppSettings.shared;
     return s.onboarded && !s.cloudAIAsked && !s.cloudAI && eligible;
   }
 
-  /// 同意視窗關掉（不論按哪一個）就記下來，之後不再問
-  static void markAsked() =>
-      AppSettings.shared.update((s) => s.cloudAIAsked = true);
+  static bool _asking = false;
+
+  /// 送任何內容給第三方 AI 之前先問一次。main.dart 在啟動的提醒跳完後、以及登入或升級 Pro 時呼叫；
+  /// 視窗關掉（不論按哪一個、點旁邊）就記下來，之後不再問
+  static Future<void> ask(BuildContext Function() context) async {
+    if (_asking || !_shouldAsk) return;
+    _asking = true;
+    await showAlert(
+      context(),
+      '使用雲端 AI？',
+      message: disclosure,
+      actions: [
+        const AlertAction('不同意'),
+        AlertAction(
+          '同意',
+          bold: true,
+          onTap: () => AppSettings.shared.update((s) => s.cloudAI = true),
+        ),
+      ],
+    );
+    AppSettings.shared.update((s) => s.cloudAIAsked = true);
+    _asking = false;
+  }
 
   /// 字典用的名稱（設定頁「目前使用」和單字區的摘要）
-  static String get translatorName {
-    if (!AppSettings.shared.aiTranslate) return '關閉';
-    return available ? '捲字雲端 AI' : '離線翻譯（Google ML Kit）';
-  }
+  static String get translatorName =>
+      AppSettings.shared.aiTranslate ? sourceName(cloudFirst) : '關閉';
+
+  static String sourceName(bool cloud) =>
+      cloud ? '捲字雲端 AI' : '離線翻譯（Google ML Kit）';
+
+  /// 查意思先用雲端 AI（true）還是離線翻譯；前一個查不到才換另一個
+  static bool get cloudFirst =>
+      available && AppSettings.shared.aiFirst != 'device';
 
   /// iPhone 版的說明文字（照抄，Android 的雲端 AI 也是 Claude）
   static const disclosure =
@@ -53,7 +82,7 @@ class CloudAI {
     final t = term.trim();
     if (t.isEmpty) return null;
     if (!available)
-      throw const CloudFailure('雲端 AI 要在設定的 AI 翻譯裡打開，且需要 Pro 並登入');
+      throw const CloudFailure('雲端 AI 需於設定的「AI 功能」中開啟，並需要 Pro 及登入');
     final List<int> bytes;
     try {
       bytes = await Cloud.shared.sendBytes(
@@ -69,9 +98,6 @@ class CloudAI {
       );
     } on CloudFailure catch (e) {
       DevLog.add('ai', '雲端 AI 失敗：$e');
-      if (e.message.contains('429') || e.message.contains('頻繁')) {
-        throw const CloudFailure('這個月的雲端 AI 次數用完了，下個月會重新計算');
-      }
       throw CloudFailure(_aiMessage(e));
     }
     final o = jsonDecode(utf8.decode(bytes, allowMalformed: true));
@@ -103,7 +129,7 @@ class CloudAI {
     double temperature = 0.3,
   }) async {
     if (!available)
-      throw const CloudFailure('雲端 AI 要在設定的 AI 翻譯裡打開，且需要 Pro 並登入');
+      throw const CloudFailure('雲端 AI 需於設定的「AI 功能」中開啟，並需要 Pro 及登入');
     final List<int> bytes;
     try {
       bytes = await Cloud.shared.sendBytes(
@@ -126,9 +152,6 @@ class CloudAI {
       );
     } on CloudFailure catch (e) {
       DevLog.add('ai', '雲端 AI 失敗：$e');
-      if (e.message.contains('429') || e.message.contains('頻繁')) {
-        throw const CloudFailure('這個月的雲端 AI 次數用完了，下個月會重新計算');
-      }
       throw CloudFailure(_aiMessage(e));
     }
     final o = jsonDecode(utf8.decode(bytes, allowMalformed: true));
@@ -242,5 +265,57 @@ class CloudAI {
             value.trim() != key)
           key: value.trim(),
     };
+  }
+}
+
+/// 雲端 AI 的額度：今天和本週用了多少、什麼時候重置（supabase/50_AI額度.sql 的 ai_quota）
+class AIQuota {
+  const AIQuota(this.day, this.week);
+  final AIQuotaWindow day, week;
+
+  /// 讀不到（沒網路、伺服器還沒開通）就是 null，設定頁寫「目前無法讀取用量」
+  static Future<AIQuota?> load() async {
+    try {
+      final o =
+          (devDemo('ai_quota') ?? await Cloud.shared.rpc('ai_quota')) as Map;
+      return AIQuota(
+        AIQuotaWindow.fromJson(o['day'] as Map),
+        AIQuotaWindow.fromJson(o['week'] as Map),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+class AIQuotaWindow {
+  const AIQuotaWindow(this.used, this.limit, this.resetsAt);
+  AIQuotaWindow.fromJson(Map<dynamic, dynamic> j)
+    : used = (j['used'] as num).toInt(),
+      limit = (j['limit'] as num).toInt(),
+      resetsAt = DateTime.fromMillisecondsSinceEpoch(
+        ((j['resets_at'] as num) * 1000).toInt(),
+      );
+  final int used, limit;
+  final DateTime resetsAt;
+
+  /// 有用過就至少 1%，還沒用完就不會顯示 100%
+  int get percent => used <= 0 || limit <= 0
+      ? 0
+      : used >= limit
+      ? 100
+      : (used / limit * 100).round().clamp(1, 99);
+
+  String resetText([DateTime? now]) {
+    final minutes = (resetsAt.difference(now ?? DateTime.now()).inSeconds / 60)
+        .ceil();
+    if (minutes <= 0) return '即將重置';
+    if (minutes < 60) return '$minutes 分鐘後重置';
+    if (minutes < 24 * 60) {
+      return '${minutes ~/ 60} 小時 ${minutes % 60} 分後重置';
+    }
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '週${'一二三四五六日'[resetsAt.weekday - 1]} '
+        '${two(resetsAt.hour)}:${two(resetsAt.minute)} 重置';
   }
 }

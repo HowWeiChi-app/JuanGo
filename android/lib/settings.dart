@@ -126,6 +126,19 @@ class AppSettings extends ChangeNotifier {
       false,
   exploreTipsDone = false,
   studyRulesSeen = false;
+
+  /// 查意思優先用哪個：'cloud' 雲端 AI、'device' 離線翻譯；空的＝雲端 AI。只記在這支手機（iOS 的 aiFirst）
+  String aiFirst = '';
+
+  /// 字庫「全部」的排序（WordSort 的名稱）和收合起來的清單，只記在這支手機
+  String wordSort = 'byList';
+
+  /// 按過「不用」合併的重複字（duplicates.dart），不再提示
+  List<String> dismissedDuplicates = [];
+
+  /// 分享代碼上次選的期限（小時）
+  int shareHours = 72;
+  Set<String> closedLists = {};
   bool listShowMeaning = true, detailAutoSpeak = false, exploreShowIPA = true;
 
   /// 18 題程度測驗有做完才是 true；線上對戰要先做完
@@ -134,12 +147,38 @@ class AppSettings extends ChangeNotifier {
   /// 伺服器要這個人重新做程度測驗（排位賽）；新的程度送出後清掉
   bool levelRetest = false;
   String language = 'zh-Hant', level = '3', themeID = 'phoenix';
+
+  /// 單字程度已經算到哪個學年（8 月 1 日換學年，記西元年）；0＝還沒記過。跟著備份走，兩支手機才不會各升一次
+  int levelYear = 0;
+
+  static int schoolYear(DateTime now) =>
+      now.month >= 8 ? now.year : now.year - 1;
+
+  /// 每年 8 月初單字程度自動提高一級，最高第 6 級。真的有提高才回傳新的程度。iOS 的在 Core.swift，兩邊要一起改
+  String? raiseLevelForNewYear([DateTime? now]) {
+    final year = schoolYear(now ?? DateTime.now()), last = levelYear;
+    if (!onboarded || year <= last) return null;
+    final i = examLevels.indexOf(level);
+    final raise = last > 0 && i >= 0 && i < examLevels.length - 1;
+    update((s) {
+      s.levelYear = year;
+      if (raise) {
+        s.level = examLevels[min(examLevels.length - 1, i + year - last)];
+      }
+    });
+    return raise ? level : null;
+  }
+
   int dailyGoal = 10,
       reminderMinutes = 20 * 60,
       appearance = 0,
       fontStyle = 0,
       practiceLimit = 20;
   double speechRate = 0.45;
+
+  /// 本輪設定：上次開始練習時選的（只記在這支手機）。題型存 QType 的名稱
+  bool practiceManual = false, practiceListening = false;
+  List<String> practiceTypes = const ['flashcard'];
 
   // 考前倒數：開著的時候，每天的新字數由考試日期算出來（ExamPlan），不看 dailyGoal
   bool examOn = false;
@@ -166,17 +205,23 @@ class AppSettings extends ChangeNotifier {
     haptics = p.getBool('haptics') ?? true;
     aiTranslate = p.getBool('aiTranslate') ?? true;
     cloudAI = p.getBool('cloudAI') ?? false;
+    aiFirst = p.getString('aiFirst') ?? '';
     cloudAIAsked = p.getBool('cloudAIAsked') ?? false;
     exploreTipsDone = p.getBool('exploreTipsDone') ?? false;
     studyRulesSeen = p.getBool('studyRulesSeen') ?? false;
+    wordSort = p.getString('wordSort') ?? 'byList';
+    dismissedDuplicates = p.getStringList('dismissedDuplicates') ?? [];
+    closedLists = {...?p.getStringList('closedLists')};
     listShowMeaning = p.getBool('listShowMeaning') ?? true;
     detailAutoSpeak = p.getBool('detailAutoSpeak') ?? false;
     exploreShowIPA = p.getBool('exploreShowIPA') ?? true;
     language = p.getString('language') ?? 'zh-Hant';
     level = p.getString('level') ?? '3';
+    levelYear = p.getInt('levelYear') ?? 0;
     themeID = p.getString('themeID') ?? 'phoenix';
     dailyGoal = p.getInt('dailyGoal') ?? 10;
     reminderMinutes = p.getInt('reminderMinutes') ?? 20 * 60;
+    shareHours = p.getInt('shareHours') ?? 72;
     appearance = p.getInt('appearance') ?? 0;
     // 字體順序改過一次（同 iOS 的 FontOrder）：只在第一次讀取時轉換舊索引
     if (p.getBool('fontOrderV2') != true) {
@@ -186,6 +231,9 @@ class AppSettings extends ChangeNotifier {
     }
     fontStyle = p.getInt('fontStyle') ?? 0;
     practiceLimit = p.getInt('practiceLimit') ?? 20;
+    practiceManual = p.getBool('practiceManual') ?? false;
+    practiceListening = p.getBool('practiceListening') ?? false;
+    practiceTypes = p.getStringList('practiceTypes') ?? const ['flashcard'];
     speechRate = p.getDouble('speechRate') ?? 0.45;
     examOn = p.getBool('examOn') ?? false;
     examName = p.getString('examName') ?? '學測';
@@ -225,20 +273,29 @@ class AppSettings extends ChangeNotifier {
     p.setBool('haptics', haptics);
     p.setBool('aiTranslate', aiTranslate);
     p.setBool('cloudAI', cloudAI);
+    p.setString('aiFirst', aiFirst);
     p.setBool('cloudAIAsked', cloudAIAsked);
     p.setBool('exploreTipsDone', exploreTipsDone);
     p.setBool('studyRulesSeen', studyRulesSeen);
+    p.setString('wordSort', wordSort);
+    p.setStringList('dismissedDuplicates', dismissedDuplicates);
+    p.setStringList('closedLists', closedLists.toList());
     p.setBool('listShowMeaning', listShowMeaning);
     p.setBool('detailAutoSpeak', detailAutoSpeak);
     p.setBool('exploreShowIPA', exploreShowIPA);
     p.setString('language', language);
     p.setString('level', level);
+    p.setInt('levelYear', levelYear);
     p.setString('themeID', themeID);
     p.setInt('dailyGoal', dailyGoal);
     p.setInt('reminderMinutes', reminderMinutes);
+    p.setInt('shareHours', shareHours);
     p.setInt('appearance', appearance);
     p.setInt('fontStyle', fontStyle);
     p.setInt('practiceLimit', practiceLimit);
+    p.setBool('practiceManual', practiceManual);
+    p.setBool('practiceListening', practiceListening);
+    p.setStringList('practiceTypes', practiceTypes);
     p.setDouble('speechRate', speechRate);
     p.setBool('examOn', examOn);
     p.setString('examName', examName);
@@ -262,7 +319,8 @@ class AppSettings extends ChangeNotifier {
 
   /// 字體選項照 iOS 的順序（main110）：0 系統、1 手札（小賴 Xiaolai）、2 襯線、3 等寬、4 圓體（Huninn 粉圓）。
   /// 手札的英文字用 Patrick Hand（小賴只有中文字形）
-  List<String>? get fontFallback => fontStyle == 1 ? const ['PatrickHand'] : null;
+  List<String>? get fontFallback =>
+      fontStyle == 1 ? const ['PatrickHand'] : null;
 
   String? get fontFamily => switch (fontStyle) {
     1 => 'Xiaolai',
@@ -287,6 +345,7 @@ class AppSettings extends ChangeNotifier {
       ..showTranslation = d.showTranslation
       ..haptics = d.haptics
       ..aiTranslate = d.aiTranslate
+      ..aiFirst = d.aiFirst
       ..exploreTipsDone = d.exploreTipsDone
       ..studyRulesSeen = d.studyRulesSeen
       ..listShowMeaning = d.listShowMeaning
@@ -294,12 +353,16 @@ class AppSettings extends ChangeNotifier {
       ..exploreShowIPA = d.exploreShowIPA
       ..language = d.language
       ..level = d.level
+      ..levelYear = 0
       ..themeID = d.themeID
       ..dailyGoal = d.dailyGoal
       ..reminderMinutes = d.reminderMinutes
       ..appearance = d.appearance
       ..fontStyle = d.fontStyle
       ..practiceLimit = d.practiceLimit
+      ..practiceManual = d.practiceManual
+      ..practiceListening = d.practiceListening
+      ..practiceTypes = d.practiceTypes
       ..speechRate = d.speechRate
       ..examOn = d.examOn
       ..examName = d.examName
@@ -315,6 +378,7 @@ class AppSettings extends ChangeNotifier {
     'exploreTipsDone': exploreTipsDone,
     'studyRulesSeen': studyRulesSeen,
     'level': level,
+    'levelYear': levelYear,
     'dailyGoal': dailyGoal,
     'reminderOn': reminderOn,
     'reminderMinutes': reminderMinutes,
@@ -339,6 +403,8 @@ class AppSettings extends ChangeNotifier {
   void applyBackup(Map<String, dynamic> m) => update((s) {
     T? v<T>(String k) => m[k] is T ? m[k] as T : null;
     s.level = v<String>('level') ?? s.level;
+    final year = v<int>('levelYear') ?? 0;
+    if (year > 0) s.levelYear = year;
     if (v<bool>('levelTested') == true) s.levelTested = true;
     s.language = v<String>('language') ?? s.language;
     s.practiceLimit = v<int>('practiceLimit') ?? s.practiceLimit;

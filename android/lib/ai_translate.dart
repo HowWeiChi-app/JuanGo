@@ -1,5 +1,6 @@
 // 離線翻譯（Google ML Kit）：英文 → 中文。在裝置上完成，不會把單字傳到伺服器。
 // 模型第一次要先下載（需要網路），之後離線可用。不支援或下載失敗時回傳 null，讓介面停用或提示。
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_open_chinese_convert/flutter_open_chinese_convert.dart';
 import 'package:google_mlkit_translation/google_mlkit_translation.dart';
 
@@ -32,10 +33,15 @@ class AiTranslate {
     }
   }
 
-  /// 翻譯一個英文字或片語；失敗或空白回傳 null
+  /// 測試環境沒有 ML Kit，換成假的
+  @visibleForTesting
+  static Future<String?> Function(String text)? fake;
+
+  /// 翻譯一段英文（字、片語或整段）；失敗或空白回傳 null
   static Future<String?> translate(String text) async {
     final t = text.trim();
     if (t.isEmpty) return null;
+    if (fake case final f?) return f(t);
     final translator = OnDeviceTranslator(
       sourceLanguage: _from,
       targetLanguage: _to,

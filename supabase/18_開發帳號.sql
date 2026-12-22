@@ -1,43 +1,18 @@
--- 開發帳號名單、舊 Android 開發版更新、開發版「回報問題」。可重跑。
+-- 開發帳號名單、開發版「回報問題」。可重跑。
 -- 加入：insert into public.juango_dev_testers (user_id, note) values ('<uuid>', '名字');
-
-insert into storage.buckets (id, name, public, file_size_limit)
-values ('dev-builds', 'dev-builds', false, 52428800)
-on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit;
 
 create table if not exists public.juango_dev_testers (
   user_id  uuid primary key references auth.users on delete cascade,
   note     text,
   added_at timestamptz not null default now()
 );
-create table if not exists public.juango_dev_builds (
-  build      int primary key,
-  version    text not null,
-  notes      text not null default '',
-  path       text not null,
-  created_at timestamptz not null default now()
-);
 alter table public.juango_dev_testers enable row level security;
-alter table public.juango_dev_builds enable row level security;
 
 create or replace function public.is_dev_tester() returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from juango_dev_testers t where t.user_id = auth.uid())
 $$;
 grant execute on function public.is_dev_tester() to authenticated;
-
-create or replace function public.dev_latest() returns jsonb
-language sql stable security definer set search_path = public as $$
-  select case when is_dev_tester() then
-    (select jsonb_build_object('build', b.build, 'version', b.version, 'notes', b.notes, 'path', b.path)
-       from juango_dev_builds b order by b.build desc limit 1) end
-$$;
-revoke execute on function public.dev_latest() from public, anon;
-grant execute on function public.dev_latest() to authenticated;
-
-drop policy if exists "dev testers read builds" on storage.objects;
-create policy "dev testers read builds" on storage.objects for select to authenticated
-  using (bucket_id = 'dev-builds' and public.is_dev_tester());
 
 -- 回報問題：只能以自己的身分新增，App 讀不到；每人每天 20 則，180 天後刪除
 create table if not exists public.juango_dev_reports (

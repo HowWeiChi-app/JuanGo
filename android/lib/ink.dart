@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'services.dart' show Feedback2;
 import 'squircle.dart';
 import 'theme.dart';
 
@@ -174,7 +175,12 @@ class _InkPressState extends State<InkPress> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: on ? (_) => _set(true) : null,
-        onTapUp: on ? (_) => _set(false) : null,
+        onTapUp: on
+            ? (_) {
+                Feedback2.light();
+                _set(false);
+              }
+            : null,
         onTapCancel: on ? () => _set(false) : null,
         onTap: on ? widget.onTap : null,
         onLongPress: widget.onLongPress,

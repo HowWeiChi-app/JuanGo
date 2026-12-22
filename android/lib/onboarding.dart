@@ -10,11 +10,14 @@ import 'dictionary.dart';
 import 'exam.dart';
 import 'models.dart';
 import 'profile_tab.dart';
+import 'push.dart';
 import 'services.dart';
 import 'settings.dart';
 import 'sheets.dart';
 import 'theme.dart';
+import 'tour.dart';
 import 'widgets.dart';
+import 'word_quota.dart';
 import 'squircle.dart';
 import 'sf_icons.dart';
 
@@ -154,7 +157,7 @@ class _OnboardingViewState extends State<OnboardingView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _header('解釋語言', '單字的意思會用這個語言顯示。', stamp: 'IllusLanguage'),
+        _header('解釋語言', '單字的意思將以此語言顯示。', stamp: 'IllusLanguage'),
         _sheet([
           for (final (code, name, sample) in langs)
             Opacity(
@@ -167,8 +170,8 @@ class _OnboardingViewState extends State<OnboardingView> {
                   } else {
                     showAlert(
                       context,
-                      '目前只支援繁體中文解釋',
-                      message: '其他語言的解釋會在之後的版本加入。',
+                      '目前僅支援繁體中文解釋',
+                      message: '其他語言的解釋將於後續版本推出。',
                     );
                   }
                 },
@@ -266,7 +269,7 @@ class _OnboardingViewState extends State<OnboardingView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '選出最適合填入空格的字',
+                  '選出最適合填入空格的單字',
                   style: ts(F.cap, w: w6, c: p.sec),
                 ),
                 const SizedBox(height: 8),
@@ -352,7 +355,7 @@ class _OnboardingViewState extends State<OnboardingView> {
                       child: Center(
                         child: Text(
                           '不知道',
-                          style: ts(F.sub, w: w6, c: p.sec),
+                          style: ts(F.sub, w: w6, c: p.accent),
                         ),
                       ),
                     ),
@@ -381,7 +384,7 @@ class _OnboardingViewState extends State<OnboardingView> {
       children: [
         IllusStamp('IllusLevel', size: 52, tint: p.hsnuNavy, filled: true),
         const SizedBox(height: 12),
-        Text('你的推定程度', style: ts(F.title2, w: w7)),
+        Text('您的推定程度', style: ts(F.title2, w: w7)),
         const SizedBox(height: 8),
         Text(
           levelLabel(_test.estimate),
@@ -397,14 +400,14 @@ class _OnboardingViewState extends State<OnboardingView> {
               AnswerStrip(test: _test, live: false),
               const SizedBox(height: 8),
               Text(
-                '答對 ${_test.correctCount} / ${_test.picks.length} 題・最高答到第${_test.hardestRight}級',
+                '答對 ${_test.correctCount} / ${_test.picks.length} 題・最高答對至第${_test.hardestRight}級',
                 style: ts(F.sub, c: p.sec),
               ),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        Text('會從接近你程度的單字開始。', style: ts(F.sub, c: p.sec)),
+        Text('將從接近您程度的單字開始。', style: ts(F.sub, c: p.sec)),
         Tap(
           onTap: _restartTest,
           child: SizedBox(
@@ -430,7 +433,7 @@ class _OnboardingViewState extends State<OnboardingView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _header('每日新字', '每天學幾個新字？要複習的字會另外排進來，之後隨時能改。', gap: 18),
+        _header('每日新字', '每天要學習幾個新單字？待複習的單字會另行安排，之後可隨時調整。', gap: 18),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: InkBox(
@@ -527,6 +530,17 @@ class _OnboardingViewState extends State<OnboardingView> {
                       (m) => s.update((x) => x.reminderMinutes = m),
                     ),
                   ),
+                ListenableBuilder(
+                  listenable: Listenable.merge([Push.shared, Reminders.denied]),
+                  builder: (_, _) => Push.shared.available
+                      ? SwitchRow(
+                          title: '公告通知',
+                          icon: SFIcons.megaphoneFill,
+                          value: Push.shared.on,
+                          onChanged: (v) => unawaited(Push.shared.set(v)),
+                        )
+                      : const SizedBox.shrink(),
+                ),
               ],
             ),
           ),
@@ -579,7 +593,7 @@ class _OnboardingViewState extends State<OnboardingView> {
                 ),
               ),
             ),
-        ], outlined: false),
+        ]),
         label('主題色'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -593,7 +607,6 @@ class _OnboardingViewState extends State<OnboardingView> {
   }
 
   Widget _bottomBar() {
-    final p = Palette.of(context);
     Widget primary(String label, VoidCallback onTap) => Expanded(
       child: PrimaryButton(label: label, onTap: onTap),
     );
@@ -619,7 +632,6 @@ class _OnboardingViewState extends State<OnboardingView> {
             Expanded(
               child: PillButton(
                 label: '撤銷',
-                fg: p.sec,
                 onTap: _test.picks.isEmpty || _shown != null
                     ? null
                     : () => setState(_test.undo),
@@ -636,10 +648,10 @@ class _OnboardingViewState extends State<OnboardingView> {
           2 => [primary('設定學習目標', () => _go(3))],
           3 => [primary('繼續', () => _go(4))],
           _ => [
-            primary(
-              '完成並開始使用',
-              () => _settings.update((s) => s.onboarded = true),
-            ),
+            primary('完成並開始使用', () {
+              _settings.update((s) => s.onboarded = true);
+              unawaited(Tour.startOnce(() => appNavigator.currentContext));
+            }),
           ],
         },
       ],
@@ -778,10 +790,9 @@ class SoonTag extends StatelessWidget {
     final p = Palette.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: inkDecoration(
-        p,
-        fill: Color.alphaBlend(p.sec.withValues(alpha: .14), p.card),
-        radius: 20,
+      decoration: BoxDecoration(
+        color: p.sec.withValues(alpha: .14),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
         '之後推出',
@@ -1047,7 +1058,7 @@ class LevelTest {
   }
 
   static String blurb(String lv) => switch (lv) {
-    '1' => '國中基礎字，從最常用的開始',
+    '1' => '國中基礎字，從最常用者開始',
     '2' => '累積日常生活情境的單字',
     '3' => '高一程度・校園與生活常用字',
     '4' => '高二程度・挑戰抽象詞彙',

@@ -1,8 +1,11 @@
 // 一輪結束後的畫面：連續天數和總結。排版照 iOS 版 Summary.swift。
 
-import 'package:material_ui/material_ui.dart';
-import 'package:share_plus/share_plus.dart';
+import 'dart:math';
 
+import 'package:material_ui/material_ui.dart';
+
+import 'achievement_share.dart';
+import 'badges.dart';
 import 'ink.dart';
 import 'models.dart';
 import 'settings.dart';
@@ -10,7 +13,6 @@ import 'sheets.dart';
 import 'study_flow.dart';
 import 'theme.dart';
 import 'widgets.dart';
-import 'squircle.dart';
 import 'sf_icons.dart';
 
 extension GradeStyle on Grade {
@@ -184,11 +186,7 @@ class StreakView extends StatelessWidget {
         children: [
           Opacity(
             opacity: all ? 1 : .55,
-            child: MedalCoin(
-              tier: all ? tier : tier + 1,
-              glyph: MedalCoin.flame,
-              size: 44,
-            ),
+            child: MedalCoin(kind: kind, tier: all ? tier : tier + 1, size: 48),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -202,18 +200,7 @@ class StreakView extends StatelessWidget {
                   style: ts(F.sub, w: w6),
                 ),
                 const SizedBox(height: 8),
-                ClipPath(
-                  clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 3)),
-                  child: Container(
-                    height: 5,
-                    color: p.sec.withValues(alpha: .15),
-                    alignment: Alignment.centerLeft,
-                    child: FractionallySizedBox(
-                      widthFactor: progress,
-                      child: Container(color: p.accent),
-                    ),
-                  ),
-                ),
+                ThinBar(value: progress),
               ],
             ),
           ),
@@ -234,31 +221,35 @@ class StreakView extends StatelessWidget {
           builder: (context, c) => SingleChildScrollView(
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: c.maxHeight),
-              child: IntrinsicHeight(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
+              // 上、中、下分開排：不先估高度，字放大換行也不會超出
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: max(0, c.maxHeight - 48),
+                  ),
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Align(
                         alignment: Alignment.centerRight,
                         child: CircleBtn(
                           icon: SFIcons.squareArrowUp,
-                          label: '分享',
+                          label: '分享到 Instagram 限動',
                           size: 44,
-                          color: p.ink,
-                          fill: p.fill,
-                          onTap: () => SharePlus.instance.share(
-                            ShareParams(text: '我在 JuanGo 已連續學習 $streak 天了！'),
-                          ),
+                          onTap: () => shareAchievementToStory(context, stats),
                         ),
                       ),
-                      const Spacer(),
-                      _calendarPage(p, streak),
-                      const SizedBox(height: 24),
-                      _weekStrip(p),
-                      const SizedBox(height: 24),
-                      _nextMedal(p, streak),
-                      const Spacer(),
+                      Column(
+                        children: [
+                          _calendarPage(p, streak),
+                          const SizedBox(height: 24),
+                          _weekStrip(p),
+                          const SizedBox(height: 24),
+                          _nextMedal(p, streak),
+                        ],
+                      ),
                       PrimaryButton(label: '繼續', onTap: onContinue),
                     ],
                   ),
@@ -404,207 +395,206 @@ class SummaryView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: ListView(
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  media.padding.top + 26,
-                  20,
-                  20,
-                ),
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('本輪已完成', style: ts(F.largeTitle, w: w7)),
-                            const SizedBox(height: 6),
-                            Text(
-                              '共 $roundCount 個字・今天新學 ${stats.newToday} 個・連續 ${stats.streak} 天',
-                              style: ts(F.sub, w: w6, c: p.sec),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      const IllusStamp(
-                        'IllusCelebrate',
-                        size: 48,
-                        filled: true,
-                      ),
-                    ],
+              child: BottomFade(
+                child: ListView(
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    media.padding.top + 26,
+                    20,
+                    20,
                   ),
-                  const SizedBox(height: 18),
-                  CardBox(
-                    padding: 18,
-                    child: Row(
+                  children: [
+                    Row(
                       children: [
-                        SizedBox(
-                          width: 136,
-                          height: 136,
-                          child: ScoreRing(
-                            good: _count(Grade.good),
-                            unsure: _count(Grade.unsure),
-                            again: _count(Grade.again),
-                          ),
-                        ),
-                        const SizedBox(width: 18),
-                        // iOS：三個膠囊圖例，有該等級的字時填色，沒有時淡掉
                         Expanded(
                           child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              for (final (i, g) in const [
-                                Grade.good,
-                                Grade.unsure,
-                                Grade.again,
-                              ].indexed)
-                                Padding(
-                                  padding: EdgeInsets.only(top: i > 0 ? 8 : 0),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
+                              Text('本輪已完成', style: ts(F.largeTitle, w: w7)),
+                              const SizedBox(height: 6),
+                              Text(
+                                '共 $roundCount 個字・今天新學 ${stats.newToday} 個・連續 ${stats.streak} 天',
+                                style: ts(F.sub, w: w6, c: p.sec),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        const IllusStamp(
+                          'IllusCelebrate',
+                          size: 48,
+                          filled: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    CardBox(
+                      padding: 18,
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 136,
+                            height: 136,
+                            child: ScoreRing(
+                              good: _count(Grade.good),
+                              unsure: _count(Grade.unsure),
+                              again: _count(Grade.again),
+                            ),
+                          ),
+                          const SizedBox(width: 18),
+                          // iOS：三個膠囊圖例，有該等級的字時填色，沒有時淡掉
+                          Expanded(
+                            child: Column(
+                              children: [
+                                for (final (i, g) in const [
+                                  Grade.good,
+                                  Grade.unsure,
+                                  Grade.again,
+                                ].indexed)
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      top: i > 0 ? 8 : 0,
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: _count(g) > 0
-                                          ? g.tint(p)
-                                          : p.sec.withValues(alpha: .08),
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(
-                                        color: p.inkOutline.withValues(
-                                          alpha: _count(g) > 0 ? .9 : .25,
-                                        ),
-                                        width: 1.2,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 8,
                                       ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Container(
-                                          width: 10,
-                                          height: 10,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color: g.ring(p),
-                                            border: Border.all(
-                                              color: p.inkOutline,
+                                      decoration: BoxDecoration(
+                                        color: _count(g) > 0
+                                            ? g.tint(p)
+                                            : p.sec.withValues(alpha: .08),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                        border: Border.all(
+                                          color: p.inkOutline.withValues(
+                                            alpha: _count(g) > 0 ? .9 : .25,
+                                          ),
+                                          width: 1.2,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            width: 10,
+                                            height: 10,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: g.ring(p),
+                                              border: Border.all(
+                                                color: p.inkOutline,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            g.label,
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              g.label,
+                                              style: ts(
+                                                F.sub,
+                                                w: w6,
+                                                c: _count(g) > 0
+                                                    ? g.ink(p)
+                                                    : p.sec,
+                                              ),
+                                            ),
+                                          ),
+                                          Text(
+                                            '${_count(g)}',
                                             style: ts(
                                               F.sub,
-                                              w: w6,
+                                              w: w7,
                                               c: _count(g) > 0
                                                   ? g.ink(p)
                                                   : p.sec,
                                             ),
                                           ),
-                                        ),
-                                        Text(
-                                          '${_count(g)}',
-                                          style: ts(
-                                            F.sub,
-                                            w: w7,
-                                            c: _count(g) > 0 ? g.ink(p) : p.sec,
-                                          ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (!s.reminderAsked && !s.reminderOn) ...[
-                    const SizedBox(height: 18),
-                    CardBox(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                SFIcons.bellBadgeFill,
-                                size: 20,
-                                color: p.accent,
-                              ),
-                              const SizedBox(width: 6),
-                              Text('是否開啟每日練習提醒？', style: ts(F.headline, w: w6)),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            '每天 ${s.reminderText} 通知您，以維持複習不中斷。',
-                            style: ts(F.sub, c: p.sec),
-                          ),
-                          const SizedBox(height: 10),
-                          // iOS：兩顆按鈕依文字寬度排列（不撐滿），暫不在前
-                          Row(
-                            children: [
-                              PillButton(
-                                label: '暫不',
-                                height: 44,
-                                onTap: () =>
-                                    s.update((x) => x.reminderAsked = true),
-                              ),
-                              const SizedBox(width: 8),
-                              PrimaryButton(
-                                label: '開啟提醒',
-                                height: 44,
-                                onTap: () => s.update((x) {
-                                  x.reminderAsked = true;
-                                  x.reminderOn = true;
-                                }),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                  if (results.isNotEmpty) ...[
-                    const SizedBox(height: 18),
-                    _resultsCard(context, p),
-                  ],
-                  const SizedBox(height: 18),
-                  Text('成就', style: ts(F.title3, w: w7)),
-                  const SizedBox(height: 18),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final k in BadgeKind.all)
-                        Expanded(
-                          child: BadgeMedal(
-                            kind: k,
-                            value: k.value(stats),
-                            size: 52,
-                          ),
+                    if (!s.reminderAsked && !s.reminderOn) ...[
+                      const SizedBox(height: 18),
+                      CardBox(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  SFIcons.bellBadgeFill,
+                                  size: 20,
+                                  color: p.accent,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '是否開啟每日練習提醒？',
+                                  style: ts(F.headline, w: w6),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              '每天 ${s.reminderText} 通知您，以維持複習不中斷。',
+                              style: ts(F.sub, c: p.sec),
+                            ),
+                            const SizedBox(height: 10),
+                            // iOS：兩顆按鈕依文字寬度排列（不撐滿），暫不在前
+                            Row(
+                              children: [
+                                PillButton(
+                                  label: '暫不',
+                                  height: 44,
+                                  onTap: () =>
+                                      s.update((x) => x.reminderAsked = true),
+                                ),
+                                const SizedBox(width: 8),
+                                PrimaryButton(
+                                  label: '開啟提醒',
+                                  height: 44,
+                                  onTap: () => s.update((x) {
+                                    x.reminderAsked = true;
+                                    x.reminderOn = true;
+                                  }),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
+                      ),
                     ],
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              // iOS：底部按鈕列是漸層淡出，不是實心底
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    p.bg.withValues(alpha: 0),
-                    p.bg.withValues(alpha: .88),
-                    p.bg,
+                    if (results.isNotEmpty) ...[
+                      const SizedBox(height: 18),
+                      _resultsCard(context, p),
+                    ],
+                    const SizedBox(height: 18),
+                    Text('成就', style: ts(F.title3, w: w7)),
+                    const SizedBox(height: 18),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final k in BadgeKind.all.take(4))
+                          Expanded(
+                            child: BadgeMedal(
+                              kind: k,
+                              value: k.value(stats),
+                              size: 68,
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),
+            ),
+            Container(
               padding: EdgeInsets.fromLTRB(
                 20,
                 10,

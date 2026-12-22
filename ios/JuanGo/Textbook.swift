@@ -179,10 +179,6 @@ nonisolated struct TBPage: Codable, Identifiable, Hashable {
 
     func correction(at pos: TBPos) -> TBCorrection? { corrections.first { $0.pos == pos } }
     var pending: [TBCorrection] { corrections.filter(\.isPending) }
-    /// the text as it reads now, for listening and translating
-    func text(_ pos: TBPos? = nil) -> String {
-        content.allWords.map { TBText.apply(correction(at: $0.pos), to: $0.word.t) }.joined(separator: " ")
-    }
     func sentence(p: Int, s: Int) -> String {
         guard content.paragraphs.indices.contains(p), content.paragraphs[p].sentences.indices.contains(s) else { return "" }
         return content.paragraphs[p].sentences[s].words.enumerated()
@@ -215,6 +211,7 @@ final class Shelf {
     private var owner: String?
     @ObservationIgnored var indexCache: [UUID: (key: String, index: LessonIndex)] = [:]
     @ObservationIgnored var marking = Set<UUID>()
+    @ObservationIgnored var marksCache: [UUID: (key: String, marks: LessonMarks)] = [:]
     @ObservationIgnored var wordsCache: [UUID: (key: String, words: [LessonWord])] = [:]
 
     private struct File: Codable, Sendable {
@@ -259,7 +256,7 @@ final class Shelf {
     func reset() {
         pushTask?.cancel()
         books = []; lessons = []; pages = []; cursor = nil; owner = nil
-        indexCache = [:]; wordsCache = [:]; marking = []; syncMessage = nil
+        indexCache = [:]; wordsCache = [:]; marksCache = [:]; marking = []; syncMessage = nil
         save()
     }
     /// anything not yet uploaded (a sign-out must not throw it away)
@@ -296,13 +293,16 @@ final class Shelf {
         return pages.filter { $0.deletedAt == nil && live.contains($0.lessonID) }.count
     }
 
+    /// 自動標註的開關切換後重算（開發者選項）
+    func clearMarks() { wordsCache = [:]; marksCache = [:] }
+
     // MARK: limits (the server checks the same in supabase/11_課文書架.sql)
 
     var isPro: Bool { ProStore.shared.has(.textbook) }
     var canAddBook: Bool { isPro || liveBooks.isEmpty }
     var canAddLesson: Bool { isPro || lessonCount < Self.freeLessons }
     var pagesLeft: Int { max(0, (isPro ? Self.proPages : Self.freePages) - pageCount) }
-    var aiFixes: Bool { isPro && OCRFixer.aiAvailable }
+    var aiFixes: Bool { ProStore.shared.has(.aiFix) && OCRFixer.aiAvailable }
 
     // MARK: changing
 

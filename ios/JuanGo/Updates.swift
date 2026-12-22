@@ -163,7 +163,7 @@ struct UpdateNotices: ViewModifier {
     }
 }
 
-private struct WhatsNewTour: View {
+struct WhatsNewTour: View {
     let items: [WhatsNew.Item]
     @Environment(\.dismiss) private var dismiss
     @State private var page = 0
@@ -190,11 +190,11 @@ private struct WhatsNewTour: View {
                 .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
                 .padding(.horizontal, 22).padding(.bottom, 16)
         }
-        .presentationDetents([.height(440)])
+        .presentationDetents([.height(440)]).calmSheet()
     }
 }
 
-private struct UpdateSheet: View {
+struct UpdateSheet: View {
     let release: StoreRelease
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -209,9 +209,9 @@ private struct UpdateSheet: View {
             Button { openURL(release.trackViewUrl); dismiss() } label: { Text("前往更新") }
                 .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
             Button { dismiss() } label: { Text("暫不更新") }
-                .buttonStyle(PillButtonStyle(foreground: .secondary))
+                .buttonStyle(PillButtonStyle())
         }
         .padding(.horizontal, 22).padding(.bottom, 16)
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large]).calmSheet()
     }
 }

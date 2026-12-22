@@ -15,7 +15,6 @@ struct StudyTab: View {
     @State private var showContrastQuiz = false
     @State private var exam: Exam?
     @State private var showBattle = false
-    @State private var showWordWar = false
     /// Switches to the Explore tab when the daily goal needs more words than are saved.
     var onFindWords: () -> Void = {}
 
@@ -41,7 +40,7 @@ struct StudyTab: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if WordQuota.isOver(words) { QuotaBanner(words: words) }
-                    sectionBox(header: Date.now.formatted(.dateTime.month().day().weekday(.wide).locale(.zh)), verticalPadding: 14) {
+                    sectionBox(header: Date.now.formatted(.dateTime.month().day().weekday(.wide).locale(.zh)), verticalPadding: 14, tour: "today") {
                         VStack(spacing: 12) {
                             if let plan {
                                 countdownRow(plan)
@@ -51,11 +50,8 @@ struct StudyTab: View {
                             startButton(h, plan: plan)
                         }
                     }
-                    sectionBox(header: "單字遊戲", fill: Color.themeAccent) {
+                    sectionBox(header: "單字遊戲", fill: Color.themeAccent, tour: "battle") {
                         gameRow("單字對戰", "即時配對，比較準確度與速度", ["10 回合", "每題 10 秒", "積分配對"], asset: "IllusBattle") { showBattle = true }
-                    }
-                    sectionBox(fill: Color.themeAccent) {
-                        gameRow("字庫戰爭", "招募單字，組隊闖關", ["J1～J6", "70 層", "回合制"], asset: "IllusWordWar") { showWordWar = true }
                     }
                     sectionBox {
                         VStack(spacing: 0) {
@@ -99,7 +95,7 @@ struct StudyTab: View {
                             .font(.app(.footnote)).foregroundStyle(.textSecondary)
                             .padding(.horizontal, 14)
                     }
-                    sectionBox(header: "大考考古題", footer: "題目取自大考中心公布試題。") {
+                    sectionBox(header: "大考考古題", footer: "題目取自大考中心公布試題。", tour: "exams") {
                         VStack(spacing: 0) {
                             ForEach(Array(ExamStore.all.enumerated()), id: \.element.id) { i, e in
                                 if i > 0 { Divider().padding(.leading, 42) }
@@ -129,9 +125,7 @@ struct StudyTab: View {
             .fullScreenCover(item: $exam) { ExamView(exam: $0) }
             .fullScreenCover(isPresented: $showBattle) { BattleView() }
             // 要掛在清單外面：掛在列上的話，裡面跳題目時整個會被收掉
-            .fullScreenCover(isPresented: $showWordWar) { NavigationStack { WordWarView() } }
             #if DEBUG
-            .task { if ProcessInfo.processInfo.environment["JUANGO_WORDWAR"] != nil { showWordWar = true } }   // 截圖用：直接打開字庫戰爭
             .task {   // JUANGO_BATTLE=<step> opens the battle screen with sample data
                 if ProcessInfo.processInfo.environment["JUANGO_BATTLE"] != nil || BattleModel.autoDelay != nil { showBattle = true }
             }
@@ -206,16 +200,12 @@ struct StudyTab: View {
         return missed.isEmpty ? [] : words.filter { missed.contains($0.term) }
     }
 
-    @Environment(\.dynamicTypeSize) private var typeSize
-
     /// Today's new words as a ring beside the day's numbers.
     private func todayRing(_ h: Home, plan: ExamPlan?) -> some View {
         @Bindable var settings = settings
         let goal = plan?.perDay ?? settings.dailyGoal
         let progress = goal == 0 ? 1 : Double(stats.newToday) / Double(goal)
-        // at accessibility text sizes the numbers go under the ring instead of wrapping beside it
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(spacing: 22))
-        return layout {
+        return HStack(spacing: 22) {
             ZStack {
                 Circle().stroke(Color.themeAccent.opacity(0.22), lineWidth: 12)
                 Circle().trim(from: 0, to: min(1, progress))
@@ -245,7 +235,7 @@ struct StudyTab: View {
                     } label: {
                         statLine("target", "每日目標", "\(settings.dailyGoal) 個 ▾")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.press)
                 }
                 statLine("juango.flame", "連續", "\(stats.streak) 天", iconColor: Color.phoenixPop != nil ? Color(red: 0.86, green: 0.58, blue: 0.05) : .themeAccent)
             }
@@ -286,6 +276,7 @@ struct StudyTab: View {
             Text(label).font(.app(.subheadline)).foregroundStyle(Color.secondary)
             Text(value).font(.app(.subheadline, .semibold)).foregroundStyle(Color.primary)
         }
+        .lineLimit(1).minimumScaleFactor(0.7)   // 字放大時縮小，不要折成兩行
     }
 
     /// A tappable list row: icon, title over subtitle, chevron.
@@ -335,12 +326,12 @@ struct StudyTab: View {
             .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)   // 同一列有兩個按鈕，plain 會一起觸發
+        .buttonStyle(.press)
         .accessibilityLabel("\(title)，\(sub)")
     }
 
-    private func sectionBox<C: View>(header: String? = nil, footer: String? = nil, fill: Color? = nil, verticalPadding: CGFloat? = nil, @ViewBuilder content: @escaping () -> C) -> some View {
-        SectionBox(header: header, footer: footer, fill: fill, verticalPadding: verticalPadding ?? (fill != nil ? 12 : 4), content: content)
+    private func sectionBox<C: View>(header: String? = nil, footer: String? = nil, fill: Color? = nil, verticalPadding: CGFloat? = nil, tour: String? = nil, @ViewBuilder content: @escaping () -> C) -> some View {
+        SectionBox(header: header, footer: footer, fill: fill, verticalPadding: verticalPadding ?? (fill != nil ? 12 : 4), tour: tour, content: content)
     }
 
     private func actionRow<I: View>(_ title: String, _ sub: String, @ViewBuilder icon: () -> I, action: @escaping () -> Void) -> some View {
@@ -357,7 +348,7 @@ struct StudyTab: View {
             .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 
     private func listRow(_ name: String, icon: String, words: [Word]) -> some View {
@@ -385,7 +376,7 @@ struct StudyTab: View {
             .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .disabled(words.isEmpty)
     }
 
@@ -416,7 +407,7 @@ struct StudyTab: View {
                 .padding(.vertical, 8)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
         }
     }
 }
@@ -425,6 +416,7 @@ struct StudyRequest: Identifiable {
     let id = UUID()
     let title: String
     let words: [Word]
+    /// set: skip 本輪設定 and start right away with these question types
 }
 
 // MARK: - Question types

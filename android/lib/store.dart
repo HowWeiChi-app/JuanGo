@@ -260,21 +260,142 @@ class AppStore extends ChangeNotifier {
         lists.every((l) => l.name != n);
   }
 
-  WordList createList(String name, {DateTime? createdAt}) {
+  WordList createList(String name, {DateTime? createdAt, String folder = ''}) {
     final l = WordList(
       id: _nextListId++,
       name: name.trim(),
       createdAt: createdAt,
     );
     lists.add(l);
+    if (folder.isNotEmpty) _fileInFolder(l, folder);
     save();
     return l;
   }
 
   void deleteList(WordList l) {
+    _markFolder(l.folder, true); // 刪掉最後一個清單，資料夾還在
     if (lists.remove(l)) _mark('list', false, list: l.name, after: l.createdAt);
     for (final w in words) {
       w.lists.remove(l.id);
+    }
+    save();
+  }
+
+  /// 同步用名字對清單，改名記成舊的沒了、新的出現（同 iOS）
+  void renameList(WordList l, String name) {
+    if (!isNewListName(name)) return;
+    _mark('list', false, list: l.name, after: l.createdAt);
+    l.name = name.trim();
+    _mark('list', true, list: l.name, after: l.createdAt);
+    save();
+  }
+
+  // MARK: 資料夾
+
+  // 像檔案管理器一樣可以一層一層放：清單的 folder 存完整路徑「高一/英文」（舊版會把整串當成一個名稱，資料不會壞）。
+  // 裡面沒有清單的資料夾記在同步紀錄裡（kind 'folder'），所以空資料夾也留得住、也會同步。和 iOS 的 Folders.swift 相同。
+
+  Set<String> get _keptFolders => {
+    for (final c in changes.values)
+      if (c.kind == 'folder' && c.on) c.list,
+  };
+
+  void _markFolder(String path, bool on) {
+    if (path.isEmpty) return;
+    final had = changes[SyncChange.keyFor('folder', list: path)]?.on ?? false;
+    if (had != on) _mark('folder', on, list: path);
+  }
+
+  /// 全部資料夾（含每一層的上層），照樹狀順序
+  List<String> get folderNames {
+    final out = <String>{};
+    for (final p in {..._keptFolders, for (final l in lists) l.folder}) {
+      var path = p.split('/').where((s) => s.isNotEmpty).join('/');
+      while (path.isNotEmpty && out.add(path)) {
+        path = FolderPath.parent(path);
+      }
+    }
+    return out.toList()..sort(FolderPath.compare);
+  }
+
+  /// 這一層裡的資料夾；空字串是最外層
+  List<String> foldersIn(String path) =>
+      folderNames.where((f) => FolderPath.parent(f) == path).toList();
+
+  List<WordList> listsInFolder(String folder) =>
+      lists.where((l) => l.folder == folder).toList();
+
+  /// 資料夾裡直接看得到幾樣東西
+  int folderCount(String path) =>
+      foldersIn(path).length + listsInFolder(path).length;
+
+  void _fileInFolder(WordList l, String folder) {
+    if (l.folder == folder) return;
+    _markFolder(l.folder, true); // 最後一個清單搬走後，原本的資料夾還在
+    _markFolder(folder, true);
+    l.folder = folder;
+    l.folderAt = _now();
+  }
+
+  void createFolder(String path) {
+    _markFolder(path, true);
+    save();
+  }
+
+  /// folder 是空字串就是不放入資料夾
+  void moveToFolder(WordList l, String folder) {
+    _fileInFolder(l, folder);
+    save();
+  }
+
+  /// 可以把資料夾搬到這裡：不能放進自己裡面，那一層也不能有同名的
+  bool canMoveFolder(String folder, String parent) =>
+      !FolderPath.contains(folder, parent) &&
+      !folderNames.contains(FolderPath.join(parent, FolderPath.name(folder)));
+
+  void _repath(String old, String Function(String) to) {
+    for (final l in lists) {
+      if (FolderPath.contains(old, l.folder)) {
+        l.folder = to(l.folder);
+        l.folderAt = _now();
+      }
+    }
+    for (final f in _keptFolders.where((f) => FolderPath.contains(old, f))) {
+      _markFolder(f, false);
+      _markFolder(to(f), true);
+    }
+  }
+
+  /// 改名或搬到別的地方：裡面的清單和資料夾一起跟著走
+  void moveFolder(String old, String path) {
+    if (old == path || path.isEmpty || FolderPath.contains(old, path)) return;
+    _markFolder(FolderPath.parent(old), true);
+    _repath(old, (f) => path + f.substring(old.length));
+    _markFolder(path, true);
+    save();
+  }
+
+  /// 解散資料夾：裡面的東西移到上一層，清單和單字都留著
+  void dissolveFolder(String path) {
+    final up = FolderPath.parent(path);
+    _repath(
+      path,
+      (f) => f == path ? up : FolderPath.join(up, f.substring(path.length + 1)),
+    );
+    _markFolder(up, true);
+    save();
+  }
+
+  /// 資料夾 [path] 直接放的清單換成 [picked]，拿出來的回到上一層；[old] 是改名前的路徑，新資料夾是 null
+  void saveFolder(String? old, String path, Set<int> picked) {
+    if (old != null) moveFolder(old, path);
+    _markFolder(path, true);
+    for (final l in lists) {
+      if (picked.contains(l.id)) {
+        _fileInFolder(l, path);
+      } else if (l.folder == path) {
+        _fileInFolder(l, FolderPath.parent(path));
+      }
     }
     save();
   }
@@ -301,6 +422,9 @@ class AppStore extends ChangeNotifier {
     words.forEach(_markRemoved);
     for (final l in lists) {
       _mark('list', false, list: l.name, after: l.createdAt);
+    }
+    for (final f in _keptFolders) {
+      _markFolder(f, false);
     }
     _mark('progress', false);
     _byTerm.clear();
@@ -372,6 +496,10 @@ class AppStore extends ChangeNotifier {
               'name': l.name,
               'createdAt': dateJson(l.createdAt),
               'terms': wordsIn(l).map((w) => w.term).toList(),
+              if (l.folderAt != null) ...{
+                'folder': l.folder,
+                'folderAt': dateJson(l.folderAt!),
+              },
             },
           )
           .toList(),
@@ -696,6 +824,11 @@ class AppStore extends ChangeNotifier {
       final l = matches.isNotEmpty
           ? matches.first
           : createList(name, createdAt: parseDate(r['createdAt']));
+      final at = parseDate(r['folderAt']);
+      if (at != null && (l.folderAt == null || at.isAfter(l.folderAt!))) {
+        l.folder = r['folder'] as String? ?? '';
+        l.folderAt = at;
+      }
       for (final t in terms) {
         if (only != null && !only.contains(t)) continue;
         word(t)?.lists.add(l.id);
@@ -734,6 +867,13 @@ class AppStore extends ChangeNotifier {
             return at != null && _notAfter(at, reset.at);
           }))
         _mark('progress', true);
+      if (isBackup) {
+        for (final r in f.json['changes'] as List? ?? const []) {
+          final c = SyncChange.fromJson(r as Map<String, dynamic>);
+          if (c != null && c.kind == 'folder' && c.on)
+            _markFolder(c.list, true);
+        }
+      }
       _reconcileRecords();
     }
 

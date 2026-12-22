@@ -34,8 +34,6 @@ class FillScroll extends StatelessWidget {
   );
 }
 
-Widget _fillIf(bool on, Widget w) => on ? Expanded(child: w) : w;
-
 /// 下方的復原與愛心
 class _UndoHeart extends StatefulWidget {
   const _UndoHeart({
@@ -67,11 +65,11 @@ class _UndoHeartState extends State<_UndoHeart> {
           onTap: widget.canUndo ? widget.onUndo : null,
           child: Row(
             children: [
-              Icon(SFIcons.arrowUturnLeft, size: 18, color: p.sec),
+              Icon(SFIcons.arrowUturnLeft, size: 18, color: p.accent),
               const SizedBox(width: 4),
               Text(
                 '復原',
-                style: ts(F.sub, w: w6, c: p.sec),
+                style: ts(F.sub, w: w6, c: p.accent),
               ),
             ],
           ),
@@ -84,7 +82,7 @@ class _UndoHeartState extends State<_UndoHeart> {
           child: Icon(
             fav ? SFIcons.heartFill : SFIcons.heart,
             size: 21,
-            color: fav ? p.accent : p.sec,
+            color: p.accent,
           ),
         ),
       ],
@@ -332,7 +330,7 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
                   ),
                   const SizedBox(height: 12),
                   Tap(
-                    label: w.ipa.isEmpty ? '念出來' : '念出來，音標 ${w.ipa}',
+                    label: w.ipa.isEmpty ? '念出來' : '朗讀，音標 ${w.ipa}',
                     onTap: () => Speech.say(w.term),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -526,25 +524,10 @@ class ChoiceQuestion extends StatefulWidget {
     required this.canUndo,
     required this.onUndo,
     required this.onGrade,
-    this.team = const [],
-    this.maxMeanings = 1 << 30,
-    this.quietWhenRight = false,
-    this.hideUndo = false,
   });
   final Word word;
   final QType type;
 
-  /// 字庫戰爭：已有的角色，會混進選項讓人認不出是哪個字
-  final List<String> team;
-
-  /// 題目最多顯示幾個中文意思（字庫戰爭用 2）
-  final int maxMeanings;
-
-  /// 字庫戰爭：答了就算數，不給復原；按鈕佔滿寬度
-  final bool hideUndo;
-
-  /// 答對不唸出單字（字庫戰爭）
-  final bool quietWhenRight;
   final bool canUndo;
   final VoidCallback onUndo;
   final ValueChanged<Grade> onGrade;
@@ -692,38 +675,12 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
               .toList()
             ..shuffle(rng))
         : <_Cand>[];
-    // 場上的角色：同詞性優先，選 1～2 個混進選項（句子填空不混，沒有線索排除它）
-    final mates =
-        (type == QType.cloze ? <String>[] : widget.team)
-            .map(Dict.lookup)
-            .whereType<DictEntry>()
-            .map(
-              (e) =>
-                  (term: e.w, zh: e.zh.isEmpty ? '' : e.zh.first, pos: e.pos),
-            )
-            .where(
-              (c) =>
-                  c.term != w.term &&
-                  c.zh.isNotEmpty &&
-                  c.zh != w.primaryMeaning &&
-                  !mine.contains(c.zh) &&
-                  !spellingVariants(c.term.toLowerCase(), w.term.toLowerCase()),
-            )
-            .toList()
-          ..shuffle(rng);
-    mates.sort(
-      (a, b) => (a.pos == w.pos ? 0 : 1).compareTo(b.pos == w.pos ? 0 : 1),
-    );
-    var teamLeft = mates.isEmpty ? 0 : 1 + rng.nextInt(2);
     final picks = <String>[];
     for (final c in [
-      ...mates,
       ...phrases,
       ...samePos,
       ...(List.of(others)..shuffle(rng)),
     ]) {
-      final isMate = mates.any((m) => m.term == c.term);
-      if (teamLeft == 0 && isMate) continue;
       if (!_answersInZh && !isPhrase && c.term.contains(' ')) continue;
       // 英文選項如果也有被問的意思，就等於第二個正確答案
       if (!_answersInZh &&
@@ -734,7 +691,6 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
       if (!picks.contains(v) && v != correct) {
         picks.add(v);
         _otherSide[v] = _answersInZh ? c.term : c.zh;
-        if (isMate) teamLeft -= 1;
       }
       if (picks.length == 3) break;
     }
@@ -746,7 +702,7 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
     setState(() => _picked = o);
     if (o == _correct) {
       Feedback2.success();
-      if (!widget.quietWhenRight) Speech.say(w.term);
+      Speech.say(w.term);
       Future.delayed(const Duration(milliseconds: 700), () {
         if (mounted) widget.onGrade(Grade.good);
       });
@@ -788,7 +744,7 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
-              w.meanings.take(widget.maxMeanings).join(' · '),
+              w.meanings.join(' · '),
               textAlign: TextAlign.center,
               style: ts(32, w: w7),
             ),
@@ -807,7 +763,7 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
-              '選出填入空格的字',
+              '選出填入空格的單字',
               style: ts(F.cap, w: w6, c: p.sec),
             ),
             const SizedBox(height: 10),
@@ -947,39 +903,31 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
               height: 46,
               child: Row(
                 children: [
-                  if (!widget.hideUndo) ...[
-                    _UndoHeart(
-                      word: w,
-                      canUndo: widget.canUndo,
-                      onUndo: widget.onUndo,
-                    ),
-                    const Spacer(),
-                  ],
+                  _UndoHeart(
+                    word: w,
+                    canUndo: widget.canUndo,
+                    onUndo: widget.onUndo,
+                  ),
+                  const Spacer(),
                   if (picked == null)
                     // 不知道就直接看答案：猜對會被當成「會」，字就要好幾天後才出現
-                    _fillIf(
-                      widget.hideUndo,
-                      PillButton(
-                        label: '不知道',
-                        height: 46,
-                        width: widget.hideUndo ? double.infinity : 96,
-                        onTap: () {
-                          setState(() => _picked = '');
-                          Speech.say(w.term);
-                        },
-                      ),
+                    PillButton(
+                      label: '不知道',
+                      height: 46,
+                      width: 96,
+                      onTap: () {
+                        setState(() => _picked = '');
+                        Speech.say(w.term);
+                      },
                     )
                   else if (picked != _correct)
-                    _fillIf(
-                      widget.hideUndo,
-                      PillButton(
-                        label: '下一題',
-                        height: 46,
-                        width: widget.hideUndo ? double.infinity : 120,
-                        fill: p.accent,
-                        fg: p.onAccent,
-                        onTap: () => widget.onGrade(Grade.again),
-                      ),
+                    PillButton(
+                      label: '下一題',
+                      height: 46,
+                      width: 120,
+                      fill: p.accent,
+                      fg: p.onAccent,
+                      onTap: () => widget.onGrade(Grade.again),
                     ),
                 ],
               ),
@@ -1109,16 +1057,8 @@ class SpellingQuestion extends StatefulWidget {
     required this.canUndo,
     required this.onUndo,
     required this.onGrade,
-    this.maxMeanings = 1 << 30,
-    this.quietWhenRight = false,
-    this.hideUndo = false,
   });
   final Word word;
-  final int maxMeanings;
-  final bool hideUndo;
-
-  /// 答對不唸出單字（字庫戰爭）
-  final bool quietWhenRight;
   final bool listen, canUndo;
   final VoidCallback onUndo;
   final ValueChanged<Grade> onGrade;
@@ -1130,7 +1070,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
   final _text = TextEditingController();
   final _focus = FocusNode();
   bool? _checked;
-  bool _gaveUp = false, _nearMiss = false;
+  bool _nearMiss = false;
   Grade? _retype;
   int _hints = 0;
 
@@ -1187,7 +1127,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
     ok
         ? Feedback2.success()
         : (_nearMiss ? Feedback2.light() : Feedback2.error());
-    if (!(ok && widget.quietWhenRight)) Speech.say(w.term);
+    Speech.say(w.term);
     final letters = _letter.allMatches(w.term).length;
     final grade =
         _retype ??
@@ -1325,7 +1265,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
         ? (_hints > 0
               ? '拼寫正確，使用 $_hints 次提示'
               : (sameWord(typed, term) ? '拼寫正確。另一種拼法為 ${w.term}' : '拼寫正確'))
-        : (_nearMiss ? '差一點！答案是 ${w.term}' : '答案是 ${w.term}');
+        : (_nearMiss ? '接近正確。答案為 ${w.term}' : '答案是 ${w.term}');
     final color = checked ? p.knowInk : (_nearMiss ? p.unsureInk : p.accent);
     final icon = checked
         ? SFIcons.checkmarkCircleFill
@@ -1370,7 +1310,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                         _SlowReplay(w.term),
                       ] else ...[
                         Text(
-                          w.meanings.take(widget.maxMeanings).join(' · '),
+                          w.meanings.join(' · '),
                           textAlign: TextAlign.center,
                           style: ts(F.title, w: w7),
                         ),
@@ -1442,7 +1382,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
               else ...[
                 if (_retype != null) ...[
                   Text(
-                    '照著拼一次：${w.term}',
+                    '請依正確拼法輸入一次：${w.term}',
                     style: ts(F.headline, w: w6, c: p.sec),
                   ),
                   const SizedBox(height: 16),
@@ -1456,7 +1396,6 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                         fg: p.accent,
                         onTap: () {
                           setState(() {
-                            _gaveUp = true;
                             _checked = false;
                           });
                           _focus.unfocus();
@@ -1481,26 +1420,23 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                 height: 46,
                 child: Row(
                   children: [
-                    // 字庫戰爭（hideUndo）時復原和愛心都不顯示，和 iOS 版一樣
-                    if (!widget.hideUndo) ...[
-                      _UndoHeart(
-                        word: w,
-                        canUndo: widget.canUndo,
-                        onUndo: widget.onUndo,
-                      ),
-                      if (checked == null) const SizedBox(width: 18),
-                    ],
+                    _UndoHeart(
+                      word: w,
+                      canUndo: widget.canUndo,
+                      onUndo: widget.onUndo,
+                    ),
+                    if (checked == null) const SizedBox(width: 18),
                     if (checked == null) ...[
                       Tap(
                         label: '提示，填入下一個字母',
                         onTap: _hint,
                         child: Row(
                           children: [
-                            Icon(SFIcons.lightbulb, size: 19, color: p.sec),
+                            Icon(SFIcons.lightbulb, size: 19, color: p.accent),
                             const SizedBox(width: 3),
                             Text(
                               '提示',
-                              style: ts(F.sub, w: w6, c: p.sec),
+                              style: ts(F.sub, w: w6, c: p.accent),
                             ),
                           ],
                         ),
@@ -1509,40 +1445,32 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                     const Spacer(),
                     if (checked == false) ...[
                       if (_retype == null) ...[
-                        _fillIf(
-                          widget.hideUndo,
-                          PillButton(
-                            label: '再打一次',
-                            height: 46,
-                            width: widget.hideUndo ? double.infinity : 96,
-                            onTap: () {
-                              setState(() {
-                                _retype = _nearMiss
-                                    ? Grade.unsure
-                                    : Grade.again;
-                                _setText('');
-                                _checked = null;
-                                _hints = 0;
-                              });
-                              WidgetsBinding.instance.addPostFrameCallback(
-                                (_) => _startTyping(),
-                              );
-                            },
-                          ),
+                        PillButton(
+                          label: '再打一次',
+                          height: 46,
+                          width: 96,
+                          onTap: () {
+                            setState(() {
+                              _retype = _nearMiss ? Grade.unsure : Grade.again;
+                              _setText('');
+                              _checked = null;
+                              _hints = 0;
+                            });
+                            WidgetsBinding.instance.addPostFrameCallback(
+                              (_) => _startTyping(),
+                            );
+                          },
                         ),
                         const SizedBox(width: 18),
                       ],
-                      _fillIf(
-                        widget.hideUndo,
-                        PillButton(
-                          label: '下一題',
-                          height: 46,
-                          width: widget.hideUndo ? double.infinity : 96,
-                          fill: p.accent,
-                          fg: p.onAccent,
-                          onTap: () => widget.onGrade(
-                            _retype ?? (_nearMiss ? Grade.unsure : Grade.again),
-                          ),
+                      PillButton(
+                        label: '下一題',
+                        height: 46,
+                        width: 96,
+                        fill: p.accent,
+                        fg: p.onAccent,
+                        onTap: () => widget.onGrade(
+                          _retype ?? (_nearMiss ? Grade.unsure : Grade.again),
                         ),
                       ),
                     ],
@@ -1555,8 +1483,4 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
       ),
     );
   }
-
-  /// 目前只用來區分放棄和拼錯；留著讓測試能確認狀態
-  @visibleForTesting
-  bool get gaveUp => _gaveUp;
 }

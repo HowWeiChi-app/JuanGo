@@ -15,14 +15,23 @@ import 'package:url_launcher/url_launcher.dart';
 import 'ink.dart';
 import 'account_page.dart';
 import 'cloud.dart';
-import 'dev_log.dart';
+import 'dev_demo.dart';
+import 'textbook.dart' show Shelf;
 import 'theme.dart';
 import 'widgets.dart';
 import 'word_quota.dart' show appNavigator;
 import 'sf_icons.dart';
 
-/// 開發版（本機 battle 分支）直接當成 GOs PRO，所有付費功能都打開。main 一定是 false，這裡是 true
-const devGosPro = false;
+/// 「捲字 Dev」（套件名以 .dev 結尾），main() 開頭讀一次
+bool isDevApp = false;
+
+Future<void> readDevApp() async {
+  try {
+    final name = await const MethodChannel('juango/system')
+        .invokeMethod<String>('package');
+    isDevApp = name?.endsWith('.dev') ?? false;
+  } catch (_) {}
+}
 
 /// RevenueCat › Project settings › API keys 的 **Google Play 公開金鑰**（goog_ 開頭，可以放在 App 裡；
 /// sk_ 開頭的密鑰不能）。空的代表商店還沒開通
@@ -58,7 +67,7 @@ enum ProExtra {
   ),
 
   /// 火星贊助者：消耗型單次贊助，不解鎖功能，只給「火星贊助者」徽章，可以重複買
-  tipMars('火星贊助者', 'juango.tip.mars', '單次贊助，不解鎖功能，獲得「火星贊助者」徽章，可以重複贊助。');
+  tipMars('火星贊助者', 'juango.tip.mars', '單次贊助，不解鎖功能，可獲得「火星贊助者」徽章，並可重複贊助。');
 
   const ProExtra(this.label, this.productId, this.blurb);
   final String label, productId, blurb;
@@ -66,9 +75,12 @@ enum ProExtra {
 
 /// 已經做好的付費功能，開發版可以在「開發者選項」一個個關掉
 enum ProFeature {
-  words('「我的單字」不限個數'),
+  words('「我的單字」不限數量'),
   battles('單字對戰不限場次'),
-  textbook('課文書架不限課數和 AI 修正');
+  textbook('課文書架不限課數'),
+  bookWords('課本單字不限課數'),
+  aiFix('課文 AI 修正'),
+  cloudAI('雲端 AI 翻譯與例句');
 
   const ProFeature(this.title);
   final String title;
@@ -88,13 +100,42 @@ class ProStore extends ChangeNotifier {
   /// 開發者選項關掉的功能，照免費版運作
   final Set<ProFeature> devOff = {};
 
-  bool has(ProFeature f) => isPro && !devOff.contains(f);
+  bool has(ProFeature f) => isPro && !(devUnlocked && devOff.contains(f));
+
+  /// 開發者選項的 Pro 總開關：關掉就整個變成免費版
+  bool devPro = true;
+
+  Future<void> setDevPro(bool on) async {
+    devPro = on;
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setBool('dev.pro', on);
+    await _pauseBattles(!has(ProFeature.battles));
+  }
+
+  /// 開發者選項打開的測試功能
+  final Set<DevSwitch> devOn = {};
+
+  bool dev(DevSwitch s) => devUnlocked && devOn.contains(s);
+
+  Future<void> setDevSwitch(DevSwitch s, bool on) async {
+    // 同一組只能擇一的（額度、徽章、單字上限），開一個就關掉其他的
+    if (on && s.group.exclusive) devOn.removeWhere((x) => x.group == s.group);
+    on ? devOn.add(s) : devOn.remove(s);
+    // 自動標註切換後重算
+    if (s.group == DevGroup.marks) Shelf.shared.marksCache.clear();
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setStringList('dev.on', [
+      for (final x in devOn) x.name,
+    ]);
+  }
 
   Future<void> _loadDev() async {
-    final names =
-        (await SharedPreferences.getInstance()).getStringList('dev.proOff') ??
-        const [];
-    devOff.addAll(ProFeature.values.where((f) => names.contains(f.name)));
+    final prefs = await SharedPreferences.getInstance();
+    final off = prefs.getStringList('dev.proOff') ?? const [];
+    final on = prefs.getStringList('dev.on') ?? const [];
+    devPro = prefs.getBool('dev.pro') ?? true;
+    devOff.addAll(ProFeature.values.where((f) => off.contains(f.name)));
+    devOn.addAll(DevSwitch.values.where((s) => on.contains(s.name)));
     notifyListeners();
   }
 
@@ -104,15 +145,17 @@ class ProStore extends ChangeNotifier {
     await (await SharedPreferences.getInstance()).setStringList('dev.proOff', [
       for (final x in devOff) x.name,
     ]);
-    // 對戰每天的場次是伺服器算的，只對 battle_unlimited 裡的測試帳號有效
-    if (f == ProFeature.battles) {
-      try {
-        await Cloud.shared.rpc('battle_dev_limit', {
-          'p_paused': !on,
-        }, const Duration(seconds: 10));
-      } catch (e) {
-        debugPrint('開發者選項：對戰場次沒有改成功：$e');
-      }
+    if (f == ProFeature.battles) await _pauseBattles(!has(f));
+  }
+
+  /// 對戰每天的場次是伺服器算的，只對 battle_unlimited 裡的測試帳號有效
+  Future<void> _pauseBattles(bool paused) async {
+    try {
+      await Cloud.shared.rpc('battle_dev_limit', {
+        'p_paused': paused,
+      }, const Duration(seconds: 10));
+    } catch (e) {
+      debugPrint('開發者選項：對戰場次沒有改成功：$e');
     }
   }
 
@@ -123,7 +166,7 @@ class ProStore extends ChangeNotifier {
 
   /// 這個帳號有的方案：開發帳號是 GOs PRO，再來看伺服器（訂閱、衝刺包、兌換碼、活動）和商店，有 GOs 就算 GOs
   ProPlan? get plan {
-    if (devUnlocked) return ProPlan.gos;
+    if (devUnlocked) return devPro ? ProPlan.gos : null;
     final server = _serverPlan;
     if (server == ProPlan.gos || _bought == ProPlan.gos) return ProPlan.gos;
     return server ?? _bought;
@@ -140,11 +183,12 @@ class ProStore extends ChangeNotifier {
           ?.toLocal() ??
       _localExpires;
 
-  /// 開發帳號：dev_testers 名單裡的帳號登入後打開（開發版 App 只要登入就打開）。
-  /// 登出就跟免費版一樣，開發版的說明和開發者選項也不顯示
+  /// 開發版的 GOs PRO 和開發者選項：要「捲字 Dev」而且登入開發者帳號（伺服器的 juango_dev_testers），
+  /// 只有其中一項就和一般使用者一樣
   bool get devUnlocked =>
+      isDevApp &&
       Cloud.shared.signedIn &&
-      (devGosPro || Cloud.shared.account?['tester'] == true);
+      Cloud.shared.account?['tester'] == true;
 
   bool get isPro => plan != null;
 
@@ -152,7 +196,7 @@ class ProStore extends ChangeNotifier {
 
   /// 登入多了什麼；不登入也能買
   static const signInReason =
-      '未登入亦可購買，紀錄儲存於這支手機的 Google 帳號。登入後可合併至捲字帳號，以便更換手機或於 iPhone 使用；AI 與對戰等雲端功能亦需登入。';
+      '未登入亦可購買，紀錄儲存於此裝置的 Google 帳號。登入後可合併至捲字帳號，以便更換手機或於 iPhone 使用；AI 與對戰等雲端功能亦需登入。';
 
   static const localDone = '購買完成。購買紀錄儲存於此裝置的 Google 帳號；如需於其他裝置使用，登入後可合併至捲字帳號。';
 
@@ -289,9 +333,9 @@ class ProStore extends ChangeNotifier {
     if (c == null) return;
     await showAlert(
       c,
-      '把購買合併到帳號？',
+      '將購買合併至帳號？',
       message:
-          '這支手機有登入前的購買紀錄。合併到 ${Cloud.shared.session?.email ?? '這個帳號'} 後，換手機也能使用。',
+          '此裝置有登入前的購買紀錄。合併至 ${Cloud.shared.session?.email ?? '這個帳號'} 後，更換手機仍可使用。',
       actions: [
         AlertAction('暫不', onTap: () => unawaited(_keepLocal())),
         AlertAction(
@@ -495,10 +539,10 @@ class ProStore extends ChangeNotifier {
     }
     if (product == null) throw notOpen;
     if (!await _buy(product, change)) return null;
-    if (extra == ProExtra.tipMars) return '謝謝你的贊助！';
+    if (extra == ProExtra.tipMars) return '感謝您的贊助！';
     if (_storeUser == null) return localDone;
     final added = await _waitServer(() => expires != before);
-    return added ? '衝刺包已經開通。' : '已經付款，Pro 幾分鐘內開通。';
+    return added ? '衝刺包已開通。' : '已完成付款，Pro 將於數分鐘內開通。';
   }
 
   Future<String?> restore() async {
@@ -509,11 +553,11 @@ class ProStore extends ChangeNotifier {
       throw '恢復購買未完成：${e.message ?? e.code}';
     }
     if (_storeUser == null) {
-      return plan != null ? '已經恢復購買。' : '查無可恢復的購買項目。若以 Email 購買，請先登入。';
+      return plan != null ? '已恢復購買。' : '查無可恢復的購買項目。若以 Email 購買，請先登入。';
     }
     // 商店說沒有的話，再等伺服器（衝刺包、轉移過來的紀錄只有伺服器知道）
     final found = plan != null || await _waitServer(() => plan != null);
-    return found ? '已經恢復購買。' : '查無可恢復的購買項目。';
+    return found ? '已恢復購買。' : '查無可恢復的購買項目。';
   }
 
   Future<void> checkIntroEligibility() async {
@@ -613,7 +657,7 @@ class _ProPaywallState extends State<ProPaywall> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '大考詞彙和考古題永遠免費，捲字 Pro 包含額外進階功能。',
+                  '大考詞彙與考古題永久免費，捲字 Pro 提供額外進階功能。',
                   textAlign: TextAlign.center,
                   style: ts(F.sub, c: p.sec),
                 ),
@@ -624,14 +668,14 @@ class _ProPaywallState extends State<ProPaywall> {
                     Column(
                       children: [
                         Text(
-                          '你已經有 GOs PRO',
+                          '您已擁有 GOs PRO',
                           style: ts(F.headline, w: w6, c: p.ink),
                         ),
                         const SizedBox(height: 6),
                         Text(
                           _pro.devUnlocked
                               ? '開發版已解鎖所有 Pro 功能。'
-                              : '捲字 Pro 與 GOs PRO 合作服務的完整功能都能使用。',
+                              : '可使用捲字 Pro 與 GOs PRO 合作服務的完整功能。',
                           textAlign: TextAlign.center,
                           style: ts(F.sub, c: p.sec),
                         ),
@@ -676,7 +720,7 @@ class _ProPaywallState extends State<ProPaywall> {
                       _feature(
                         p,
                         SFIcons.infinity,
-                        '「我的單字」不限個數',
+                        '「我的單字」不限數量',
                         '免費版最多 1000 個',
                       ),
                       _feature(
@@ -689,8 +733,8 @@ class _ProPaywallState extends State<ProPaywall> {
                       _feature(
                         p,
                         SFIcons.booksVertical,
-                        '課文書架不限課數',
-                        '掃描課文變電子書，免費可試用 1 課（3 頁）',
+                        '課文書架與課本單字不限課數',
+                        '免費版各可試用 1 課（課文 3 頁）',
                       ),
                       _feature(
                         p,
@@ -709,7 +753,7 @@ class _ProPaywallState extends State<ProPaywall> {
                     Column(
                       children: [
                         Text(
-                          '不用登入也能購買',
+                          '未登入亦可購買',
                           style: ts(F.sub, w: w6, c: p.ink),
                         ),
                         const SizedBox(height: 6),
@@ -743,7 +787,7 @@ class _ProPaywallState extends State<ProPaywall> {
                   const SizedBox(height: 8),
                   Text(
                     upgrade
-                        ? '改成 $price / ${_period.unit}，剩下的捲字 Pro 費用由 Google Play 按比例折抵。'
+                        ? '改為 $price / ${_period.unit}，捲字 Pro 剩餘費用由 Google Play 按比例折抵。'
                         : _trial
                         ? '試用 7 天後 $price / ${_period.unit}，自動續訂。'
                         : '$price / ${_period.unit}，自動續訂。',
@@ -764,13 +808,13 @@ class _ProPaywallState extends State<ProPaywall> {
                 ),
                 const SizedBox(height: 22),
                 Text(
-                  '${_trial ? '首次訂閱可免費試用 7 天，試用結束才開始扣款。' : ''}月繳和年繳會自動續訂：目前期間結束前 24 小時內自動扣款續訂，可以隨時在 Google Play 的「付款和訂閱 › 訂閱」取消。180 天考前衝刺包和火星贊助者不會自動扣款。',
+                  '${_trial ? '首次訂閱可免費試用 7 天，試用結束才開始扣款。' : ''}月繳與年繳會自動續訂：目前期間結束前 24 小時內自動扣款續訂，可隨時在 Google Play 的「付款和訂閱 › 訂閱」取消。180 天考前衝刺包與火星贊助者不會自動扣款。',
                   textAlign: TextAlign.center,
                   style: ts(F.cap, c: p.sec),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Pro 到期後不會刪除任何單字：超過 1000 個時暫停新增，原有單字照常瀏覽和複習。',
+                  'Pro 到期後不會刪除任何單字：超過 1000 個時暫停新增，原有單字仍可瀏覽與複習。',
                   textAlign: TextAlign.center,
                   style: ts(F.cap, c: p.sec),
                 ),
@@ -866,13 +910,13 @@ class _ProPaywallState extends State<ProPaywall> {
       button: true,
       child: Tap(
         onTap: current ? null : () => setState(() => _plan = plan),
-        child: Opacity(
+        card: (shift) => Opacity(
           opacity: current ? .6 : 1,
           child: Container(
             height: double.infinity,
             padding: const EdgeInsets.all(14),
             // 墨線卡片；選中的方案外框換成主題色加粗（iOS 的 outlinedHardShadow(border:)）
-            decoration: inkDecoration(p, radius: Radii.lg),
+            decoration: inkDecoration(p, radius: Radii.lg, shift: shift),
             foregroundDecoration: selected
                 ? ShapeDecoration(
                     shape: inkShape(Radii.lg, outline: p.accent, width: 2.5),
@@ -1011,10 +1055,10 @@ class ProSettingsPage extends StatelessWidget {
       final pro = ProStore.shared;
       final plan = pro.plan;
       final String status;
-      if (pro.devUnlocked) {
+      if (pro.devUnlocked && pro.devPro) {
         status = '開發版：已解鎖所有 Pro 功能';
       } else if (plan == null) {
-        status = '「我的單字」最多 1000 個，大考詞彙不算';
+        status = '「我的單字」最多 1000 個，大考詞彙不計入';
       } else {
         final e = pro.expires;
         status =
@@ -1022,6 +1066,7 @@ class ProSettingsPage extends StatelessWidget {
       }
       return NavPage(
         title: '捲字 Pro',
+        large: true,
         slivers: [
           Sec(
             children: [
@@ -1042,7 +1087,7 @@ class ProSettingsPage extends StatelessWidget {
             ],
           ),
           Sec(
-            footer: '大考詞彙和學測考古題永遠免費。',
+            footer: '大考詞彙與學測考古題永久免費。',
             children: [
               if (plan != ProPlan.gos || pro.devUnlocked)
                 RowTile(
@@ -1060,59 +1105,12 @@ class ProSettingsPage extends StatelessWidget {
                 ),
               if (pro.canMerge)
                 RowTile(
-                  title: '把這支手機的購買合併到帳號',
+                  title: '將此裝置的購買合併至帳號',
                   titleColor: p.accent,
                   onTap: () => unawaited(pro.offerMerge()),
                 ),
             ],
           ),
-          if (pro.devUnlocked)
-            Sec(
-              header: '開發者選項',
-              footer: '關掉的功能照免費版運作。登出後恢復免費版。',
-              children: [
-                for (final f in ProFeature.values)
-                  SwitchRow(
-                    title: f.title,
-                    value: !pro.devOff.contains(f),
-                    onChanged: (v) => unawaited(pro.setDev(f, v)),
-                  ),
-                RowTile(
-                  title: pro.devOff.length == ProFeature.values.length
-                      ? '全部打開'
-                      : '全部關閉',
-                  titleColor: p.accent,
-                  onTap: () {
-                    final on = pro.devOff.length == ProFeature.values.length;
-                    for (final f in ProFeature.values) {
-                      unawaited(pro.setDev(f, on));
-                    }
-                  },
-                ),
-              ],
-            ),
-          if (pro.devUnlocked)
-            Sec(
-              footer: '按「回報問題」才會上傳 Log。',
-              children: [
-                RowTile(
-                  leading: Icon(SFIcons.docTextSearch, size: 22, color: p.ink),
-                  title: 'Log 紀錄',
-                  chevron: true,
-                  onTap: () => pushPage(context, const DevLogPage()),
-                ),
-                RowTile(
-                  leading: Icon(
-                    SFIcons.exclamationmarkBubble,
-                    size: 22,
-                    color: p.ink,
-                  ),
-                  title: '回報問題',
-                  chevron: true,
-                  onTap: () => pushPage(context, const DevReportPage()),
-                ),
-              ],
-            ),
         ],
       );
     },

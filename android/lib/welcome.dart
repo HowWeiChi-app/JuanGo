@@ -236,8 +236,8 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                 const SizedBox(height: 6),
                 Text(
                   sent == null
-                      ? '登入後可雲端同步和單字對戰。之後也能在設定裡登入。'
-                      : '驗證碼已寄到 $sent。沒收到請查看垃圾郵件。',
+                      ? '登入後可使用雲端同步與單字對戰。之後亦可於設定中登入。'
+                      : '驗證碼已寄至 $sent。若未收到，請查看垃圾郵件。',
                   style: ts(F.sub, c: p.sec),
                 ),
                 const SizedBox(height: 22),
@@ -247,7 +247,11 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                       horizontal: 16,
                       vertical: 4,
                     ),
-                    decoration: inkDecoration(p, fill: p.card, radius: Radii.lg),
+                    decoration: inkDecoration(
+                      p,
+                      fill: p.card,
+                      radius: Radii.lg,
+                    ),
                     child: TextField(
                       controller: _email,
                       keyboardType: TextInputType.emailAddress,
@@ -257,7 +261,7 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                       style: ts(F.body, c: p.ink),
                       decoration: InputDecoration(
                         hintText: 'Email',
-                        hintStyle: ts(F.body, c: p.sec),
+                        hintStyle: ts(F.body, c: p.hint),
                         border: InputBorder.none,
                       ),
                     ),
@@ -268,7 +272,7 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextBtn(
-                      label: '換一個 Email',
+                      label: '使用其他 Email',
                       onTap: () => setState(() {
                         _sentTo = null;
                         _code.clear();
@@ -288,13 +292,13 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                   label: label,
                   onTap: !_canGo ? null : (sent == null ? _send : _verify),
                 ),
-                const SizedBox(height: 6),
-                TextBtn(
-                  label: '先不登入',
-                  style: ts(F.body, c: p.sec),
+                const SizedBox(height: 10),
+                PillButton(
+                  label: '暫不登入',
                   onTap: _busy
                       ? null
-                      : () => AppSettings.shared.update((s) => s.welcomed = true),
+                      : () =>
+                            AppSettings.shared.update((s) => s.welcomed = true),
                 ),
               ],
             ),

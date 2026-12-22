@@ -7,6 +7,8 @@ declare
   me  uuid := auth.uid();
   cur public.juango_wordwar_sync%rowtype;
 begin
+  -- 停止服務後，進行中的局也不能接回來（日期和 35 的 wordwar_start 要一樣）
+  if now() >= timestamptz '2026-12-25 00:00+08' then raise exception '字庫戰爭已停止服務'; end if;
   if me is null then raise exception '請先登入'; end if;
   if jsonb_typeof(p_run) is distinct from 'object' or length(p_run::text) > 200000 then raise exception '資料格式不對'; end if;
   insert into juango_wordwar_sync (user_id) values (me) on conflict do nothing;

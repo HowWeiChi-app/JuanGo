@@ -1,5 +1,6 @@
 // POST /functions/v1/ai/chat/completions（OpenAI 相容）：捲字 Pro 的雲端 AI，轉送到 Anthropic 的 Claude。
-//   Android 的 Pro 用戶、不支援 Apple Intelligence 的 iPhone 的 Pro 用戶會用到。
+//   Pro 用戶在設定裡打開雲端 AI 才會用到（有 Apple Intelligence 的 iPhone 也可以選）。
+//   額度在 50_AI額度.sql：每天 100 次、每週 500 次。
 //   App 用「登入的 access token」當 Bearer，不帶任何 AI 金鑰；金鑰只存在 Secrets 的 ANTHROPIC_API_KEY。
 //   App 送來和回去的格式都是 OpenAI chat/completions，這裡轉成 Anthropic Messages API；模型固定用 AI_MODEL。
 //   App 另一種送法 { task: "word_info" | "example", … }：提示詞由伺服器組、用結構化輸出鎖格式，結果存進共用快取
@@ -13,7 +14,6 @@ import type { Env } from "../_shared/http.ts";
 export const DEFAULTS = {
   base: "https://api.anthropic.com/v1",
   model: "claude-haiku-5-5",
-  monthly: 300,
   maxBody: 60_000,
   maxTokens: 2_000,
 };
@@ -21,12 +21,13 @@ export const DEFAULTS = {
 const MESSAGES: Record<string, string> = {
   unauthorized: "請先登入",
   not_pro: "雲端 AI 是捲字 Pro 的功能",
-  quota: "這個月的雲端 AI 次數用完了，下個月會重新計算",
+  quota_day: "今日雲端 AI 額度已用完，明天 00:00 重置",
+  quota_week: "本週雲端 AI 額度已用完，下週一 00:00 重置",
   invalid: "要求的格式不對",
   upstream: "AI 服務暫時沒有回應，請稍後再試（錯誤 067）",
   server: "伺服器出了一點問題，請稍後再試",
 };
-const STATUS: Record<string, number> = { unauthorized: 401, not_pro: 403, quota: 429, invalid: 400, upstream: 502, server: 500 };
+const STATUS: Record<string, number> = { unauthorized: 401, not_pro: 403, quota_day: 429, quota_week: 429, invalid: 400, upstream: 502, server: 500 };
 
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -35,7 +36,8 @@ const HEADERS = {
 };
 
 function fail(code: string): Response {
-  return new Response(JSON.stringify({ error: { code, message: MESSAGES[code] } }), {
+  // 對外的 code 一律是 quota，舊版 App 認得；訊息才分今天或本週
+  return new Response(JSON.stringify({ error: { code: code.startsWith("quota") ? "quota" : code, message: MESSAGES[code] } }), {
     status: STATUS[code] ?? 400,
     headers: { ...HEADERS, "Content-Type": "application/json; charset=utf-8" },
   });
@@ -69,15 +71,14 @@ export async function handle(req: Request, db: Db, env: Env, who: WhoAmI, fetche
   const key = env("ANTHROPIC_API_KEY");
   if (!key) return fail("server");
   const model = env("AI_MODEL") ?? DEFAULTS.model;
-  const limit = Number(env("AI_MONTHLY_LIMIT") ?? DEFAULTS.monthly) || DEFAULTS.monthly;
 
   // 先預扣再問 AI；沒問成就用 refund 退回來
-  const refund = async (cost: number) => { if (cost > 0) await db.rpc("ai_refund", { p_user: user, p_cost: cost }); };
+  const refund = async (cost: number) => { if (cost > 0) await db.rpc("ai_unuse", { p_user: user, p_cost: cost }); };
   const take = async (cost: number): Promise<Response | null> => {
-    const t = await db.rpc("ai_take", { p_user: user, p_limit: limit, p_cost: cost });
+    const t = await db.rpc("ai_use", { p_user: user, p_cost: cost });
     if (t.error) return fail("server");
     if (t.data === "ok") return null;
-    return fail(t.data === "not_pro" || t.data === "quota" ? t.data : "server");
+    return fail(["not_pro", "quota_day", "quota_week"].includes(String(t.data)) ? String(t.data) : "server");
   };
 
   const ask = async (forward: Record<string, unknown>): Promise<string | null> => {
@@ -121,8 +122,8 @@ export async function handle(req: Request, db: Db, env: Env, who: WhoAmI, fetche
   const cached = (hit.error ? {} : hit.data ?? {}) as Record<string, Record<string, unknown>>;
   const missing = task.items.filter((_, n) => !cached[keys[n]]);
   if (missing.length) {
-    // 例句（含換一句）一次扣 3；查字是幾個字扣幾次，快取有的不算
-    const cost = task.name === "example" ? 3 : new Set(missing.map((i) => i.word.toLowerCase())).size;
+    // 例句（含換一句）一次扣 1；查字是幾個字扣幾次，快取有的不算
+    const cost = task.name === "example" ? 1 : new Set(missing.map((i) => i.word.toLowerCase())).size;
     const denied = await take(cost);
     if (denied) return denied;
     const out = await ask({

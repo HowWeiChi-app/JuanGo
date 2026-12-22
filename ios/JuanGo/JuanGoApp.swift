@@ -4,6 +4,7 @@ import Translation
 
 @main
 struct JuanGoApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var settings = AppSettings.shared
 
     /// cloudKitDatabase 一定要是 .none：App 有 iCloud 權限（字典線上修正用）時，SwiftData 預設會自動開 CloudKit
@@ -42,6 +43,7 @@ struct JuanGoApp: App {
                 #endif
                 FontLoadingMask()
             }
+                .dynamicTypeSize(...AppFont.largestSize)   // 字再大會擠壞固定高度的按鈕（Android 也設在 1.3 倍）
                 #if DEBUG && targetEnvironment(simulator)
                 .environment(\.injectionTick, injectionTick)
                 .onReceive(NotificationCenter.default.publisher(for: Notification.Name("INJECTION_BUNDLE_NOTIFICATION"))) { _ in
@@ -54,6 +56,7 @@ struct JuanGoApp: App {
                 .font(.app(.body))
                 .task { AppFont.shared.prepare(); AppFont.shared.applyAppearance() }
                 .onChange(of: settings.fontStyle) { AppFont.shared.styleChanged() }
+                .onReceive(NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)) { _ in AppFont.shared.styleChanged() }
                 .onChange(of: settings.themeID) { AppFont.shared.applyAppearance() }
                 .preferredColorScheme(settings.colorScheme)
                 .environment(\.locale, .zh)
@@ -69,6 +72,7 @@ struct RootView: View {
     private var cloud: Cloud { .shared }
     /// juango://friend/… or juango://room/… opened the app
     @State private var battleLink: BattleLink?
+    @State private var friendLink: BattleLink?
     /// a friend's invite to their room (supabase/09_房間等候室.sql)
     @State private var invite: BattleInvite?
     /// 沒有 Apple Intelligence 的 Pro 用戶：送任何內容給第三方 AI 之前先問一次
@@ -85,31 +89,45 @@ struct RootView: View {
         #endif
     }
 
+    /// 每年 8 月初單字程度提高一級，告訴使用者一聲
+    private func raiseLevel() {
+        guard let lv = settings.raiseLevelForNewYear() else { return }
+        cloud.notice = "新學年開始，單字程度已提高至\(levelLabel(lv))。如需更改，請至「設定 › 每日計畫」。"
+    }
+
     var body: some View {
         ZStack {
             settings.theme.background.ignoresSafeArea()
+            PaperGrainView().ignoresSafeArea()
             if settings.onboarded && !Self.forceOnboarding {
-                MainTabs().transition(.opacity)
+                MainTabs().accessibilityHidden(Tour.shared.index != nil).transition(.opacity)
             } else {
                 WelcomeGate().readableColumn().hingeCentered().transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.4), value: settings.onboarded)
+        .overlay { TourOverlay() }   // 新手導覽
+        #if DEBUG
+        .task { if ProcessInfo.processInfo.environment["JUANGO_TOUR"] != nil { Tour.shared.start(after: 2) } }
+        #endif
         .modifier(WordRepair())
         .modifier(QuotaReminders())
         .modifier(UpdateNotices())
+        .modifier(PushNotices())
         #if DEBUG
         .task { LocalBattle.resetDemoData(ctx) }
         #endif
         // the emailed sign-in link comes back as juango://login-callback#access_token=…
         .onOpenURL { url in
-            if let l = BattleLink(url: url) { battleLink = l; return }
+            if let l = BattleLink(url: url) { if l.kind == .friend { friendLink = l } else { battleLink = l }; return }
             if cloud.handle(url), cloud.signedIn {
                 Task { if (try? await cloud.sync(ctx)) != nil { cloud.notice = "已登入 \(cloud.session?.email ?? "")，已完成同步" } }
             }
         }
         .fullScreenCover(item: $battleLink) { BattleView(link: $0).environment(settings) }
-        // a friend tapped 邀請 in their room: check every 10 s while the app is open and no battle screen is up
+        .fullScreenCover(item: $friendLink) { FriendsCover(code: $0.code).environment(settings) }
+        // a friend tapped 邀請 in their room: check every 2 s while the app is open and no battle screen is up.
+        // The same call also tells friends that I'm online.
         .task(id: phase) {
             while phase == .active, !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
@@ -118,8 +136,8 @@ struct RootView: View {
         }
         .appAlert("\(invite?.name ?? "") 邀請您對戰", isPresented: Binding(get: { invite != nil }, set: { if !$0 { invite = nil } }),
                presenting: invite) { i in
-            Button("加入") { battleLink = BattleLink(room: i.code) }
-            Button("拒絕", role: .cancel) {}
+            Button("加入") { Social.answer(i, true); battleLink = BattleLink(room: i.code) }
+            Button("拒絕", role: .cancel) { Social.answer(i, false) }
         } message: { i in
             Text("房間代碼 \(i.code)")
         }
@@ -130,9 +148,12 @@ struct RootView: View {
             Text(CloudAI.disclosure)
         }
         .task { ContentPatch.updateSaved(ctx) }
+        .task(id: phase) { if phase == .active { raiseLevel() } }
         .modifier(ContentPatchPrompt())
-        .modifier(WWUpdatePrompt())
-        .task { DevLog.add("app", "launch · \(DevLog.deviceSummary) · \(cloud.signedIn ? "signed in" : "signed out")") }
+        .task {
+            DevLog.add("app", "launch · \(DevLog.deviceSummary) · \(cloud.signedIn ? "signed in" : "signed out")")
+            await DevLog.settings("開啟")
+        }
         .onChange(of: phase) { _, p in
             if p != .inactive { DevLog.add("app", p == .active ? "foreground" : "background") }
             if p == .background {
@@ -156,7 +177,6 @@ struct RootView: View {
 enum AppTab: Hashable { case importing, explore, study, words, profile }
 
 struct MainTabs: View {
-    @Environment(AppSettings.self) private var settings
     @State private var tab: AppTab = MainTabs.debugTab ?? .study
     /// 系統 tab bar 底座的視窗位置，分頁列照它擺放（TabBar.swift）
 
@@ -188,10 +208,12 @@ struct MainTabs: View {
             Tab(value: AppTab.profile) { ProfileTab() } label: { TabIcons.image("juango.person").accessibilityLabel("我的") }
         }
         // 頁面直接切換，不淡入淡出：TabCrossfade 會把整個容器（連同分頁列）拍成照片再淡掉，所以分頁列上的點擊不用它
-        .transaction { $0.animation = nil }
+        // 只關「換分頁」這一下：不指定 value 會把五個分頁裡所有的動畫（徽章轉圈、展開收合）都關掉
+        .transaction(value: tab) { $0.animation = nil }
         .background(TabBarStyler())
         .tint(Color.themeAccent)
         // 開始今日學習 from Siri / Spotlight / Shortcuts: the home tab takes it from here
+        .onChange(of: Tour.shared.step?.tab) { _, t in if let t { tab = t } }
         .onChange(of: AppRouter.shared.startToday, initial: true) { _, go in if go { tab = .study } }
         .task {
             migrateLevels()
@@ -327,12 +349,16 @@ struct ThemedBackground: ViewModifier {
     var title: String?
     @Environment(AppSettings.self) private var settings
     @State private var width: CGFloat = 0
+    /// 停在最上面：系統的頂部底色和細線不畫，捲動後才出現
+    @State private var atTop = true
     /// nil leaves the system's own margins (every ordinary iPhone width)
     private var margin: CGFloat? {
         insetsScrollContent && width > readableWidth + 40 ? (width - readableWidth) / 2 : nil
     }
     func body(content: Content) -> some View {
         content.scrollContentBackground(.hidden)
+            .scrollEdgeEffectHidden(atTop, for: .top)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 4 } action: { _, top in atTop = top }
             .ownBackButton()
             .contentMargins(.horizontal, margin, for: .scrollContent)
             // 取整數：Duo 展開時量到的寬度會在 867 和 867.0000000000001 之間跳，原值拿來排版會無限重排
@@ -485,15 +511,16 @@ struct FontLoadingMask: View {
 ///   Apple Translation when its English→Chinese files are already on the device (no download prompt)
 struct WordRepair: ViewModifier {
     @Environment(\.modelContext) private var ctx
-    @State private var config: TranslationSession.Configuration?
-    @State private var empty: [Word] = []
     private static let version = 1
 
     func body(content: Content) -> some View {
         content
             .task { await start() }
-            .translationTask(config) { session in
-                let words = empty
+    }
+
+    /// Apple Translation without .translationTask (its remote sheet crashes iOS 27.2.1): installed languages only, no UI
+    private func translate(_ words: [Word], from: Locale.Language, to: Locale.Language) async {
+                let session = TranslationSession(installedSource: from, target: to)
                 let requests = words.map { TranslationSession.Request(sourceText: $0.term, clientIdentifier: $0.term) }
                 guard let replies = try? await session.translations(from: requests) else { return }
                 var done: [Word] = []
@@ -506,7 +533,6 @@ struct WordRepair: ViewModifier {
                 }
                 try? ctx.save()
                 if !done.isEmpty { ExampleStore.shared.backfill(done) }
-            }
     }
 
     private func start() async {
@@ -525,7 +551,6 @@ struct WordRepair: ViewModifier {
         if WordTranslator.shared.provider != .none { WordTranslator.shared.fill(missing, in: ctx); return }
         let from = Locale.Language(identifier: "en"), to = Locale.Language(identifier: "zh-Hant")
         guard await LanguageAvailability().status(from: from, to: to) == .installed else { return }
-        empty = missing
-        config = .init(source: from, target: to)
+        await translate(missing, from: from, to: to)
     }
 }

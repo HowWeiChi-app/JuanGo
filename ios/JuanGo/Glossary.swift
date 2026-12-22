@@ -50,7 +50,7 @@ nonisolated enum GlossaryParser {
         // Chinese OCR prints ASCII brackets and letters full-width (［ ］ （adj.）)
         // "run out (of…) 用完", "n. [U, C] 文明": what sits between the word and its meaning
         let row = halfwidth(raw)
-            .replacingOccurrences(of: #"\((of|to|for|with|on|in|at)?[.…⋯]*\)|\([a-z]+[.…⋯]+\)"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\((of|to|for|with|on|in|at)?[.…⋯]*\)|\([a-z]+(?:[…⋯]|\.{2,})[.…⋯]*\)"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"\[[UCS]\s*([,、]\s*[UC7]\s*)?[\]7]?|▶"#, with: " ", options: .regularExpression)
         let hasHan = row.range(of: #"\p{Han}"#, options: .regularExpression) != nil
         let hasLatin = row.range(of: "[A-Za-z]{2}", options: .regularExpression) != nil

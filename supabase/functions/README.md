@@ -173,6 +173,30 @@ node --test supabase/functions/test/
 
 商店訂閱由 [`revenuecat-webhook`](#商店訂閱revenuecat-webhook) 寫進資料庫，`has_pro` 才知道哪些人不用寄。
 
+## 推播公告（push-announce）
+
+在 `juango_announcements` 新增一列 → 排程每分鐘看一次 → `push-announce` → Apple（APNs）／Google（FCM v1）→ 手機。
+新的公告預設只推給開發帳號（`audience = 'dev'`），自己看過再改成 `'all'`。發法寫在 `supabase/46_推播公告.sql` 開頭。
+
+要先準備（都要帳號擁有者自己做）：
+
+1. Apple Developer › Identifiers：`me.howweichi.juango` 和 `me.howweichi.juango.dev` 都勾 Push Notifications。
+2. Apple Developer › Keys：建一把 APNs 金鑰，環境選 **Sandbox & Production**（只選一種的話，另一種手機會讓整則公告停住）。`.p8` 只能下載一次。
+3. Firebase 主控台：建專案，加入 Android App `me.howweichi.juango` 和 `me.howweichi.juango.dev`，下載 `google-services.json` 放到 `android/`（不進 git），再跑 `bash tool/產生Android專案.sh`。
+4. Firebase › 專案設定 › 服務帳戶：產生私密金鑰（JSON）。
+5. Supabase › Edge Functions › Secrets：
+
+| 名稱 | 內容 |
+| --- | --- |
+| `APNS_KEY` | `.p8` 檔的全部內容 |
+| `APNS_KEY_ID` | 金鑰的 Key ID |
+| `APNS_TEAM_ID` | Apple 團隊 ID |
+| `FCM_SERVICE_ACCOUNT` | 服務帳戶 JSON 的全部內容 |
+
+部署：先 `supabase functions deploy push-announce --no-verify-jwt`，再到 SQL Editor 跑 `supabase/46_推播公告.sql`（會建立排程）。
+金鑰不對時公告會停下來，原因寫在 `管理.推播公告` 的「錯誤」，修好後 3 分鐘內自動接著送，已經收到的手機不會再收一次。
+自己安裝的 IPA（SideInstaller）沒有推播權限，收不到公告。
+
 ## 商店訂閱（revenuecat-webhook）
 
 App Store／Google Play → RevenueCat → `revenuecat-webhook` → `juango_store_apply`（`29_商店訂閱.sql`）→ `user_subscriptions` → `my_account()` 的 `plan`／`expires_at`。

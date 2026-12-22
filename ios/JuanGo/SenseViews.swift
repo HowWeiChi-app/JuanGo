@@ -86,8 +86,8 @@ struct ContrastCard: View {
                     Spacer(minLength: 8)
                     VStack(spacing: 10) {
                         SpeakButton(text: term, ipa: s.speechIPA)
-                        Button { onPick(s) } label: { Text("加入").font(.app(.subheadline, .semibold)) }
-                            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.small)
+                        Button { onPick(s) } label: { Text("加入") }
+                            .buttonStyle(CompactPillButtonStyle(prominent: true))
                     }
                 }
             }

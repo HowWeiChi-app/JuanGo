@@ -45,9 +45,11 @@ struct SessionView: View {
     private var page: some View {
         VStack(spacing: 14) {
             // JuanGo: ✕, a segmented progress track and a ··· menu; the question type and level pips underneath.
-            VStack(spacing: 14) {
-                // in the column, so it is centred like the question (the bar's middle isn't the screen's on the Duo)
-                progressTrack.padding(.bottom, 8)
+            VStack(spacing: ownBar ? 6 : 14) {
+                // 和左右兩顆圓鈕同一排（跟安卓一樣），省下一整排給題目
+                progressTrack
+                    .padding(.horizontal, ownBar ? 60 : 0)
+                    .frame(height: ownBar ? 52 : 14)
                 HStack(alignment: .firstTextBaseline) {
                     Text(engine.current?.type.rawValue ?? title).font(.app(.title3, .bold))
                     Spacer()
@@ -61,7 +63,7 @@ struct SessionView: View {
                     }
                 }
             }
-            .padding(.top, ownBar ? 58 : 8)
+            .padding(.top, ownBar ? 0 : 8)
             if let item = engine.current {
                 Group {
                     switch item.type {
@@ -92,8 +94,8 @@ struct SessionView: View {
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(item: $detail) { WordDetailSheet(word: $0) }
         .appAlert("是否暫停休息？", isPresented: $confirmExit) {
-            Button("繼續練", role: .cancel) {}
-            Button("離開") { onClose() }
+            Button("繼續練") {}
+            Button("離開", role: .cancel) { onClose() }
         } message: {
             Text(engine.endless ? "已完成 \(engine.answered) 題，已作答的單字均已記錄。" : "已完成的進度會保留，未測驗的單字下次再練習。")
         }
@@ -185,7 +187,7 @@ struct RulesSheet: View {
             .ownBarItems([OwnBarButton(title: "完成", icon: "checkmark") { dismiss() }], back: false)
             .toolbar { if !ownBar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } } }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large]).calmSheet()
     }
     private func rule(_ icon: String, _ title: String, _ sub: String) -> some View {
         Label { VStack(alignment: .leading) { Text(title).font(.app(.headline)); Text(sub).font(.app(.caption)).foregroundStyle(.textSecondary) } }
@@ -219,6 +221,6 @@ struct GradeButtons: View {
             .background(filled ? Color.themeAccent : .clear, in: .rect(cornerRadius: Radius.section - 4))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 }

@@ -11,9 +11,10 @@ import 'ink.dart';
 import 'cloud.dart';
 import 'cloud_ai.dart';
 import 'dictionary.dart';
+import 'duplicates.dart';
 import 'exam.dart';
+import 'folders.dart';
 import 'models.dart';
-import 'morph_menu.dart';
 import 'services.dart';
 import 'settings.dart';
 import 'sheets.dart';
@@ -31,6 +32,7 @@ import 'sf_icons.dart';
 AppStore get _store => AppStore.shared;
 
 enum WordSort {
+  byList('依清單'),
   newest('最新加入'),
   oldest('最早加入'),
   alpha('A → Z'),
@@ -58,7 +60,9 @@ class _WordsTabState extends State<WordsTab> {
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
   int _segment = 0;
-  WordSort _sort = WordSort.newest;
+  WordSort get _sort =>
+      WordSort.values.asNameMap()[AppSettings.shared.wordSort] ??
+      WordSort.byList;
   bool _selecting = false;
   final _selection = <String>{};
 
@@ -67,6 +71,8 @@ class _WordsTabState extends State<WordsTab> {
   @override
   void initState() {
     super.initState();
+    // 先讀好課文書架，切到「課文」時才不會先閃一下空的
+    unawaited(Shelf.shared.load());
     // 搜尋框有焦點時，右邊出現 ×（和 iOS 一樣），點了收鍵盤並清空
     _searchFocus.addListener(() {
       if (mounted) setState(() {});
@@ -101,6 +107,7 @@ class _WordsTabState extends State<WordsTab> {
         a.term.toLowerCase().compareTo(b.term.toLowerCase());
     final far = DateTime(1970);
     ws.sort(switch (_sort) {
+      WordSort.byList ||
       WordSort.newest => (a, b) => b.addedAt.compareTo(a.addedAt),
       WordSort.oldest => (a, b) => a.addedAt.compareTo(b.addedAt),
       WordSort.alpha => byTerm,
@@ -141,7 +148,7 @@ class _WordsTabState extends State<WordsTab> {
   Widget _row(Palette p, Word w) {
     final on = _selection.contains(w.term);
     final content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
         children: [
           if (_selecting) ...[
@@ -218,7 +225,7 @@ class _WordsTabState extends State<WordsTab> {
           ),
           if (!_selecting) ...[
             const SizedBox(width: 4),
-            Icon(SFIcons.chevronRight, size: 16, color: p.sec.withValues(alpha: .6)),
+            Icon(SFIcons.chevronRight, size: 17, color: p.ter),
           ],
         ],
       ),
@@ -276,19 +283,108 @@ class _WordsTabState extends State<WordsTab> {
         ),
       ];
     }
+    final dups = _q.isEmpty && !_selecting
+        ? _duplicates()
+        : const <Duplicate>[];
+    return [if (dups.isNotEmpty) _duplicateNotice(p, dups), ..._sortedWords(p)];
+  }
+
+  /// 每個字都要查字典，字數或「不用」的名單沒變就用上次的
+  String? _dupKey;
+  List<Duplicate> _dups = const [];
+  List<Duplicate> _duplicates() {
+    final key =
+        '${_store.words.length}|${AppSettings.shared.dismissedDuplicates.length}';
+    if (key != _dupKey) {
+      _dupKey = key;
+      _dups = Duplicates.scan(_store);
+    }
+    return _dups;
+  }
+
+  Widget _duplicateNotice(Palette p, List<Duplicate> dups) => Sec(
+    children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(CupertinoIcons.doc_on_doc, size: 20, color: p.accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${dups.length} 個因掃描時與音標相連而重複的單字',
+                    style: ts(F.headline, w: w6, c: p.ink),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            for (final d in dups)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text(
+                  '${d.junk.term} → ${d.keep.term}',
+                  style: ts(F.sub, c: p.sec),
+                ),
+              ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                PillButton(
+                  label: '不用',
+                  fill: p.card,
+                  fg: p.accent,
+                  height: 44,
+                  width: 90,
+                  onTap: () => setState(() => Duplicates.dismiss(dups)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: PillButton(
+                    label: '合併至正確的單字',
+                    fill: p.accent,
+                    fg: p.onAccent,
+                    height: 44,
+                    onTap: () => confirmAction(
+                      context,
+                      '合併 ${dups.length} 個重複字？',
+                      message: '清單、收藏、中文意思與練習紀錄將移至正確的單字，並刪除與音標相連的項目。',
+                      label: '合併並刪除重複的 ${dups.length} 筆',
+                      // 確認時重找一次：視窗開著時同步可能換掉了單字
+                      onConfirm: () =>
+                          Duplicates.merge(_store, Duplicates.scan(_store)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  List<Widget> _sortedWords(Palette p) {
     final ws = _filtered();
     if (ws.isEmpty) {
       return [
         SliverToBoxAdapter(
           child: EmptyState(
-            '沒有「$_q」',
+            '查無「$_q」',
             icon: SFIcons.search,
             message: '請至「新增」查詢字典單字。',
           ),
         ),
       ];
     }
-    if (_sort != WordSort.newest && _sort != WordSort.oldest) {
+    // 還沒有清單就照加入的日子分
+    if (_sort == WordSort.byList && _store.lists.isNotEmpty) {
+      return _byList(p, ws);
+    }
+    if (![WordSort.byList, WordSort.newest, WordSort.oldest].contains(_sort)) {
       return [Sec(count: ws.length, builder: (_, i) => _row(p, ws[i]))];
     }
     final byDay = <DateTime, List<Word>>{};
@@ -302,6 +398,62 @@ class _WordsTabState extends State<WordsTab> {
           count: e.value.length,
           builder: (_, i) => _row(p, e.value[i]),
         ),
+    ];
+  }
+
+  /// 照清單收納：資料夾裡的清單在前，沒放進清單的字最後。點標題收合；同時在幾個清單裡的字，每個清單都看得到
+  List<Widget> _byList(Palette p, List<Word> ws) {
+    final lists = [
+      for (final f in [..._store.folderNames, '']) ..._store.listsInFolder(f),
+    ];
+    final groups = [
+      for (final l in lists)
+        (
+          name: l.name,
+          place: FolderPath.display(l.folder),
+          icon: SFIcons.listBulletRectangle,
+          words: ws.where((w) => w.lists.contains(l.id)).toList(),
+        ),
+      (
+        name: '未放入清單',
+        place: '',
+        icon: SFIcons.tray,
+        words: ws.where((w) => w.lists.isEmpty).toList(),
+      ),
+    ];
+    return [
+      for (final g in groups)
+        if (g.words.isNotEmpty)
+          () {
+            final closed =
+                _q.isEmpty && AppSettings.shared.closedLists.contains(g.name);
+            return Sec(
+              key: ValueKey('group ${g.name}'),
+              count: closed ? 1 : g.words.length + 1,
+              builder: (_, i) => i > 0
+                  ? _row(p, g.words[i - 1])
+                  : Semantics(
+                      expanded: !closed,
+                      child: RowTile(
+                        leading: Icon(g.icon, size: 22, color: p.accent),
+                        title: g.name,
+                        titleStyle: ts(F.headline, w: w6),
+                        subtitle: g.place.isEmpty ? null : g.place,
+                        value: '${g.words.length}',
+                        trailing: Icon(
+                          closed ? SFIcons.chevronRight : SFIcons.chevronDown,
+                          size: 17,
+                          color: p.ter,
+                        ),
+                        onTap: () => AppSettings.shared.update(
+                          (x) => x.closedLists.remove(g.name)
+                              ? null
+                              : x.closedLists.add(g.name),
+                        ),
+                      ),
+                    ),
+            );
+          }(),
     ];
   }
 
@@ -327,26 +479,12 @@ class _WordsTabState extends State<WordsTab> {
   void _open(ListRoute r) => pushPage(context, ListWordsPage(route: r));
 
   List<Widget> _myLists(Palette p) {
-    final lists = _store.lists.where((l) => _matches(l.name)).toList();
+    // 放進資料夾的清單只在資料夾裡看得到；搜尋時全部都找
+    final lists = _store.lists
+        .where((l) => _q.isEmpty ? l.folder.isEmpty : _matches(l.name))
+        .toList();
     return [
-      if (_q.isEmpty)
-        Sec(
-          children: [
-            RowTile(
-              leading: Icon(SFIcons.plusCircleFill, size: 23, color: p.accent),
-              title: '建立新清單',
-              titleStyle: ts(F.headline, w: w6, c: p.accent),
-              onTap: () => promptText(
-                context,
-                '建立新清單',
-                hint: '清單名稱',
-                confirm: '建立',
-                valid: _store.isNewListName,
-                onDone: _store.createList,
-              ),
-            ),
-          ],
-        ),
+      if (_q.isEmpty) ...[const NewItemRows(''), ...folderSection('')],
       Sec(
         header: '清單',
         children: [
@@ -366,43 +504,7 @@ class _WordsTabState extends State<WordsTab> {
               _store.words.where((w) => w.favorite).length,
               () => _open(const ListRoute.favorites()),
             ),
-          for (final l in lists)
-            SwipeRow(
-              key: ValueKey(l.id),
-              actions: [
-                SwipeAction(
-                  '刪除',
-                  SFIcons.trash,
-                  p.againInk,
-                  () => _store.deleteList(l),
-                ),
-              ],
-              // iOS 的清單列：按住出現選單（重新命名、移到資料夾在 Android 尚未提供）
-              child: Builder(
-                builder: (bc) => Tap(
-                  dim: false,
-                  onTap: () => _open(ListRoute.custom(l)),
-                  onLongPress: () => showAppMenu(bc, [
-                    MenuEntry(
-                      '刪除清單',
-                      icon: SFIcons.trash,
-                      destructive: true,
-                      onTap: () => _store.deleteList(l),
-                    ),
-                  ]),
-                  child: RowTile(
-                    leading: Icon(
-                      SFIcons.listBulletRectangle,
-                      size: 22,
-                      color: p.accent,
-                    ),
-                    title: l.name,
-                    value: '${_store.wordsIn(l).length}',
-                    chevron: true,
-                  ),
-                ),
-              ),
-            ),
+          for (final l in lists) ListTileRow(l, key: ValueKey(l.id)),
         ],
       ),
     ];
@@ -421,7 +523,8 @@ class _WordsTabState extends State<WordsTab> {
       return RowTile(
         titleWidget: Text(d.label, style: ts(F.headline, w: w6)),
         subtitle:
-            '${all.length} 個單字${added > 0 ? '・已加入 $added' : ''}・${d.subtitle}',
+            '${grouped(all.length)} 個單字${added > 0 ? '・已加入 ${grouped(added)}' : ''}・${d.subtitle}',
+        subtitleStyle: ts(F.cap, c: p.sec),
         chevron: true,
         onTap: () => _open(ListRoute.deck(d)),
       );
@@ -456,68 +559,47 @@ class _WordsTabState extends State<WordsTab> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return ListenableBuilder(
-      listenable: appData,
+      listenable: Listenable.merge([appData, Shelf.shared]),
       builder: (context, _) {
         final n = _selection.length;
         return Stack(
           children: [
             LargePage(
               title: '字庫',
-              search: Row(
-                children: [
-                  Expanded(
-                    child: SearchBox(
-                      controller: _search,
-                      focus: _searchFocus,
-                      hint: '搜尋英文或中文',
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ),
-                  if (_searchFocus.hasFocus) ...[
-                    const SizedBox(width: 10),
-                    CircleBtn(
-                      icon: SFIcons.xmark,
-                      size: 48,
-                      label: '取消',
-                      onTap: () {
-                        _search.clear();
-                        _searchFocus.unfocus();
-                        setState(() {});
-                      },
-                    ),
-                  ],
-                ],
+              search: SearchBox(
+                controller: _search,
+                focus: _searchFocus,
+                hint: '搜尋英文或中文',
+                onChanged: (_) => setState(() {}),
               ),
               actions: [
                 if (_segment == 0)
-                  // 右上角同一顆膠囊（照 iOS 的 ownBarItems）：排序展開成選單，選取切換選取模式
-                  MorphMenu(
-                    closedSize: OwnBar.sizeFor(2),
-                    chrome: false,
-                    anchor: Alignment.topRight,
-                    width: 260,
+                  // 右上角同一顆膠囊（照 iOS 的 ownBarItems）：排序從膠囊本身展開成選單，選取切換選取模式
+                  MenuBtn(
                     entries: () => [
                       for (final s in WordSort.values)
                         MenuEntry(
                           s.label,
                           checked: s == _sort,
-                          onTap: () => setState(() => _sort = s),
+                          onTap: () => AppSettings.shared.update(
+                            (x) => x.wordSort = s.name,
+                          ),
                         ),
                     ],
-                    closed: (c, open) => OwnBar(
+                    button: (open) => OwnBar(
                       children: [
                         OwnBarIcon(
                           icon: SFIcons.arrowUpArrowDown,
                           label: '排序',
                           onTap: open,
-                          color: Palette.of(c).accent,
+                          color: Palette.of(context).accent,
                         ),
                         OwnBarIcon(
                           icon: _selecting
                               ? SFIcons.checkmark
                               : SFIcons.checklist,
                           label: _selecting ? '完成' : '選取',
-                          color: Palette.of(c).accent,
+                          color: Palette.of(context).accent,
                           onTap: () => setState(() {
                             _selecting = !_selecting;
                             _selection.clear();
@@ -526,11 +608,21 @@ class _WordsTabState extends State<WordsTab> {
                       ],
                     ),
                   ),
+                if (_segment == 2)
+                  OwnBar(
+                    children: [
+                      OwnBarIcon(
+                        icon: SFIcons.plus,
+                        label: '新增書籍',
+                        onTap: () => addShelfBook(context),
+                      ),
+                    ],
+                  ),
               ],
               slivers: [
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+                    padding: const EdgeInsets.fromLTRB(pageX, 0, pageX, 18),
                     child: Segmented<int>(
                       items: [
                         (0, '全部 ${_store.words.length}'),
@@ -541,7 +633,6 @@ class _WordsTabState extends State<WordsTab> {
                       value: _segment,
                       onChanged: (v) {
                         setState(() => _segment = v);
-                        if (v == 2) unawaited(Shelf.shared.load());
                       },
                     ),
                   ),
@@ -588,7 +679,7 @@ class _WordsTabState extends State<WordsTab> {
                         onTap: () => confirmAction(
                           context,
                           '刪除 $n 個單字？',
-                          message: '這些字的學習進度會一起刪除；每天的練習紀錄會保留。',
+                          message: '這些單字的學習進度將一併刪除；每日練習紀錄會保留。',
                           label: '刪除',
                           onConfirm: () {
                             _store.removeAll(_selected);
@@ -655,7 +746,17 @@ class _ListWordsPageState extends State<ListWordsPage> {
     MenuEntry(
       '產生分享代碼',
       icon: CupertinoIcons.number,
-      onTap: () => _shareCode(words),
+      onTap: () {
+        if (!Cloud.shared.signedIn) {
+          showAlert(
+            context,
+            '分享清單',
+            message: '請先至「設定 › 帳號」登入以產生分享代碼，或改用「分享成檔案」。',
+          );
+          return;
+        }
+        showShareHours(context, (h) => unawaited(_shareCode(words, h)));
+      },
     ),
     MenuEntry(
       '分享成檔案',
@@ -664,24 +765,23 @@ class _ListWordsPageState extends State<ListWordsPage> {
     ),
   ];
 
-  Future<void> _shareCode(List<Word> words) async {
-    if (!Cloud.shared.signedIn) {
-      showAlert(context, '分享清單', message: '請先至「設定 › 帳號」登入以產生分享代碼，或改用「分享成檔案」。');
-      return;
-    }
+  Future<void> _shareCode(List<Word> words, int hours) async {
     if (_sharing) return;
     setState(() => _sharing = true);
     final title = _title;
     try {
-      final code = Cloud.pretty(
-        await Cloud.shared.share(_store.listFile(title, words), _shareKey),
+      final made = await Cloud.shared.share(
+        _store.listFile(title, words),
+        _shareKey,
+        hours: hours,
       );
+      final code = Cloud.pretty(made.code);
       if (!mounted) return;
       showAlert(
         context,
         '已建立分享代碼',
         message:
-            '分享代碼：$code\n他人於「新增 › 輸入分享代碼」輸入即可加入此清單（${words.length} 個字）。代碼 72 小時後失效，再次分享將更新內容並重新計算 72 小時。',
+            '分享代碼：$code\n他人於「新增 › 輸入分享代碼」輸入即可加入此清單（${words.length} 個字）。代碼 ${hoursText(made.hoursLeft)}後失效，再次分享將更新內容並重新計時。',
         actions: [
           AlertAction(
             '拷貝代碼',
@@ -692,10 +792,10 @@ class _ListWordsPageState extends State<ListWordsPage> {
             '傳給朋友',
             bold: true,
             onTap: () => SharePlus.instance.share(
-              ShareParams(text: '用 JuanGo 輸入分享代碼 $code，加入我的單字清單「$title」'),
+              ShareParams(text: '於 JuanGo 輸入分享代碼 $code，加入我的單字清單「$title」'),
             ),
           ),
-          const AlertAction('好', bold: true),
+          const AlertAction('好'),
         ],
       );
     } catch (e) {
@@ -752,11 +852,29 @@ class _ListWordsPageState extends State<ListWordsPage> {
     _store.save();
   }
 
+  Widget _termWithPos(String term, String pos) => Row(
+    children: [
+      Flexible(
+        child: Text(
+          term,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: ts(F.headline, w: w6),
+        ),
+      ),
+      if (pos.trim().isNotEmpty) ...[
+        const SizedBox(width: 6),
+        PosChip(text: pos),
+      ],
+    ],
+  );
+
   Widget _entryRow(Palette p, DictEntry e) {
     final saved = _store.word(e.w) != null;
     return RowTile(
-      titleWidget: Text(e.w, style: ts(F.headline, w: w6)),
-      subtitle: '${e.pos} ${e.zh.join('・')}',
+      titleWidget: _termWithPos(e.w, e.pos),
+      subtitle: e.zh.join('・'),
+      subtitleStyle: ts(F.sub, c: p.sec),
       subtitleLines: 2,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -799,6 +917,7 @@ class _ListWordsPageState extends State<ListWordsPage> {
           children: [
             NavPage(
               title: _title,
+              large: true,
               search: _isDeck
                   ? SearchBox(
                       controller: _query,
@@ -808,7 +927,7 @@ class _ListWordsPageState extends State<ListWordsPage> {
                   : null,
               actions: [
                 // 同一顆膠囊（照 iOS 的 ownBarItems）：只看未加入、練習、分享清單選單
-                if (_isDeck || words.isNotEmpty)
+                if (_isDeck || isCustom || words.isNotEmpty)
                   OwnBar(
                     children: [
                       if (_isDeck)
@@ -816,7 +935,7 @@ class _ListWordsPageState extends State<ListWordsPage> {
                           icon: _onlyNew
                               ? SFIcons.lineHorizontal3DecreaseCircleFill
                               : SFIcons.lineHorizontal3DecreaseCircle,
-                          label: _onlyNew ? '顯示全部' : '只看未加入',
+                          label: _onlyNew ? '顯示全部' : '僅顯示未加入',
                           onTap: () => setState(() => _onlyNew = !_onlyNew),
                         ),
                       if (words.isNotEmpty)
@@ -829,20 +948,24 @@ class _ListWordsPageState extends State<ListWordsPage> {
                             List.of(words)..shuffle(),
                           ),
                         ),
-                      if (words.isNotEmpty)
+                      if (isCustom || words.isNotEmpty)
                         Builder(
                           builder: (bc) => Tap(
                             dim: false,
                             // iOS：自訂清單是「清單選項」，其他是「分享清單」
                             label: isCustom ? '清單選項' : '分享清單',
-                            onTap: () => showAppMenu(bc, _shareEntries(words)),
+                            onTap: () => showAppMenu(bc, [
+                              if (isCustom)
+                                ...listEditEntries(context, r.list!),
+                              if (words.isNotEmpty) ..._shareEntries(words),
+                            ]),
                             child: Center(
                               child: Icon(
                                 isCustom
                                     ? SFIcons.ellipsisCircle
                                     : SFIcons.squareArrowUp,
                                 size: 22,
-                                color: Palette.of(bc).ink,
+                                color: Palette.of(bc).accent,
                               ),
                             ),
                           ),
@@ -855,7 +978,7 @@ class _ListWordsPageState extends State<ListWordsPage> {
                       if (entries.isEmpty && _onlyNew)
                         SliverToBoxAdapter(
                           child: EmptyState(
-                            _query.text.isEmpty ? '此字庫單字已全部加入' : '沒有未加入的字',
+                            _query.text.isEmpty ? '此字庫單字已全部加入' : '沒有尚未加入的單字',
                             icon: SFIcons.checkmarkCircle,
                           ),
                         ),
@@ -868,12 +991,12 @@ class _ListWordsPageState extends State<ListWordsPage> {
                   : [
                       if (r.kind == RouteKind.myWords && QuotaBanner.showing)
                         const SliverPadding(
-                          padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
+                          padding: EdgeInsets.fromLTRB(pageX, 8, pageX, 8),
                           sliver: SliverToBoxAdapter(child: QuotaBanner()),
                         ),
                       if (words.isEmpty)
                         const SliverToBoxAdapter(
-                          child: EmptyState('清單是空的', icon: SFIcons.tray),
+                          child: EmptyState('清單內尚無內容', icon: SFIcons.tray),
                         ),
                       if (words.isNotEmpty)
                         Sec(
@@ -897,11 +1020,9 @@ class _ListWordsPageState extends State<ListWordsPage> {
                                 ),
                               ],
                               child: RowTile(
-                                titleWidget: Text(
-                                  w.term,
-                                  style: ts(F.headline, w: w6),
-                                ),
+                                titleWidget: _termWithPos(w.term, w.pos),
                                 subtitle: w.meaningLine,
+                                subtitleStyle: ts(F.sub, c: p.sec),
                                 chevron: true,
                                 onTap: () =>
                                     pushPage(context, WordDetailPage(word: w)),
@@ -1097,7 +1218,7 @@ class _WordDetailPageState extends State<WordDetailPage> {
           confirmAction(
             context,
             '重設「${w.term}」的學習進度？',
-            message: '這個字會回到「未學」，之後當作新字重新練習。',
+            message: '此單字將回到「未學」狀態，之後視為新單字重新練習。',
             label: '重設',
             onConfirm: () {
               w
@@ -1122,7 +1243,7 @@ class _WordDetailPageState extends State<WordDetailPage> {
           confirmAction(
             context,
             '刪除「${w.term}」？',
-            message: '這個字的學習進度會一起刪除；每天的練習紀錄會保留。',
+            message: '此單字的學習進度將一併刪除；每日練習紀錄會保留。',
             label: '刪除',
             onConfirm: () {
               Navigator.of(context).pop();
@@ -1156,12 +1277,17 @@ class _WordDetailPageState extends State<WordDetailPage> {
             Tap(
               dim: false,
               onTap: () => showWordConfirm(context, e.w),
-              child: Container(
+              card: (shift) => Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
                   vertical: 8,
                 ),
-                decoration: inkDecoration(p, fill: p.card, radius: Radii.md),
+                decoration: inkDecoration(
+                  p,
+                  fill: p.card,
+                  radius: Radii.section,
+                  shift: shift,
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1170,7 +1296,18 @@ class _WordDetailPageState extends State<WordDetailPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(e.w, style: ts(F.sub, w: w7)),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(e.w, style: ts(F.sub, w: w7)),
+                              ),
+                              if (e.pos.trim().isNotEmpty) ...[
+                                const SizedBox(width: 5),
+                                PosChip(text: e.pos),
+                              ],
+                            ],
+                          ),
                           const SizedBox(height: 1),
                           Text(
                             matchMeanings != null
@@ -1269,7 +1406,7 @@ class _WordDetailPageState extends State<WordDetailPage> {
                     child: Icon(
                       SFIcons.ellipsis,
                       size: 22,
-                      color: Palette.of(context).ink,
+                      color: Palette.of(context).accent,
                     ),
                   ),
                 ),
@@ -1306,10 +1443,11 @@ class _WordDetailPageState extends State<WordDetailPage> {
                       spacing: 6,
                       runSpacing: 6,
                       children: [
-                        if (w.pos.isNotEmpty) DetailTag(w.pos),
+                        if (w.pos.isNotEmpty)
+                          DetailTag(w.pos, radius: Radii.section),
                         if (lv.isNotEmpty && lv != '—')
-                          DetailTag(levelLabel(lv)),
-                        DetailTag(levelName(w.srsLevel)),
+                          DetailTag(levelLabel(lv), radius: Radii.section),
+                        DetailTag(levelName(w.srsLevel), radius: Radii.section),
                         ExamYearsTag(term: w.term),
                       ],
                     ),
@@ -1379,12 +1517,12 @@ class _WordDetailPageState extends State<WordDetailPage> {
                                     Icon(
                                       SFIcons.arrow2Circlepath,
                                       size: 16,
-                                      color: p.sec,
+                                      color: p.accent,
                                     ),
                                     const SizedBox(width: 3),
                                     Text(
                                       '換一句',
-                                      style: ts(F.cap, w: w7, c: p.sec),
+                                      style: ts(F.cap, w: w7, c: p.accent),
                                     ),
                                   ],
                                 ),
@@ -1397,16 +1535,17 @@ class _WordDetailPageState extends State<WordDetailPage> {
                               ),
                               child: Row(
                                 children: [
-                                  Text(
-                                    '翻譯',
-                                    style: ts(F.cap, w: w7, c: p.sec),
-                                  ),
                                   Icon(
                                     _showTranslation
                                         ? SFIcons.chevronUp
                                         : SFIcons.chevronDown,
-                                    size: 17,
-                                    color: p.sec,
+                                    size: 15,
+                                    color: p.accent,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '翻譯',
+                                    style: ts(F.cap, w: w7, c: p.accent),
                                   ),
                                 ],
                               ),
@@ -1493,7 +1632,10 @@ class PosChip extends StatelessWidget {
         color: p.accent.withValues(alpha: .12),
         borderRadius: BorderRadius.circular(5),
       ),
-      child: Text(text, style: ts(F.cap2, w: w6, c: p.accent)),
+      child: Text(
+        text,
+        style: ts(F.cap2, w: w6, c: p.accent),
+      ),
     );
   }
 }

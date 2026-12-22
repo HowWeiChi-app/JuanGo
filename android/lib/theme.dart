@@ -46,20 +46,25 @@ class AppTheme {
 
   static const all = [
     AppTheme('phoenix', '鳳凰紅', 0xA3162E, 0xF8F2EA),
-    AppTheme('amber', '琥珀', 0xB0661A, 0xF9F1E3),
+    AppTheme('amber', '琥珀', 0x8E5010, 0xF9F1E3),
     AppTheme('pine', '松針', 0x2F6B4F, 0xF1F3EA),
     AppTheme('ink', '墨藍', 0x24407A, 0xF1F1F0),
     AppTheme('plum', '梅子', 0x7A2C5C, 0xF7EFF0),
     AppTheme('graphite', '石墨', 0x3B3A38, 0xF4F2EE),
-    AppTheme('action', '天空藍', 0x0066CC, 0xF5F5F7),
+    AppTheme('action', '天空藍', 0x0059B3, 0xF5F5F7),
   ];
 
   Color get base => hex(accentHex);
   Color get swatch => hex(bgHex);
 
-  /// 深色模式把主色往白色混 38%，在深底上才看得清楚
+  /// 深色模式把主色往白色提亮的比例，和 iOS 的 darkLift 一樣：每個主題在深底上都有 4.5:1 的對比
+  double get _darkLift => switch (id) {
+    'amber' => 0.38,
+    'graphite' => 0.55,
+    _ => 0.46,
+  };
   Color accent(bool dark) =>
-      dark ? Color.lerp(base, Colors.white, 0.38)! : base;
+      dark ? Color.lerp(base, Colors.white, _darkLift)! : base;
 
   /// 同色相、指定飽和度與亮度。灰色主題（石墨）的飽和度會跟著變低，維持中性灰
   Color _tone(double s, double b) {
@@ -75,7 +80,10 @@ class AppTheme {
 Color hex(int v) => Color(0xFF000000 | v);
 
 /// 墨線外框的圓角形狀（對應 iOS 的 inkOutline，1.5 粗）
-ShapeBorder _inkShape(Palette p, double r) => SquircleBorder(radius: r, side: BorderSide(color: p.inkOutline, width: 1.5));
+ShapeBorder _inkShape(Palette p, double r) => SquircleBorder(
+  radius: r,
+  side: BorderSide(color: p.inkOutline, width: 1.5),
+);
 
 Color _rgb(double r, double g, double b) =>
     Color.from(alpha: 1, red: r, green: g, blue: b);
@@ -88,8 +96,10 @@ class Palette {
       card = t.section(dark),
       onAccent = dark ? const Color(0xFF141414) : Colors.white,
       ink = dark ? Colors.white : Colors.black,
-      sec = dark ? const Color(0x99EBEBF5) : const Color(0x993C3C43),
-      ter = dark ? const Color(0x4DEBEBF5) : const Color(0x4D3C3C43),
+      // iOS 的 textSecondary／textTertiary：系統的淺色值對比不夠，改用較深的實色
+      sec = dark ? const Color(0x99EBEBF5) : const Color(0xFF56565B),
+      ter = dark ? const Color(0x75EBEBF5) : const Color(0xFF72727A),
+      hint = dark ? const Color(0x4DEBEBF5) : const Color(0x4D3C3C43),
       fill = dark ? const Color(0x3D767680) : const Color(0x1F767680),
       separator = dark ? const Color(0x2EFFFFFF) : const Color(0x1F000000),
       // 墨線外框與硬邊位移陰影（iOS 的 inkOutline／inkShadow）：深色改為柔和的微亮外框
@@ -125,6 +135,9 @@ class Palette {
 
   final bool dark;
   final Color accent, bg, card, onAccent, ink, sec, ter, fill, separator;
+
+  /// 輸入框的提示字
+  final Color hint;
   final Color inkOutline, inkShadow;
   final Color knowGreen, unsureYellow, knowInk, unsureInk, againInk, againPink;
   final Color hsnuMagenta, hsnuMagentaFill, hsnuSky, hsnuSkyFill, hsnuNavy;
@@ -153,9 +166,8 @@ class Palette {
       'action' => (0xFFE07A, 0x0A3057),
       _ => (0xFFEB8C, 0x5A1420),
     };
-    return Color(0xFF000000 | (dark ? pair.$2 : pair.$1)).withValues(
-      alpha: dark ? .75 : .5,
-    );
+    return Color(0xFF000000 | (dark ? pair.$2 : pair.$1))
+        .withValues(alpha: dark ? .75 : .5);
   }
 
   /// 呼叫 Theme.of 讓畫面在換主題、換深淺色時自動重畫
@@ -229,7 +241,9 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     switchTheme: SwitchThemeData(
       trackColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? p.accent : p.fill,
+        (s) => s.contains(WidgetState.selected)
+            ? p.accent
+            : p.ink.withValues(alpha: dark ? .28 : .13),
       ),
       thumbColor: const WidgetStatePropertyAll(Colors.white),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),

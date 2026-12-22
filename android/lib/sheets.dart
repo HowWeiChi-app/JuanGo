@@ -1,5 +1,6 @@
 // 到處都會用到的底部頁面：確認單字、加入清單、編輯單字、學習紀錄、匯入檔案。
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -7,7 +8,7 @@ import 'dart:math';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'ai_translate.dart';
+import 'cloud.dart' show hoursText;
 import 'settings.dart';
 import 'ink.dart';
 import 'dictionary.dart';
@@ -19,6 +20,7 @@ import 'theme.dart';
 import 'widgets.dart';
 import 'words_tab.dart';
 import 'word_quota.dart';
+import 'word_translator.dart';
 import 'sf_icons.dart';
 
 AppStore get _store => AppStore.shared;
@@ -42,6 +44,7 @@ Future<void> showWordConfirm(
     preset: preset,
   ),
   height: 500,
+  expandable: true,
 );
 
 class WordConfirmSheet extends StatefulWidget {
@@ -68,7 +71,7 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
   /// 查不到時，拼字只差一個字母的內建字
   String? spelling;
 
-  /// 字典沒有的字：開著 AI 翻譯就先用離線翻譯（ML Kit）填一個意思，和 iPhone 的自動翻譯一樣，之後還能改
+  /// 字典沒有的字：開著 AI 翻譯就先查一個意思填上，和 iPhone 的自動翻譯一樣，之後還能改
   bool _translating = false;
   String? _aiSource;
 
@@ -97,22 +100,17 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
     }
   }
 
-  /// 離線翻譯失敗（模型還沒下載、不支援）就維持空白，使用者自己填
+  /// 查不到（模型還沒下載、沒網路）就維持空白，使用者自己填
   Future<void> _autoTranslate() async {
     setState(() => _translating = true);
-    final r = await AiTranslate.translate(widget.term);
+    final r = await WordTranslator.meaning(widget.term);
     if (!mounted) return;
     setState(() {
       _translating = false;
-      // ML Kit 遇到查不到的字會原樣傳回來（或只剩英文），這種不算翻譯結果
-      final ok =
-          r != null &&
-          RegExp(r'[\u4e00-\u9fff]').hasMatch(r) &&
-          r.trim().toLowerCase() != widget.term.trim().toLowerCase();
-      if (ok && chosen.isEmpty) {
-        entry = DictEntry.custom(widget.term, r);
-        chosen = [r];
-        _aiSource = 'Google ML Kit';
+      if (r != null && chosen.isEmpty) {
+        entry = DictEntry.custom(widget.term, r.text);
+        chosen = [r.text];
+        _aiSource = r.source;
       }
     });
   }
@@ -149,6 +147,7 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
     if (entry.zh.length > 1) {
       final current = chosen.isEmpty ? entry.zh.first : chosen.first;
       return MenuBtn(
+        centered: true,
         entries: () => [
           for (final m in entry.zh)
             MenuEntry(
@@ -160,7 +159,7 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
             ),
           MenuEntry('選擇多個意思…', icon: SFIcons.checklist, onTap: _edit),
         ],
-        // iOS：subheadline 半粗、主要文字色，墨線硬陰影膠囊；有 AI 翻譯時前面加詞性
+        // iOS：subheadline 半粗、主題色，墨線硬陰影膠囊；有 AI 翻譯時前面加詞性
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           decoration: inkDecoration(p, fill: p.card, radius: 18),
@@ -175,11 +174,11 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
                       current,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: ts(F.sub, w: w6, c: p.ink),
+                  style: ts(F.sub, w: w6, c: p.accent),
                 ),
               ),
               const SizedBox(width: 4),
-              Icon(SFIcons.chevronUpDown, size: 13, color: p.ink),
+              Icon(SFIcons.chevronUpDown, size: 13, color: p.accent),
             ],
           ),
         ),
@@ -328,9 +327,56 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
 Future<void> showAddToList(BuildContext c, ValueChanged<WordList?> onPick) =>
     presentSheet(c, (_) => _AddToListSheet(onPick));
 
+/// 「加入到：我的單字」：拍照掃描、匯入文字時選存到哪個清單，也可以當場建立一個
+class DestinationRow extends StatelessWidget {
+  const DestinationRow(this.list, this.onChanged, {super.key});
+
+  /// null 是我的單字
+  final WordList? list;
+  final ValueChanged<WordList?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final name = list?.name ?? '我的單字';
+    return RowTile(
+      leading: Icon(
+        list == null ? SFIcons.trayFullFill : SFIcons.listBulletRectangle,
+        size: 22,
+        color: p.accent,
+      ),
+      // 清單名稱很長、面板又窄（手機橫放）時縮短名稱，不擠出畫面
+      titleWidget: Row(
+        children: [
+          Text('加入到', style: ts(F.body, c: p.ink)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
+              style: ts(F.body, c: p.sec),
+            ),
+          ),
+        ],
+      ),
+      chevron: true,
+      onTap: () => presentSheet<void>(
+        context,
+        (_) => _AddToListSheet(onChanged, title: '加入到', current: (list,)),
+      ),
+    );
+  }
+}
+
 class _AddToListSheet extends StatefulWidget {
-  const _AddToListSheet(this.onPick);
+  const _AddToListSheet(this.onPick, {this.title = '加入其他清單', this.current});
   final ValueChanged<WordList?> onPick;
+  final String title;
+
+  /// 選「加入到哪裡」時目前選的清單（打勾）；新建立的清單直接選起來
+  final (WordList?,)? current;
   @override
   State<_AddToListSheet> createState() => _AddToListSheetState();
 }
@@ -355,11 +401,16 @@ class _AddToListSheetState extends State<_AddToListSheet> {
       listenable: _store,
       builder: (context, _) {
         final q = _search.text.toLowerCase();
+        Widget? check(WordList? l) =>
+            widget.current != null && widget.current!.$1?.id == l?.id
+            ? Icon(SFIcons.checkmark, size: 20, color: p.accent)
+            : null;
         final lists = _store.lists
             .where((l) => q.isEmpty || l.name.toLowerCase().contains(q))
             .toList();
         return NavPage(
-          title: '加入其他清單',
+          title: widget.title,
+          large: true,
           close: true,
           search: SearchBox(
             controller: _search,
@@ -383,7 +434,10 @@ class _AddToListSheetState extends State<_AddToListSheet> {
                     hint: '清單名稱',
                     confirm: '建立',
                     valid: _store.isNewListName,
-                    onDone: _store.createList,
+                    onDone: (n) {
+                      final l = _store.createList(n);
+                      if (widget.current != null) _pick(l);
+                    },
                   ),
                 ),
               ],
@@ -399,6 +453,7 @@ class _AddToListSheetState extends State<_AddToListSheet> {
                       size: 22,
                     ),
                     title: '我的單字',
+                    trailing: check(null),
                     onTap: () => _pick(null),
                   );
                 }
@@ -419,7 +474,11 @@ class _AddToListSheetState extends State<_AddToListSheet> {
                       size: 22,
                     ),
                     title: l.name,
+                    subtitle: l.folder.isEmpty
+                        ? null
+                        : FolderPath.display(l.folder),
                     value: '${_store.wordsIn(l).length}',
+                    trailing: check(l),
                     onTap: () => _pick(l),
                   ),
                 );
@@ -476,8 +535,11 @@ class _EditWordSheetState extends State<_EditWordSheet> {
     int? lines = 1,
   }) {
     final p = Palette.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+    // iOS 的 sectionRow：最少 48 高、上下 8
+    return Container(
+      constraints: const BoxConstraints(minHeight: 48),
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: TextField(
         controller: c,
         minLines: 1,
@@ -489,7 +551,7 @@ class _EditWordSheetState extends State<_EditWordSheet> {
           isCollapsed: true,
           border: InputBorder.none,
           hintText: hint,
-          hintStyle: ts(F.body, c: p.ter),
+          hintStyle: ts(F.body, c: p.hint),
         ),
       ),
     );
@@ -532,12 +594,13 @@ class _EditWordSheetState extends State<_EditWordSheet> {
         onTap: () => Navigator.of(context).pop(),
       ),
       actions: [
-        BarIcon(
-          icon: SFIcons.checkmark,
-          label: '完成',
-          color: p.accent,
-          onTap: _w.text.trim().isEmpty ? null : _done,
-        ),
+        if (_w.text.trim().isNotEmpty)
+          BarIcon(
+            icon: SFIcons.checkmark,
+            label: '完成',
+            color: p.accent,
+            onTap: _done,
+          ),
       ],
       slivers: [
         Sec(
@@ -554,28 +617,53 @@ class _EditWordSheetState extends State<_EditWordSheet> {
           header: '選擇要保留的意思',
           children: [
             for (final (i, m) in _zh.indexed)
-              RowTile(
-                leading: Icon(
-                  _selected.contains(m)
-                      ? SFIcons.checkmarkCircleFill
-                      : SFIcons.circle,
-                  size: 23,
-                  color: _selected.contains(m) ? p.accent : p.sec,
-                ),
-                titleWidget: Text(m, style: ts(F.headline, w: w6)),
-                subtitle: entry.pos.isEmpty ? null : entry.pos,
-                trailing: i == 0
-                    ? Text('最常用', style: ts(F.cap, c: p.sec))
-                    : null,
-                onTap: () => setState(
-                  () => _selected.contains(m)
-                      ? _selected.remove(m)
-                      : _selected.add(m),
+              // iOS：圖示和文字只隔 8、詞性用 caption，分隔線從卡片內緣畫滿
+              KeyedSubtree(
+                child: Tap(
+                  dim: false,
+                  onTap: () => setState(
+                    () => _selected.contains(m)
+                        ? _selected.remove(m)
+                        : _selected.add(m),
+                  ),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _selected.contains(m)
+                              ? SFIcons.checkmarkCircleFill
+                              : SFIcons.circle,
+                          size: 23,
+                          color: _selected.contains(m) ? p.accent : p.sec,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(m, style: ts(F.headline, w: w6, h: 1.2)),
+                              if (entry.pos.isNotEmpty)
+                                Text(
+                                  entry.pos,
+                                  style: ts(F.cap, c: p.sec, h: 1.2),
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (i == 0) Text('最常用', style: ts(F.cap, c: p.sec)),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             Row(
               children: [
-                Expanded(child: _field(_custom, '新增自己的意思')),
+                Expanded(child: _field(_custom, '新增自訂意思')),
                 // iOS：只有一顆加號圓鈕，沒有 AI 按鈕
                 Tap(
                   label: '新增這個意思',
@@ -585,7 +673,9 @@ class _EditWordSheetState extends State<_EditWordSheet> {
                     child: Icon(
                       SFIcons.plusCircleFill,
                       size: 26,
-                      color: _custom.text.trim().isEmpty ? p.sec : p.accent,
+                      color: _custom.text.trim().isEmpty
+                          ? p.accent.withValues(alpha: .5)
+                          : p.accent,
                     ),
                   ),
                 ),
@@ -642,11 +732,12 @@ class _HistorySheet extends StatelessWidget {
     Color ink(int r) => [p.againInk, p.unsureInk, p.knowInk][r];
     return NavPage(
       title: '學習紀錄',
-      close: true,
+      large: true,
+      done: true,
       slivers: [
         if (logs.isEmpty)
           const SliverToBoxAdapter(
-            child: EmptyState('還沒有學習紀錄', icon: SFIcons.clock),
+            child: EmptyState('尚無學習紀錄', icon: SFIcons.clock),
           ),
         for (final d in days)
           Sec(
@@ -840,6 +931,7 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
   // 字典裡的一般字預設全選；同形異義字要先選意思，選了才會加入
   late final _selected = _plain.map((e) => e.w).toSet();
   final _chosen = <String, DictEntry>{};
+  late WordList? _dest = widget.destination;
 
   List<DictEntry> get _plain => [
     for (final e in widget.cands.known)
@@ -914,27 +1006,26 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
       for (final (term, meaning) in widget.cands.unknown)
         if (_selected.contains(term)) DictEntry.custom(term, meaning),
     ];
-    addWithinQuota(context, entries, _add, toList: widget.destination != null);
+    addWithinQuota(context, entries, _add, toList: _dest != null);
   }
 
   void _add() {
     var n = 0;
+    final untranslated = <Word>[];
     for (final e in widget.cands.known) {
       if (_selected.contains(e.w) &&
-          _store.add(_chosen[e.w] ?? e, list: widget.destination) != null) {
+          _store.add(_chosen[e.w] ?? e, list: _dest) != null) {
         n += 1;
       }
     }
     for (final (term, meaning) in widget.cands.unknown) {
-      if (_selected.contains(term) &&
-          _store.add(
-                DictEntry.custom(term, meaning),
-                list: widget.destination,
-              ) !=
-              null) {
-        n += 1;
-      }
+      if (!_selected.contains(term)) continue;
+      final w = _store.add(DictEntry.custom(term, meaning), list: _dest);
+      if (w == null) continue;
+      n += 1;
+      if (meaning.isEmpty) untranslated.add(w);
     }
+    unawaited(WordTranslator.fill(untranslated));
     // 先關面板再通知：onDone 會跳出「已加入」提示，要是先通知，pop 會把提示關掉，面板留在畫面上
     Navigator.of(context).pop();
     widget.onDone?.call(n);
@@ -964,9 +1055,9 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
                   label: allKnown ? '全不選' : '選取字典收錄的單字',
                   color: p.accent,
                   onTap: () => setState(() {
-                    _selected
-                      ..clear()
-                      ..addAll(allKnown ? const [] : plain.map((e) => e.w));
+                    allKnown
+                        ? _selected.clear()
+                        : _selected.addAll(plain.map((e) => e.w));
                   }),
                 ),
               if (_selected.isNotEmpty)
@@ -988,6 +1079,10 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
               icon: SFIcons.docViewfinder,
               message: '請改用更清晰的照片後再試一次。',
             ),
+          ),
+        if (c.known.isNotEmpty || c.unknown.isNotEmpty)
+          Sec(
+            children: [DestinationRow(_dest, (l) => setState(() => _dest = l))],
           ),
         if (_contrast.isNotEmpty)
           Sec(
@@ -1026,6 +1121,7 @@ class _CandidatesSheetState extends State<_CandidatesSheet> {
         if (c.unknown.isNotEmpty)
           Sec(
             header: '其他字',
+            footer: AppSettings.shared.aiTranslate ? '加入後以 AI 翻譯。' : null,
             count: c.unknown.length,
             builder: (_, i) => _row(p, c.unknown[i].$1, c.unknown[i].$2, null),
           ),
@@ -1268,4 +1364,130 @@ Future<void> showTimeWheel(
     hour.dispose();
     minute.dispose();
   });
+}
+
+/// 分享代碼的期限：幾天幾小時，最短 1 小時、最長 1 週。上次選的會記住
+Future<void> showShareHours(BuildContext c, ValueChanged<int> onDone) =>
+    presentSheet(c, height: 430, (_) => _ShareHoursSheet(onDone));
+
+class _ShareHoursSheet extends StatefulWidget {
+  const _ShareHoursSheet(this.onDone);
+  final ValueChanged<int> onDone;
+  @override
+  State<_ShareHoursSheet> createState() => _ShareHoursSheetState();
+}
+
+class _ShareHoursSheetState extends State<_ShareHoursSheet> {
+  static const _quick = [1, 6, 24, 72, 168];
+  late int _hours = AppSettings.shared.shareHours.clamp(1, 168);
+  late final _day = FixedExtentScrollController(initialItem: _hours ~/ 24);
+  late final _hour = FixedExtentScrollController(initialItem: _hours % 24);
+
+  @override
+  void dispose() {
+    _day.dispose();
+    _hour.dispose();
+    super.dispose();
+  }
+
+  void _read() => setState(
+    () => _hours = (_day.selectedItem * 24 + _hour.selectedItem).clamp(1, 168),
+  );
+
+  void _pick(int h) {
+    _day.jumpToItem(h ~/ 24);
+    _hour.jumpToItem(h % 24);
+    setState(() => _hours = h);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    Widget wheel(FixedExtentScrollController ctrl, int count, String unit) =>
+        Expanded(
+          child: Semantics(
+            label: unit,
+            child: ListWheelScrollView.useDelegate(
+              controller: ctrl,
+              itemExtent: 44,
+              physics: const FixedExtentScrollPhysics(),
+              perspective: .004,
+              onSelectedItemChanged: (_) => _read(),
+              childDelegate: ListWheelChildListDelegate(
+                children: [
+                  for (var i = 0; i < count; i++)
+                    Center(
+                      child: Text('$i $unit', style: ts(F.title3, w: w6)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
+      child: Column(
+        children: [
+          Text('分享期限', style: ts(F.title3, w: w7)),
+          const SizedBox(height: 4),
+          Text('到期後代碼失效，已加入的人不受影響', style: ts(F.foot, c: p.sec)),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              for (final h in _quick)
+                Tap(
+                  onTap: () => _pick(h),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: h == _hours
+                          ? p.accent.withValues(alpha: .28)
+                          : p.fill,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      hoursText(h),
+                      style: ts(F.sub, w: w6, c: p.accent),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Container(
+                  height: 44,
+                  decoration: inkDecoration(
+                    p,
+                    fill: Color.alphaBlend(p.fill, p.card),
+                    radius: Radii.md,
+                  ),
+                ),
+                Row(children: [wheel(_day, 8, '天'), wheel(_hour, 24, '小時')]),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          PrimaryButton(
+            label: '分享 ${hoursText(_hours)}',
+            width: double.infinity,
+            onTap: () {
+              AppSettings.shared.update((x) => x.shareHours = _hours);
+              Navigator.of(context).pop();
+              widget.onDone(_hours);
+            },
+          ),
+        ],
+      ),
+    );
+  }
 }

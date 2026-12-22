@@ -227,7 +227,7 @@ void main() {
     );
     final m = BattleModel(level: '3');
     await m.load();
-    expect(m.error, '對戰伺服器還沒開通');
+    expect(m.error, '對戰伺服器尚未開通');
     m.dispose();
   });
 

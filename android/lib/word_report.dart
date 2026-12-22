@@ -30,7 +30,7 @@ class WordReport {
     ('example', '例句錯誤或不通順'),
     ('example_zh', '例句翻譯錯誤'),
     ('audio', '發音錯誤'),
-    ('similar', '相似字詞不對'),
+    ('similar', '相似字詞錯誤'),
     ('level', '分級錯誤'),
     ('other', '其他'),
   ];
@@ -166,7 +166,7 @@ class _ReportSheetState extends State<_ReportSheet> {
     );
     if (!mounted) return;
     final nav = Navigator.of(context);
-    await showAlert(context, sent ? '已送出，謝謝你的回報' : '目前無網路連線，連線後將自動送出');
+    await showAlert(context, sent ? '已送出，感謝您的回報' : '目前無網路連線，連線後將自動送出');
     nav.pop();
   }
 
@@ -191,7 +191,7 @@ class _ReportSheetState extends State<_ReportSheet> {
       ],
       slivers: [
         Sec(
-          header: '「${widget.word.term}」哪裡有問題？',
+          header: '「${widget.word.term}」的問題類型',
           children: [
             for (final (id, label) in WordReport.kinds)
               RowTile(
@@ -205,7 +205,7 @@ class _ReportSheetState extends State<_ReportSheet> {
         ),
         Sec(
           footer:
-              '會附上這個字的內容和 App 版本。${_note.text.length} / ${WordReport.noteLimit}',
+              '將附上此單字的內容與 App 版本。${_note.text.length} / ${WordReport.noteLimit}',
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
@@ -226,7 +226,7 @@ class _ReportSheetState extends State<_ReportSheet> {
                   isCollapsed: true,
                   border: InputBorder.none,
                   hintText: '補充說明，選填',
-                  hintStyle: ts(F.body, c: p.ter),
+                  hintStyle: ts(F.body, c: p.hint),
                 ),
               ),
             ),

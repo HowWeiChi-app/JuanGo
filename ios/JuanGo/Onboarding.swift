@@ -33,7 +33,7 @@ struct OnboardingView: View {
             .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
                                     removal: .move(edge: .leading).combined(with: .opacity)))
             bottomBar.padding(.horizontal, 20)
-            if testOnly { Color.clear.frame(height: 14) } else { PageDots(count: 5, index: page).padding(.vertical, 14) }
+            if testOnly { Color.clear.frame(height: 14) } else { PageDots(count: 5, index: page).padding(.horizontal, 20).padding(.vertical, 14) }
         }
         .animation(.spring(duration: 0.45), value: page)
         #if DEBUG
@@ -93,7 +93,7 @@ struct OnboardingView: View {
                         }
                         .padding(.horizontal, 16).frame(minHeight: 70).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .opacity(ready ? 1 : 0.55)
                     .accessibilityAddTraits(on ? .isSelected : [])
                     if i < Self.languages.count - 1 { Divider().padding(.leading, 54) }
@@ -126,7 +126,8 @@ struct OnboardingView: View {
                         ForEach(Array(item.options.enumerated()), id: \.offset) { i, o in optionRow(item, i, o).modifier(StaggerIn(index: i)) }
                     }
                     Button("不知道") { choose(-1, item) }
-                        .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
+                        .buttonStyle(.press)
+                        .font(.app(.subheadline, .semibold)).foregroundStyle(Color.themeAccent)
                         .frame(minHeight: 44)
                         .allowsHitTesting(shown == nil)
                 }
@@ -175,9 +176,9 @@ struct OnboardingView: View {
                 // an answer-card box: empty until it is marked, then filled like a pencil mark
                 Text(String(UnicodeScalar(65 + i)!)).font(.app(.subheadline, .bold)).monospaced()
                     .foregroundStyle(right || wrong ? Color.white : Color.hsnuNavy)
-                    .frame(width: 30, height: 34)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(right ? Color.hsnuSky : wrong ? Color.hsnuMagenta : .clear))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.hsnuNavy.opacity(right || wrong ? 0 : 0.5), lineWidth: 1.5))
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(right ? Color.hsnuSky : wrong ? Color.hsnuMagenta : .clear))
+                    .overlay(Circle().strokeBorder(Color.hsnuNavy.opacity(right || wrong ? 0 : 0.5), lineWidth: 1.5))
                 Text(o).font(.app(.headline)).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
                     .foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -190,7 +191,7 @@ struct OnboardingView: View {
                 .fill(right ? Color.hsnuSkyFill : wrong ? Color.hsnuMagentaFill : Color.cardFill))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .allowsHitTesting(shown == nil)
     }
 
@@ -220,6 +221,7 @@ struct OnboardingView: View {
             .padding(.horizontal, 20).padding(.top, 4)
             Text("將從接近您程度的單字開始。").font(.app(.subheadline)).foregroundStyle(.textSecondary)
             Button("重新測驗") { test = LevelTest(); page = 1 }
+                .buttonStyle(.press).foregroundStyle(Color.themeAccent)
                 .font(.app(.subheadline, .semibold)).frame(minHeight: 44)
         }
     }
@@ -260,11 +262,12 @@ struct OnboardingView: View {
             .padding(16).padding(.vertical, 6)
             .outlinedHardShadow()
             .padding(.horizontal, 20)
-            VStack(spacing: 10) {
-                Toggle(isOn: $settings.reminderOn) { Label("學習與複習提醒", pulso: "bell.fill").font(.app(.headline)) }
+            VStack(spacing: 14) {
+                Toggle(isOn: $settings.reminderOn) { switchLabel("bell.fill", "學習與複習提醒") }
                 if settings.reminderOn {
                     AppDateRow(title: "提醒時間", date: $settings.reminderDate, time: true)
                 }
+                Toggle(isOn: Binding(get: { Push.shared.on }, set: { Push.shared.set($0) })) { switchLabel("megaphone.fill", "公告通知") }
             }
             .card(padding: 16, radius: Radius.section)
             .padding(.horizontal, 20)
@@ -272,15 +275,20 @@ struct OnboardingView: View {
         }
     }
 
-    private func stepButton(_ icon: String, _ label: String, _ by: Int) -> some View {
-        Button {
-            withAnimation(.snappy) { settings.dailyGoal = min(100, max(1, settings.dailyGoal + by)) }
-        } label: {
-            LIcon(icon).font(.app(.title3, .bold)).frame(width: 30, height: 30)
+    private func switchLabel(_ icon: String, _ title: String) -> some View {
+        HStack(spacing: 12) {
+            LIcon(icon).foregroundStyle(Color.themeAccent).frame(width: 26)
+            Text(title)
         }
-        .buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+        .font(.app(.headline))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func stepButton(_ icon: String, _ label: String, _ by: Int) -> some View {
+        SearchCircleButton(icon: icon, label: label) {
+            withAnimation(.snappy) { settings.dailyGoal = min(100, max(1, settings.dailyGoal + by)) }
+        }
         .disabled(by < 0 ? settings.dailyGoal <= 1 : settings.dailyGoal >= 100)
-        .accessibilityLabel(label)
     }
 
     /// A live sample of the app on top, then light or dark, the font as marked rows, and the colour as dots.
@@ -304,12 +312,12 @@ struct OnboardingView: View {
                             }
                             .padding(.horizontal, 16).frame(minHeight: 52).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         .accessibilityAddTraits(on ? .isSelected : [])
                         if i < AppFont.options.count - 1 { Divider().padding(.leading, 54) }
                     }
                 }
-                .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
+                .outlinedHardShadow()
                 .padding(.horizontal, 20)
                 Text("主題色").font(.app(.headline)).padding(.horizontal, 24).padding(.top, 4)
                 ThemeGrid(selection: $settings.themeID).padding(.horizontal, 20).padding(.bottom, 24)
@@ -333,7 +341,7 @@ struct OnboardingView: View {
                 Button("\(LevelTest.length) 題程度測驗・約 3 分鐘") { test = LevelTest(); page = 1 }
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
             case 1:
-                Button("撤銷") { test.undo() }.buttonStyle(PillButtonStyle(foreground: .secondary)).disabled(test.picks.isEmpty || shown != nil)
+                Button("撤銷") { test.undo() }.buttonStyle(PillButtonStyle()).disabled(test.picks.isEmpty || shown != nil)
                 if !testOnly { Button("略過") { finishTest() }.buttonStyle(PillButtonStyle()).frame(width: 88) }
             case 2 where testOnly:
                 Button("開始對戰") { onTested(test.estimate) }.buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
@@ -342,7 +350,7 @@ struct OnboardingView: View {
             case 3:
                 Button("繼續") { page = 4 }.buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
             default:
-                Button("完成並開始使用") { settings.onboarded = true }
+                Button("完成並開始使用") { settings.onboarded = true; Tour.shared.startOnce() }
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
             }
         }
@@ -376,20 +384,34 @@ struct ThemeGrid: View {
                             Spacer()
                             if selection == t.id { LIcon("checkmark").font(.app(.caption, .bold)).foregroundStyle(t.swatch) }
                         }
-                        .padding(.horizontal, 10).frame(height: 28).background(t.accent)
+                        .padding(.horizontal, 10).frame(height: 28)
                     }
                     .frame(height: 76)
-                    .background(t.swatch)
+                    // 紙色和色帶畫在同一層：色帶另外當背景的話，外框裁切會把它的上緣兩角也切圓
+                    .background(LinearGradient(stops: [.init(color: t.swatch, location: 48.0 / 76), .init(color: t.accent, location: 48.0 / 76)],
+                                               startPoint: .top, endPoint: .bottom))
                     // 每張色票同一個圓角、同一圈墨線；選中的只加一圈主題色在外面，不改形狀
                     .clipShape(RoundedRectangle(cornerRadius: Radius.md + 7, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Radius.md + 7, style: .continuous)
                         .strokeBorder(Color.inkOutline, lineWidth: 1.5))
+                    .background { if selection == t.id { SwatchRing(color: t.accent) } }
                     .padding(3)
-                    .overlay(RoundedRectangle(cornerRadius: Radius.md + 10, style: .continuous)
-                        .strokeBorder(selection == t.id ? t.accent : .clear, lineWidth: 2))
-                }.buttonStyle(.plain)
+                }.buttonStyle(.press)
                 .accessibilityAddTraits(selection == t.id ? .isSelected : [])
         }
+    }
+}
+
+/// 選中的外圈：沿著色票同一條路徑往外描，1pt 的縫加 2pt 的圈。另畫一個半徑加大的超圓角不會和色票平行，轉角的縫會忽寬忽窄。
+private struct SwatchRing: View {
+    let color: Color
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.md + 7, style: .continuous)
+        ZStack {
+            shape.stroke(color, lineWidth: 6)
+            shape.stroke(.black, lineWidth: 2).blendMode(.destinationOut)
+        }
+        .compositingGroup()
     }
 }
 
@@ -417,12 +439,10 @@ struct ThemePreview: View {
         }
         .padding(18).padding(.leading, 5)
         .background(alignment: .leading) {
-            ZStack(alignment: .leading) {
-                Color.cardFill
-                Color.themeAccent.frame(width: 5)
-            }
+            Color.clear.overlay(alignment: .leading) { Color.themeAccent.frame(width: 5) }
+                .clipShape(RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
         }
-        .clipShape(RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
+        .outlinedHardShadow()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("預覽")
     }

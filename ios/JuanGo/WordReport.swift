@@ -98,7 +98,7 @@ struct WordReportSheet: View {
                                     .sectionRow()
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                             }
                         }
                     }

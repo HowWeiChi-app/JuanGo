@@ -337,7 +337,13 @@ class _SessionSetupViewState extends State<SessionSetupView> {
   @override
   void initState() {
     super.initState();
-    final saved = AppSettings.shared.practiceLimit;
+    final s = AppSettings.shared, saved = s.practiceLimit;
+    // 上次開始練習時選的
+    _smart = !s.practiceManual;
+    _listening = s.practiceListening;
+    _types
+      ..clear()
+      ..addAll(QType.values.where((t) => s.practiceTypes.contains(t.name)));
     if (saved == -1) {
       _limit = -1;
     } else if (saved > 0) {
@@ -360,6 +366,21 @@ class _SessionSetupViewState extends State<SessionSetupView> {
       counts[t] = (counts[t] ?? 0) + 1;
     }
     _breakdown = counts;
+  }
+
+  void _start() {
+    AppSettings.shared.update(
+      (s) => s
+        ..practiceManual = !_smart
+        ..practiceListening = _listening
+        ..practiceTypes = [for (final t in _types) t.name],
+    );
+    widget.onStart(
+      _endless ? _all : _words,
+      _smart ? null : _types.toList(),
+      _listening,
+      _endless,
+    );
   }
 
   void _setLimit(int n) {
@@ -416,7 +437,7 @@ class _SessionSetupViewState extends State<SessionSetupView> {
                   style: ts(F.body, c: p.sec),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  padding: const EdgeInsets.only(top: 12, bottom: 12),
                   child: Container(height: .5, color: p.separator),
                 ),
                 for (final t in QType.values)
@@ -469,13 +490,15 @@ class _SessionSetupViewState extends State<SessionSetupView> {
               Switch(
                 value: _listening,
                 onChanged: (v) => setState(() => _listening = v),
+                // 開關不撐高卡片
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
             ],
           ),
         ),
         const SizedBox(height: 12),
         Text(
-          '自動安排會依熟練階梯出題：初見的字翻卡片，越往上越考中翻英、克漏字和拼字。只練一部分時，該複習的字會先排進來。',
+          '自動安排會依熟練階梯出題：初見單字以翻卡片練習，熟練度越高則改考中翻英、克漏字與拼字。僅練習部分單字時，優先安排待複習者。',
           style: ts(F.cap, c: p.sec),
         ),
       ],
@@ -520,20 +543,24 @@ class _SessionSetupViewState extends State<SessionSetupView> {
                   radius: Radii.section,
                   selected: false,
                   onTap: () => setState(() {
-                    if (c.types.any(_types.contains)) {
+                    // 全選這一區；已經全選才是全部取消
+                    if (c.types.every(_types.contains)) {
                       _types.removeAll(c.types);
                     } else {
                       _types.addAll(c.types);
                     }
                   }),
                   child: SizedBox(
-                    height: 116,
+                    height: 116 * textGrow(context),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(c.icon, size: 30, color: p.accent),
                         const SizedBox(height: 8),
-                        Text(c.name, style: ts(F.sub, w: w7)),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(c.name, style: ts(F.sub, w: w7)),
+                        ),
                         const SizedBox(height: 8),
                         Icon(
                           c.types.every(_types.contains)
@@ -556,10 +583,9 @@ class _SessionSetupViewState extends State<SessionSetupView> {
         ],
       ),
       const SizedBox(height: 10),
-      // 選中的分類底下列出子題型，可以單獨取消（iOS 的做法）
-      // iOS：只有多於一個子題型的分類才展開；卡片標題是分類名，每列一個子題型，列與列之間有細線
+      // 一開始就列出所有子題型，可以單獨開關；上面的方塊一次選整區。只有一個題型的分類（翻卡片）不用列
       for (final c in _qCats)
-        if (c.types.length > 1 && c.types.any(_types.contains)) ...[
+        if (c.types.length > 1) ...[
           CardBox(
             padding: 14,
             child: Column(
@@ -613,7 +639,7 @@ class _SessionSetupViewState extends State<SessionSetupView> {
           children: [
             // iOS：關閉鈕在左，標題置中，副標題（今日學習）在標題下面
             SizedBox(
-              height: 48,
+              height: 48 * textGrow(context),
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -703,12 +729,7 @@ class _SessionSetupViewState extends State<SessionSetupView> {
               height: 54,
               onTap: _all.isEmpty || (!_smart && _types.isEmpty)
                   ? null
-                  : () => widget.onStart(
-                      _endless ? _all : _words,
-                      _smart ? null : _types.toList(),
-                      _listening,
-                      _endless,
-                    ),
+                  : _start,
             ),
           ],
         ),
@@ -976,7 +997,7 @@ class _SessionViewState extends State<SessionView> {
 }
 
 Future<void> showRules(BuildContext c) =>
-    presentSheet(c, (_) => const _RulesSheet());
+    presentSheet(c, (_) => const _RulesSheet(), expandable: true);
 
 class _RulesSheet extends StatelessWidget {
   const _RulesSheet();
@@ -993,7 +1014,7 @@ class _RulesSheet extends StatelessWidget {
     final p = Palette.of(context);
     return NavPage(
       title: '學習規則',
-      close: true,
+      done: true,
       slivers: [
         Sec(
           header: '使用提示',

@@ -1,5 +1,5 @@
 // 課文書架的畫面：書架、書（課的清單）、閱讀、單字表頁、點字小卡片、這課的生字。排版和文字照 iOS 版 TextbookViews.swift。
-// Android 做不到的不放：Apple Intelligence 的修正和找文法（說明也不顯示）、「翻譯這段」、字典沒有的字自動翻譯。
+// Android 做不到的不放：Apple Intelligence 的修正和找文法（說明也不顯示）。
 
 import 'dart:async';
 import 'dart:io';
@@ -14,19 +14,25 @@ import 'package:pdfx/pdfx.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ink.dart';
+import 'ai_translate.dart';
+import 'book_words.dart';
 import 'cloud.dart';
 import 'dictionary.dart';
 import 'models.dart';
 import 'pro.dart';
 import 'services.dart';
+import 'settings.dart';
 import 'sheets.dart';
 import 'store.dart';
 import 'study_flow.dart';
+import 'lesson_scan.dart';
+import 'sense_views.dart';
 import 'textbook.dart';
 import 'textbook_structure.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'word_quota.dart';
+import 'word_translator.dart';
 import 'squircle.dart';
 import 'sf_icons.dart';
 
@@ -48,6 +54,10 @@ class TBStyle {
 
 // MARK: 書架
 
+/// 新增書籍：課文書架和字庫「課文」右上角的「＋」共用
+void addShelfBook(BuildContext context) =>
+    Shelf.shared.canAddBook ? _editBook(context, null) : _paywall(context);
+
 /// 課文書架：掃描的課本，像電子書一樣讀。Pro 功能；免費帳號可以試用 1 課（最多 3 頁）
 /// 字庫的「課文」分段：課文書架的書用封面排成格狀（同書架頁的格子），底下一行版權小字（照 iOS 的 ShelfCovers）
 List<Widget> bookshelfCoverSlivers(BuildContext context) {
@@ -56,13 +66,14 @@ List<Widget> bookshelfCoverSlivers(BuildContext context) {
   return [
     if (books.isNotEmpty)
       SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: pageX),
         sliver: SliverGrid(
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: 200,
             mainAxisSpacing: 18,
             crossAxisSpacing: 14,
-            childAspectRatio: 0.55,
+            // 字放大時書名那幾行會變高
+            childAspectRatio: 0.55 / (1 + (textGrow(context) - 1) * .4),
           ),
           delegate: SliverChildBuilderDelegate(
             (c, i) => _BookCover(books[i]),
@@ -92,8 +103,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
     unawaited(_shelf.load().then((_) => _shelf.sync(quiet: true)));
   }
 
-  void _add() =>
-      _shelf.canAddBook ? _editBook(context, null) : _paywall(context);
+  void _add() => addShelfBook(context);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -102,7 +112,8 @@ class _BookshelfPageState extends State<BookshelfPage> {
       final p = Palette.of(context);
       final books = _shelf.liveBooks;
       return NavPage(
-        title: '課文書架',
+        title: '課文書架 (Beta)',
+        large: true,
         // iOS：「+」和「…」在同一顆膠囊裡
         actions: [
           OwnBar(
@@ -184,7 +195,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
                   Builder(
                     builder: (c) => Tap(
                       dim: false,
-                      onTap: () => pushPage(c, BookPage(bookId: b.id)),
+                      onTap: () => pushOverTabs(c, BookPage(bookId: b.id)),
                       onLongPress: () => showAppMenu(c, [
                         MenuEntry(
                           '編輯書名',
@@ -192,15 +203,15 @@ class _BookshelfPageState extends State<BookshelfPage> {
                           onTap: () => _editBook(c, b.id),
                         ),
                         MenuEntry(
-                          '刪除這本書',
+                          '刪除此書',
                           icon: SFIcons.trash,
                           destructive: true,
                           onTap: () => unawaited(
                             confirmAction(
                               c,
                               '刪除「${b.title}」？',
-                              message: '所有裝置上的這本書都會刪掉，無法復原。',
-                              label: '刪除這本書和所有課',
+                              message: '所有裝置上的此書都將刪除，且無法復原。',
+                              label: '刪除此書與所有課次',
                               onConfirm: () => _shelf.deleteBook(b.id),
                             ),
                           ),
@@ -232,18 +243,13 @@ class _BookshelfPageState extends State<BookshelfPage> {
 
   Widget _footer(Palette p) {
     final lines = <(String, Color?)>[
-      if (!_shelf.isPro)
-        ('免費版可試用 1 課，最多 3 頁。AI 修正和更多課需要 Pro。', null)
-      else if (_shelf.pageCount >= Shelf.warnPages)
+      // 快滿了才提醒；其他說明和 iOS 一樣只留一句
+      if (_shelf.isPro && _shelf.pageCount >= Shelf.warnPages)
         (
           '已用 ${_shelf.pageCount} / ${Shelf.proPages} 頁，即將達到上限，建議刪除已讀完的課程。',
           p.againInk,
-        )
-      else if (_shelf.pageCount > 0)
-        ('已用 ${_shelf.pageCount} / ${Shelf.proPages} 頁', null),
-      ('照片只用來辨識，存下來的是整理好的電子版，不保留原圖。', null),
-      (Cloud.shared.signedIn ? '電子版會同步到你的其他裝置。' : '登入後即可於其他裝置閱讀。', null),
-      ('課文有著作權，書架只給自己看，不能分享或匯出。', null),
+        ),
+      ('課文受著作權保護，書架僅供本人閱覽，無法分享或匯出。', null),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -271,17 +277,17 @@ class _BookCover extends StatelessWidget {
         : lessons.reduce((a, b) => a.updatedAt.isAfter(b.updatedAt) ? a : b);
     return Tap(
       label: book.title,
-      onTap: () => pushPage(context, BookPage(bookId: book.id)),
+      onTap: () => pushOverTabs(context, BookPage(bookId: book.id)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           AspectRatio(
             aspectRatio: 3 / 4,
             child: Container(
-              decoration: inkDecoration(
-                p,
-                fill: Color.alphaBlend(p.accent.withValues(alpha: .18), p.card),
-                radius: Radii.section, // 和 iOS 的書封一樣（Radius.section 26）
+              // iOS 的書封：主題色淡底，沒有墨線和陰影
+              decoration: ShapeDecoration(
+                color: p.accent.withValues(alpha: .18),
+                shape: inkShape(Radii.section),
               ),
               alignment: Alignment.center,
               padding: const EdgeInsets.all(12),
@@ -298,6 +304,7 @@ class _BookCover extends StatelessWidget {
             padding: const EdgeInsets.only(left: 3),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 6,
               children: [
                 Text(
                   book.title,
@@ -382,7 +389,7 @@ class _BookEditorState extends State<_BookEditor> {
         decoration: InputDecoration(
           border: InputBorder.none,
           hintText: hint,
-          hintStyle: ts(F.body, c: p.ter),
+          hintStyle: ts(F.body, c: p.hint),
         ),
       ),
     );
@@ -445,7 +452,7 @@ class BookPage extends StatelessWidget {
         valid: (_) => true,
         onDone: (t) {
           final name = t.trim();
-          pushPage(
+          pushOverTabs(
             c,
             LessonReaderPage(
               lessonId: _shelf
@@ -479,6 +486,7 @@ class BookPage extends StatelessWidget {
       final lessons = _shelf.lessonsIn(bookId);
       return NavPage(
         title: _shelf.book(bookId)?.title ?? '',
+        large: true,
         actions: [
           MenuBtn(
             label: '更多',
@@ -489,14 +497,14 @@ class BookPage extends StatelessWidget {
                 onTap: () => _editBook(context, bookId),
               ),
               MenuEntry(
-                '刪除這本書',
+                '刪除此書',
                 icon: SFIcons.trash,
                 destructive: true,
                 onTap: () => confirmAction(
                   context,
                   '刪除「${_shelf.book(bookId)?.title ?? ''}」？',
-                  message: '所有裝置上的這本書都會刪掉，無法復原。',
-                  label: '刪除這本書和所有課',
+                  message: '所有裝置上的此書都將刪除，且無法復原。',
+                  label: '刪除此書與所有課次',
                   onConfirm: () {
                     _shelf.deleteBook(bookId);
                     Navigator.of(context).maybePop();
@@ -525,8 +533,10 @@ class BookPage extends StatelessWidget {
                   child: Builder(
                     builder: (c) => Tap(
                       dim: false,
-                      onTap: () =>
-                          pushPage(context, LessonReaderPage(lessonId: l.id)),
+                      onTap: () => pushOverTabs(
+                        context,
+                        LessonReaderPage(lessonId: l.id),
+                      ),
                       onLongPress: () => showAppMenu(c, [
                         MenuEntry(
                           '重新命名',
@@ -568,7 +578,7 @@ class BookPage extends StatelessWidget {
 
   String _subtitle(TBLesson l) {
     final n = _shelf.pagesIn(l.id).length;
-    return n == 0 ? '尚無頁面' : '$n 頁・讀到第 ${min(l.lastReadPage, n - 1) + 1} 頁';
+    return n == 0 ? '尚無頁面' : '$n 頁・已讀至第 ${min(l.lastReadPage, n - 1) + 1} 頁';
   }
 }
 
@@ -731,7 +741,7 @@ class _LessonReaderPageState extends State<LessonReaderPage> {
     }
     if (added < paths.length && mounted) {
       _shelf.isPro
-          ? await showAlert(context, '已經到 ${Shelf.proPages} 頁的上限，僅加入 $added 頁。')
+          ? await showAlert(context, '已達 ${Shelf.proPages} 頁上限，僅加入 $added 頁。')
           : _paywall(context);
     }
   }
@@ -759,7 +769,7 @@ class _LessonReaderPageState extends State<LessonReaderPage> {
                 ),
                 const SizedBox(height: 10),
                 PillButton(
-                  label: '從相簿選照片',
+                  label: '從相簿選取照片',
                   icon: SFIcons.photoStack,
                   onTap: () => _start(_photos),
                 ),
@@ -823,7 +833,7 @@ class _LessonReaderPageState extends State<LessonReaderPage> {
                     onTap: () => _start(_camera),
                   ),
                   MenuEntry(
-                    '從相簿選照片',
+                    '從相簿選取照片',
                     icon: SFIcons.photoStack,
                     onTap: () => _start(_photos),
                   ),
@@ -833,7 +843,7 @@ class _LessonReaderPageState extends State<LessonReaderPage> {
                     onTap: () => _start(_files),
                   ),
                   MenuEntry(
-                    '重新命名這課',
+                    '重新命名此課',
                     icon: SFIcons.pencil,
                     onTap: () => promptText(
                       context,
@@ -848,7 +858,7 @@ class _LessonReaderPageState extends State<LessonReaderPage> {
                   ),
                   if (_index < pages.length)
                     MenuEntry(
-                      '刪除這一頁',
+                      '刪除此頁',
                       icon: SFIcons.trash,
                       destructive: true,
                       onTap: () {
@@ -861,33 +871,17 @@ class _LessonReaderPageState extends State<LessonReaderPage> {
                     CircleBtn(icon: SFIcons.ellipsis, size: 44, onTap: t),
               ),
             ],
-            slivers: [SliverFillRemaining(hasScrollBody: true, child: body)],
+            slivers: [
+              SliverFillRemaining(
+                hasScrollBody: true,
+                // 底部按鈕上緣淡出，課文不會被硬切
+                child: pages.isEmpty ? body : BottomFade(top: 14, child: body),
+              ),
+            ],
             bottom: pages.isEmpty ? null : _bottomBar(p, pages),
           ),
           if (_progress != null)
-            Positioned.fill(
-              child: ColoredBox(
-                color: Colors.black26,
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 60),
-                    child: CardBox(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const CircularProgressIndicator(),
-                          const SizedBox(height: 12),
-                          Text(
-                            '正在整理第 ${_progress!.$1} / ${_progress!.$2} 頁…',
-                            style: ts(F.body),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            BusyOverlay('正在整理第 ${_progress!.$1} / ${_progress!.$2} 頁…'),
         ],
       );
     },
@@ -915,26 +909,158 @@ class _LessonReaderPageState extends State<LessonReaderPage> {
 
   String _pageLabel(List<TBPage> pages) => _index < pages.length
       ? '第 ${_index + 1} / ${pages.length} 頁${pages[_index].content.isVocab ? '・單字表' : ''}'
-      : '這課的生字';
+      : '本課生字';
 
-  /// 這頁有待確認的修正時，靠右一顆「全部接受」（iOS 是畫面右下角的玻璃膠囊）
-  Widget? _bottomBar(Palette p, List<TBPage> pages) {
+  /// 從生字頁按「回到課文」要回到的那一頁
+  int _lastPage = 0;
+
+  void _goTo(int i) => unawaited(
+    _pager.animateToPage(
+      i,
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+    ),
+  );
+
+  /// 底部：本課生字、文法重點；這頁有待確認的修正時，上面靠右多一顆「全部接受」
+  Widget _bottomBar(Palette p, List<TBPage> pages) {
     final onPage = _index < pages.length;
+    if (onPage) _lastPage = _index;
     final pending = onPage ? pages[_index].pending.length : 0;
-    if (pending == 0) return null;
+    final words = _shelf
+        .lessonWords(widget.lessonId)
+        .where(
+          (w) =>
+              w.kind != 'bold' && !(LessonScan.markWords && w.kind == 'dict'),
+        )
+        .length;
+    final points = _shelf.grammarPoints(widget.lessonId).length;
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: PillButton(
-            label: '全部接受 $pending 個修正',
-            height: 36,
-            onTap: () => _shelf.acceptAll(pages[_index].id),
-          ),
+        padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (pending > 0) ...[
+              PillButton(
+                label: '全部接受 $pending 個修正',
+                height: 36,
+                onTap: () => _shelf.acceptAll(pages[_index].id),
+              ),
+              const SizedBox(height: 8),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: PillButton(
+                    label: !onPage
+                        ? '回到課文'
+                        : (words > 0 ? '本課生字 $words' : '本課生字'),
+                    icon: onPage ? SFIcons.bookClosedFill : SFIcons.book,
+                    height: 46,
+                    width: double.infinity,
+                    onTap: () => _goTo(
+                      onPage ? pages.length : min(_lastPage, pages.length - 1),
+                    ),
+                  ),
+                ),
+                // 課本單字表沒有列文法就不放空的按鈕
+                if (points > 0) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: PillButton(
+                      label: '文法重點 $points',
+                      icon: SFIcons.checklist,
+                      height: 46,
+                      width: double.infinity,
+                      onTap: () => presentSheet(
+                        context,
+                        (_) => _LessonGrammar(
+                          lessonId: widget.lessonId,
+                          onPage: _goTo,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
         ),
       ),
+    );
+  }
+}
+
+/// 整課的文法重點：每個重點、課本的說明，和課文裡用到它的句子（點句子跳到那一頁）
+class _LessonGrammar extends StatelessWidget {
+  const _LessonGrammar({required this.lessonId, required this.onPage});
+  final String lessonId;
+  final void Function(int) onPage;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final points = _shelf.grammarPoints(lessonId);
+    final pages = _shelf.pagesIn(lessonId);
+    return NavPage(
+      title: '本課文法重點',
+      done: true,
+      slivers: [
+        if (points.isEmpty)
+          const SliverToBoxAdapter(
+            child: EmptyState(
+              '本課尚無文法重點',
+              icon: SFIcons.booksVertical,
+              message: '課文中未找到常見句型。拍攝課本印有「文法重點」的單字表頁後，App 會依課本所列重點標示句子。',
+            ),
+          ),
+        for (final g in points)
+          Sec(
+            header: g.title,
+            children: [
+              if (g.note case final note? when note.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                  child: Text(note, style: ts(F.sub, c: p.sec)),
+                ),
+              ...switch ([
+                for (final (i, page) in pages.indexed)
+                  for (final m in _shelf.lessonMarks(page).grammar)
+                    if (m.g == g.title)
+                      RowTile(
+                        titleWidget: Text(
+                          page.sentence(m.p, m.s),
+                          style: ts(F.body, c: p.ink),
+                        ),
+                        subtitle:
+                            '第 ${i + 1} 頁${m.why == null || m.why!.isEmpty ? '' : '・用到：${m.why}'}',
+                        chevron: true,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          onPage(i);
+                        },
+                      ),
+              ]) {
+                [] => [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    child: Text('課文中未找到使用此文法的句子。', style: ts(F.foot, c: p.sec)),
+                  ),
+                ],
+                final rows => rows,
+              },
+            ],
+          ),
+      ],
     );
   }
 }
@@ -981,8 +1107,7 @@ class _PageReaderState extends State<_PageReader> {
 
   double get _fontSize => F.body * widget.scale;
 
-  /// 長按一段（照 iOS 的 appContextMenu）：聽其中一句、這段的格式、刪除這一段。
-  /// 「翻譯這段」用的是 Apple Translation，Android 沒有，不放
+  /// 長按一段（照 iOS 的 appContextMenu）：聽其中一句、這段的格式、刪除這一段、翻譯這段
   void _paragraphMenu(BuildContext c, TBPage page, int pi) => unawaited(
     showAppMenu(c, [
       for (var s = 0; s < page.content.paragraphs[pi].sentences.length; s++)
@@ -992,7 +1117,7 @@ class _PageReaderState extends State<_PageReader> {
             icon: SFIcons.speakerWave2Fill,
             onTap: () => Speech.say(text),
           ),
-      const MenuEntry('這段的格式', header: true),
+      const MenuEntry('此段格式', header: true),
       for (final (name, style) in const [
         ('標題', 'title'),
         ('副標題', 'subtitle'),
@@ -1005,10 +1130,31 @@ class _PageReaderState extends State<_PageReader> {
               _shelf.setStyle(page.id, pi, style.isEmpty ? null : style),
         ),
       MenuEntry(
-        '刪除這一段',
+        '刪除此段',
         icon: SFIcons.trash,
         destructive: true,
         onTap: () => _shelf.deleteParagraph(page.id, pi),
+      ),
+      MenuEntry(
+        '翻譯這段',
+        icon: SFIcons.translate,
+        onTap: () => unawaited(
+          presentSheet<void>(
+            c,
+            (_) => _ParagraphTranslation(
+              [
+                for (
+                  var s = 0;
+                  s < page.content.paragraphs[pi].sentences.length;
+                  s++
+                )
+                  page.sentence(pi, s),
+              ].join(' '),
+            ),
+            height: 420,
+            expandable: true,
+          ),
+        ),
       ),
     ]),
   );
@@ -1038,8 +1184,8 @@ class _PageReaderState extends State<_PageReader> {
   List<Widget> _textPage(Palette p, TBPage page, Set<String> saved) {
     _clear();
     final index = _shelf.index(widget.lessonId);
-    final found = index.marks(page);
-    final marks = page.content.marks ?? const <TBMark>[];
+    final found = _shelf.lessonMarks(page);
+    final marks = found.grammar;
     final grammar = {for (final m in marks) '${m.p}-${m.s}'};
     return [
       if (page.content.isEmpty)
@@ -1066,14 +1212,14 @@ class _PageReaderState extends State<_PageReader> {
             ),
           ),
         ),
-      if (marks.isNotEmpty) _grammarList(p, page, marks, index),
+      if (marks.isNotEmpty) _grammarList(p, page, marks, index, found.scanned),
     ];
   }
 
   /// 這頁用到的顏色是什麼意思
   Widget _legend(Palette p, Set<String> kinds, bool phrase, bool grammar) {
     final items = [
-      for (final k in const ['word', 'general'])
+      for (final k in const ['word', 'general', 'key'])
         if (kinds.contains(k)) (k, LessonIndex.kindName(k)),
       if (phrase) ('phrase', '片語'),
       if (grammar) ('grammar', '文法重點'),
@@ -1129,7 +1275,7 @@ class _PageReaderState extends State<_PageReader> {
     TBPage page,
     int pi,
     Set<String> saved,
-    ({Map<TBPos, String> kinds, Set<TBPos> phrase}) found,
+    LessonMarks found,
     Set<String> grammar,
   ) {
     final para = page.content.paragraphs[pi];
@@ -1174,6 +1320,11 @@ class _PageReaderState extends State<_PageReader> {
       }
     }
     return Text.rich(
+      // 彎引號、破折號會換到備用字體，行高固定才不會忽寬忽窄
+      strutStyle: StrutStyle.fromTextStyle(
+        ts(size, w: weight, h: isBody ? 1.33 : 1.26),
+        forceStrutHeight: true,
+      ),
       TextSpan(
         // iOS：內文多加 0.12 倍字高的行距（標題 0.05），折算成行高約 1.33 / 1.26
         style: ts(size, w: weight, c: p.ink, h: isBody ? 1.33 : 1.26),
@@ -1188,7 +1339,7 @@ class _PageReaderState extends State<_PageReader> {
     TBPos pos,
     TBWord word,
     Set<String> saved,
-    ({Map<TBPos, String> kinds, Set<TBPos> phrase}) found, {
+    LessonMarks found, {
     required bool marked,
     required bool isBody,
     required Color fill,
@@ -1222,7 +1373,7 @@ class _PageReaderState extends State<_PageReader> {
             : widget.levels
             ? _levelColor(p, entry?.lv)
             : p.ink,
-        fontWeight: kind == 'word' && isBody ? w7 : bold,
+        fontWeight: (kind == 'word' || kind == 'key') && isBody ? w7 : bold,
         backgroundColor: saved.contains(term)
             ? p.accent.withValues(alpha: .16)
             : marked
@@ -1244,12 +1395,13 @@ class _PageReaderState extends State<_PageReader> {
     TBPage page,
     List<TBMark> marks,
     LessonIndex index,
+    bool scanned,
   ) => Padding(
     padding: const EdgeInsets.only(top: 8),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('這頁的文法重點', style: ts(F.headline, w: w6)),
+        Text('本頁文法重點', style: ts(F.headline, w: w6)),
         const SizedBox(height: 10),
         for (final m in marks)
           Container(
@@ -1270,7 +1422,10 @@ class _PageReaderState extends State<_PageReader> {
                   const SizedBox(height: 5),
                   Text('用到：${m.why}', style: ts(F.cap, c: p.sec)),
                 ],
-                if (index.grammar.where((g) => g.title == m.g).firstOrNull?.note
+                if ((scanned ? LessonScan.points : index.grammar)
+                        .where((g) => g.title == m.g)
+                        .firstOrNull
+                        ?.note
                     case final note?) ...[
                   const SizedBox(height: 5),
                   Text(
@@ -1285,23 +1440,254 @@ class _PageReaderState extends State<_PageReader> {
           ),
         // iPhone 用 Apple Intelligence 找過的頁面同步過來時，照實說是怎麼找出來的
         Text(
-          page.content.checkedBy == 'ai'
-              ? '由 Apple Intelligence 對照這課單字表的文法重點找出。'
-              : '依這課單字表文法重點的句型找出。',
+          scanned
+              ? '依常見句型找出。拍攝本課單字表後，將以課本所列文法重點為準。'
+              : page.content.checkedBy == 'ai'
+              ? '由 Apple Intelligence 對照本課單字表的文法重點找出。'
+              : '依本課單字表文法重點的句型找出。',
           style: ts(F.cap, c: p.sec),
         ),
       ],
     ),
   );
 
-  void _openWord(String pageId, TBPos pos) => unawaited(
-    presentSheet(
+  /// 點到畫底線的片語就開片語，其他字開單字；兩邊的面板可以互相切過去
+  void _openWord(String pageId, TBPos pos) {
+    final page = _shelf.page(pageId);
+    final phrase = page != null && _shelf.lessonMarks(page).phrase.contains(pos)
+        ? _shelf.phraseAt(page, pos)
+        : null;
+    void word() => unawaited(
+      presentSheet(
+        context,
+        (_) => _WordCard(pageId: pageId, lessonId: widget.lessonId, pos: pos),
+        height: 520,
+        expandable: true,
+      ).then((_) {
+        if (mounted) setState(() {});
+      }),
+    );
+    if (phrase == null) return word();
+    showPhrase(
       context,
-      (_) => _WordCard(pageId: pageId, lessonId: widget.lessonId, pos: pos),
-      height: 520,
-    ).then((_) {
-      if (mounted) setState(() {});
-    }),
+      phrase,
+      word: page!.shown(pos),
+      onWord: word,
+    ).then((_) => mounted ? setState(() {}) : null);
+  }
+}
+
+/// 「翻譯這段」：裝置上的離線翻譯（iOS 是系統的翻譯面板），課文不會傳出去
+class _ParagraphTranslation extends StatefulWidget {
+  const _ParagraphTranslation(this.text);
+  final String text;
+  @override
+  State<_ParagraphTranslation> createState() => _ParagraphTranslationState();
+}
+
+class _ParagraphTranslationState extends State<_ParagraphTranslation> {
+  late Future<String?> _result = _translate();
+
+  // 第一次用要先下載翻譯模型，給久一點
+  Future<String?> _translate() =>
+      AiTranslate.translate(widget.text)
+          .timeout(const Duration(seconds: 90), onTimeout: () => null);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return ListView(
+      padding: const EdgeInsets.all(22),
+      children: [
+        Row(
+          children: [
+            CircleBtn(
+              icon: SFIcons.xmark,
+              label: '關閉',
+              onTap: () => Navigator.of(context).pop(),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              '翻譯',
+              style: ts(F.headline, w: w6, c: p.ink),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Text(widget.text, style: ts(F.body, c: p.ink)),
+        const SizedBox(height: 14),
+        const Divider(height: 1),
+        const SizedBox(height: 14),
+        FutureBuilder<String?>(
+          future: _result,
+          builder: (context, s) {
+            if (s.connectionState != ConnectionState.done) {
+              return Text('翻譯中…第一次使用需下載翻譯模型。', style: ts(F.sub, c: p.sec));
+            }
+            if (s.data case final zh?) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SelectableText(zh, style: ts(F.body, c: p.ink)),
+                  const SizedBox(height: 6),
+                  Text('Google ML Kit 離線翻譯', style: ts(F.cap, c: p.sec)),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('翻譯未完成，請連接網路後再試一次。', style: ts(F.sub, c: p.sec)),
+                const SizedBox(height: 12),
+                PillButton(
+                  label: '再試一次',
+                  onTap: () => setState(() {
+                    _result = _translate();
+                  }),
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// 片語的面板：課本的意思、組成和用法、課文那一句，可以加入我的單字
+Future<void> showPhrase(
+  BuildContext c,
+  LessonPhrase phrase, {
+  String? word,
+  VoidCallback? onWord,
+}) => presentSheet(
+  c,
+  (_) => _PhrasePage(phrase, word: word, onWord: onWord),
+  height: 520,
+  expandable: true,
+);
+
+class _PhrasePage extends StatelessWidget {
+  const _PhrasePage(this.phrase, {this.word, this.onWord});
+  final LessonPhrase phrase;
+
+  /// 點到的那個字，可以改看單字
+  final String? word;
+  final VoidCallback? onWord;
+
+  void _add(BuildContext context) {
+    final meanings = phrase.meanings;
+    if (meanings.isEmpty) {
+      unawaited(showWordConfirm(context, phrase.term));
+      return;
+    }
+    final fresh = AppStore.shared.word(phrase.term) == null;
+    final d = Dict.lookup(phrase.term);
+    final w = AppStore.shared.add(
+      d != null && d.w == phrase.term
+          ? d
+          : DictEntry.custom(phrase.term, meanings.first),
+      meanings: meanings,
+    );
+    // 課文那一句真的用到這個片語才當例句
+    final ex = phrase.sentence;
+    if (w != null &&
+        ex != null &&
+        (fresh || w.example.isEmpty) &&
+        WordMatch.found(w.term, ex)) {
+      w.example = ex;
+      w.exampleZh = '';
+      AppStore.shared.save();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: AppStore.shared,
+    builder: (context, _) {
+      final p = Palette.of(context);
+      final listed = phrase.listed, match = phrase.match;
+      final saved = AppStore.shared.word(phrase.term)?.inMyWords ?? false;
+      Widget note(String s) => Text(s, style: ts(F.cap, c: p.sec));
+      return ListView(
+        padding: const EdgeInsets.all(22),
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: CircleBtn(
+              icon: SFIcons.xmark,
+              label: '關閉',
+              onTap: () => Navigator.of(context).pop(),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Flexible(
+                child: Text(phrase.term, style: ts(30, w: w6)),
+              ),
+              const SizedBox(width: 8),
+              SpeakButton(phrase.term, size: 22),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: DetailTag(listed == null ? '片語' : '這課的片語'),
+          ),
+          const SizedBox(height: 14),
+          if (listed != null && listed.meaning.isNotEmpty) ...[
+            Text(
+              [?listed.pos, listed.meaning].join(' '),
+              style: ts(F.title3, w: w6, c: p.sec),
+            ),
+            const SizedBox(height: 4),
+            note('課本單字表的意思'),
+            const SizedBox(height: 14),
+          ],
+          if (match != null) ...[
+            Container(
+              decoration: inkDecoration(p, fill: p.card, radius: Radii.lg),
+              child: PhraseCard(match.phrase, matched: match.matched),
+            ),
+            const SizedBox(height: 14),
+          ],
+          if (phrase.sentence case final s? when s.isNotEmpty) ...[
+            Text(s, style: ts(F.body, c: p.ink)),
+            const SizedBox(height: 4),
+            note('課文中的句子'),
+            const SizedBox(height: 14),
+          ],
+          if (phrase.meanings.isEmpty) ...[
+            Text('字典未收錄此片語，加入時將自動翻譯。', style: ts(F.sub, c: p.sec)),
+            const SizedBox(height: 14),
+          ],
+          if (saved)
+            Row(
+              children: [
+                Icon(SFIcons.checkmarkCircleFill, color: p.knowInk, size: 20),
+                const SizedBox(width: 6),
+                Text(
+                  '已在我的單字',
+                  style: ts(F.sub, w: w6, c: p.knowInk),
+                ),
+              ],
+            )
+          else
+            PrimaryButton(label: '加入我的單字', onTap: () => _add(context)),
+          if (onWord != null && word != null) ...[
+            const SizedBox(height: 14),
+            PillButton(
+              label: '只看單字「$word」',
+              onTap: () {
+                Navigator.of(context).pop();
+                onWord!();
+              },
+            ),
+          ],
+        ],
+      );
+    },
   );
 }
 
@@ -1340,7 +1726,11 @@ class _VocabPageView extends StatelessWidget {
             for (final e in list) ...[
               Tap(
                 dim: false,
-                onTap: () => showWordConfirm(context, e.t),
+                onTap: () => unawaited(
+                  e.kind == 'phrase' || e.t.contains(' ')
+                      ? showPhrase(context, LessonPhrase.listed(e))
+                      : showWordConfirm(context, e.t),
+                ),
                 child: _row(p, e),
               ),
               Container(height: .5, color: p.separator),
@@ -1373,7 +1763,7 @@ class _VocabPageView extends StatelessWidget {
                 ],
               ),
             ),
-          Text('課文裡用到這些文法的句子會標出來。', style: ts(F.cap, c: p.sec)),
+          Text('課文中使用這些文法的句子會加以標示。', style: ts(F.cap, c: p.sec)),
         ],
         if (entries.isEmpty && grammar.isEmpty)
           Text('本頁未辨識到單字。', style: ts(F.body, c: p.sec)),
@@ -1526,12 +1916,24 @@ class _WordCardState extends State<_WordCard> {
           Text('字典未收錄此單字，加入時將自動翻譯。', style: ts(F.sub, c: p.sec)),
           const SizedBox(height: 14),
         ],
+        // 這個字在句子裡是片語的一部分：點進去看整個片語
+        if (_shelf.phraseAt(page, widget.pos) case final phrase?)
+          Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            decoration: inkDecoration(p, fill: p.card, radius: Radii.md),
+            child: RowTile(
+              title: phrase.term,
+              subtitle: ['片語', ...phrase.meanings.take(2)].join('・'),
+              chevron: true,
+              onTap: () => unawaited(showPhrase(context, phrase)),
+            ),
+          ),
         if (fix != null && fix.isPending) _suggestion(p, page, fix),
         if (fix != null && fix.status == 'accepted')
           Padding(
             padding: const EdgeInsets.only(bottom: 14),
             child: Text(
-              '原本辨識成「${fix.original}」，已改成「${fix.suggestion}」（${fix.sourceName}）',
+              '原辨識為「${fix.original}」，已修改為「${fix.suggestion}」（${fix.sourceName}）',
               style: ts(F.foot, c: p.sec),
             ),
           ),
@@ -1555,12 +1957,11 @@ class _WordCardState extends State<_WordCard> {
         PillButton(
           label: '修改辨識結果',
           icon: SFIcons.squarePencil,
-          fg: p.sec,
           onTap: () => promptText(
             context,
             '修改辨識結果',
             hint: '正確的字',
-            message: '只改這一個字，課文的其他地方不會動。',
+            message: '僅修改此單字，課文其他內容不受影響。',
             initial: shown,
             confirm: '儲存',
             valid: (t) => t.trim().isNotEmpty,
@@ -1628,7 +2029,7 @@ class _WordCardState extends State<_WordCard> {
           style: ts(F.headline, w: w6),
         ),
         const SizedBox(height: 4),
-        Text('由${fix.sourceName}找出，可能是掃錯的字', style: ts(F.cap, c: p.sec)),
+        Text('由${fix.sourceName}找出，可能為辨識錯誤', style: ts(F.cap, c: p.sec)),
         const SizedBox(height: 8),
         Text(
           page.sentence(widget.pos.p, widget.pos.s),
@@ -1678,6 +2079,76 @@ class _LessonWordsState extends State<_LessonWords> {
   /// 課文粗體字裡勾選要一起加入的字（照 iOS 的 picked）
   final _picked = <String>{};
 
+  /// 字典沒有的粗體字，由 AI 或離線翻譯補上的意思（照 iOS 的 filled）
+  final _filled = <String, String>{};
+  bool _filling = false;
+
+  LessonWord _withFilled(LessonWord w) {
+    final zh = _filled[w.entry.w];
+    if (zh == null || w.entry.zh.isNotEmpty) return w;
+    final e = w.entry;
+    return LessonWord(
+      DictEntry(
+        w: e.w,
+        ipa: e.ipa,
+        pos: e.pos,
+        zh: [zh],
+        def: e.def,
+        ex: e.ex,
+        exZh: e.exZh,
+        lv: e.lv,
+      ),
+      w.kind,
+      [zh],
+      example: w.example,
+      unsure: w.unsure,
+    );
+  }
+
+  Future<void> _fill(List<String> terms) async {
+    setState(() => _filling = true);
+    for (final t in terms) {
+      final r = await WordTranslator.meaning(t);
+      if (!mounted) return;
+      if (r != null) setState(() => _filled[t] = r.text);
+    }
+    setState(() => _filling = false);
+    if (terms.every((t) => !_filled.containsKey(t))) {
+      unawaited(showAlert(context, '查不到意思，請連接網路後再試一次'));
+    }
+  }
+
+  Widget _wordRow(Palette p, LessonWord w) => RowTile(
+    titleWidget: Row(
+      children: [
+        RowWord(w.entry.w, style: ts(F.headline, w: w6)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            w.meanings?.firstOrNull ?? w.entry.zh.firstOrNull ?? '',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: ts(F.sub, c: p.sec),
+          ),
+        ),
+      ],
+    ),
+    value: int.tryParse(w.entry.lv) != null
+        ? '${w.entry.lv} 級'
+        : const ['雅思', '托福'].contains(w.entry.lv)
+        ? w.entry.lv
+        : w.entry.tags.contains('toeic')
+        ? '多益'
+        : null,
+    onTap: () => _open(w),
+  );
+
+  void _open(LessonWord w) => unawaited(
+    w.kind == 'phrase' || w.entry.w.contains(' ')
+        ? showPhrase(context, w.phrase)
+        : showWordConfirm(context, w.entry.w),
+  );
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: AppStore.shared,
@@ -1689,12 +2160,29 @@ class _LessonWordsState extends State<_LessonWords> {
           .toSet();
       final all = _shelf.lessonWords(widget.lessonId);
       final fresh = all.where((w) => !saved.contains(w.entry.w)).toList();
-      final fromList = all.any((w) => w.kind != 'dict' && w.kind != 'bold');
+      final fromList = _shelf.index(widget.lessonId).entries.isNotEmpty;
       // 粗體字要一個一個確認，「全部加入」不包含它們（照 iOS）
-      final pending = fresh.where((w) => w.kind == 'bold').toList();
-      final addable = pending.where((w) => w.entry.zh.isNotEmpty).toList();
+      final pending = fresh
+          .where((w) => w.kind == 'bold')
+          .map(_withFilled)
+          .toList();
+      final blank = [
+        for (final w in pending)
+          if (w.entry.zh.isEmpty) w.entry.w,
+      ];
+      final addable = pending
+          .where((w) => w.entry.zh.isNotEmpty && !w.unsure)
+          .toList();
       final chosen = addable.where((w) => _picked.contains(w.entry.w)).toList();
-      final ready = fresh.where((w) => w.kind != 'bold').toList();
+      final ready = fresh
+          .where(
+            (w) =>
+                w.kind != 'bold' && !(LessonScan.markWords && w.kind == 'dict'),
+          )
+          .toList();
+      final easy = fresh
+          .where((w) => LessonScan.markWords && w.kind == 'dict')
+          .toList();
       void addAll(List<LessonWord> words, bool study) =>
           addWithinQuota(context, [for (final w in words) w.entry], () {
             final added = [
@@ -1705,7 +2193,7 @@ class _LessonWordsState extends State<_LessonWords> {
               unawaited(
                 startStudy(
                   context,
-                  _shelf.lesson(widget.lessonId)?.title ?? '這課的生字',
+                  _shelf.lesson(widget.lessonId)?.title ?? '本課生字',
                   added,
                 ),
               );
@@ -1716,55 +2204,36 @@ class _LessonWordsState extends State<_LessonWords> {
           const SliverToBoxAdapter(child: SizedBox(height: 8)),
           if (fresh.isEmpty)
             Sec(
-              headerWidget: Text('這課的生字', style: ts(F.headline, w: w6)),
+              headerWidget: Text('本課生字', style: ts(F.headline, w: w6)),
               children: [
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                    all.isEmpty
-                        ? '本課尚無大考或多益單字。拍攝課本單字表後，將以課本所列生字為準。'
-                        : '本課生字均已收錄於「我的單字」。',
-                    style: ts(F.sub, c: p.sec),
-                  ),
+                NoteRow(
+                  all.isEmpty
+                      ? '本課尚無大考或多益單字。拍攝課本單字表後，將以課本所列生字為準。'
+                      : '本課生字均已收錄於「我的單字」。',
+                  font: F.sub,
                 ),
               ],
             ),
-          for (final kind in const ['word', 'general', 'phrase', 'dict'])
+          for (final kind in [
+            'word',
+            'general',
+            'key',
+            'phrase',
+            if (!LessonScan.markWords) 'dict',
+          ])
             if (fresh.where((w) => w.kind == kind).toList() case final list
                 when list.isNotEmpty)
               Sec(
                 headerWidget: Text(
-                  kind == 'dict' ? '這課的生字' : LessonIndex.kindName(kind),
+                  kind == 'dict' ? '本課生字' : LessonIndex.kindName(kind),
                   style: ts(F.headline, w: w6),
                 ),
-                footer: kind == 'dict' ? '本課尚未收藏的大考字和多益字。' : null,
-                children: [
-                  for (final w in list)
-                    RowTile(
-                      titleWidget: Row(
-                        children: [
-                          Text(w.entry.w, style: ts(F.headline, w: w6)),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              w.meanings?.firstOrNull ??
-                                  w.entry.zh.firstOrNull ??
-                                  '',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: ts(F.sub, c: p.sec),
-                            ),
-                          ),
-                        ],
-                      ),
-                      value: int.tryParse(w.entry.lv) != null
-                          ? '${w.entry.lv} 級'
-                          : w.entry.tags.contains('toeic')
-                          ? '多益'
-                          : null,
-                      onTap: () => showWordConfirm(context, w.entry.w),
-                    ),
-                ],
+                footer: kind == 'key'
+                    ? '大考 4 級以上與雅思、托福單字。拍攝本課單字表後，將以課本所列生字為準。'
+                    : kind == 'dict'
+                    ? '本課尚未收藏的大考字和多益字。'
+                    : null,
+                children: [for (final w in list) _wordRow(p, w)],
               ),
           if (pending.isNotEmpty)
             Sec(
@@ -1790,6 +2259,17 @@ class _LessonWordsState extends State<_LessonWords> {
                                 ).copyWith(fontStyle: FontStyle.italic),
                               ),
                             ],
+                            for (final (on, tag) in [
+                              (_filled.containsKey(w.entry.w), 'AI 補充'),
+                              (w.unsure, '辨識待確認'),
+                            ])
+                              if (on) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  tag,
+                                  style: ts(F.cap, w: w6, c: p.unsureInk),
+                                ),
+                              ],
                           ],
                         ),
                         Text(
@@ -1798,12 +2278,20 @@ class _LessonWordsState extends State<_LessonWords> {
                               : w.entry.zh.take(3).join('；'),
                           style: ts(F.sub, c: p.sec),
                         ),
+                        if (w.example case final ex?)
+                          Text(
+                            ex,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: ts(F.cap, c: p.sec),
+                          ),
                       ],
                     ),
                     // 沒有意思的字不能勾選，要點進去用小卡片確認（照 iOS）
                     trailing: w.entry.zh.isEmpty
                         ? null
-                        : GestureDetector(
+                        : Tap(
+                            label: '選取 ${w.entry.w}',
                             onTap: () => setState(() {
                               if (!_picked.remove(w.entry.w)) {
                                 _picked.add(w.entry.w);
@@ -1817,7 +2305,7 @@ class _LessonWordsState extends State<_LessonWords> {
                               color: p.accent,
                             ),
                           ),
-                    onTap: () => showWordConfirm(context, w.entry.w),
+                    onTap: () => _open(w),
                   ),
                 if (addable.isNotEmpty) ...[
                   RowTile(
@@ -1851,11 +2339,18 @@ class _LessonWordsState extends State<_LessonWords> {
                           },
                   ),
                 ],
+                if (blank.isNotEmpty && AppSettings.shared.aiTranslate)
+                  RowTile(
+                    leading: Icon(SFIcons.sparkles, size: 22, color: p.accent),
+                    title: _filling ? '查詢中…' : '以 AI 補充 ${blank.length} 個單字的意思',
+                    titleColor: p.accent,
+                    onTap: _filling ? null : () => unawaited(_fill(blank)),
+                  ),
               ],
             ),
           if (ready.isNotEmpty)
             Sec(
-              footer: fromList ? '用課本單字表上的意思加入。' : null,
+              footer: fromList ? '將以課本單字表的意思加入。' : null,
               children: [
                 RowTile(
                   leading: Icon(SFIcons.plusCircle, size: 22, color: p.accent),
@@ -1871,37 +2366,45 @@ class _LessonWordsState extends State<_LessonWords> {
                 ),
               ],
             ),
+          if (all.isNotEmpty)
+            Sec(
+              footer: '將本課單字分享給使用相同課本的同學，不含課文與照片。',
+              children: [
+                RowTile(
+                  leading: Icon(
+                    SFIcons.squareArrowUp,
+                    size: 21,
+                    color: p.accent,
+                  ),
+                  title: '投稿本課單字',
+                  titleColor: p.accent,
+                  onTap: () => submitLesson(context, widget.lessonId),
+                ),
+              ],
+            ),
+          if (easy.isNotEmpty)
+            Sec(
+              headerWidget: Text('其他單字', style: ts(F.headline, w: w6)),
+              footer: '較基礎的大考字與多益字，可點選後個別加入。',
+              children: [for (final w in easy) _wordRow(p, w)],
+            ),
         ],
       );
     },
   );
 }
 
-/// 新增頁的入口：「課文書架」那一列（不是 Pro 的話顯示小鎖頭）
-class BookshelfRow extends StatelessWidget {
-  const BookshelfRow({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    return RowTile(
-      leading: Icon(SFIcons.booksVertical, size: 22, color: p.accent),
-      title: '加入課文',
-      trailing: ProStore.shared.has(ProFeature.textbook)
-          ? null
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(SFIcons.lockFill, size: 14, color: p.sec),
-                const SizedBox(width: 3),
-                Text(
-                  'Pro',
-                  style: ts(F.cap, w: w6, c: p.sec),
-                ),
-              ],
-            ),
-      chevron: true,
-      onTap: () => pushPage(context, const BookshelfPage()),
-    );
-  }
-}
+/// 課本專區的列：沒有 Pro 時的小鎖頭
+Widget? proLock(Palette p, ProFeature f) => ProStore.shared.has(f)
+    ? null
+    : Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(SFIcons.lockFill, size: 14, color: p.sec),
+          const SizedBox(width: 3),
+          Text(
+            'Pro',
+            style: ts(F.cap, w: w6, c: p.sec),
+          ),
+        ],
+      );

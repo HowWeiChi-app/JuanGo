@@ -341,6 +341,8 @@ struct OwnBarButton {
     let title: String
     let icon: String
     var showsTitle = false
+    /// 新手導覽介紹到這顆按鈕時的 id
+    var tour: String? = nil
     let action: () -> Void
 
     /// 這顆按鈕在膠囊裡的寬度：圖示固定 48，文字照 App 字體量
@@ -364,7 +366,7 @@ extension View {
         modifier(OwnBackButton())
     }
 
-    /// 導覽列左上角（非 push 返回時）換成 48×48 墨線硬陰影圓鈕，例如字庫戰爭的離開鈕
+    /// 導覽列左上角（非 push 返回時）換成 48×48 墨線硬陰影圓鈕
     func ownLeadingButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
         modifier(OwnLeadingButton(icon: icon, label: label, action: action))
     }
@@ -537,6 +539,7 @@ private struct OwnBarItems<Items: View>: ViewModifier {
                                 }
                             }
                             .accessibilityLabel(buttons[i].title)
+                            .tourSpot(buttons[i].tour)
                         }
                         if !menuFirst { menuButton }
                     }
@@ -761,10 +764,10 @@ struct LiquidGlassDemo: View {
 
     private func demoMenu<Items: View>(_ icon: String, @ViewBuilder items: @escaping () -> Items) -> some View {
         AppPopMenu(items: items) {
-            LIcon(icon).font(.app(.body, .semibold)).foregroundStyle(.primary)
+            LIcon(icon).font(.app(.body, .semibold)).foregroundStyle(Color.themeAccent)
                 .frame(width: 48, height: 48).outlinedHardShadow(radius: 24, fill: .cardFill)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressCard)
     }
 
     @ViewBuilder private var sortItems: some View {
@@ -790,3 +793,49 @@ struct LiquidGlassDemo: View {
     }
 }
 #endif
+
+// MARK: - Sheet
+
+extension View {
+    /// 半高的 sheet 用不互動的玻璃：系統預設的玻璃一碰就亮起一團光、整張跟著伸縮回彈（鋪了不透明底色也一樣）。
+    /// 全高的 sheet 沒有這個效果，不用加。
+    /// 換掉玻璃後系統不再替 sheet 鋪底，沒有自己底色的內容會直接疊在後面的畫面上，所以這裡一起鋪 App 的底色。
+    func calmSheet() -> some View {
+        background(CalmSheet())
+            .presentationBackground { ZStack { AppSettings.shared.theme.background; PaperGrainView() } }
+    }
+}
+
+extension UISheetPresentationController {
+    func calm() {
+        guard #available(iOS 26.1, *) else { return }
+        for detent in detents where detent.identifier != .large && detent.backgroundEffect == nil {
+            let glass = UIGlassEffect(style: .regular)
+            glass.isInteractive = false
+            detent.backgroundEffect = glass
+        }
+    }
+}
+
+private struct CalmSheet: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView { Hook() }
+    func updateUIView(_ view: UIView, context: Context) { (view as? Hook)?.apply() }
+
+    final class Hook: UIView {
+        override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+        override func didMoveToWindow() { super.didMoveToWindow(); apply() }
+        // SwiftUI 換高度時會重建 detents，大小一變就再設一次
+        override func layoutSubviews() { super.layoutSubviews(); apply() }
+
+        func apply() {
+            guard window != nil else { return }
+            var next: UIResponder? = self
+            while let r = next, !(r is UIViewController) { next = r.next }
+            guard var vc = next as? UIViewController else { return }
+            while let parent = vc.parent { vc = parent }
+            guard vc.presentingViewController != nil else { return }
+            vc.sheetPresentationController?.calm()
+        }
+    }
+}

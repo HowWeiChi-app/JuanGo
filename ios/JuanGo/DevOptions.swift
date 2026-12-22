@@ -1,0 +1,162 @@
+import SwiftUI
+import SwiftData
+
+// 設定 › 開發者選項：只有「捲字 Dev」登入開發者帳號才出現（ProStore.devUnlocked）。Android 的在 dev_demo.dart，兩邊要一起改。
+
+/// 還沒對外開放、或平常看不到的狀態，打開來測。其他人一律是關的。
+/// 新增還沒開放的功能時在這裡加一項，用 ProStore.shared.dev(.名稱) 判斷
+enum DevSwitch: String, CaseIterable, Identifiable {
+    case markWords, markPhrases, markGrammar
+    case friends, groups, bookWords, mySubmissions
+    case quotaUsing, quotaFull
+    case badgesMixed, badgesTop, badgesNone
+    case limitGrace, limitPaused
+
+    enum Group: String, CaseIterable {
+        case marks = "課文自動標註", demo = "示範資料", quota = "雲端 AI 額度", badges = "成就徽章", limit = "單字超過上限"
+        var exclusive: Bool { self == .quota || self == .badges || self == .limit }
+        var footer: String? {
+            switch self {
+            case .marks: "沒有拍單字表的課文，直接用內建資料標在句子上。"
+            case .demo: "伺服器尚未開通的功能，用示範資料看畫面；新增、投稿等動作仍會連線。"
+            default: nil
+            }
+        }
+    }
+
+    var id: String { rawValue }
+    var group: Group {
+        switch self {
+        case .markWords, .markPhrases, .markGrammar: .marks
+        case .friends, .groups, .bookWords, .mySubmissions: .demo
+        case .quotaUsing, .quotaFull: .quota
+        case .badgesMixed, .badgesTop, .badgesNone: .badges
+        case .limitGrace, .limitPaused: .limit
+        }
+    }
+    var title: String {
+        switch self {
+        case .markWords: "標註重點單字"
+        case .markPhrases: "標註片語"
+        case .markGrammar: "標註文法句型"
+        case .friends: "好友與積分榜"
+        case .groups: "群組與共同清單"
+        case .bookWords: "已公開的課本單字"
+        case .mySubmissions: "我的投稿（未通過）"
+        case .quotaUsing: "使用中（32%、42%）"
+        case .quotaFull: "今日已用完"
+        case .badgesMixed: "全部取得，五種等級"
+        case .badgesTop: "全部最高級"
+        case .badgesNone: "全部未取得"
+        case .limitGrace: "寬限期，還有 7 天"
+        case .limitPaused: "已暫停新增"
+        }
+    }
+}
+
+/// 平常一天或一版只出現一次的畫面
+enum DevScreen: String, CaseIterable, Identifiable {
+    case streak = "連續學習慶祝頁", whatsNew = "本次更新內容", update = "有新版本提醒", paywall = "付費頁"
+    var id: String { rawValue }
+}
+
+struct DevOptionsView: View {
+    @State private var screen: DevScreen?
+    @State private var raised: String?
+    @Environment(AppSettings.self) private var settings
+    private var pro: ProStore { .shared }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                SectionBox(header: "Pro 功能", footer: "關閉「捲字 Pro」後整個 App 依免費版運作；也可以只關閉其中幾項。") {
+                    VStack(spacing: 0) {
+                        Toggle("捲字 Pro", isOn: Binding(get: { pro.devPro }, set: { pro.devPro = $0 })).sectionRow()
+                        if pro.devPro {
+                            ForEach(ProFeature.allCases) { f in
+                                Divider()
+                                Toggle(f.title, isOn: Binding(get: { !pro.devOff.contains(f) }, set: { pro.setDev(f, on: $0) })).sectionRow()
+                            }
+                        }
+                    }
+                }
+                ForEach(DevSwitch.Group.allCases, id: \.self) { g in
+                    let items = DevSwitch.allCases.filter { $0.group == g }
+                    SectionBox(header: g.rawValue, footer: g.footer) {
+                        VStack(spacing: 0) {
+                            ForEach(items) { s in
+                                if s != items.first { Divider() }
+                                Toggle(s.title, isOn: Binding(get: { pro.devOn.contains(s) }, set: { pro.setDev(s, on: $0) })).sectionRow()
+                            }
+                        }
+                    }
+                }
+                SectionBox(header: "每日計畫", footer: "會真的改變單字程度，可於「每日計畫」改回。") {
+                    Button {
+                        settings.levelYear = AppSettings.schoolYear(.now) - 1
+                        raised = settings.raiseLevelForNewYear().map { "單字程度已提高至\(levelLabel($0))" } ?? "已是最高第 6 級，不再提高"
+                    } label: {
+                        HStack { Text("模擬 8 月初升級").foregroundStyle(Color.themeAccent); Spacer() }
+                            .sectionRow().contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press)
+                }
+                SectionBox(header: "紀錄", footer: "僅在點選「回報問題」時才會上傳 Log。") {
+                    VStack(spacing: 0) {
+                        link("Log 紀錄", "doc.text.magnifyingglass") { DevLogView() }
+                        Divider()
+                        link("回報問題", "exclamationmark.bubble") { DevReportView() }
+                    }
+                }
+                SectionBox(header: "開啟畫面") {
+                    VStack(spacing: 0) {
+                        ForEach(DevScreen.allCases) { s in
+                            if s != DevScreen.allCases.first { Divider() }
+                            Button { screen = s } label: {
+                                HStack { Text(s.rawValue).foregroundStyle(Color.themeAccent); Spacer() }
+                                    .sectionRow().contentShape(Rectangle())
+                            }
+                            .buttonStyle(.press)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
+        .font(.app(.body))
+        .themedBackground(title: "開發者選項")
+        .navigationTitle("開發者選項")
+        .sheet(item: $screen) { DevScreenView(screen: $0) }
+        .appAlert(raised ?? "", isPresented: Binding(get: { raised != nil }, set: { if !$0 { raised = nil } })) { Button("好") {} }
+    }
+
+    private func link<V: View>(_ title: String, _ icon: String, @ViewBuilder to: @escaping () -> V) -> some View {
+        NavigationLink(destination: to) {
+            HStack {
+                Label(title, pulso: icon).foregroundStyle(.primary)
+                Spacer()
+                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
+            }
+            .sectionRow().contentShape(Rectangle())
+        }
+        .buttonStyle(.press)
+    }
+}
+
+private struct DevScreenView: View {
+    let screen: DevScreen
+    @Query private var words: [Word]
+    @Query(sort: \ReviewLog.date) private var logs: [ReviewLog]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        switch screen {
+        case .streak: StreakView(stats: Stats(logs: logs, words: words)) { dismiss() }
+        case .whatsNew: WhatsNewTour(items: WhatsNew.items)
+        case .update:
+            UpdateSheet(release: StoreRelease(version: "9.9.9", releaseNotes: "・示範用的更新項目\n・另一個項目",
+                                              trackViewUrl: URL(string: "https://apps.apple.com")!))
+        case .paywall: ProPaywall()
+        }
+    }
+}
