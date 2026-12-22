@@ -60,6 +60,8 @@ struct ImportTab: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
                 .padding(.bottom, 28)
+                // 高度一律照內容量：不然算版面時多出 7 點，內容被置中，沒打字時整頁會比打字時低 3.67 點，搜尋框就上下跳
+                .fixedSize(horizontal: false, vertical: true)
                 .hingeCentered()
             }
             .scrollsToTopOnReselect(.importing)

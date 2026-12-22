@@ -1,4 +1,5 @@
--- ⚠️ 重跑這個檔之後，一定要依序再跑：08_對戰社交.sql → 09_房間等候室.sql → 12_訂閱.sql → 16_對戰權限.sql。
+-- ⚠️ 重跑這個檔之後，一定要依序再跑：08_對戰社交.sql → 09_房間等候室.sql → 12_訂閱.sql → 34_電腦擴充.sql → 41_對戰配對時間.sql →
+--    47_好友上線與邀請.sql → 16_對戰權限.sql。正式資料庫（2026-12-22）跑的是這些檔的新版，沒有必要就不要重跑這個檔。
 --    這個檔裡的 battle_board／battle_board_season（排行不含電腦）、battle_bot_name、battle_bot_target、battle_bot_ms、
 --    battle_join、has_pro 是舊版，後面幾個檔會換成新版；只重跑這個檔，電腦會從排行消失、房間和 Pro 判斷也會變回舊的。
 -- JuanGo ranked battles (run after 05_對戰基礎.sql and 06_對戰題庫.sql): 10 questions, tiers, seasons, the computer

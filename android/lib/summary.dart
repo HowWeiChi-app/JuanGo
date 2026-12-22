@@ -236,7 +236,7 @@ class StreakView extends StatelessWidget {
                         alignment: Alignment.centerRight,
                         child: CircleBtn(
                           icon: SFIcons.squareArrowUp,
-                          label: '分享到 Instagram 限動',
+                          label: '分享到 Instagram 限時動態',
                           size: 44,
                           onTap: () => shareAchievementToStory(context, stats),
                         ),

@@ -983,7 +983,7 @@ private struct BattleHome: View {
                 guard scenePhase == .active else { return }
                 season = await BattleSeasonStore.bundle()
             }
-            .sheet(isPresented: $renaming) { BattleRename(model: model) }
+            .sheet(isPresented: $renaming) { BattleRename(name: model.me?.name ?? "") { await model.rename($0) } }
             .navigationDestination(isPresented: $showTiers) { TierDetailView(model: model) }
             .navigationDestination(isPresented: $showBoard) { BattleBoardView(model: model) }
             .onAppear {
@@ -1057,8 +1057,10 @@ private struct BattleHome: View {
     }
 }
 
-private struct BattleRename: View {
-    let model: BattleModel
+/// 改對戰名稱：單字對戰首頁和「好友與群組」共用
+struct BattleRename: View {
+    /// 成功回 nil，失敗回要顯示的原因
+    let rename: (String) async -> String?
     @Environment(\.dismiss) private var dismiss
     @AppStorage("ownBar") private var ownBar = true
     @State private var name: String
@@ -1066,9 +1068,9 @@ private struct BattleRename: View {
     @State private var problem: String?
     @FocusState private var typing: Bool
 
-    init(model: BattleModel) {
-        self.model = model
-        _name = State(initialValue: model.me?.name ?? "")
+    init(name: String, rename: @escaping (String) async -> String?) {
+        self.rename = rename
+        _name = State(initialValue: name)
     }
 
     private var clean: String { name.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
@@ -1108,7 +1110,7 @@ private struct BattleRename: View {
         guard valid, !saving else { return }
         saving = true
         Task {
-            problem = await model.rename(clean)
+            problem = await rename(clean)
             saving = false
             if problem == nil { dismiss() }
         }

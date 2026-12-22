@@ -9,6 +9,7 @@ import 'ink.dart';
 import 'about_page.dart';
 import 'achievement_share.dart';
 import 'account_page.dart';
+import 'advanced_stats.dart';
 import 'badges.dart';
 import 'battle.dart';
 import 'friends.dart';
@@ -27,6 +28,7 @@ import 'theme.dart';
 import 'tour.dart';
 import 'widgets.dart';
 import 'word_quota.dart';
+import 'textbook_pages.dart' show proLock;
 import 'words_tab.dart';
 import 'word_report.dart';
 import 'squircle.dart';
@@ -254,7 +256,7 @@ class _ProfileTabState extends State<ProfileTab> {
     child: BadgeShelf(
       stats: s,
       share: Tap(
-        label: '分享到 Instagram 限動',
+        label: '分享到 Instagram 限時動態',
         onTap: () => shareAchievementToStory(context, s),
         child: SizedBox.square(
           dimension: 32,
@@ -268,7 +270,8 @@ class _ProfileTabState extends State<ProfileTab> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return ListenableBuilder(
-      listenable: appData,
+      // 買完 Pro 或贊助，鎖頭和徽章要馬上換
+      listenable: Listenable.merge([appData, ProStore.shared]),
       builder: (context, _) {
         final s = _store.stats;
         return LargePage(
@@ -312,6 +315,16 @@ class _ProfileTabState extends State<ProfileTab> {
                   '待複習',
                   s.dueCount,
                   Icon(SFIcons.arrow2Circlepath, size: 22, color: p.accent),
+                ),
+                // 每週報告、常錯字、涵蓋率：捲字 Pro 的功能，免費版點了開付費頁
+                RowTile(
+                  leading: Icon(SFIcons.chartBar, size: 22, color: p.accent),
+                  title: '進階統計',
+                  trailing: proLock(p, ProFeature.stats),
+                  chevron: true,
+                  onTap: () => ProStore.shared.has(ProFeature.stats)
+                      ? pushPage(context, const AdvancedStatsPage())
+                      : presentFull(context, const ProPaywall()),
                 ),
               ],
             ),
@@ -667,13 +680,13 @@ class _SettingsRoot extends StatelessWidget {
   // 照 iOS 的 AI 翻譯設定：開關、優先使用哪個、雲端 AI（Pro）和它的額度。Android 沒有自訂 API 和裝置端模型
   Widget _aiPage() => _SubPage('AI 功能', (p) {
     final s = _settings;
-    final cloudUsable = CloudAI.eligible;
     return [
       Sec(
+        header: '翻譯',
         footer: !s.aiTranslate
             ? '關閉後，字典未收錄的單字需自行填寫意思。'
             : CloudAI.available
-            ? '字典未收錄的單字會先使用所選的翻譯，無法使用時自動改用另一種。'
+            ? '無法使用所選的翻譯時，自動改用另一種。'
             : '字典未收錄的單字以 AI 翻譯。',
         children: [
           SwitchRow(
@@ -703,23 +716,7 @@ class _SettingsRoot extends StatelessWidget {
             RowTile(title: '目前使用', value: CloudAI.translatorName),
         ],
       ),
-      if (CloudAI.eligible) const AIQuotaSection(),
-      if (ProStore.shared.has(ProFeature.cloudAI))
-        Sec(
-          footer: Cloud.shared.signedIn ? CloudAI.disclosure : '登入後即可使用雲端 AI。',
-          children: [
-            Opacity(
-              opacity: cloudUsable ? 1 : .4,
-              child: SwitchRow(
-                title: '雲端 AI（Anthropic Claude）',
-                value: cloudUsable && s.cloudAI,
-                onChanged: cloudUsable
-                    ? (v) => s.update((x) => x.cloudAI = v)
-                    : (_) {},
-              ),
-            ),
-          ],
-        ),
+      if (ProStore.shared.has(ProFeature.cloudAI)) const CloudAISection(),
     ];
   });
 
@@ -1129,20 +1126,21 @@ class _SettingsRoot extends StatelessWidget {
   }
 }
 
-/// 雲端 AI 額度：今天和本週用了幾成、什麼時候重置。打開設定頁時讀一次，讀不到就不顯示
-class AIQuotaSection extends StatefulWidget {
-  const AIQuotaSection({super.key});
+/// 雲端 AI：開關、用量（今天和本週用了幾成、什麼時候重置）和資料說明放在同一塊
+class CloudAISection extends StatefulWidget {
+  const CloudAISection({super.key});
   @override
-  State<AIQuotaSection> createState() => _AIQuotaSectionState();
+  State<CloudAISection> createState() => _CloudAISectionState();
 }
 
-class _AIQuotaSectionState extends State<AIQuotaSection> {
+class _CloudAISectionState extends State<CloudAISection> {
   AIQuota? _quota;
   bool _read = false;
 
   @override
   void initState() {
     super.initState();
+    if (!CloudAI.eligible) return;
     unawaited(
       AIQuota.load().then((q) {
         if (!mounted) return;
@@ -1154,43 +1152,103 @@ class _AIQuotaSectionState extends State<AIQuotaSection> {
     );
   }
 
-  /// 只顯示百分比和重置時間，不寫次數（使用者決定）
-  Widget _row(Palette p, String title, AIQuotaWindow w) => MergeSemantics(
+  /// 只顯示百分比和重置時間，不寫次數（使用者決定）。還沒讀到時先留一樣高的空位，讀到後畫面不會跳
+  Widget _row(Palette p, String title, AIQuotaWindow? w) => MergeSemantics(
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
             children: [
+              Text(title, style: ts(F.body, c: p.ink)),
+              const SizedBox(width: 8),
               Expanded(
-                child: Text(title, style: ts(F.body, c: p.ink)),
+                child: Text(
+                  w?.resetText() ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: ts(F.foot, c: p.sec),
+                ),
               ),
-              Text('已使用 ${w.percent}%', style: ts(F.body, c: p.sec)),
+              const SizedBox(width: 8),
+              Text(
+                w == null ? '—' : '已使用 ${w.percent}%',
+                style: ts(F.sub, c: p.sec),
+              ),
             ],
           ),
-          const SizedBox(height: 10),
-          ThinBar(value: w.percent / 100),
           const SizedBox(height: 8),
-          Text(w.resetText(), style: ts(F.foot, c: p.sec)),
+          ThinBar(value: (w?.percent ?? 0) / 100),
         ],
       ),
     ),
   );
 
+  /// 打開前先說明資料會送去哪裡
+  void _turn(bool on) {
+    final s = AppSettings.shared;
+    if (!on) return s.update((x) => x.cloudAI = false);
+    showAlert(
+      context,
+      '使用雲端 AI？',
+      message: CloudAI.disclosure,
+      actions: [
+        const AlertAction('不同意'),
+        AlertAction(
+          '同意',
+          bold: true,
+          onTap: () => s.update((x) => x.cloudAI = true),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (!_read) return const SliverToBoxAdapter();
     final p = Palette.of(context), q = _quota;
+    final usable = CloudAI.eligible, on = CloudAI.available;
     return Sec(
-      header: '雲端 AI 額度',
+      header: '雲端 AI',
+      footer: Cloud.shared.signedIn ? null : '登入後即可使用雲端 AI。',
       children: [
-        if (q == null)
+        Opacity(
+          opacity: usable ? 1 : .4,
+          child: SwitchRow(
+            title: 'Anthropic Claude',
+            value: on,
+            onChanged: usable ? _turn : (_) {},
+          ),
+        ),
+        if (on && _read && q == null)
           const NoteRow('目前無法讀取用量，請稍後再試。')
-        else ...[
-          _row(p, '今日', q.day),
-          _row(p, '本週', q.week),
+        else if (on) ...[
+          _row(p, '今日', q?.day),
+          _row(p, '本週', q?.week),
         ],
+        RowTile(
+          title: '資料使用說明',
+          chevron: true,
+          onTap: () => pushPage(
+            context,
+            NavPage(
+              title: '資料使用說明',
+              large: true,
+              slivers: [
+                Sec(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(CloudAI.disclosure, style: ts(F.body)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }

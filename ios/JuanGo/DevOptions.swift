@@ -7,18 +7,20 @@ import SwiftData
 /// 新增還沒開放的功能時在這裡加一項，用 ProStore.shared.dev(.名稱) 判斷
 enum DevSwitch: String, CaseIterable, Identifiable {
     case markWords, markPhrases, markGrammar
-    case friends, groups, bookWords, mySubmissions
+    case friends, groups, bookWords, mySubmissions, stats
+    case marsBadge
     case quotaUsing, quotaFull
     case badgesMixed, badgesTop, badgesNone
     case limitGrace, limitPaused
 
     enum Group: String, CaseIterable {
-        case marks = "課文自動標註", demo = "示範資料", quota = "雲端 AI 額度", badges = "成就徽章", limit = "單字超過上限"
+        case marks = "課文自動標註", demo = "示範資料", supporter = "火星贊助者", quota = "雲端 AI 額度", badges = "成就徽章", limit = "單字超過上限"
         var exclusive: Bool { self == .quota || self == .badges || self == .limit }
         var footer: String? {
             switch self {
             case .marks: "沒有拍單字表的課文，直接用內建資料標在句子上。"
-            case .demo: "伺服器尚未開通的功能，用示範資料看畫面；新增、投稿等動作仍會連線。"
+            case .demo: "用示範資料看畫面；新增、投稿等動作仍會連線。"
+            case .supporter: "平常贊助過才會出現在成就裡。"
             default: nil
             }
         }
@@ -28,7 +30,8 @@ enum DevSwitch: String, CaseIterable, Identifiable {
     var group: Group {
         switch self {
         case .markWords, .markPhrases, .markGrammar: .marks
-        case .friends, .groups, .bookWords, .mySubmissions: .demo
+        case .friends, .groups, .bookWords, .mySubmissions, .stats: .demo
+        case .marsBadge: .supporter
         case .quotaUsing, .quotaFull: .quota
         case .badgesMixed, .badgesTop, .badgesNone: .badges
         case .limitGrace, .limitPaused: .limit
@@ -43,6 +46,8 @@ enum DevSwitch: String, CaseIterable, Identifiable {
         case .groups: "群組與共同清單"
         case .bookWords: "已公開的課本單字"
         case .mySubmissions: "我的投稿（未通過）"
+        case .stats: "進階統計的數字"
+        case .marsBadge: "顯示徽章"
         case .quotaUsing: "使用中（32%、42%）"
         case .quotaFull: "今日已用完"
         case .badgesMixed: "全部取得，五種等級"
@@ -57,6 +62,9 @@ enum DevSwitch: String, CaseIterable, Identifiable {
 /// 平常一天或一版只出現一次的畫面
 enum DevScreen: String, CaseIterable, Identifiable {
     case streak = "連續學習慶祝頁", whatsNew = "本次更新內容", update = "有新版本提醒", paywall = "付費頁"
+    case juango = "慶祝動畫：捲字 Pro", gos = "慶祝動畫：GOs PRO", pass180 = "慶祝動畫：考前衝刺包", mars = "慶祝動畫：火星贊助者"
+    /// 平常是全螢幕的畫面
+    var full: Bool { [.juango, .gos, .pass180, .mars].contains(self) }
     var id: String { rawValue }
 }
 
@@ -126,7 +134,8 @@ struct DevOptionsView: View {
         .font(.app(.body))
         .themedBackground(title: "開發者選項")
         .navigationTitle("開發者選項")
-        .sheet(item: $screen) { DevScreenView(screen: $0) }
+        .sheet(item: Binding(get: { screen?.full == true ? nil : screen }, set: { screen = $0 })) { DevScreenView(screen: $0) }
+        .fullScreenCover(item: Binding(get: { screen?.full == true ? screen : nil }, set: { screen = $0 })) { DevScreenView(screen: $0) }
         .appAlert(raised ?? "", isPresented: Binding(get: { raised != nil }, set: { if !$0 { raised = nil } })) { Button("好") {} }
     }
 
@@ -157,6 +166,10 @@ private struct DevScreenView: View {
             UpdateSheet(release: StoreRelease(version: "9.9.9", releaseNotes: "・示範用的更新項目\n・另一個項目",
                                               trackViewUrl: URL(string: "https://apps.apple.com")!))
         case .paywall: ProPaywall()
+        case .juango: ProCelebrationView(purchase: ProPurchase(kind: .juango))
+        case .gos: ProCelebrationView(purchase: ProPurchase(kind: .gos))
+        case .pass180: ProCelebrationView(purchase: ProPurchase(kind: .pass180))
+        case .mars: ProCelebrationView(purchase: ProPurchase(kind: .mars))
         }
     }
 }

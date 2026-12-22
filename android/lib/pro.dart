@@ -16,6 +16,7 @@ import 'ink.dart';
 import 'account_page.dart';
 import 'cloud.dart';
 import 'dev_demo.dart';
+import 'pro_celebration.dart';
 import 'textbook.dart' show Shelf;
 import 'theme.dart';
 import 'widgets.dart';
@@ -80,7 +81,8 @@ enum ProFeature {
   textbook('課文書架不限課數'),
   bookWords('課本單字不限課數'),
   aiFix('課文 AI 修正'),
-  cloudAI('雲端 AI 翻譯與例句');
+  cloudAI('雲端 AI 翻譯與例句'),
+  stats('進階統計');
 
   const ProFeature(this.title);
   final String title;
@@ -134,6 +136,8 @@ class ProStore extends ChangeNotifier {
     final off = prefs.getStringList('dev.proOff') ?? const [];
     final on = prefs.getStringList('dev.on') ?? const [];
     devPro = prefs.getBool('dev.pro') ?? true;
+    _tipInStore = prefs.getBool('pro.tip') ?? false;
+    _tipOwner = prefs.getString('pro.tipOwner');
     devOff.addAll(ProFeature.values.where((f) => off.contains(f.name)));
     devOn.addAll(DevSwitch.values.where((s) => on.contains(s.name)));
     notifyListeners();
@@ -230,8 +234,46 @@ class ProStore extends ChangeNotifier {
     return _storeQueue = _storeQueue.then((_) => _applySession());
   }
 
+  /// 贊助過火星贊助者：這支手機的商店紀錄，或帳號在伺服器上的紀錄（存著帳號 ID，離線也看得到，換帳號就不算）
+  bool _tipInStore = false;
+  String? _tipOwner, _tipAsked;
+  bool get supporter =>
+      dev(DevSwitch.marsBadge) ||
+      _tipInStore ||
+      (_tipOwner != null && _tipOwner == Cloud.shared.session?.userId);
+
+  @visibleForTesting
+  Future<void> loadSupporter(String user) async {
+    // 帳號資訊每次更新都會走到這裡，一次開 App 問一次就夠
+    if (_tipAsked == user) return;
+    _tipAsked = user;
+    try {
+      final r = await Cloud.shared.rpc(
+        'my_subscription',
+        const {},
+        const Duration(seconds: 10),
+      );
+      if (r is! Map) return;
+      if (r['supporter'] == true) {
+        _tipOwner = user;
+      } else if (_tipOwner == user) {
+        _tipOwner = null;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final owner = _tipOwner;
+      owner == null
+          ? await prefs.remove('pro.tipOwner')
+          : await prefs.setString('pro.tipOwner', owner);
+      notifyListeners();
+    } catch (e) {
+      _tipAsked = null;
+      debugPrint('贊助紀錄沒有讀到：$e');
+    }
+  }
+
   Future<void> _applySession() async {
     final user = Cloud.shared.session?.userId;
+    if (user != null) unawaited(loadSupporter(user));
     try {
       if (!_configured) {
         // 不帶 appUserID：SDK 沿用上次的（匿名或帳號）
@@ -318,6 +360,15 @@ class ProStore extends ChangeNotifier {
     var pass = await Purchases.isAnonymous ? _passEnd(info) : null;
     if (pass != null && !pass.isAfter(DateTime.now())) pass = null;
     _bought = sub ?? (pass != null ? ProPlan.juango : null);
+    final tip = info.nonSubscriptionTransactions.any(
+      (t) => _base(t.productIdentifier) == ProExtra.tipMars.productId,
+    );
+    if (tip != _tipInStore) {
+      _tipInStore = tip;
+      unawaited(
+        SharedPreferences.getInstance().then((p) => p.setBool('pro.tip', tip)),
+      );
+    }
     final ends = [
       ?pass,
       for (final id in ids)
@@ -494,8 +545,8 @@ class ProStore extends ChangeNotifier {
     return false;
   }
 
-  /// 要跟使用者說的話；null 是不用說（訂閱成功畫面自己會變，或取消了）
-  Future<String?> purchase(ProPlan plan, ProPeriod period) async {
+  /// null 是取消了
+  Future<ProPurchase?> purchase(ProPlan plan, ProPeriod period) async {
     await _ready();
     final id = plan.productId(period);
     final product = await _product(id, ProductCategory.subscription);
@@ -514,12 +565,15 @@ class ProStore extends ChangeNotifier {
             ),
     );
     if (!bought) return null;
-    if (_storeUser == null) return localDone;
-    unawaited(Cloud.shared.loadAccount());
-    return null;
+    if (_storeUser != null) unawaited(Cloud.shared.loadAccount());
+    return ProPurchase(
+      plan == ProPlan.gos ? ProPurchaseKind.gos : ProPurchaseKind.juango,
+      note: _storeUser == null ? localDone : null,
+    );
   }
 
-  Future<String?> purchaseExtra(ProExtra extra) async {
+  /// null 是取消了
+  Future<ProPurchase?> purchaseExtra(ProExtra extra) async {
     await _ready();
     final before = expires;
     var product = await _product(
@@ -539,10 +593,18 @@ class ProStore extends ChangeNotifier {
     }
     if (product == null) throw notOpen;
     if (!await _buy(product, change)) return null;
-    if (extra == ProExtra.tipMars) return '感謝您的贊助！';
-    if (_storeUser == null) return localDone;
-    final added = await _waitServer(() => expires != before);
-    return added ? '衝刺包已開通。' : '已完成付款，Pro 將於數分鐘內開通。';
+    if (extra == ProExtra.tipMars) {
+      return const ProPurchase(ProPurchaseKind.mars);
+    }
+    if (_storeUser == null) {
+      return const ProPurchase(ProPurchaseKind.pass180, note: localDone);
+    }
+    // 不等伺服器：慶祝畫面先出來，天數晚幾秒到
+    unawaited(_waitServer(() => expires != before));
+    return const ProPurchase(
+      ProPurchaseKind.pass180,
+      note: '付款已完成，捲字 Pro 通常於數分鐘內開通。',
+    );
   }
 
   Future<String?> restore() async {
@@ -628,6 +690,22 @@ class _ProPaywallState extends State<ProPaywall> {
     try {
       final done = await f();
       if (done != null && mounted) await showAlert(context, done);
+    } catch (e) {
+      if (mounted) await showAlert(context, '無法完成', message: '$e');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  /// 買成功了：播慶祝畫面，關掉時付費頁一起關
+  Future<void> _buy(Future<ProPurchase?> Function() f) async {
+    setState(() => _busy = true);
+    try {
+      final bought = await f();
+      if (bought != null && mounted) {
+        await presentFull(context, ProCelebrationPage(bought));
+        if (mounted) Navigator.of(context).pop();
+        return;
+      }
     } catch (e) {
       if (mounted) await showAlert(context, '無法完成', message: '$e');
     }
@@ -782,7 +860,7 @@ class _ProPaywallState extends State<ProPaywall> {
                     width: double.infinity,
                     onTap: _busy
                         ? null
-                        : () => _run(() => _pro.purchase(_plan, _period)),
+                        : () => _buy(() => _pro.purchase(_plan, _period)),
                   ),
                   const SizedBox(height: 8),
                   Text(
@@ -882,7 +960,7 @@ class _ProPaywallState extends State<ProPaywall> {
                       fg: p.accent,
                       onTap: _busy
                           ? null
-                          : () => _run(() => _pro.purchaseExtra(e)),
+                          : () => _buy(() => _pro.purchaseExtra(e)),
                       child: Text(
                         _pro.price(e.productId),
                         style: ts(F.sub, w: w7, c: p.accent),

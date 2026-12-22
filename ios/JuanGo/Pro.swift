@@ -41,7 +41,7 @@ enum ProExtra: String, CaseIterable, Identifiable {
 
 /// The paid features that already exist, each of which the dev build can switch off (開發者選項).
 enum ProFeature: String, CaseIterable, Identifiable {
-    case words, battles, textbook, bookWords, aiFix, cloudAI
+    case words, battles, textbook, bookWords, aiFix, cloudAI, stats
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -51,6 +51,7 @@ enum ProFeature: String, CaseIterable, Identifiable {
         case .bookWords: "課本單字不限課數"
         case .aiFix: "課文 AI 修正"
         case .cloudAI: "雲端 AI 翻譯與例句"
+        case .stats: "進階統計"
         }
     }
 }
@@ -91,6 +92,22 @@ final class ProStore {
     var devUnlocked: Bool { DevPhrases.isDevBuild && Cloud.shared.signedIn && Cloud.shared.account?.tester == true }
 
     var isPro: Bool { plan != nil }
+
+    /// 贊助過火星贊助者：這支手機的商店紀錄，或帳號在伺服器上的紀錄（存著帳號 ID，離線也看得到，換帳號就不算）
+    private var tipInStore = UserDefaults.standard.bool(forKey: "pro.tip") {
+        didSet { if tipInStore != oldValue { UserDefaults.standard.set(tipInStore, forKey: "pro.tip") } }
+    }
+    private var tipOwner = UserDefaults.standard.string(forKey: "pro.tipOwner")
+    var supporter: Bool {
+        dev(.marsBadge) || tipInStore || (tipOwner != nil && tipOwner == Cloud.shared.session?.userID.lowercased())
+    }
+
+    private func loadSupporter(_ user: String) async {
+        struct Reply: Decodable { var supporter: Bool? }
+        guard let d = try? await Cloud.shared.rpc("my_subscription", timeout: 10), let r = try? JSONDecoder().decode(Reply.self, from: d) else { return }
+        if r.supporter == true { tipOwner = user } else if tipOwner == user { tipOwner = nil }
+        UserDefaults.standard.set(tipOwner, forKey: "pro.tipOwner")
+    }
 
     /// features switched off in 開發者選項, to try the free version without leaving the dev build
     private(set) var devOff: Set<ProFeature> = Set((UserDefaults.standard.stringArray(forKey: "dev.proOff") ?? []).compactMap(ProFeature.init))
@@ -175,6 +192,7 @@ final class ProStore {
             updates = Task { for await info in Purchases.shared.customerInfoStream { apply(info) } }
         }
         let user = sessionUser
+        if let user { Task { await loadSupporter(user) } }
         do {
             if let user {
                 if !Purchases.shared.isAnonymous {
@@ -235,6 +253,7 @@ final class ProStore {
         // signed in, the server counts the 衝刺包 (it knows about refunds)
         let pass = Purchases.shared.isAnonymous ? passEnd(info).flatMap { $0 > .now ? $0 : nil } : nil
         bought = sub ?? (pass != nil ? .juango : nil)
+        tipInStore = info.nonSubscriptions.contains { $0.productIdentifier == ProExtra.tipMars.productID }
         localExpires = [pass, ids.compactMap { info.expirationDate(forProductIdentifier: $0) }.max()].compactMap { $0 }.max()
     }
 
@@ -358,23 +377,24 @@ final class ProStore {
         introEligible = eligible
     }
 
-    /// Changing plans inside the subscription group is handled by the App Store.
-    func purchase(_ plan: ProPlan, _ period: ProPeriod) async throws -> String? {
+    /// Changing plans inside the subscription group is handled by the App Store. nil when they cancelled.
+    func purchase(_ plan: ProPlan, _ period: ProPeriod) async throws -> ProPurchase? {
         guard try await buy(plan.productID(period)) else { return nil }
-        if storeUser == nil { return Self.localDone }
-        Task { await Cloud.shared.loadAccount() }
-        return nil
+        if storeUser != nil { Task { await Cloud.shared.loadAccount() } }
+        return ProPurchase(kind: plan == .gos ? .gos : .juango, note: storeUser == nil ? Self.localDone : nil)
     }
 
     private static let localDone = "購買完成。購買紀錄儲存於此裝置的 Apple 帳號；如需於其他裝置使用，登入後可合併至捲字帳號。"
 
-    /// What to tell the user; nil when they cancelled.
-    func purchase(_ extra: ProExtra) async throws -> String? {
+    /// nil when they cancelled.
+    func purchase(_ extra: ProExtra) async throws -> ProPurchase? {
         let before = expires
         guard try await buy(extra.productID) else { return nil }
-        if extra == .tipMars { return "感謝您的贊助！" }
-        if storeUser == nil { return Self.localDone }
-        return await waitServer { expires != before } ? "衝刺包已開通。" : "已完成付款，Pro 將於數分鐘內開通。"
+        if extra == .tipMars { return ProPurchase(kind: .mars) }
+        if storeUser == nil { return ProPurchase(kind: .pass180, note: Self.localDone) }
+        // 不等伺服器：慶祝畫面先出來，天數晚幾秒到
+        Task { _ = await waitServer { expires != before } }
+        return ProPurchase(kind: .pass180, note: "付款已完成，捲字 Pro 通常於數分鐘內開通。")
     }
 
     func restore() async throws -> String {
@@ -405,6 +425,8 @@ struct ProPaywall: View {
     @State private var message: String?
     /// what a finished purchase or restore has to say
     @State private var done: String?
+    /// 買成功了：蓋上慶祝畫面，關掉時付費頁一起關
+    @State private var celebration: ProPurchase?
     @State private var redeeming = false
     @State private var moreOpen = false
     @State private var signingIn = false
@@ -433,7 +455,7 @@ struct ProPaywall: View {
                     }
                     features
                     if !Cloud.shared.signedIn { signInNote }
-                    if held != .gos { buy }
+                    if held != .gos { buyBox }
                     more
                     extras
                     legal
@@ -463,6 +485,7 @@ struct ProPaywall: View {
             .appAlert(done ?? "", isPresented: Binding(get: { done != nil }, set: { if !$0 { done = nil } })) {
                 Button("好") {}
             }
+            .fullScreenCover(item: $celebration, onDismiss: { dismiss() }) { ProCelebrationView(purchase: $0) }
             .sheet(isPresented: $signingIn) { NavigationStack { AccountView() } }
             .offerCodeRedemption(isPresented: $redeeming) { _ in Task { await Cloud.shared.loadAccount() } }
             .onAppear { if held == .juango { plan = .gos } }
@@ -571,9 +594,17 @@ struct ProPaywall: View {
         }
     }
 
-    private var buy: some View {
+    private func buy(_ f: @escaping () async throws -> ProPurchase?) {
+        busy = true
+        Task {
+            do { celebration = try await f() } catch { message = error.localizedDescription }
+            busy = false
+        }
+    }
+
+    private var buyBox: some View {
         VStack(spacing: 8) {
-            Button { run { try await pro.purchase(plan, period) } } label: {
+            Button { buy { try await pro.purchase(plan, period) } } label: {
                 Text(held == .juango ? "升級到 GOs PRO" : trial ? "免費試用 7 天" : "訂閱 \(plan.name)")
             }
             .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
@@ -597,7 +628,7 @@ struct ProPaywall: View {
                             Text(e.blurb).font(.app(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 8)
-                        Button(pro.price(e.productID)) { run { try await pro.purchase(e) } }
+                        Button(pro.price(e.productID)) { buy { try await pro.purchase(e) } }
                             .buttonStyle(CompactPillButtonStyle())
                             .disabled(busy)
                     }

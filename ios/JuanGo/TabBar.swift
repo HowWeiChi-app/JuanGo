@@ -85,7 +85,12 @@ private struct ScrollsToTopOnReselect: ViewModifier {
         let want = e0 >= 1 ? to : from + (to - from) * CGFloat((e - e0) / (1 - e0))
         sv.contentOffset = CGPoint(x: sv.contentOffset.x, y: want)
         last = sv.contentOffset.y; eased = e
-        if p >= 1 { l.invalidate(); link = nil }
+        if p >= 1 {
+            l.invalidate(); link = nil
+            // 記住的展開高度可能是舊的：多捲的幾點會停在那裡，等內容一變（例如開始打字）才被拉回來，畫面就跳一下
+            let rest = -sv.adjustedContentInset.top
+            if sv.contentOffset.y < rest { sv.contentOffset.y = rest }
+        }
     }
 }
 
@@ -198,6 +203,7 @@ struct TabBarStyler: UIViewControllerRepresentable {
                 }
             }
             guard let platter else { return }
+            remember(platter, in: window)
             let dark = platter.traitCollection.userInterfaceStyle == .dark
             if let applied, applied.0 == platter.bounds.size, applied.1 == dark { return }
             applied = (platter.bounds.size, dark)
@@ -206,6 +212,19 @@ struct TabBarStyler: UIViewControllerRepresentable {
             l.cornerCurve = .continuous
             l.borderWidth = 1.5
             l.borderColor = (dark ? UIColor.white.withAlphaComponent(0.24) : UIColor.black.withAlphaComponent(0.82)).cgColor
+        }
+
+        /// 子頁面收起分頁列時要知道它在哪裡（TabBarSlide.swift）；正在移動、被按住放大或收起來時不記
+        private func remember(_ platter: UIView, in window: UIWindow) {
+            var up: UIView? = platter
+            while let v = up {
+                if v.isHidden || v.alpha < 0.99 || !v.transform.isIdentity { return }
+                up = v.superview
+            }
+            let f = platter.convert(platter.bounds, to: window)
+            guard f.width > 40, window.bounds.contains(f) else { return }
+            TabBarSlide.shared.barFrame = f
+            TabBarSlide.shared.window = window
         }
 
         /// 按住時會長大的是裡面這一層，外層尺寸不變：框畫在外層會留在原地或被放大的玻璃蓋掉

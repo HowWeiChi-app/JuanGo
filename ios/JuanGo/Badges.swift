@@ -12,6 +12,9 @@ struct BadgeKind: Identifiable {
     let unit: String
     var shortUnit: String { String(unit.prefix(1)) }
     let tiers: [Int]
+    /// 不分等級的徽章（火星贊助者）固定用第幾級的外框；背面寫 `back`，不寫數字
+    var look: Int? = nil
+    var back = ""
     func next(for value: Int) -> Int { tiers.first { $0 > value } ?? tiers.last! }
     func earned(for value: Int) -> Int { tiers.filter { value >= $0 }.count }
 
@@ -31,7 +34,14 @@ struct BadgeKind: Identifiable {
         .init(id: "weekend", title: "週末練習", note: "週六、週日有練習的天數", unit: "天", tiers: [4, 12, 26, 52, 104]),
     ]
 
+    /// 火星贊助者：贊助過才出現，沒贊助的人在任何地方都看不到，總數也不算它；不和學習成就比等級，所以不進 `all`
+    static let mars = BadgeKind(id: "mars", title: "火星贊助者", note: "感謝您贊助捲字", unit: "", tiers: [1], look: 3, back: "火星")
+
+    /// 畫面上看得到的全部徽章
+    @MainActor static var visible: [BadgeKind] { ProStore.shared.supporter ? all + [mars] : all }
+
     static func value(_ id: String, stats: Stats) -> Int {
+        if id == mars.id { return 1 }
         // 開發者選項的示範
         let dev = ProStore.shared
         if dev.dev(.badgesNone) { return 0 }
@@ -56,7 +66,7 @@ struct BadgeKind: Identifiable {
         }
     }
 
-    /// 限動圖放的四枚：等級最高的優先，同級照原本順序
+    /// 限時動態圖放的四枚：等級最高的優先，同級照原本順序
     static func best(_ count: Int, stats: Stats) -> [BadgeKind] {
         let ranked = all.enumerated().sorted {
             let a = $0.element.earned(for: value($0.element.id, stats: stats)), b = $1.element.earned(for: value($1.element.id, stats: stats))
@@ -106,7 +116,7 @@ enum BadgeArt {
         }
     }
     struct Face { let color: UInt32, art: [Layer] }
-    struct Book { let metal: [[UInt32]], frames: [[Layer]], faces: [String: Face], disc: Path, center: CGPoint }
+    struct Book { let metal: [[UInt32]], frames: [[Layer]], tops: [[Layer]], faces: [String: Face], disc: Path, center: CGPoint }
 
     static let book: Book = {
         guard let url = Bundle.main.url(forResource: "badges", withExtension: "json"), let data = try? Data(contentsOf: url),
@@ -120,7 +130,7 @@ enum BadgeArt {
         }
         let f = (j["face"] as? [NSNumber] ?? []).map { CGFloat($0.doubleValue) }
         return Book(metal: (j["metal"] as? [[Any]] ?? []).map { $0.map(hex) },
-                    frames: (j["frames"] as? [Any] ?? []).map(layers),
+                    frames: (j["frames"] as? [Any] ?? []).map(layers), tops: (j["tops"] as? [Any] ?? []).map(layers),
                     faces: (j["faces"] as? [String: [String: Any]] ?? [:]).mapValues { Face(color: hex($0["color"] ?? ""), art: layers($0["art"])) },
                     disc: Path(ellipseIn: CGRect(x: f[0] - f[2], y: f[1] - f[2], width: f[2] * 2, height: f[2] * 2)),
                     center: CGPoint(x: f[0], y: f[1]))
@@ -160,9 +170,10 @@ private struct MedalSide: View {
     var back = false
 
     var body: some View {
-        let goal = kind.tiers[max(tier, 1) - 1]
+        let goal = kind.look == nil ? String(kind.tiers[max(tier, 1) - 1]) : kind.back
+        let level = kind.look ?? tier
         // 畫布的閉包不在主執行緒，字體先取好
-        let digits = Font.app(size: [30, 30, 30, 24, 19, 15][min(String(goal).count, 5)], .bold)
+        let digits = Font.app(size: kind.look != nil ? 20 : [30, 30, 30, 24, 19, 15][min(goal.count, 5)], .bold)
         Canvas { ctx, _ in
             let book = BadgeArt.book
             guard let face = book.faces[kind.id] else { return }
@@ -170,7 +181,7 @@ private struct MedalSide: View {
             ctx.scaleBy(x: size / 106, y: size / 106)
             ctx.translateBy(x: 2, y: 2.5)
             let ink = Color(hex: 0x2B2024)
-            let metal = book.metal[min(max(tier, 1), 5) - 1]
+            let metal = book.metal[min(max(level, 1), 5) - 1]
             func color(_ p: BadgeArt.Paint) -> Color {
                 switch p {
                 case .metal: Color(hex: metal[0])
@@ -187,7 +198,7 @@ private struct MedalSide: View {
                 }
             }
             func number(_ c: Color) {
-                ctx.draw(Text(verbatim: String(goal)).font(digits).foregroundStyle(c), at: book.center)
+                ctx.draw(Text(verbatim: goal).font(digits).foregroundStyle(c), at: book.center)
             }
             guard tier > 0 else {
                 let line = Color.secondary
@@ -200,10 +211,10 @@ private struct MedalSide: View {
                 }
                 return
             }
-            let frame = book.frames[min(tier, 5) - 1]
+            let frame = book.frames[min(level, 5) - 1], tops = book.tops[min(level, 5) - 1]
             ctx.drawLayer { shadow in
                 shadow.translateBy(x: 2.6, y: 3.4)
-                for l in frame where l.fill != nil && l.stroke != nil {
+                for l in frame + tops where l.fill != nil && l.stroke != nil {
                     shadow.fill(l.path, with: .color(.inkShadow))
                     shadow.stroke(l.path, with: .color(.inkShadow), style: pen(l.width))
                 }
@@ -212,6 +223,7 @@ private struct MedalSide: View {
             ctx.fill(book.disc, with: .color(back ? Color(hex: metal[1]) : Color(hex: face.color)))
             if back { number(ink) } else { draw(face.art) }
             ctx.stroke(book.disc, with: .color(ink), style: pen(3))
+            draw(tops)
         }
         .frame(width: size, height: size)
     }
@@ -264,12 +276,11 @@ struct BadgeMedal: View {
         VStack(spacing: 4) {
             MedalCoin(kind: kind, tier: tier, size: size, onTap: onTap)
             Text(kind.title).font(.app(.caption, .semibold)).foregroundStyle(tier > 0 ? Color.primary : .textSecondary).lineLimit(1).minimumScaleFactor(0.8)
-            Text(verbatim: "\(value) / \(kind.next(for: value)) \(kind.shortUnit)").font(.app(.caption2, .semibold)).foregroundStyle(.textSecondary)
-                .lineLimit(1).minimumScaleFactor(0.7)
+            Text(verbatim: kind.look != nil ? "已取得" : "\(value) / \(kind.next(for: value)) \(kind.shortUnit)").font(.app(.caption2, .semibold)).foregroundStyle(.textSecondary)
                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(kind.title)，\(tier > 0 ? "第 \(tier) 級（共 \(kind.tiers.count) 級）" : "還沒達成")，\(value) / \(kind.next(for: value)) \(kind.unit)")
+        .accessibilityLabel(kind.look != nil ? "\(kind.title)，已取得" : "\(kind.title)，\(tier > 0 ? "第 \(tier) 級（共 \(kind.tiers.count) 級）" : "還沒達成")，\(value) / \(kind.next(for: value)) \(kind.unit)")
         .accessibilityHint(kind.note)
     }
 }
@@ -280,14 +291,17 @@ struct BadgeShelf<Share: View>: View {
     @ViewBuilder let share: () -> Share
 
     var body: some View {
-        let earned = BadgeKind.best(BadgeKind.all.count, stats: stats).filter { $0.earned(for: BadgeKind.value($0.id, stats: stats)) > 0 }
+        let all = BadgeKind.visible
+        // 火星贊助者排最前面，其餘等級高的在前
+        let earned = all.filter { $0.look != nil }
+            + BadgeKind.best(BadgeKind.all.count, stats: stats).filter { $0.earned(for: BadgeKind.value($0.id, stats: stats)) > 0 }
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 4) {
                 NavigationLink { BadgesPage(stats: stats) } label: {
                     HStack(spacing: 6) {
                         Text("成就").font(.app(.headline, .bold))
                         Spacer()
-                        Text("已取得 \(earned.count) / \(BadgeKind.all.count)").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
+                        Text("已取得 \(earned.count) / \(all.count)").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
                         LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                     }
                     .frame(minHeight: 32).contentShape(Rectangle())
@@ -329,13 +343,13 @@ struct BadgesPage: View {
     private func value(_ k: BadgeKind) -> Int { BadgeKind.value(k.id, stats: stats) }
 
     var body: some View {
-        let kind = BadgeKind.all.first { $0.id == picked } ?? BadgeKind.best(1, stats: stats)[0]
+        let kind = BadgeKind.visible.first { $0.id == picked } ?? BadgeKind.best(1, stats: stats)[0]
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 SectionBox(verticalPadding: 18) { detail(kind) }
                 SectionBox(header: "全部徽章", verticalPadding: 16, horizontalPadding: 10) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4, alignment: .top), count: 4), spacing: 16) {
-                        ForEach(BadgeKind.all) { k in
+                        ForEach(BadgeKind.visible) { k in
                             BadgeMedal(kind: k, value: value(k), size: 68) { withAnimation(.snappy) { picked = k.id } }
                         }
                     }
@@ -354,6 +368,13 @@ struct BadgesPage: View {
             MedalCoin(kind: k, tier: tier, size: 148)
             Text(k.title).font(.app(.title2, .bold))
             Text(k.note).font(.app(.subheadline)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
+            if k.look == nil { steps(k, v, tier: tier, top: top, next: next) }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// 五個等級、離下一級還差多少
+    @ViewBuilder private func steps(_ k: BadgeKind, _ v: Int, tier: Int, top: Bool, next: Int) -> some View {
             HStack(alignment: .top, spacing: 0) {
                 ForEach(1...k.tiers.count, id: \.self) { t in
                     VStack(spacing: 4) {
@@ -371,7 +392,5 @@ struct BadgesPage: View {
             ProgressView(value: top ? 1 : Double(v) / Double(next)).tint(Color.themeAccent)
             Text(top ? "目前 \(v) \(k.unit)，已達最高級" : "目前 \(v) \(k.unit)，再 \(next - v) \(k.unit)升到第 \(tier + 1) 級")
                 .font(.app(.footnote, .semibold)).foregroundStyle(.textSecondary).monospacedDigit()
-        }
-        .frame(maxWidth: .infinity)
     }
 }

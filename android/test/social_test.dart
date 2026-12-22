@@ -240,6 +240,38 @@ void main() {
   for (final size in const [Size(320, 568), Size(412, 892)]) {
     final tag = '${size.width.toInt()}';
 
+    testWidgets('好友頁的個人資料卡可以改名（$tag）', (t) async {
+      final calls = await _server({
+        'battle_me': (_) => _me,
+        'battle_friend_list': (_) => _friends,
+        'battle_set_name': (a) => a['p_name'] == '柚子'
+            ? Exception('這個名稱已經有人使用')
+            : {..._me, 'name': a['p_name']},
+      });
+      await t.open(const FriendsPage(), size);
+      await t.tap(find.bySemanticsLabel('修改對戰名稱'));
+      await t.pumpAndSettle();
+      final field = find.descendant(
+        of: find.byType(RenamePage),
+        matching: find.byType(EditableText),
+      );
+      await t.enterText(field, '柚子');
+      await t.tap(find.bySemanticsLabel('確認'));
+      await t.settle();
+      expect(find.text('這個名稱已經有人使用'), findsOneWidget);
+      await t.enterText(field, '王熊熊');
+      await t.tap(find.bySemanticsLabel('確認'));
+      await t.settle();
+      expect(find.byType(RenamePage), findsNothing);
+      expect(find.text('王熊熊'), findsOneWidget);
+      expect(find.text('王熊熊（您）'), findsOneWidget);
+      expect(calls.where((c) => c.$1 == 'battle_set_name').last.$2, {
+        'p_name': '王熊熊',
+        'p_level': null,
+      });
+      await t.close();
+    });
+
     testWidgets('好友與群組（$tag）', (t) async {
       final calls = await _server({
         'battle_me': (_) => _me,

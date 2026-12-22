@@ -10,6 +10,7 @@ import 'dev_log.dart';
 import 'ink.dart';
 import 'models.dart';
 import 'pro.dart';
+import 'pro_celebration.dart';
 import 'settings.dart';
 import 'sf_icons.dart';
 import 'store.dart';
@@ -20,7 +21,8 @@ import 'widgets.dart';
 
 enum DevGroup {
   marks('課文自動標註', '沒有拍單字表的課文，直接用內建資料標在句子上。'),
-  demo('示範資料', '伺服器尚未開通的功能，用示範資料看畫面；新增、投稿等動作仍會連線。'),
+  demo('示範資料', '用示範資料看畫面；新增、投稿等動作仍會連線。'),
+  supporter('火星贊助者', '平常贊助過才會出現在成就裡。'),
   quota('雲端 AI 額度', null, exclusive: true),
   badges('成就徽章', null, exclusive: true),
   limit('單字超過上限', null, exclusive: true);
@@ -43,6 +45,8 @@ enum DevSwitch {
   groups(DevGroup.demo, '群組與共同清單'),
   bookWords(DevGroup.demo, '已公開的課本單字'),
   mySubmissions(DevGroup.demo, '我的投稿（未通過）'),
+  stats(DevGroup.demo, '進階統計的數字'),
+  marsBadge(DevGroup.supporter, '顯示徽章'),
   quotaUsing(DevGroup.quota, '使用中（32%、42%）'),
   quotaFull(DevGroup.quota, '今日已用完'),
   badgesMixed(DevGroup.badges, '全部取得，五種等級'),
@@ -207,6 +211,16 @@ final List<(String, void Function(BuildContext))> devScreens = [
     ),
   ),
   ('付費頁', (c) => unawaited(presentFull(c, const ProPaywall()))),
+  for (final (title, kind) in const [
+    ('慶祝動畫：捲字 Pro', ProPurchaseKind.juango),
+    ('慶祝動畫：GOs PRO', ProPurchaseKind.gos),
+    ('慶祝動畫：考前衝刺包', ProPurchaseKind.pass180),
+    ('慶祝動畫：火星贊助者', ProPurchaseKind.mars),
+  ])
+    (
+      title,
+      (c) => unawaited(presentFull(c, ProCelebrationPage(ProPurchase(kind)))),
+    ),
 ];
 
 class DevOptionsPage extends StatelessWidget {

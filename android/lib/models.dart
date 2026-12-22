@@ -3,6 +3,7 @@
 import 'dart:math';
 
 import 'dev_demo.dart';
+import 'pro.dart';
 
 final rng = Random();
 
@@ -727,7 +728,15 @@ class Stats {
 
 /// 成就徽章的種類，和 iOS 的 BadgeKind 相同。圖在 badges.dart
 class BadgeKind {
-  const BadgeKind(this.id, this.title, this.note, this.unit, this.tiers);
+  const BadgeKind(
+    this.id,
+    this.title,
+    this.note,
+    this.unit,
+    this.tiers, {
+    this.look,
+    this.back = '',
+  });
 
   /// [note]：點徽章時顯示的說明，這枚怎麼算
   final String id, title, note;
@@ -737,11 +746,31 @@ class BadgeKind {
   String get shortUnit => unit.substring(0, 1);
   final List<int> tiers;
 
+  /// 不分等級的徽章（火星贊助者）固定用第幾級的外框；背面寫 [back]，不寫數字
+  final int? look;
+  final String back;
+
+  /// 火星贊助者：贊助過才出現，沒贊助的人在任何地方都看不到，總數也不算它；不和學習成就比等級，所以不進 [all]
+  static const mars = BadgeKind(
+    'mars',
+    '火星贊助者',
+    '感謝您贊助捲字',
+    '',
+    [1],
+    look: 3,
+    back: '火星',
+  );
+
+  /// 畫面上看得到的全部徽章
+  static List<BadgeKind> get visible =>
+      ProStore.shared.supporter ? [...all, mars] : all;
+
   int next(int value) =>
       tiers.firstWhere((t) => t > value, orElse: () => tiers.last);
   int earned(int value) => tiers.where((t) => value >= t).length;
 
   int value(Stats s) {
+    if (look != null) return 1;
     // 開發者選項的示範
     if (devOn(DevSwitch.badgesNone)) return 0;
     if (devOn(DevSwitch.badgesMixed)) return tiers[all.indexOf(this) % 5];
@@ -811,7 +840,7 @@ class BadgeKind {
     BadgeKind('weekend', '週末練習', '週六、週日有練習的天數', '天', [4, 12, 26, 52, 104]),
   ];
 
-  /// 限動圖放的四枚：等級最高的優先，同級照原本順序
+  /// 限時動態圖放的四枚：等級最高的優先，同級照原本順序
   static List<BadgeKind> best(int count, Stats s) {
     final order = {for (final (i, k) in all.indexed) k: i};
     return ([...all]..sort((a, b) {

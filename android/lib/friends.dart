@@ -1,14 +1,13 @@
-// 好友和公開房間：好友代碼（就是對戰的 pid）、連結、QR code、Instagram 限動圖片。
+// 好友和公開房間：好友代碼（就是對戰的 pid）、連結、QR code、Instagram 限時動態圖片。
 // 伺服器端在 supabase/08_對戰社交.sql。連結格式：juango://friend/<好友代碼>、juango://room/<房間代碼>。
 
 import 'dart:async';
 import 'dart:io' show File, Platform;
-import 'dart:ui' as ui;
+import 'dart:math';
 
 import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, MethodChannel;
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:qr/qr.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -17,6 +16,8 @@ import 'battle.dart';
 import 'cloud.dart';
 import 'dev_demo.dart';
 import 'groups.dart';
+import 'settings.dart';
+import 'story_card.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'word_quota.dart' show appNavigator;
@@ -104,6 +105,19 @@ class Social {
           'p_level': null,
         }, const Duration(seconds: 10));
     return BattlePlayer(j as Map<String, dynamic>);
+  }
+
+  /// 改對戰名稱（好友、對戰、排行榜都看到這個名字）；回傳改好的資料
+  static Future<BattlePlayer> rename(String name) async {
+    if (devDemo('battle_me') case final Map<String, dynamic> j) {
+      return BattlePlayer({...j, 'name': name});
+    }
+    return BattlePlayer(
+      await Cloud.shared.rpc('battle_set_name', {
+        'p_name': name,
+        'p_level': null,
+      }, const Duration(seconds: 10)) as Map<String, dynamic>,
+    );
   }
 }
 
@@ -322,32 +336,88 @@ Future<void> _checkInvites() async {
 
 // MARK: QR code
 
-void paintQr(Canvas canvas, String data, Rect r, Color color) {
+/// 捲字風格的 QR code：圓點、圓角定位框、中間一個小卷軸。iOS 的在 Friends.swift 的 QR.draw，兩邊要一樣。
+/// 糾錯用最高級（可以遮掉三成），中間蓋掉的不到 5%；一律深色畫在白底上，相機才掃得到。
+void paintQr(Canvas canvas, String data, Rect r, Color accent) {
   final qr = QrImage(
     QrCode(
       payload: QrPayload.fromString(data),
-      errorCorrectLevel: QrErrorCorrectLevel.medium,
+      errorCorrectLevel: QrErrorCorrectLevel.high,
     ),
   );
   final n = qr.moduleCount;
-  final s = r.width / n;
-  final path = Path();
+  const ink = Color(0xFF2B2024), hole = 7;
+  bool eye(int x, int y) =>
+      (x < 7 || x >= n - 7) && y < 7 || x < 7 && y >= n - 7;
+  bool center(int x, int y) =>
+      (x - n ~/ 2).abs() <= hole ~/ 2 && (y - n ~/ 2).abs() <= hole ~/ 2;
+  canvas
+    ..save()
+    ..translate(r.left, r.top)
+    ..scale(r.width / n);
+  final dots = Path();
   for (var y = 0; y < n; y++) {
     for (var x = 0; x < n; x++) {
-      if (qr.isDark(y, x)) {
-        path.addRect(
-          Rect.fromLTWH(r.left + x * s, r.top + y * s, s + .5, s + .5),
-        );
-      }
+      if (!qr.isDark(y, x) || eye(x, y) || center(x, y)) continue;
+      dots.addOval(
+        Rect.fromCircle(center: Offset(x + .5, y + .5), radius: .46),
+      );
     }
   }
-  canvas.drawPath(
-    path,
-    Paint()
-      ..color = color
-      ..isAntiAlias = false,
-  );
+  final fill = Paint()..color = ink;
+  canvas.drawPath(dots, fill);
+  for (final o in [Offset.zero, Offset(n - 7.0, 0), Offset(0, n - 7.0)]) {
+    canvas
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          (o + const Offset(.5, .5)) & const Size.square(6),
+          const Radius.circular(1.8),
+        ),
+        Paint()
+          ..color = ink
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      )
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          (o + const Offset(2, 2)) & const Size.square(3),
+          const Radius.circular(1),
+        ),
+        Paint()..color = accent,
+      );
+  }
+  // 小卷軸：紙和上下兩根軸
+  final c = n / 2;
+  final pen = Paint()
+    ..color = ink
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = .45
+    ..strokeJoin = StrokeJoin.round;
+  final paper = Rect.fromLTRB(c - 2, c - 2, c + 2, c + 2);
+  canvas
+    ..drawRect(paper, Paint()..color = const Color(0xFFFFF8EA))
+    ..drawRect(paper, pen);
+  final star = Path();
+  for (var k = 0; k < 10; k++) {
+    final l = k.isEven ? 1.15 : .5, a = k * pi / 5;
+    final v = Offset(c + sin(a) * l, c - cos(a) * l);
+    k == 0 ? star.moveTo(v.dx, v.dy) : star.lineTo(v.dx, v.dy);
+  }
+  canvas.drawPath(star..close(), Paint()..color = accent);
+  for (final y in [c - 2.7, c + 1.3]) {
+    final rod = RRect.fromRectAndRadius(
+      Rect.fromLTWH(c - 2.8, y, 5.6, 1.4),
+      const Radius.circular(.7),
+    );
+    canvas
+      ..drawRRect(rod, Paint()..color = const Color(0xFFF0DAB2))
+      ..drawRRect(rod, pen);
+  }
+  canvas.restore();
 }
+
+/// QR code 裡用的主題色：固定用淺色模式的（比較深），深色模式下白底一樣掃得到
+Color get qrAccent => Palette.forTheme(AppSettings.shared.theme, false).accent;
 
 class QrView extends StatelessWidget {
   const QrView({super.key, required this.data, this.size = 160});
@@ -369,85 +439,28 @@ class QrView extends StatelessWidget {
         radius: 16,
       ),
       child: RepaintBoundary(
-        child: CustomPaint(size: Size.square(size), painter: _QrPainter(data)),
+        child: CustomPaint(
+          size: Size.square(size),
+          painter: _QrPainter(data, qrAccent),
+        ),
       ),
     ),
   );
 }
 
 class _QrPainter extends CustomPainter {
-  _QrPainter(this.data);
+  _QrPainter(this.data, this.accent);
   final String data;
+  final Color accent;
   @override
   void paint(Canvas canvas, Size size) =>
-      paintQr(canvas, data, Offset.zero & size, const Color(0xFF000000));
+      paintQr(canvas, data, Offset.zero & size, accent);
   @override
-  bool shouldRepaint(_QrPainter old) => old.data != data;
+  bool shouldRepaint(_QrPainter old) =>
+      old.data != data || old.accent != accent;
 }
 
 // MARK: 分享圖片
-
-/// 1080×1920（限動尺寸）的分享圖：標題、QR code、代碼
-Future<File> shareImage({
-  required String title,
-  required String code,
-  required String link,
-  required String hint,
-  required Color bg,
-  required Color fg,
-}) async {
-  const w = 1080.0, h = 1920.0;
-  final rec = ui.PictureRecorder();
-  final c = Canvas(rec);
-  c.drawRect(const Rect.fromLTWH(0, 0, w, h), Paint()..color = bg);
-  double text(
-    String s,
-    double size,
-    double y, {
-    FontWeight weight = FontWeight.w700,
-    double spacing = 0,
-  }) {
-    final b =
-        ui.ParagraphBuilder(ui.ParagraphStyle(textAlign: TextAlign.center))
-          ..pushStyle(
-            ui.TextStyle(
-              color: fg,
-              fontSize: size,
-              fontWeight: weight,
-              letterSpacing: spacing,
-            ),
-          )
-          ..addText(s);
-    final p = b.build()..layout(const ui.ParagraphConstraints(width: w - 140));
-    c.drawParagraph(p, Offset(70, y));
-    return y + p.height;
-  }
-
-  text('捲字 JuanGo', 52, 250, weight: FontWeight.w600);
-  text(title, 88, 340);
-  const qs = 620.0, qx = (w - qs) / 2, qy = 620.0;
-  c.drawRRect(
-    RRect.fromRectAndRadius(
-      const Rect.fromLTWH(qx - 50, qy - 50, qs + 100, qs + 100),
-      const Radius.circular(56),
-    ),
-    Paint()..color = const Color(0xFFFFFFFF),
-  );
-  paintQr(
-    c,
-    link,
-    const Rect.fromLTWH(qx, qy, qs, qs),
-    const Color(0xFF000000),
-  );
-  final y = text(code, 120, qy + qs + 130, spacing: 12);
-  text(hint, 42, y + 40, weight: FontWeight.w500);
-  final img = await rec.endRecording().toImage(w.toInt(), h.toInt());
-  final data = await img.toByteData(format: ui.ImageByteFormat.png);
-  img.dispose();
-  final f = File('${(await getTemporaryDirectory()).path}/juango-$code.png');
-  await f.writeAsBytes(data!.buffer.asUint8List(), flush: true);
-  return f;
-}
 
 /// 分享圖片和連結文字（系統分享選單）
 Future<void> shareCard(
@@ -458,16 +471,12 @@ Future<void> shareCard(
   required String hint,
   required String text,
 }) async {
-  final p = Palette.of(context);
   final box = context.findRenderObject() as RenderBox?;
   try {
-    final f = await shareImage(
-      title: title,
-      code: code,
-      link: link,
-      hint: hint,
-      bg: p.accent,
-      fg: p.onAccent,
+    final f = await renderStory(
+      context,
+      InviteCard(title: title, code: code, link: link, hint: hint),
+      'juango-$code',
     );
     await SharePlus.instance.share(
       ShareParams(
@@ -491,6 +500,7 @@ const facebookAppId = '1816801362954680';
 const _instagram = MethodChannel('juango/instagram');
 
 /// 把圖片送進 Instagram 限時動態的編輯畫面；做不到就跳系統分享選單。[file] 要在暫存資料夾裡。
+/// Instagram 只讓 Meta 的合作夥伴帶可以點的連結，加好友靠圖上的 QR code。
 Future<void> sendToStory(BuildContext context, File file) async {
   final box = context.findRenderObject() as RenderBox?;
   final r = Platform.isAndroid
@@ -522,15 +532,11 @@ Future<void> shareToStory(
   required String link,
   required String hint,
 }) async {
-  final p = Palette.of(context);
   try {
-    final f = await shareImage(
-      title: title,
-      code: code,
-      link: link,
-      hint: hint,
-      bg: p.accent,
-      fg: p.onAccent,
+    final f = await renderStory(
+      context,
+      InviteCard(title: title, code: code, link: link, hint: hint),
+      'juango-$code',
     );
     if (context.mounted) await sendToStory(context, f);
   } catch (e) {
@@ -596,6 +602,16 @@ class _FriendsPageState extends State<FriendsPage> {
     }
   }
 
+  Future<String?> _rename(String name) async {
+    try {
+      final m = await Social.rename(name);
+      if (mounted) setState(() => _me = m);
+      return null;
+    } catch (e) {
+      return serverMessage(e);
+    }
+  }
+
   Future<void> _load() async {
     try {
       final f = await Social.friends();
@@ -629,7 +645,7 @@ class _FriendsPageState extends State<FriendsPage> {
     }
   }
 
-  static const _hint = '以相機掃描 QR code，或於捲字「設定 › 好友與群組」輸入代碼';
+  static const _hint = '以相機掃描 QR code，\n或於捲字「好友與群組」輸入代碼';
 
   /// 分享按鈕：跳出面板選分享方式
   Future<void> _share(BuildContext c, String code) => chooseAction(
@@ -673,7 +689,7 @@ class _FriendsPageState extends State<FriendsPage> {
         ),
       ),
       AlertAction(
-        '分享到 Instagram 限動',
+        '分享到 Instagram 限時動態',
         onTap: () => unawaited(
           shareToStory(
             c,
@@ -743,7 +759,7 @@ class _FriendsPageState extends State<FriendsPage> {
       large: true,
       close: widget.addCode != null,
       slivers: [
-        // 個人資料卡：和單字對戰首頁的戰績相同，只是不能改名
+        // 個人資料卡：和單字對戰首頁的戰績相同
         Sec(
           children: [
             if (me == null && _meFailed)
@@ -766,9 +782,40 @@ class _FriendsPageState extends State<FriendsPage> {
                           Row(
                             children: [
                               Expanded(
-                                child: Text(
-                                  me.name,
-                                  style: ts(F.headline, w: w6, c: p.ink),
+                                child: Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        me.name,
+                                        style: ts(F.headline, w: w6, c: p.ink),
+                                      ),
+                                    ),
+                                    Semantics(
+                                      button: true,
+                                      label: '修改對戰名稱',
+                                      child: Tap(
+                                        onTap: () => presentSheet(
+                                          context,
+                                          (_) => RenamePage(
+                                            name: me.name,
+                                            save: _rename,
+                                          ),
+                                          height:
+                                              MediaQuery.sizeOf(context)
+                                                  .height *
+                                              .5,
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(8),
+                                          child: Icon(
+                                            SFIcons.pencil,
+                                            size: 18,
+                                            color: p.accent,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                               Text(

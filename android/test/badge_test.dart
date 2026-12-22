@@ -1,4 +1,4 @@
-// 成就徽章：習慣統計、每枚都有圖、點了會轉一圈、限動挑等級最高的四枚。
+// 成就徽章：習慣統計、每枚都有圖、點了會轉一圈、限時動態挑等級最高的四枚。
 // 加 --dart-define=SHOTS=資料夾 會輸出截圖。
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -6,7 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:juango/achievement_share.dart';
+import 'package:juango/story_card.dart';
 import 'package:juango/badges.dart';
 import 'package:juango/models.dart';
 import 'package:juango/settings.dart';
@@ -42,7 +42,7 @@ void main() {
     expect(s.activeDays.length, 4);
   });
 
-  test('限動挑等級最高的四枚，同級照原本順序', () {
+  test('限時動態挑等級最高的四枚，同級照原本順序', () {
     final s = Stats([
       for (var i = 0; i < 100; i++) log('w$i', DateTime(2020, 1, 1, 12)),
     ], []);
@@ -233,7 +233,7 @@ void main() {
     expect(t.binding.transientCallbackCount, 0);
   });
 
-  testWidgets('限動圖放得下四枚徽章', (t) async {
+  testWidgets('限時動態圖放得下四枚徽章', (t) async {
     t.view
       ..physicalSize = const Size(360, 640)
       ..devicePixelRatio = 1;
@@ -264,7 +264,7 @@ void main() {
         MaterialApp(
           key: ValueKey(style),
           debugShowCheckedModeBanner: false,
-          home: AchievementCard(s),
+          home: Material(child: AchievementCard(s)),
         ),
       );
       expect(t.takeException(), isNull);
@@ -274,5 +274,17 @@ void main() {
       if (style == 1) await shot(t, 'story_hand');
     }
     await shot(t, 'story');
+    // 沒有連續天數時改放學過的單字，標題、單位要一起換
+    expect(find.text('學過單字'), findsWidgets);
+    expect(find.text('連續學習'), findsNothing);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: AchievementCard(Stats([log('a', DateTime.now())], [])),
+        ),
+      ),
+    );
+    expect(find.text('連續學習'), findsOneWidget);
+    expect(find.text('天'), findsOneWidget);
   });
 }

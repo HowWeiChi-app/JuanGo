@@ -91,7 +91,7 @@ struct BookshelfView: View {
         .task { await shelf.sync() }
         .refreshable { await shelf.sync() }
         .navigationDestination(item: $openLesson) { LessonReader(lessonID: $0) }
-        .toolbarVisibility(.hidden, for: .tabBar)   // 課本專區裡的每一頁都不顯示分頁列
+        .hidesTabBar()   // 課本專區裡的每一頁都不顯示分頁列
         #if DEBUG
         .task {   // JUANGO_TEXTBOOK=lesson opens the first lesson
             guard ProcessInfo.processInfo.environment["JUANGO_TEXTBOOK"] == "lesson" else { return }
@@ -291,7 +291,7 @@ struct BookView: View {
             } }
         }
         .navigationDestination(item: $open) { LessonReader(lessonID: $0) }
-        .toolbarVisibility(.hidden, for: .tabBar)   // 書本和裡面的每一頁都不顯示分頁列
+        .hidesTabBar()   // 書本和裡面的每一頁都不顯示分頁列
         .sheet(isPresented: $editing) { BookEditor(bookID: bookID) }
         .sheet(isPresented: $paywall) { ProPaywall() }
         .appAlert(naming == .some(nil) ? "新增一課" : "重新命名", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
@@ -366,7 +366,7 @@ struct LessonReader: View {
         }
         // the pager scrolls sideways: the wide-window side margins go on each page instead (readableColumn)
         .themedBackground(insetsScrollContent: false)
-        .toolbarVisibility(.hidden, for: .tabBar)   // 閱讀時把整個畫面留給課文
+        .hidesTabBar()   // 閱讀時把整個畫面留給課文
         .columnTitle(shelf.lesson(lessonID)?.title ?? "", subtitle: pages.isEmpty ? "" : pageLabel(pages))
         .ownBarItems([], menu: ("更多", "ellipsis")) { menuItems(pages) }
         .toolbar { if !ownBar { ToolbarItem(placement: .primaryAction) { menu(pages) } } }

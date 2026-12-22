@@ -1,84 +1,18 @@
 import SwiftUI
 import SwiftData
 
-// MARK: - 分享成就
-
-/// 360×640（輸出 1080×1920，限動尺寸）的成就圖：連續天數和等級最高的四枚徽章。上下留白給限動自己的介面。
-private struct AchievementCard: View {
-    let stats: Stats
-
-    var body: some View {
-        let best = BadgeKind.best(4, stats: stats)
-        VStack(spacing: 0) {
-            Text("捲字 JuanGo").font(.app(size: 17, .bold)).padding(.top, 72)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(verbatim: String(stats.streak)).font(.app(size: 84, .bold))
-                Text("天").font(.app(size: 30, .bold))
-            }
-            Text("連續學習").font(.app(size: 24, .bold))
-            VStack(spacing: 20) {
-                ForEach(0..<2, id: \.self) { row in
-                    HStack(spacing: 0) {
-                        ForEach(best[(row * 2)..<(row * 2 + 2)]) { k in medal(k) }
-                    }
-                }
-            }
-            .padding(.vertical, 18)
-            .foregroundStyle(Color.primary)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: Radius.section, style: .continuous)
-                ZStack {
-                    shape.fill(Color.primary.opacity(0.88)).offset(x: 4, y: 5)
-                    shape.fill(Color.cardFill)
-                    shape.strokeBorder(Color.primary.opacity(0.88), lineWidth: 3)
-                }
-            }
-            .padding(.horizontal, 30).padding(.top, 26)
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(Color.onAccent)
-        .frame(width: 360, height: 640)
-        .background(Color.themeAccent)
-        .environment(\.colorScheme, .light)
-    }
-
-    private func medal(_ k: BadgeKind) -> some View {
-        let v = BadgeKind.value(k.id, stats: stats)
-        return VStack(spacing: 4) {
-            MedalCoin(kind: k, tier: k.earned(for: v), size: 80)
-            Text(k.title).font(.app(size: 14, .semibold))
-            Text(verbatim: "\(v)").font(.app(size: 17, .bold))
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
-/// 按一下就把成就圖送進 Instagram 限動的編輯畫面，不經過預覽或存圖。回傳要顯示的提示（沒有就是 nil）。
-/// iOS 直達限動一定要 Meta App ID（Info.plist 的 FacebookAppID）；還沒填時只能先開系統分享選單。
-@MainActor
-func shareAchievementToStory(_ stats: Stats) -> String? {
-    let r = ImageRenderer(content: AchievementCard(stats: stats))
-    r.scale = 3
-    guard let image = r.uiImage else { return "無法分享" }
-    switch InstagramStory.share(image) {
-    case .opened: return nil
-    case .notInstalled: return "此裝置未安裝 Instagram"
-    case .noAppID: presentShareSheet([image]); return nil
-    }
-}
-
 // MARK: - Celebration screens
 
 struct StreakView: View {
     let stats: Stats
     var onContinue: () -> Void
     @State private var appear = false
-    @State private var shareNotice: String?
+    @State private var story: StoryRequest?
 
     var body: some View {
         let streak = stats.streak
         VStack(spacing: 24) {
-            HStack { Spacer(); SearchCircleButton(icon: "square.and.arrow.up", label: "分享到 Instagram 限動") { shareNotice = shareAchievementToStory(stats) } }
+            HStack { Spacer(); SearchCircleButton(icon: "square.and.arrow.up", label: "分享到 Instagram 限時動態") { story = StoryRequest(achievement: stats) } }
             Spacer()
             calendarPage(streak)
             weekStrip
@@ -90,7 +24,7 @@ struct StreakView: View {
         .padding(24)
         .themedBackground()
         .onAppear { withAnimation(.spring(duration: 0.9, bounce: 0.35)) { appear = true } }
-        .appAlert(shareNotice ?? "", isPresented: Binding(get: { shareNotice != nil }, set: { if !$0 { shareNotice = nil } })) { Button("好") {} }
+        .storySharing($story)
     }
 
     /// JuanGo's own streak mark: a tear-off desk-calendar page that drops into place.

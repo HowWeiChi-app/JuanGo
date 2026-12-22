@@ -12,6 +12,7 @@ begin
              'battle_me', 'battle_set_name', 'battle_find', 'battle_cancel_find', 'battle_create_room', 'battle_join',
              'battle_rematch', 'battle_state', 'battle_answer', 'battle_quit', 'battle_board', 'battle_report',
              'battle_block', 'battle_blocked', 'battle_unblock', 'battle_set_hidden', 'battle_dev_limit', 'battle_retest_done',
+             'battle_rules',   -- App 開啟時讀線上規則；沒開放就一直用內建的那份
              -- 08_對戰社交.sql
              'battle_room_add_bot', 'battle_room_set_public', 'battle_public_rooms', 'battle_join_public',
              'battle_add_friend', 'battle_remove_friend', 'battle_friend_list', 'battle_tier_detail',

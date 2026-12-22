@@ -53,6 +53,7 @@ class _Art {
           [for (final c in m as List) hex(c as String)],
       ],
       frames = [for (final f in j['frames'] as List) _layers(f as List)],
+      tops = [for (final f in j['tops'] as List) _layers(f as List)],
       faces = {
         for (final MapEntry(:key, :value)
             in (j['faces'] as Map<String, dynamic>).entries)
@@ -70,6 +71,9 @@ class _Art {
       );
   final List<List<Color>> metal;
   final List<List<_Layer>> frames;
+
+  /// 畫在正面圓框上面的（第 5 級的皇冠）
+  final List<List<_Layer>> tops;
   final Map<String, ({Color color, List<_Layer> art})> faces;
   final Rect disc;
 
@@ -95,7 +99,8 @@ class _MedalPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final art = _Art.shared, face = art.faces[kind.id]!;
-    final metal = art.metal[tier.clamp(1, 5) - 1];
+    final level = kind.look ?? tier;
+    final metal = art.metal[level.clamp(1, 5) - 1];
     // 皇冠、緞帶和陰影會稍微超出 100×100，縮一點才不會被切掉
     canvas
       ..scale(size.width / 106)
@@ -123,12 +128,15 @@ class _MedalPainter extends CustomPainter {
     }
 
     void number(Color c) {
-      final s = '${kind.tiers[max(tier, 1) - 1]}';
+      final words = kind.look != null;
+      final s = words ? kind.back : '${kind.tiers[max(tier, 1) - 1]}';
       final t = TextPainter(
         text: TextSpan(
           text: s,
           style: ts(
-            const [30.0, 30.0, 30.0, 24.0, 19.0, 15.0][min(s.length, 5)],
+            words
+                ? 20
+                : const [30.0, 30.0, 30.0, 24.0, 19.0, 15.0][min(s.length, 5)],
             w: w7,
             c: c,
           ),
@@ -163,11 +171,12 @@ class _MedalPainter extends CustomPainter {
       }
       return;
     }
-    final frame = art.frames[min(tier, 5) - 1];
+    final frame = art.frames[min(level, 5) - 1];
+    final tops = art.tops[min(level, 5) - 1];
     canvas
       ..save()
       ..translate(2.6, 3.4);
-    for (final l in frame) {
+    for (final l in [...frame, ...tops]) {
       if (l.fill.isEmpty || l.stroke.isEmpty) continue;
       canvas
         ..drawPath(l.path, fill(shadow))
@@ -178,6 +187,7 @@ class _MedalPainter extends CustomPainter {
     canvas.drawOval(art.disc, fill(back ? metal[1] : face.color));
     back ? number(_ink) : draw(face.art);
     canvas.drawOval(art.disc, pen(_ink, 3));
+    draw(tops);
   }
 
   @override
@@ -276,8 +286,9 @@ class BadgeMedal extends StatelessWidget {
     final p = Palette.of(context);
     final tier = kind.earned(value);
     return Semantics(
-      label:
-          '${kind.title}，${tier > 0 ? '第 $tier 級（共 ${kind.tiers.length} 級）' : '還沒達成'}，$value / ${kind.next(value)} ${kind.unit}',
+      label: kind.look != null
+          ? '${kind.title}，已取得'
+          : '${kind.title}，${tier > 0 ? '第 $tier 級（共 ${kind.tiers.length} 級）' : '還沒達成'}，$value / ${kind.next(value)} ${kind.unit}',
       hint: kind.note,
       child: ExcludeSemantics(
         child: Column(
@@ -295,7 +306,9 @@ class BadgeMedal extends StatelessWidget {
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
-                '$value / ${kind.next(value)} ${kind.shortUnit}',
+                kind.look != null
+                    ? '已取得'
+                    : '$value / ${kind.next(value)} ${kind.shortUnit}',
                 style: ts(F.cap2, w: w6, c: p.sec),
               ),
             ),
@@ -367,7 +380,10 @@ class BadgeShelf extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    final all = BadgeKind.visible;
+    // 火星贊助者排最前面，其餘等級高的在前
     final earned = [
+      ...all.where((k) => k.look != null),
       for (final k in BadgeKind.best(BadgeKind.all.length, stats))
         if (k.earned(k.value(stats)) > 0) k,
     ];
@@ -390,7 +406,7 @@ class BadgeShelf extends StatelessWidget {
                           child: Text('成就', style: ts(F.headline, w: w7)),
                         ),
                         Text(
-                          '已取得 ${earned.length} / ${BadgeKind.all.length}',
+                          '已取得 ${earned.length} / ${all.length}',
                           style: ts(F.cap, w: w6, c: p.sec),
                         ),
                         const SizedBox(width: 6),
@@ -480,21 +496,26 @@ class _BadgesPageState extends State<BadgesPage> {
             child: LayoutBuilder(
               builder: (context, c) {
                 final columns = c.maxWidth > 480 ? 6 : 4;
+                final all = BadgeKind.visible;
                 return Column(
                   children: [
-                    for (var i = 0; i < BadgeKind.all.length; i += columns) ...[
+                    for (var i = 0; i < all.length; i += columns) ...[
                       if (i > 0) const SizedBox(height: 16),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (final k in BadgeKind.all.skip(i).take(columns))
+                          for (var j = i; j < i + columns; j++)
                             Expanded(
-                              child: BadgeMedal(
-                                kind: k,
-                                value: k.value(widget.stats),
-                                size: min(68, c.maxWidth / columns - 4),
-                                onTap: () => setState(() => _picked = k),
-                              ),
+                              // 最後一排不滿時留空位，每枚才一樣寬
+                              child: j >= all.length
+                                  ? const SizedBox()
+                                  : BadgeMedal(
+                                      kind: all[j],
+                                      value: all[j].value(widget.stats),
+                                      size: min(68, c.maxWidth / columns - 4),
+                                      onTap: () =>
+                                          setState(() => _picked = all[j]),
+                                    ),
                             ),
                         ],
                       ),
@@ -525,48 +546,50 @@ class _BadgesPageState extends State<BadgesPage> {
             textAlign: TextAlign.center,
             style: ts(F.sub, c: p.sec),
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              for (final (i, goal) in k.tiers.indexed)
-                Expanded(
-                  child: Semantics(
-                    label:
-                        '第 ${i + 1} 級，$goal ${k.unit}，${i < tier ? '已取得' : '尚未取得'}',
-                    child: ExcludeSemantics(
-                      child: Column(
-                        children: [
-                          Opacity(
-                            opacity: i < tier ? 1 : .35,
-                            child: MedalCoin(kind: k, tier: i + 1, size: 46),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '$goal ${k.shortUnit}',
-                            maxLines: 1,
-                            style: ts(
-                              F.cap,
-                              w: w6,
-                              c: i < tier ? p.ink : p.sec,
+          if (k.look == null) ...[
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                for (final (i, goal) in k.tiers.indexed)
+                  Expanded(
+                    child: Semantics(
+                      label:
+                          '第 ${i + 1} 級，$goal ${k.unit}，${i < tier ? '已取得' : '尚未取得'}',
+                      child: ExcludeSemantics(
+                        child: Column(
+                          children: [
+                            Opacity(
+                              opacity: i < tier ? 1 : .35,
+                              child: MedalCoin(kind: k, tier: i + 1, size: 46),
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 4),
+                            Text(
+                              '$goal ${k.shortUnit}',
+                              maxLines: 1,
+                              style: ts(
+                                F.cap,
+                                w: w6,
+                                c: i < tier ? p.ink : p.sec,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ThinBar(value: top ? 1 : v / next),
-          const SizedBox(height: 10),
-          Text(
-            top
-                ? '目前 $v ${k.unit}，已達最高級'
-                : '目前 $v ${k.unit}，再 ${next - v} ${k.unit}升到第 ${tier + 1} 級',
-            textAlign: TextAlign.center,
-            style: ts(F.foot, w: w6, c: p.sec),
-          ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ThinBar(value: top ? 1 : v / next),
+            const SizedBox(height: 10),
+            Text(
+              top
+                  ? '目前 $v ${k.unit}，已達最高級'
+                  : '目前 $v ${k.unit}，再 ${next - v} ${k.unit}升到第 ${tier + 1} 級',
+              textAlign: TextAlign.center,
+              style: ts(F.foot, w: w6, c: p.sec),
+            ),
+          ],
         ],
       ),
     );

@@ -1,4 +1,4 @@
-// 好友和公開房間：好友代碼（就是對戰的 pid）、連結、QR code、Instagram 限動圖片。和 Android 版 android/lib/friends.dart 相同。
+// 好友和公開房間：好友代碼（就是對戰的 pid）、連結、QR code、Instagram 限時動態圖片。和 Android 版 android/lib/friends.dart 相同。
 // 伺服器端在 supabase/08_對戰社交.sql、47_好友上線與邀請.sql。連結格式：juango://friend/<好友代碼>、juango://room/<房間代碼>。
 
 import CoreImage.CIFilterBuiltins
@@ -127,18 +127,75 @@ enum Social {
         if demo(.friends) { return demoMe }
         return try decoder.decode(BattlePlayer.self, from: await Cloud.shared.rpc("battle_me", ["p_level": NSNull()], timeout: 10))
     }
+
+    /// 改對戰名稱（好友、對戰、排行榜都看到這個名字）；回傳改好的資料
+    static func rename(_ name: String) async throws -> BattlePlayer {
+        if demo(.friends) { var p = demoMe; p.name = name; return p }
+        return try decoder.decode(BattlePlayer.self, from: await Cloud.shared.rpc("battle_set_name", ["p_name": name, "p_level": NSNull()], timeout: 10))
+    }
 }
 
 // MARK: QR code
 
+/// 捲字風格的 QR code：圓點、圓角定位框、中間一個小卷軸。Android 的在 friends.dart 的 paintQr，兩邊要一樣。
+/// 糾錯用最高級（可以遮掉三成），中間蓋掉的不到 5%；一律深色畫在白底上，相機才掃得到。
 enum QR {
-    static func image(_ s: String, scale: CGFloat = 12) -> UIImage? {
+    /// 每一格是不是深色
+    private static func matrix(_ s: String) -> [[Bool]]? {
         let f = CIFilter.qrCodeGenerator()
         f.message = Data(s.utf8)
-        f.correctionLevel = "M"
-        guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: scale, y: scale)),
-              let cg = CIContext().createCGImage(out, from: out.extent) else { return nil }
-        return UIImage(cgImage: cg)
+        f.correctionLevel = "H"
+        guard let out = f.outputImage else { return nil }
+        let w = Int(out.extent.width)
+        var px = [UInt8](repeating: 0, count: w * w * 4)
+        CIContext(options: [.workingColorSpace: NSNull()])
+            .render(out, toBitmap: &px, rowBytes: w * 4, bounds: out.extent, format: .RGBA8, colorSpace: nil)
+        let dark = (0..<w).map { y in (0..<w).map { x in px[(y * w + x) * 4] < 128 } }
+        // 去掉外圍的留白
+        guard let top = dark.firstIndex(where: { $0.contains(true) }), w - top * 2 >= 21 else { return nil }
+        return dark[top..<(w - top)].map { Array($0[top..<(w - top)]) }
+    }
+
+    @MainActor static func image(_ s: String, scale: CGFloat = 24) -> UIImage? {
+        guard let m = matrix(s) else { return nil }
+        let n = m.count, mid = n / 2
+        let ink = UIColor(Color(hex: 0x2B2024))
+        // 主題色固定用淺色模式的（比較深），深色模式下白底一樣掃得到
+        let accent = UIColor(AppSettings.shared.theme.accent).resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: CGFloat(n) * scale, height: CGFloat(n) * scale), format: format).image { r in
+            let ctx = r.cgContext
+            ctx.scaleBy(x: scale, y: scale)
+            ink.setFill()
+            for y in 0..<n {
+                for x in 0..<n where m[y][x] {
+                    let eye = (x < 7 || x >= n - 7) && y < 7 || x < 7 && y >= n - 7
+                    if eye || abs(x - mid) <= 3 && abs(y - mid) <= 3 { continue }
+                    ctx.fillEllipse(in: CGRect(x: CGFloat(x) + 0.04, y: CGFloat(y) + 0.04, width: 0.92, height: 0.92))
+                }
+            }
+            func round(_ rect: CGRect, _ radius: CGFloat, fill: UIColor?, line: CGFloat = 0) {
+                let p = UIBezierPath(cgPath: CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+                if let fill { fill.setFill(); p.fill() }
+                if line > 0 { ink.setStroke(); p.lineWidth = line; p.lineJoinStyle = .round; p.stroke() }
+            }
+            for (x, y) in [(0, 0), (n - 7, 0), (0, n - 7)].map({ (CGFloat($0.0), CGFloat($0.1)) }) {
+                round(CGRect(x: x + 0.5, y: y + 0.5, width: 6, height: 6), 1.8, fill: nil, line: 1)
+                round(CGRect(x: x + 2, y: y + 2, width: 3, height: 3), 1, fill: accent)
+            }
+            // 小卷軸：紙和上下兩根軸
+            let c = CGFloat(n) / 2
+            round(CGRect(x: c - 2, y: c - 2, width: 4, height: 4), 0, fill: UIColor(Color(hex: 0xFFF8EA)), line: 0.45)
+            let star = UIBezierPath()
+            for k in 0..<10 {
+                let l: CGFloat = k % 2 == 0 ? 1.15 : 0.5, a = CGFloat(k) * .pi / 5
+                let v = CGPoint(x: c + sin(a) * l, y: c - cos(a) * l)
+                if k == 0 { star.move(to: v) } else { star.addLine(to: v) }
+            }
+            star.close(); accent.setFill(); star.fill()
+            for y in [c - 2.7, c + 1.3] { round(CGRect(x: c - 2.8, y: y, width: 5.6, height: 1.4), 0.7, fill: UIColor(Color(hex: 0xF0DAB2)), line: 0.45) }
+        }
     }
 }
 
@@ -148,7 +205,7 @@ struct QRCodeView: View {
     var body: some View {
         Group {
             if let ui = QR.image(text) {
-                Image(uiImage: ui).interpolation(.none).resizable().scaledToFit()
+                Image(uiImage: ui).interpolation(.high).resizable().scaledToFit()
             }
         }
         .frame(width: size, height: size)
@@ -156,31 +213,6 @@ struct QRCodeView: View {
         .background(.white, in: .rect(cornerRadius: size > 300 ? 56 : 16))
         .accessibilityLabel("QR code")
     }
-}
-
-/// 1080×1920（限動尺寸）的分享圖：標題、QR code、代碼
-private struct ShareCard: View {
-    let title, code, link, hint: String
-    var body: some View {
-        VStack(spacing: 44) {
-            Text("捲字 JuanGo").font(.system(size: 52, weight: .semibold))
-            Text(title).font(.system(size: 88, weight: .bold))
-            QRCodeView(text: link, size: 620).padding(.vertical, 20)
-            Text(code).font(.system(size: 120, weight: .bold, design: .monospaced)).kerning(12)
-            Text(hint).font(.system(size: 42, weight: .medium)).multilineTextAlignment(.center).padding(.horizontal, 70)
-        }
-        .foregroundStyle(Color.onAccent)
-        .frame(width: 1080, height: 1920)
-        .background(Color.themeAccent)
-        .environment(\.colorScheme, .light)
-    }
-}
-
-@MainActor
-func renderShareCard(title: String, code: String, link: String, hint: String) -> UIImage? {
-    let r = ImageRenderer(content: ShareCard(title: title, code: code, link: link, hint: hint))
-    r.scale = 1
-    return r.uiImage
 }
 
 /// 從畫面最上層跳出系統分享選單（選單項目不能直接放 ShareLink）
@@ -218,8 +250,8 @@ enum InstagramStory {
         guard let probe = URL(string: "instagram-stories://share"), UIApplication.shared.canOpenURL(probe) else { return .notInstalled }
         guard !appID.isEmpty, let png = image.pngData(),
               let url = URL(string: "instagram-stories://share?source_application=\(appID)") else { return .noAppID }
-        UIPasteboard.general.setItems([["com.instagram.sharedSticker.backgroundImage": png]],
-                                      options: [.expirationDate: Date().addingTimeInterval(300)])
+        // Instagram 只讓 Meta 的合作夥伴帶可以點的連結，加好友靠圖上的 QR code
+        UIPasteboard.general.setItems([["com.instagram.sharedSticker.backgroundImage": png]], options: [.expirationDate: Date().addingTimeInterval(300)])
         // Instagram 沒接住就改跳系統分享選單
         UIApplication.shared.open(url) { ok in if !ok { presentShareSheet([image]) } }
         return .opened
@@ -285,12 +317,14 @@ struct FriendsView: View {
     @State private var busy = false
     @State private var notice: String?
     @State private var card: UIImage?
+    @State private var story: StoryRequest?
     @State private var room: BattleLink?
     @State private var removing: Friend?
+    @State private var renaming = false
     private var cloud: Cloud { .shared }
     private var myCode: String? { me?.pid.map { $0.uppercased() } }
     private var cleanCode: String { code.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) } }
-    private static let hint = "以相機掃描 QR code，或於捲字「設定 › 好友與群組」輸入代碼"
+    private static let hint = "以相機掃描 QR code，\n或於捲字「好友與群組」輸入代碼"
     private var signedIn: Bool {
         cloud.signedIn || Social.demo(.friends)
     }
@@ -336,18 +370,26 @@ struct FriendsView: View {
             Button("刪除", role: .destructive) { remove(f) }
             Button("取消", role: .cancel) {}
         } message: { _ in Text("對方的好友列表也會移除您。") }
+        .storySharing($story)
+        .sheet(isPresented: $renaming) {
+            BattleRename(name: me?.name ?? "") { name in
+                do { me = try await Social.rename(name); return nil } catch { return BattleModel.clean(error) }
+            }
+        }
         .appAlert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("好") {}
         }
     }
 
-    /// 個人資料卡：和單字對戰首頁的戰績相同，只是不能改名
+    /// 個人資料卡：和單字對戰首頁的戰績相同
     @ViewBuilder private var profile: some View {
         SectionBox {
             if let p = me {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(p.name).font(.app(.headline))
+                        Button { renaming = true } label: { LIcon("pencil").font(.app(.subheadline)).foregroundStyle(Color.themeAccent).padding(8).contentShape(Rectangle()).padding(-8) }
+                            .buttonStyle(.press).accessibilityLabel("修改對戰名稱")
                         Spacer()
                         Text(tierText(p.tierName, p.tier)).font(.app(.subheadline, .semibold)).foregroundStyle(Color.themeAccent)
                     }
@@ -355,7 +397,7 @@ struct FriendsView: View {
                     Text("\(p.wins) 勝　\(p.losses) 敗　\(p.draws) 和").font(.app(.subheadline)).foregroundStyle(.textSecondary)
                 }
                 .padding(.vertical, 8)
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
             } else if meFailed {
                 Button { Task { await loadMe() } } label: {
                     HStack { Text("無法讀取個人資料，請再試一次").foregroundStyle(Color.themeAccent); Spacer() }
@@ -430,7 +472,7 @@ struct FriendsView: View {
                             AppMenuRow(title: "分享 QR code 圖片", icon: "qrcode") {
                                 presentShareSheet([card, "加我捲字 JuanGo 好友：\(c)\n\(BattleLink.friendURL(c))"])
                             }
-                            AppMenuRow(title: "分享到 Instagram 限動", icon: "camera") { story(card) }
+                            AppMenuRow(title: "分享到 Instagram 限時動態", icon: "camera") { story = StoryRequest(card) }
                         }
                     } label: {
                         HStack {
@@ -444,15 +486,6 @@ struct FriendsView: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 16)
                 }
             }
-        }
-    }
-
-    private func story(_ img: UIImage) {
-        switch InstagramStory.share(img) {
-        case .opened: break
-        case .notInstalled: notice = "此裝置未安裝 Instagram"
-        // 還沒有 Meta App ID：Instagram 會拒絕直接開限動，先改用分享選單
-        case .noAppID: presentShareSheet([img])
         }
     }
 

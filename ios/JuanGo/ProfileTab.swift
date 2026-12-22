@@ -8,7 +8,8 @@ struct ProfileTab: View {
     @State private var selectedDay: Date?
     @State private var showSettings = false
     @State private var openAI = false   // 打開設定後直接進「AI 功能」（新手導覽最後一步）
-    @State private var shareNotice: String?
+    @State private var story: StoryRequest?
+    @State private var paywall = false
     #if DEBUG
     @State private var debugPaywall = false   // 截圖用：JUANGO_PAYWALL=1 直接打開付費頁
     #endif
@@ -37,6 +38,8 @@ struct ProfileTab: View {
                             statRow("精通", stats.masteredTotal, "crown")
                             Divider().padding(.leading, 38)
                             statRow("待複習", stats.dueCount, "arrow.triangle.2.circlepath")
+                            Divider().padding(.leading, 38)
+                            advancedRow
                         }
                     }
                     SectionBox(verticalPadding: 14) { calendarCard }
@@ -59,6 +62,7 @@ struct ProfileTab: View {
             .onChange(of: Tour.shared.opensAI) { _, on in if on { Tour.shared.opensAI = false; openAI = true; showSettings = true } }
             .onChange(of: showSettings) { _, on in if !on { openAI = false } }
             .sheet(item: $dayLogs) { HistoryView(logs: $0.logs) }
+            .sheet(isPresented: $paywall) { ProPaywall() }
             #if DEBUG
             .task { if ProcessInfo.processInfo.environment["JUANGO_SETTINGS"] != nil { showSettings = true } }   // simulator testing
             .task { if ProcessInfo.processInfo.environment["JUANGO_PAYWALL"] != nil { debugPaywall = true } }
@@ -99,6 +103,21 @@ struct ProfileTab: View {
             }
         }
         .sectionRow()
+    }
+
+    /// 每週報告、常錯字、涵蓋率：捲字 Pro 的功能，免費版點了開付費頁
+    @ViewBuilder private var advancedRow: some View {
+        let open = ProStore.shared.has(.stats)
+        let label = HStack(spacing: 14) {
+            LIcon("chart.bar.xaxis").foregroundStyle(Color.themeAccent).frame(width: 24)
+            Text("進階統計").foregroundStyle(.primary)
+            Spacer(minLength: 8)
+            if !open { ProLock() }
+            LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
+        }
+        .sectionRow().contentShape(Rectangle())
+        if open { NavigationLink { AdvancedStatsView() } label: { label }.buttonStyle(.press) }
+        else { Button { paywall = true } label: { label }.buttonStyle(.press) }
     }
 
     /// The last five weeks as a calendar grid; darker squares mean more words that day.
@@ -167,10 +186,10 @@ struct ProfileTab: View {
 
     private var badgesCard: some View {
         BadgeShelf(stats: stats) {
-            Button { shareNotice = shareAchievementToStory(stats) } label: { LIcon("square.and.arrow.up").font(.app(.body)).frame(width: 32, height: 32).contentShape(Rectangle()) }
-                .buttonStyle(.press).foregroundStyle(Color.themeAccent).accessibilityLabel("分享到 Instagram 限動")
+            Button { story = StoryRequest(achievement: stats) } label: { LIcon("square.and.arrow.up").font(.app(.body)).frame(width: 32, height: 32).contentShape(Rectangle()) }
+                .buttonStyle(.press).foregroundStyle(Color.themeAccent).accessibilityLabel("分享到 Instagram 限時動態")
         }
-        .appAlert(shareNotice ?? "", isPresented: Binding(get: { shareNotice != nil }, set: { if !$0 { shareNotice = nil } })) { Button("好") {} }
+        .storySharing($story)
     }
 }
 
@@ -630,20 +649,62 @@ struct AITranslationSettings: View {
     @State private var quota: AIQuota?
     @State private var quotaRead = false
 
-    /// 只顯示百分比和重置時間，不寫次數（使用者決定）
-    private func quotaRow(_ title: String, _ w: AIQuota.Window) -> some View {
+    @State private var askCloud = false
+
+    /// 只顯示百分比和重置時間，不寫次數（使用者決定）。還沒讀到時先留一樣高的空位，讀到後畫面不會跳
+    private func quotaRow(_ title: String, _ w: AIQuota.Window?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
-                Spacer()
-                Text("已使用 \(w.percent)%").foregroundStyle(.textSecondary).monospacedDigit()
+                Text(w?.resetText() ?? " ").font(.app(.footnote)).foregroundStyle(.textSecondary)
+                Spacer(minLength: 8)
+                Text(w.map { "已使用 \($0.percent)%" } ?? "—").font(.app(.subheadline)).foregroundStyle(.textSecondary).monospacedDigit()
             }
-            ProgressView(value: Double(w.percent) / 100).tint(Color.themeAccent)
-            Text(w.resetText()).font(.app(.footnote)).foregroundStyle(.textSecondary)
+            .lineLimit(1).minimumScaleFactor(0.7)
+            ProgressView(value: Double(w?.percent ?? 0) / 100).tint(Color.themeAccent)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
         .sectionRow()
         .accessibilityElement(children: .combine)
+    }
+
+    /// 雲端 AI 的開關、用量和資料說明放在同一塊
+    private var cloudSection: some View {
+        let usable = Cloud.shared.signedIn
+        let on = usable && settings.cloudAI
+        return SectionBox(header: "雲端 AI", footer: usable ? nil : "登入後即可使用雲端 AI。") {
+            VStack(spacing: 0) {
+                // 打開前先說明資料會送去哪裡
+                Toggle("Anthropic Claude", isOn: Binding(get: { on }, set: { if $0 { askCloud = true } else { settings.cloudAI = false } }))
+                    .disabled(!usable)
+                    .sectionRow()
+                if on {
+                    Divider()
+                    if quotaRead, quota == nil {
+                        Text("目前無法讀取用量，請稍後再試。").foregroundStyle(.textSecondary)
+                            .sectionRow().frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        quotaRow("今日", quota?.day)
+                        Divider()
+                        quotaRow("本週", quota?.week)
+                    }
+                }
+                Divider()
+                NavigationLink { AIDataView() } label: {
+                    HStack {
+                        Text("資料使用說明").foregroundStyle(.primary)
+                        Spacer()
+                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
+                    }
+                    .sectionRow().contentShape(Rectangle())
+                }
+                .buttonStyle(.press)
+            }
+        }
+        .appAlert("使用雲端 AI？", isPresented: $askCloud) {
+            Button("同意") { settings.cloudAI = true }
+            Button("不同意", role: .cancel) {}
+        } message: { Text(CloudAI.disclosure) }
     }
 
     var body: some View {
@@ -652,7 +713,7 @@ struct AITranslationSettings: View {
         let choices = translator.available
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                SectionBox(footer: choices.count > 1 ? "翻譯與例句會先使用所選的 AI，無法使用時自動改用其他。"
+                SectionBox(header: "翻譯", footer: choices.count > 1 ? "無法使用所選的 AI 時，自動改用其他。"
                            : settings.aiTranslate ? "字典未收錄的單字以 AI 翻譯。" : "Apple 翻譯較快，但只有一個意思。") {
                     VStack(spacing: 0) {
                         Toggle("AI 翻譯", isOn: $settings.aiTranslate).sectionRow()
@@ -667,7 +728,8 @@ struct AITranslationSettings: View {
                         }
                     }
                 }
-                SectionBox(footer: chunker.on && chunker.ready ? "辨識匯入文章中的片語。"
+                if ProStore.shared.has(.cloudAI) { cloudSection }
+                SectionBox(header: "片語辨識", footer: chunker.on && chunker.ready ? "辨識匯入文章中的片語。"
                            : "辨識匯入文章中的片語。開啟時下載模型（約 \(ChunkerModel.size.formatted(.byteCount(style: .file)))）。") {
                     VStack(spacing: 0) {
                         Toggle("HWC Chunker 1.0 (Beta)", isOn: Binding(get: { chunker.on }, set: { chunker.set($0) })).sectionRow()
@@ -685,31 +747,9 @@ struct AITranslationSettings: View {
                     }
                 }
                 .onAppear { chunker.ensure() }
-                if ProStore.shared.has(.cloudAI) {
-                    let usable = Cloud.shared.signedIn
-                    if usable, quotaRead {
-                        SectionBox(header: "雲端 AI 額度") {
-                            if let quota {
-                                VStack(spacing: 0) {
-                                    quotaRow("今日", quota.day)
-                                    Divider()
-                                    quotaRow("本週", quota.week)
-                                }
-                            } else {
-                                Text("目前無法讀取用量，請稍後再試。").foregroundStyle(.textSecondary)
-                                    .sectionRow().frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                    }
-                    SectionBox(footer: usable ? CloudAI.disclosure : "登入後即可使用雲端 AI。") {
-                        Toggle("雲端 AI（Anthropic Claude）", isOn: usable ? $settings.cloudAI : .constant(false))
-                            .disabled(!usable)
-                            .sectionRow()
-                    }
-                }
                 if settings.aiTranslate {
-                    SectionBox(footer: "選填。Key 僅儲存於此裝置。") {
-                        DisclosureGroup("進階：自訂 API") {
+                    SectionBox(header: "進階", footer: "選填。Key 僅儲存於此裝置。") {
+                        DisclosureGroup("自訂 API") {
                             VStack(spacing: 0) {
                                 TextField("API 網址（https://…/v1）", text: $settings.apiBaseURL)
                                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -770,6 +810,20 @@ struct AITranslationSettings: View {
             if let i = r["serendipity"] { testResult = "成功：\(i.pos) \(i.meanings.joined(separator: "、"))" }
             else { testResult = "格式解析失敗" }
         } catch { testResult = "失敗：\(error.localizedDescription)" }
+    }
+}
+
+/// AI 功能 › 資料使用說明：雲端 AI 會送出什麼、送到哪裡
+private struct AIDataView: View {
+    var body: some View {
+        ScrollView {
+            SectionBox(verticalPadding: 16) {
+                Text(CloudAI.disclosure).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
+        .themedBackground(title: "資料使用說明")
+        .navigationTitle("資料使用說明")
     }
 }
 

@@ -1738,7 +1738,10 @@ class _HomeState extends State<_Home> {
                                             child: Tap(
                                               onTap: () => presentSheet(
                                                 context,
-                                                (_) => _RenamePage(model: m),
+                                                (_) => RenamePage(
+                                                  name: me.name,
+                                                  save: m.rename,
+                                                ),
                                                 height:
                                                     MediaQuery.sizeOf(context)
                                                         .height *
@@ -1923,15 +1926,19 @@ class _HomeState extends State<_Home> {
   }
 }
 
-class _RenamePage extends StatefulWidget {
-  const _RenamePage({required this.model});
-  final BattleModel model;
+/// 改對戰名稱：單字對戰首頁和「好友與群組」共用
+class RenamePage extends StatefulWidget {
+  const RenamePage({super.key, required this.name, required this.save});
+  final String name;
+
+  /// 成功回傳 null，失敗回傳要顯示的原因
+  final Future<String?> Function(String name) save;
   @override
-  State<_RenamePage> createState() => _RenamePageState();
+  State<RenamePage> createState() => _RenamePageState();
 }
 
-class _RenamePageState extends State<_RenamePage> {
-  late final _name = TextEditingController(text: widget.model.me?.name ?? '');
+class _RenamePageState extends State<RenamePage> {
+  late final _name = TextEditingController(text: widget.name);
   bool _saving = false;
   String? _problem;
 
@@ -1947,7 +1954,7 @@ class _RenamePageState extends State<_RenamePage> {
   Future<void> _save() async {
     if (!_valid || _saving) return;
     setState(() => _saving = true);
-    final problem = await widget.model.rename(_clean);
+    final problem = await widget.save(_clean);
     if (!mounted) return;
     if (problem == null) {
       Navigator.of(context).pop();
