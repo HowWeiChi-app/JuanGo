@@ -20,6 +20,7 @@ import 'package:juango/mistake_analysis.dart';
 import 'package:juango/models.dart';
 import 'package:juango/pro.dart';
 import 'package:juango/pro_celebration.dart';
+import 'package:juango/profile_tab.dart';
 import 'package:juango/settings.dart';
 import 'package:juango/sheets.dart';
 import 'package:juango/store.dart';
@@ -203,6 +204,339 @@ void main() {
     });
   });
 
+  group('活動徽章', () {
+    final lantern = [
+      [
+        '#E5485D',
+        '#2B2024',
+        3,
+        'M50 28C68 28 72 36 72 43.5C72 51 68 59 50 59C32 59 28 51 28 43.5C28 36 32 28 50 28Z',
+      ],
+      ['', '#B42F36', 2.6, 'M50 29.6C40 33 40 54 50 57.4'],
+      ['m', '#2B2024', 3, 'M42 24.6L58 24.6L58 30L42 30Z'],
+    ];
+
+    /// 伺服器回 [badges]；null 是還沒開通
+    List<String> serve(String user, List<Object?>? badges) {
+      final calls = <String>[];
+      Cloud.resetForTest(
+        MockClient((r) async {
+          calls.add(r.url.path.split('/').last);
+          return badges == null
+              ? http.Response('{"message":"Could not find the function"}', 404)
+              : http.Response(
+                  jsonEncode(badges),
+                  200,
+                  headers: {'content-type': 'application/json; charset=utf-8'},
+                );
+        }),
+        _Vault(),
+      );
+      Cloud.shared.session = CloudSession(
+        accessToken: 'x',
+        refreshToken: 'r',
+        expiresAt: DateTime.now().add(const Duration(hours: 1)),
+        userId: user,
+        email: 'a@example.com',
+      );
+      return calls;
+    }
+
+    /// 後台設定的活動，App 事先完全不知道
+    Map<String, Object?> event(int n, String title, {Object? party = true}) => {
+      'id': 'event-$n',
+      'title': title,
+      'note': '2027 年春節期間練習過',
+      'back': '2027',
+      'look': 4,
+      'color': '#7A2A34',
+      'art': lantern,
+      'party': party == true
+          ? {
+              'title': '新年快樂',
+              'sub': '送您一枚徽章',
+              'confetti': ['#E5485D', '#FFD257'],
+              'enter': 'rise',
+              'turns': 2,
+              'rev': 'live',
+            }
+          : party,
+    };
+    List<String> titles() => [
+      for (final k in Cloud.shared.eventBadges) k.title,
+    ];
+
+    test('沒見過的活動直接出現；慶祝只播一次；第二個活動照樣拿得到；換帳號就沒有', () async {
+      await open();
+      expect(BadgeKind.visible, BadgeKind.all);
+
+      serve('u1', null);
+      await Cloud.shared.refreshBadges();
+      expect(titles(), isEmpty, reason: '伺服器還沒開通');
+
+      serve('u1', [event(1, '春節')]);
+      await Cloud.shared.refreshBadges();
+      expect(titles(), ['春節']);
+      expect(BadgeKind.visible.length, BadgeKind.all.length + 1);
+      final k = Cloud.shared.freshBadge!;
+      expect(k.party!.turns, 2);
+      final calls = serve('u1', [event(1, '春節')]);
+      await Cloud.shared.refreshBadges();
+      calls.clear();
+      await Cloud.shared.badgeCelebrated(k);
+      await pumpEventQueue();
+      expect(calls, ['badge_played'], reason: '記在帳號上，換手機不會再播');
+      expect(Cloud.shared.freshBadge, isNull);
+      await Cloud.shared.refreshBadges();
+      expect(calls.skip(1), [
+        'my_badges',
+        'badge_played',
+      ], reason: '伺服器還不知道就再報一次');
+
+      // 重開 App、沒有網路：徽章還在，也不會再播一次
+      serve('u1', null);
+      final session = Cloud.shared.session;
+      await Cloud.shared.load();
+      Cloud.shared.session = session;
+      expect(titles(), ['春節']);
+      expect(Cloud.shared.eventBadges.single.face, isNotNull);
+      expect(Cloud.shared.freshBadge, isNull);
+
+      serve('u1', [
+        event(1, '春節'),
+        event(2, '元宵', party: null),
+        event(3, '端午'),
+      ]);
+      await Cloud.shared.load();
+      Cloud.shared.session = session;
+      await Cloud.shared.refreshBadges();
+      expect(titles(), ['春節', '元宵', '端午']);
+      expect(Cloud.shared.freshBadge!.title, '端午', reason: '沒設定慶祝的安靜地發');
+
+      Cloud.shared.session = CloudSession(
+        accessToken: 'x',
+        refreshToken: 'r',
+        expiresAt: DateTime.now().add(const Duration(hours: 1)),
+        userId: 'u2',
+        email: 'b@example.com',
+      );
+      expect(titles(), isEmpty, reason: '別人的帳號');
+      expect(Cloud.shared.freshBadge, isNull);
+      Cloud.shared.session = null;
+      expect(BadgeKind.visible, BadgeKind.all, reason: '登出');
+    });
+
+    test('壞掉的那枚略過，其他照常', () {
+      final bad = <Object?>[
+        null,
+        3,
+        'xmas',
+        {},
+        {...event(9, '圖是空的'), 'art': []},
+        {
+          ...event(9, '圖層太短'),
+          'art': [
+            ['#FFFFFF'],
+          ],
+        },
+        {
+          ...event(9, '路徑不對'),
+          'art': [
+            ['#FFFFFF', '', 0, 'M1L2C3'],
+          ],
+        },
+        {...event(9, '顏色不對'), 'color': 'red'},
+        {...event(9, '不是活動'), 'id': 'streak'},
+        {...event(9, '慶祝壞掉'), 'party': {}},
+      ];
+      expect(
+        [
+          for (final k in eventBadges([...bad, event(1, '春節')])) k.title,
+        ],
+        ['春節'],
+      );
+    });
+
+    testWidgets('「我的」已經開著時拿到徽章，馬上出現', (t) async {
+      await open();
+      serve('u1', [event(1, '春節')]);
+      screen(t, const Size(390, 3000));
+      await t.pumpWidget(app(const ProfileTab()));
+      await t.pump(const Duration(seconds: 1));
+      expect(find.text('春節'), findsNothing);
+      await Cloud.shared.refreshBadges();
+      await t.pump();
+      expect(find.text('春節'), findsOneWidget);
+    });
+
+    testWidgets('活動開跑：沒拿到的人也看得到灰色圖示，沒登入也是；拿到後點亮', (t) async {
+      await open();
+      final wait = {...event(1, '春節'), 'earned': false};
+      final calls = serve('u1', [wait]);
+      Cloud.shared.session = null;
+      await Cloud.shared.refreshBadges();
+      expect(calls, ['my_badges'], reason: '沒登入也會問');
+      expect(titles(), ['春節']);
+      expect(Cloud.shared.freshBadge, isNull, reason: '還沒拿到，不能慶祝');
+      screen(t);
+      final s = Stats([], []);
+      Widget shelf() => app(BadgeShelf(stats: s, share: const SizedBox()));
+      await t.pumpWidget(shelf());
+      expect(find.text('春節'), findsOneWidget);
+      expect(find.text('尚未取得'), findsOneWidget);
+      expect(find.text('已取得 0 / ${BadgeKind.all.length + 1}'), findsOneWidget);
+      await shot(t, 'event_wait_shelf');
+      serve('u1', [
+        {...wait, 'ended': true},
+      ]);
+      Cloud.shared.session = null;
+      await Cloud.shared.refreshBadges();
+      await t.pumpWidget(shelf());
+      expect(find.text('已結束'), findsOneWidget, reason: '結束後圖示還在');
+      serve('u1', [wait]);
+      Cloud.shared.session = null;
+      await Cloud.shared.refreshBadges();
+
+      await t.pumpWidget(app(BadgesPage(stats: s)));
+      await t.pump(const Duration(seconds: 1));
+      final coin = find.byWidgetPredicate(
+        (w) => w is MedalCoin && w.kind.id == 'event-1',
+      );
+      await t.scrollUntilVisible(coin, 200);
+      await t.ensureVisible(coin);
+      await t.pumpAndSettle();
+      await t.tap(coin);
+      await t.pumpAndSettle();
+      await t.drag(find.byType(CustomScrollView).first, const Offset(0, 900));
+      await t.pumpAndSettle();
+      expect(find.text('2027 年春節期間練習過'), findsOneWidget);
+      expect(find.text('登入並同步後才能取得'), findsOneWidget);
+      await shot(t, 'event_wait_page');
+
+      // 剛登入、同步完之前，灰色圖示先留著
+      Cloud.shared.session = CloudSession(
+        accessToken: 'x',
+        refreshToken: 'r',
+        expiresAt: DateTime.now().add(const Duration(hours: 1)),
+        userId: 'u1',
+        email: 'a@example.com',
+      );
+      expect(titles(), ['春節']);
+      expect(Cloud.shared.eventBadges.single.got, isFalse);
+
+      serve('u1', [event(1, '春節')]);
+      await Cloud.shared.refreshBadges();
+      expect(Cloud.shared.freshBadge!.title, '春節');
+      await t.pumpWidget(shelf());
+      expect(find.text('已取得'), findsOneWidget);
+      expect(find.text('尚未取得'), findsNothing);
+    });
+
+    testWidgets('成就頁：排在成就後面，沒有等級，背面是後台寫的字', (t) async {
+      await open();
+      serve('u1', [event(1, '春節')]);
+      await Cloud.shared.refreshBadges();
+      screen(t);
+      final s = Stats([], []);
+      await t.pumpWidget(app(BadgeShelf(stats: s, share: const SizedBox())));
+      expect(find.text('春節'), findsOneWidget);
+      expect(find.text('已取得'), findsOneWidget);
+      await shot(t, 'event_shelf');
+      await t.pumpWidget(app(BadgesPage(stats: s)));
+      await t.pump(const Duration(seconds: 1));
+      final coin = find.byWidgetPredicate(
+        (w) => w is MedalCoin && w.kind.id == 'event-1',
+      );
+      await t.scrollUntilVisible(find.text('春節'), 200);
+      await t.pump();
+      await t.tap(coin);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      await shot(t, 'event_back');
+      await t.pumpAndSettle();
+      await t.drag(find.byType(CustomScrollView).first, const Offset(0, 900));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.text('2027 年春節期間練習過'), findsOneWidget);
+    });
+
+    testWidgets('後台能填的最長內容：小手機、大字、背面 4 個中文字都放得下', (t) async {
+      await open();
+      final party = {
+        'title': '字' * 20,
+        'sub': List.filled(4, '字' * 19).join('\n'),
+        'confetti': ['#E5485D'],
+        'enter': 'drop',
+        'turns': 0,
+        'rev': 'live',
+      };
+      final k = eventBadges([
+        {...event(1, '名' * 12, party: party), 'note': '說' * 40, 'back': '一二三四'},
+      ]).single;
+      screen(t, const Size(320, 568));
+      t.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await t.pumpWidget(
+        app(ProCelebrationPage(ProPurchase(ProPurchaseKind.event, badge: k))),
+      );
+      for (var i = 0; i < 80; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      expect(t.takeException(), isNull);
+      await shot(t, 'event_long');
+      serve('u1', [
+        {...event(1, '名' * 12, party: party), 'note': '說' * 40, 'back': '一二三四'},
+      ]);
+      await Cloud.shared.refreshBadges();
+      AppSettings.shared.fontStyle = 1; // 內建字體，截圖才看得到背面的字
+      addTearDown(() => AppSettings.shared.fontStyle = 0);
+      await t.pumpWidget(app(BadgesPage(stats: Stats([], []))));
+      await t.pump(const Duration(seconds: 1));
+      final coin = find.byWidgetPredicate(
+        (w) => w is MedalCoin && w.kind.id == 'event-1',
+      );
+      await t.scrollUntilVisible(coin, 200);
+      await t.ensureVisible(coin);
+      await t.pumpAndSettle();
+      await t.tap(coin);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      await shot(t, 'event_long_back');
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('開發者選項的活動徽章頁：列出全部，點了播動畫，不影響自己的成就', (t) async {
+      await open();
+      final calls = serve('u1', [
+        {...event(2, '春節'), 'step': 'draft'},
+        {...event(1, '安靜', party: null), 'step': 'live'},
+      ]);
+      screen(t);
+      await t.pumpWidget(app(const DevBadgesPage()));
+      await t.pumpAndSettle();
+      expect(calls, ['dev_badges']);
+      expect(find.textContaining('草稿・'), findsOneWidget);
+      expect(find.textContaining('發送中・'), findsOneWidget);
+      await shot(t, 'event_dev');
+      await t.tap(find.text('春節'));
+      await t.pump();
+      for (var i = 0; i < 60; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+        if (i == 6 || i == 24) await shot(t, 'event_play_$i');
+      }
+      expect(find.text('新年快樂'), findsOneWidget);
+      expect(find.text('進階分析'), findsNothing);
+      await t.tap(find.byType(PrimaryButton));
+      await t.pumpAndSettle();
+      expect(find.byType(ProCelebrationPage), findsNothing);
+      await t.tap(find.text('安靜'));
+      await t.pumpAndSettle();
+      expect(find.text('這個活動沒有設定慶祝畫面'), findsOneWidget);
+      expect(titles(), isEmpty);
+    });
+  });
+
   group('火星贊助者：伺服器上的紀錄', () {
     void serve(String user, Object reply) {
       Cloud.resetForTest(
@@ -312,7 +646,11 @@ void main() {
       expect(t.takeException(), isNull);
       expect(
         find.text('進階分析').evaluate().isEmpty,
-        kind == ProPurchaseKind.mars,
+        !const {
+          ProPurchaseKind.juango,
+          ProPurchaseKind.gos,
+          ProPurchaseKind.pass180,
+        }.contains(kind),
       );
       expect(find.textContaining('已扣款'), findsNothing, reason: '試用期間還沒有扣款');
       await t.tap(find.byType(PrimaryButton));
@@ -680,7 +1018,13 @@ void main() {
       expect(g.single.words, ['adapt', 'adopt']);
       for (final bad in ['', '{', '{"groups":3}', '[]', '{"groups":[]}']) {
         expect(parse(bad), isEmpty);
+        expect(
+          MistakeReport.foundNone(bad),
+          bad == '{"groups":[]}',
+          reason: '只有明確的空清單才算沒有共同原因：$bad',
+        );
       }
+      expect(MistakeReport.foundNone('{"groups":[7]}'), isFalse);
     });
 
     testWidgets('先問過才送；不同意就不送；結果存下來', (t) async {
@@ -716,6 +1060,21 @@ void main() {
       expect(find.text('重新分析'), findsOneWidget);
       await shot(t, 'mistakes');
       expect(s.mistakeReport!.groups.single.words, ['adapt', 'adopt']);
+      // 連不上：舊的結果留著
+      CloudAI.fake = (_) async => throw const CloudFailure('無法連線');
+      await t.tap(find.text('重新分析'));
+      await t.pumpAndSettle();
+      expect(find.text('無法連線'), findsOneWidget);
+      expect(find.text('字形相近'), findsOneWidget);
+      // 找不到共同原因：舊的結果要清掉
+      CloudAI.fake = (_) async => '{"groups":[]}';
+      await t.tap(find.text('重新分析'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('沒有明顯的共同原因'), findsOneWidget);
+      expect(find.text('字形相近'), findsNothing);
+      expect(find.text('分析錯因'), findsOneWidget);
+      expect(s.mistakeReport, isNull);
+      await shot(t, 'mistakes_none');
       s.resetProgress();
       expect(s.mistakeReport, isNull);
       await t.pumpAndSettle(const Duration(seconds: 1));

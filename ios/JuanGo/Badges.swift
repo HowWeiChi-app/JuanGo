@@ -12,9 +12,21 @@ struct BadgeKind: Identifiable {
     let unit: String
     var shortUnit: String { String(unit.prefix(1)) }
     let tiers: [Int]
-    /// 不分等級的徽章（火星贊助者）固定用第幾級的外框；背面寫 `back`，不寫數字
+    /// 不分等級的徽章（火星贊助者、活動徽章）固定用第幾級的外框；背面寫 `back`，不寫數字
     var look: Int? = nil
     var back = ""
+    /// 活動徽章的圖和慶祝畫面是伺服器傳來的；其他徽章照 id 從 badges.json 找
+    var face: BadgeArt.Face? = nil
+    var party: Party? = nil
+    /// 開跑了、還沒拿到的活動是 false：顯示灰色圖示，活動結束（ended）後還在
+    var got = true, ended = false
+
+    /// 拿到活動徽章時的慶祝畫面，後台設定的；沒有就安靜地發
+    struct Party {
+        let title: String, sub: String, confetti: [UInt32], enter: String, turns: Double
+        /// 換了就再播一次（後台按「先發給自己」）
+        let rev: String
+    }
     func next(for value: Int) -> Int { tiers.first { $0 > value } ?? tiers.last! }
     func earned(for value: Int) -> Int { tiers.filter { value >= $0 }.count }
 
@@ -37,11 +49,12 @@ struct BadgeKind: Identifiable {
     /// 火星贊助者：贊助過才出現，沒贊助的人在任何地方都看不到，總數也不算它；不和學習成就比等級，所以不進 `all`
     static let mars = BadgeKind(id: "mars", title: "火星贊助者", note: "感謝您贊助捲字", unit: "", tiers: [1], look: 3, back: "火星")
 
-    /// 畫面上看得到的全部徽章
-    @MainActor static var visible: [BadgeKind] { ProStore.shared.supporter ? all + [mars] : all }
+    /// 畫面上看得到的全部徽章。活動徽章在活動開始後才出現，和火星贊助者一樣不進 `all`
+    @MainActor static var visible: [BadgeKind] { all + EventBadges.shared.shown + (ProStore.shared.supporter ? [mars] : []) }
 
     static func value(_ id: String, stats: Stats) -> Int {
         if id == mars.id { return 1 }
+        if id.hasPrefix(EventBadges.prefix) { return EventBadges.shared.shown.contains { $0.id == id && $0.got } ? 1 : 0 }
         // 開發者選項的示範
         let dev = ProStore.shared
         if dev.dev(.badgesNone) { return 0 }
@@ -121,13 +134,6 @@ enum BadgeArt {
     static let book: Book = {
         guard let url = Bundle.main.url(forResource: "badges", withExtension: "json"), let data = try? Data(contentsOf: url),
               let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { fatalError("badges.json 讀不到") }
-        func hex(_ s: Any) -> UInt32 { UInt32((s as? String ?? "").dropFirst(), radix: 16) ?? 0 }
-        func layers(_ a: Any?) -> [Layer] {
-            (a as? [[Any]] ?? []).map { l in
-                Layer(fill: Paint(l[0] as? String ?? ""), stroke: Paint(l[1] as? String ?? ""),
-                      width: CGFloat((l[2] as? NSNumber)?.doubleValue ?? 0), path: path(l[3] as? String ?? ""))
-            }
-        }
         let f = (j["face"] as? [NSNumber] ?? []).map { CGFloat($0.doubleValue) }
         return Book(metal: (j["metal"] as? [[Any]] ?? []).map { $0.map(hex) },
                     frames: (j["frames"] as? [Any] ?? []).map(layers), tops: (j["tops"] as? [Any] ?? []).map(layers),
@@ -135,6 +141,15 @@ enum BadgeArt {
                     disc: Path(ellipseIn: CGRect(x: f[0] - f[2], y: f[1] - f[2], width: f[2] * 2, height: f[2] * 2)),
                     center: CGPoint(x: f[0], y: f[1]))
     }()
+
+    static func hex(_ s: Any?) -> UInt32 { UInt32((s as? String ?? "").dropFirst(), radix: 16) ?? 0 }
+    /// 格式不對的圖層略過：活動徽章的圖是網路來的
+    static func layers(_ a: Any?) -> [Layer] {
+        (a as? [Any] ?? []).compactMap { l in
+            guard let l = l as? [Any], l.count == 4, let fill = l[0] as? String, let stroke = l[1] as? String, let width = l[2] as? NSNumber, let d = l[3] as? String else { return nil }
+            return Layer(fill: Paint(fill), stroke: Paint(stroke), width: CGFloat(width.doubleValue), path: path(d))
+        }
+    }
 
     private static func path(_ d: String) -> Path {
         var p = Path(), op: Character = "M", num = "", v: [CGFloat] = []
@@ -169,14 +184,19 @@ private struct MedalSide: View {
     let size: CGFloat
     var back = false
 
+    /// 背面的字最多寬 50（圓內徑 58）：中文算一個字寬，英文數字算 0.6。後台可以寫 4 個中文字
+    private static func backSize(_ s: String) -> CGFloat {
+        min(20, 50 / max(1, s.unicodeScalars.reduce(0) { $0 + ($1.isASCII ? 0.6 : 1) }))
+    }
+
     var body: some View {
         let goal = kind.look == nil ? String(kind.tiers[max(tier, 1) - 1]) : kind.back
         let level = kind.look ?? tier
         // 畫布的閉包不在主執行緒，字體先取好
-        let digits = Font.app(size: kind.look != nil ? 20 : [30, 30, 30, 24, 19, 15][min(goal.count, 5)], .bold)
+        let digits = Font.app(size: kind.look != nil ? Self.backSize(goal) : [30, 30, 30, 24, 19, 15][min(goal.count, 5)], .bold)
         Canvas { ctx, _ in
             let book = BadgeArt.book
-            guard let face = book.faces[kind.id] else { return }
+            guard let face = kind.face ?? book.faces[kind.id] else { return }
             // 皇冠、緞帶和陰影會稍微超出 100×100，縮一點才不會被切掉
             ctx.scaleBy(x: size / 106, y: size / 106)
             ctx.translateBy(x: 2, y: 2.5)
@@ -276,24 +296,25 @@ struct BadgeMedal: View {
         VStack(spacing: 4) {
             MedalCoin(kind: kind, tier: tier, size: size, onTap: onTap)
             Text(kind.title).font(.app(.caption, .semibold)).foregroundStyle(tier > 0 ? Color.primary : .textSecondary).lineLimit(1).minimumScaleFactor(0.8)
-            Text(verbatim: kind.look != nil ? "已取得" : "\(value) / \(kind.next(for: value)) \(kind.shortUnit)").font(.app(.caption2, .semibold)).foregroundStyle(.textSecondary)
+            Text(verbatim: kind.look != nil ? (tier > 0 ? "已取得" : kind.ended ? "已結束" : "尚未取得") : "\(value) / \(kind.next(for: value)) \(kind.shortUnit)").font(.app(.caption2, .semibold)).foregroundStyle(.textSecondary)
                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(kind.look != nil ? "\(kind.title)，已取得" : "\(kind.title)，\(tier > 0 ? "第 \(tier) 級（共 \(kind.tiers.count) 級）" : "還沒達成")，\(value) / \(kind.next(for: value)) \(kind.unit)")
+        .accessibilityLabel(kind.look != nil ? "\(kind.title)，\(tier > 0 ? "已取得" : kind.ended ? "活動已結束" : "尚未取得")" : "\(kind.title)，\(tier > 0 ? "第 \(tier) 級（共 \(kind.tiers.count) 級）" : "還沒達成")，\(value) / \(kind.next(for: value)) \(kind.unit)")
         .accessibilityHint(kind.note)
     }
 }
 
-/// 「我的」的成就卡：左右滑看已經拿到的，點標題進全部徽章的頁面
+/// 「我的」的成就卡：左右滑看已經拿到的和活動，點標題進全部徽章的頁面
 struct BadgeShelf<Share: View>: View {
     let stats: Stats
     @ViewBuilder let share: () -> Share
 
     var body: some View {
         let all = BadgeKind.visible
-        // 火星贊助者排最前面，其餘等級高的在前
-        let earned = all.filter { $0.look != nil }
+        // 正在進行、還沒拿到的活動排最前面，再來是活動徽章和火星贊助者，其餘等級高的在前；結束了沒拿到的在最後
+        let running = all.filter { !$0.got && !$0.ended }, missed = all.filter { !$0.got && $0.ended }
+        let earned = all.filter { $0.look != nil && $0.got }
             + BadgeKind.best(BadgeKind.all.count, stats: stats).filter { $0.earned(for: BadgeKind.value($0.id, stats: stats)) > 0 }
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 4) {
@@ -310,7 +331,7 @@ struct BadgeShelf<Share: View>: View {
                 share()
             }
             .padding(.vertical, -5)   // 按鈕要 32 高才好按，但標題要和日曆、熟練階梯兩張卡片同高
-            if earned.isEmpty {
+            if running.isEmpty && earned.isEmpty && missed.isEmpty {
                 NavigationLink { BadgesPage(stats: stats) } label: {
                     Text("尚未取得徽章，點這裡看有哪些").font(.app(.subheadline)).foregroundStyle(.textSecondary)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
@@ -319,7 +340,7 @@ struct BadgeShelf<Share: View>: View {
             } else {
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 0) {
-                        ForEach(earned) { k in
+                        ForEach(running + earned + missed) { k in
                             BadgeMedal(kind: k, value: BadgeKind.value(k.id, stats: stats), size: 70)
                                 // 一排四枚完整的（寬螢幕放得下就多幾枚）
                                 .containerRelativeFrame(.horizontal) { w, _ in w / max(4, (w / 88).rounded(.down)) }
@@ -368,6 +389,9 @@ struct BadgesPage: View {
             MedalCoin(kind: k, tier: tier, size: 148)
             Text(k.title).font(.app(.title2, .bold))
             Text(k.note).font(.app(.subheadline)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
+            if !k.got, k.ended || !Cloud.shared.signedIn {
+                Text(k.ended ? "活動已結束" : "登入並同步後才能取得").font(.app(.footnote, .semibold)).foregroundStyle(.textSecondary)
+            }
             if k.look == nil { steps(k, v, tier: tier, top: top, next: next) }
         }
         .frame(maxWidth: .infinity)
@@ -392,5 +416,108 @@ struct BadgesPage: View {
             ProgressView(value: top ? 1 : Double(v) / Double(next)).tint(Color.themeAccent)
             Text(top ? "目前 \(v) \(k.unit)，已達最高級" : "目前 \(v) \(k.unit)，再 \(next - v) \(k.unit)升到第 \(tier + 1) 級")
                 .font(.app(.footnote, .semibold)).foregroundStyle(.textSecondary).monospacedDigit()
+    }
+}
+
+// MARK: - 活動徽章
+
+/// 這個帳號拿到的活動徽章，和開跑了、還沒拿到的（沒登入也看得到）。名稱、圖案、條件和慶祝畫面都在後台設定，伺服器判斷誰拿得到（supabase/59_活動徽章.sql），
+/// 這裡只負責畫，所以新活動不用改 App。整份存在手機上，離線也看得到；換帳號就不算。
+@MainActor @Observable final class EventBadges {
+    static let shared = EventBadges()
+    nonisolated static let prefix = "event-"
+    @ObservationIgnored private let d: UserDefaults
+    /// 沒登入是空字串
+    private var owner: String?
+    private var badges: [BadgeKind]
+    /// 這支手機播過慶祝動畫的（帳號|徽章|第幾次）。伺服器也記一份，重裝或換手機才不會再播
+    private var celebrated: [String]
+
+    init(_ d: UserDefaults = .standard) {
+        self.d = d
+        owner = d.string(forKey: "events.owner")
+        badges = Self.parse(d.data(forKey: "events.badges") ?? Data()) ?? []
+        celebrated = d.stringArray(forKey: "events.celebrated") ?? []
+    }
+
+    private var account: String { Cloud.shared.session?.userID ?? "" }
+    /// 剛換帳號、還沒問到時，只留沒拿到的：別人拿到的不能帶過來
+    var shown: [BadgeKind] { owner == account ? badges : badges.filter { !$0.got } }
+    /// 剛拿到、還沒慶祝的
+    var fresh: BadgeKind? { shown.first { $0.got && $0.party != nil && !celebrated.contains(key($0)) } }
+
+    func key(_ k: BadgeKind) -> String { "\(owner ?? "")|\(k.id)|\(k.party?.rev ?? "")" }
+
+    /// 每次同步完、登出、沒登入的人回到 App 時問一次；伺服器還沒開通或沒網路就下次再說
+    func refresh() async {
+        let user = account
+        guard let data = try? await Cloud.shared.rpc("my_badges", auth: !user.isEmpty, timeout: 10), let got = Self.parse(data), user == account else { return }
+        owner = user; badges = got
+        d.set(user, forKey: "events.owner")
+        d.set(data, forKey: "events.badges")
+        // 播過了伺服器還不知道（那時沒網路）：再報一次
+        for k in got where k.got && k.party != nil && celebrated.contains(key(k)) { await report(k) }
+    }
+
+    func celebrate(_ k: BadgeKind) {
+        celebrated.append(key(k))
+        d.set(celebrated, forKey: "events.celebrated")
+        Task { await report(k) }
+    }
+
+    /// 草稿（後台按「先發給自己」）可以一直重看，不用記
+    private func report(_ k: BadgeKind) async {
+        guard k.party?.rev == "live" else { return }
+        _ = try? await Cloud.shared.rpc("badge_played", ["p_id": k.id], timeout: 10)
+    }
+
+    /// 一枚一枚看，壞掉的略過；整份不是陣列才算失敗
+    static func parse(_ data: Data) -> [BadgeKind]? {
+        guard let list = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return nil }
+        return list.compactMap { x in
+            guard let j = x as? [String: Any], let id = j["id"] as? String, id.hasPrefix(prefix), let title = j["title"] as? String,
+                  let color = j["color"] as? String, color.wholeMatch(of: /#[0-9A-Fa-f]{6}/) != nil else { return nil }
+            let art = BadgeArt.layers(j["art"])
+            guard !art.isEmpty, art.count == (j["art"] as? [Any])?.count else { return nil }   // 少一層就不像原本的圖，整枚略過
+            var party: BadgeKind.Party?
+            if let p = j["party"] as? [String: Any], let head = p["title"] as? String {
+                let colors = (p["confetti"] as? [String] ?? []).map(BadgeArt.hex)
+                party = .init(title: head, sub: p["sub"] as? String ?? "", confetti: colors.isEmpty ? [0xE5485D, 0xFFF8EA, 0xFFD257] : colors,
+                              enter: p["enter"] as? String ?? "", turns: (p["turns"] as? NSNumber)?.doubleValue ?? 1, rev: p["rev"] as? String ?? "")
+            }
+            return BadgeKind(id: id, title: title, note: j["note"] as? String ?? "", unit: "", tiers: [1], look: min(max((j["look"] as? NSNumber)?.intValue ?? 3, 1), 5),
+                             back: j["back"] as? String ?? "", face: .init(color: BadgeArt.hex(color), art: art), party: party,
+                             got: j["earned"] as? Bool ?? true, ended: j["ended"] as? Bool ?? false)
+        }
+    }
+}
+
+/// 拿到活動徽章時播一次慶祝動畫。等更新導覽、提醒、練習和對戰都關掉、也不在子頁（單字詳情、課文）裡才播，不打斷人
+struct EventBadgeCelebration: ViewModifier {
+    @Environment(\.scenePhase) private var phase
+    @State private var showing: ProPurchase?
+
+    private struct Wait: Equatable { var badge: String?; var active: Bool }
+
+    func body(content: Content) -> some View {
+        let badges = EventBadges.shared
+        content
+            .task(id: Wait(badge: badges.fresh.map(badges.key), active: phase == .active)) {
+                guard phase == .active, badges.fresh != nil else { return }
+                // 連續兩秒沒有別的視窗才播：視窗一個關掉、下一個還沒跳出來的空檔不算
+                var quiet = 0
+                while quiet < 4 {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    if Task.isCancelled { return }
+                    quiet = ContentPatchPrompt.somethingPresented || TabBarSlide.shared.hidden || Tour.shared.index != nil || !AppSettings.shared.onboarded ? 0 : quiet + 1
+                }
+                if let k = badges.fresh { showing = ProPurchase(kind: .event, badge: k) }
+            }
+            .fullScreenCover(item: $showing) { p in
+                ProCelebrationView(purchase: p).onAppear {
+                    // 真的出現了才記，被別的視窗擋掉的話下次再播
+                    if let k = p.badge { badges.celebrate(k) }
+                }
+            }
     }
 }

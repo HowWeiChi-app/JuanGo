@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_update.dart';
+import 'badges.dart';
+import 'cloud.dart';
 import 'dev_log.dart';
 import 'ink.dart';
 import 'models.dart';
@@ -269,6 +271,16 @@ class DevOptionsPage extends StatelessWidget {
               ],
             ),
           Sec(
+            header: '活動徽章',
+            children: [
+              RowTile(
+                title: '查看徽章與慶祝動畫',
+                chevron: true,
+                onTap: () => pushPage(context, const DevBadgesPage()),
+              ),
+            ],
+          ),
+          Sec(
             header: '每日計畫',
             footer: '會真的改變單字程度，可於「每日計畫」改回。',
             children: [
@@ -324,4 +336,116 @@ class DevOptionsPage extends StatelessWidget {
       );
     },
   );
+}
+
+/// 開發者選項 › 活動徽章：後台設定過的活動（草稿也有），點了就播慶祝動畫。
+/// 清單來自伺服器的 dev_badges，只有開發帳號拿得到；在這裡看不影響自己的成就
+class DevBadgesPage extends StatefulWidget {
+  const DevBadgesPage({super.key});
+
+  @override
+  State<DevBadgesPage> createState() => _DevBadgesPageState();
+}
+
+class _DevBadgesPageState extends State<DevBadgesPage> {
+  List<BadgeKind>? _badges;
+
+  /// 每一枚現在的狀態
+  final _steps = <String, String>{};
+  String? _error;
+
+  static const _names = {
+    'draft': '草稿',
+    'sent': '草稿',
+    'seen': '草稿',
+    'scheduled': '已預約',
+    'live': '發送中',
+    'stopped': '已停止',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final got = await Cloud.shared.rpc('dev_badges');
+      if (!mounted) return;
+      final list = got is List ? got : const <Object?>[];
+      setState(() {
+        _badges = eventBadges(list);
+        for (final x in list) {
+          if (x case {'id': final String id, 'step': final String step}) {
+            _steps[id] = _names[step] ?? '';
+          }
+        }
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e is CloudFailure ? e.message : '無法載入');
+      }
+    }
+  }
+
+  void _play(BadgeKind k) {
+    if (k.party == null) {
+      showAlert(context, '這個活動沒有設定慶祝畫面');
+      return;
+    }
+    unawaited(
+      presentFull(
+        context,
+        ProCelebrationPage(ProPurchase(ProPurchaseKind.event, badge: k)),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final badges = _badges;
+    return NavPage(
+      title: '活動徽章',
+      large: true,
+      slivers: [
+        Sec(
+          footer: '列出後台「活動」分頁的所有活動，點選即可播放慶祝動畫。在後台修改後，按「重新載入」更新。',
+          children: [
+            if (_error != null)
+              RowTile(title: _error!, titleColor: p.sec)
+            else if (badges == null)
+              RowTile(title: '載入中…', titleColor: p.sec)
+            else if (badges.isEmpty)
+              RowTile(title: '還沒有活動', titleColor: p.sec)
+            else
+              for (final k in badges)
+                RowTile(
+                  leadingWidth: 52,
+                  leading: MedalCoin(
+                    kind: k,
+                    tier: 1,
+                    size: 52,
+                    onTap: () => _play(k),
+                  ),
+                  title: k.title,
+                  subtitle: [
+                    _steps[k.id] ?? '',
+                    k.note,
+                  ].where((s) => s.isNotEmpty).join('・'),
+                  chevron: true,
+                  onTap: () => _play(k),
+                ),
+            RowTile(
+              title: '重新載入',
+              titleColor: p.accent,
+              onTap: () => unawaited(_load()),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }

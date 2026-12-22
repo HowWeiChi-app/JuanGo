@@ -197,10 +197,80 @@ test("送太久先收工，下一次馬上接著送完；刪帳號會一起刪�
   assert.equal((await one("select count(*)::int n from juango_push_tokens")).n, 0);
 });
 
+/** 58 要用到的 Pro 和玩家資料：到期日用真的 12_訂閱.sql 算 */
+async function pro(pg: any) {
+  const read = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), "utf8");
+  await pg.exec(`create table juango_battle_players (user_id uuid primary key, name text not null, pid text);
+    create table entitlements (user_id uuid, entitlement text, source text, status text, expires_at timestamptz);`);
+  await pg.exec(read("12_訂閱.sql"));
+  for (let i = 0; i < 2; i++) await pg.exec(read("58_後台公告.sql"));
+}
+
+test("帶入每個人的資料：沒有資料、會自動續訂的不送；自己沒有的用範例", { skip }, async () => {
+  const { pg, db, register, one } = await setup();
+  await pro(pg);
+  const uid = (n: number) => `00000000-0000-0000-0000-0000000001${String(n).padStart(2, "0")}`;
+  const sub = (n: number, o: { kind?: string; platform?: string; status?: string; ends?: string; days?: number }) => pg.query(
+    `insert into user_subscriptions (user_id, product_id, platform, kind, original_transaction_id, expires_at, days, status) values ($1, 'juango_pro_monthly', $2, $3, $4, $5, $6, $7)`,
+    [uid(n), o.platform ?? "app_store", o.kind ?? "renewing", `t${n}-${o.kind}`, o.ends ?? null, o.days ?? null, o.status ?? "active"]);
+  const END = "2090-01-31T16:30:00Z", SOON = new Date(Date.now() + 2.5 * 86_400_000).toISOString();   // 台灣已經是 2 月 1 日
+  for (let n = 1; n <= 8; n++) {
+    await pg.query("insert into auth.users values ($1)", [uid(n)]);
+    await pg.query("insert into juango_battle_players values ($1, $2, $3)", [uid(n), n === 2 ? "［Pro到期日］$&" : `玩家${n}`, `ab${n}`]);
+    await register(hex(n), "ios", uid(n), "1.1.0 (14)");
+  }
+  await register(hex(9), "ios"); await register(hex(10), "ios", DEV);
+  await sub(1, { ends: END });                                   // 自動續訂
+  await sub(2, { ends: END, status: "canceled" });               // 取消了，還沒到期
+  await sub(3, { kind: "prepaid", days: 180 });                  // 衝刺包
+  await pg.query("insert into entitlements values ($1, 'juango_pro', 'promo', 'active', $2)", [uid(4), END]);
+  await sub(5, { ends: "2020-01-01T00:00:00Z", status: "expired" });
+  await sub(6, { ends: END, status: "grace" });
+  await sub(7, { ends: SOON, platform: "promo" });               // 送的不會續訂
+
+  const got: Record<string, string> = {}, calls: string[] = [];
+  const spy = { rpc: (f: string, a: any) => { calls.push(f); return db.rpc(f, a); } } as Db;
+  const send: Senders = { ios: async (p, n) => { got[Number.parseInt(p.token, 16)] = `${n.title}|${n.body}`; return "sent"; } };
+  const create = async (t: string, b: string) => (await one(`select admin_announce_create('${t}', '${b}') id`)).id;
+  for (const bad of ["［Pro到期］", "［］", "［重要］"]) assert.equal(await create("a", bad), null);
+  assert.equal((await one("select count(*)::int n from juango_announcements")).n, 0);
+
+  const id = Number(await create("［名稱］你好", "您的 Pro 將於［Pro到期日］結束，［Pro到期日］"));
+  assert.equal(await (await run(spy, send)).text(), "sent 1, failed 0");
+  assert.match(got[10], /^小捲你好\|您的 Pro 將於20\d\d 年 \d+ 月 \d+ 日結束，20\d\d 年 \d+ 月 \d+ 日$/);
+  delete got[10];
+  assert.equal((await one(`select admin_announce_release(${id}) r`)).r, "ok", "自己沒有 Pro 也發得出去");
+  assert.equal(await (await run(spy, send)).text(), "sent 4, failed 0, skipped 6");
+  assert.deepEqual(Object.keys(got), ["2", "3", "4", "7"]);
+  const day = "2090 年 2 月 1 日";
+  assert.equal(got[2], `［Pro到期日］$&你好|您的 Pro 將於${day}結束，${day}`, "名稱裡的符號照原樣");
+  const have = (await one("select admin_announce_list() l")).l.have.filter((h: any) => h.fields.includes("Pro到期日"));
+  assert.equal(have.reduce((n: number, h: any) => n + h.phones, 0), 4, "後台顯示的支數和實際送出的一樣");
+
+  await create("a", "剩［Pro剩餘天數］天，代碼［好友代碼］"); await pg.query("update juango_announcements set audience = 'all' where sent_audience is null");
+  await run(spy, send);
+  assert.equal(got[7], "a|剩3 天，代碼AB7".replace("3 天", "3天"));
+
+  // 不經後台建立的錯字：整則停下來，不會把 ［］ 送出去
+  for (const k in got) delete got[k];
+  await pg.query("insert into juango_announcements (title, body, audience) values ('a', '［亂打］', 'all')");
+  assert.equal((await run(spy, send)).status, 500);
+  assert.deepEqual(got, {});
+  assert.match((await one("select error e from juango_announcements order by id desc limit 1")).e, /亂打/);
+
+  calls.length = 0;
+  await create("一般", "公告"); await run(spy, send);
+  assert.equal(got[10], "一般|公告"); assert.ok(!calls.includes("juango_announce_values"));
+  for (const role of ["anon", "authenticated"]) {
+    await pg.exec(`set role ${role}`);
+    await assert.rejects(pg.query("select * from juango_announce_values('{1}')"), /permission denied/);
+    await pg.exec("reset role");
+  }
+});
+
 test("後台發公告：先發給自己、收到了才能發給所有人；預約、取消、重按都不會多送", { skip }, async () => {
   const { pg, db, register, one } = await setup();
-  const file = readFileSync(new URL("../../58_後台公告.sql", import.meta.url), "utf8");
-  await pg.exec(file); await pg.exec(file);
+  await pro(pg);
   // 後台的函式回傳單一值，和送出用的「一列一列」不同
   const kinds: string[] = [];
   const adminDb = { async rpc(fn: string, a: Record<string, unknown> = {}) {

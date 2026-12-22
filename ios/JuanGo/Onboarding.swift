@@ -198,7 +198,6 @@ struct OnboardingView: View {
     private func choose(_ i: Int, _ item: LevelTest.Item) {
         guard shown == nil else { return }
         withAnimation(.snappy(duration: 0.2)) { shown = i }
-        if item.kind == .meaning || i == item.correct { Speech.say(item.entry.w) }
         Task {
             // long enough to see the right answer after a miss
             try? await Task.sleep(for: .seconds(i == item.correct ? 0.6 : 1.3))

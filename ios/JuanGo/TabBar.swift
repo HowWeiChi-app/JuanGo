@@ -8,9 +8,13 @@ import UIKit
 /// 分頁圖示（juango.* symbol set）：放大成固定大小的模板圖，系統分頁列才不會把它縮得太小
 enum TabIcons {
     private static var cache: [String: UIImage] = [:]
+    /// 和 MainTabs 的 Tab 順序一致
+    static let order = ["juango.home", "juango.cards", "juango.add", "juango.book", "juango.person"]
 
-    static func image(_ name: String) -> Image {
-        if let cached = cache[name] { return Image(uiImage: cached) }
+    static func image(_ name: String) -> Image { Image(uiImage: uiImage(name)) }
+
+    static func uiImage(_ name: String) -> UIImage {
+        if let cached = cache[name] { return cached }
         let cfg = UIImage.SymbolConfiguration(pointSize: 24, weight: .regular)
         let base = UIImage(named: name, in: nil, with: cfg) ?? UIImage(named: name) ?? UIImage()
         let fmt = UIGraphicsImageRendererFormat.default()
@@ -19,7 +23,7 @@ enum TabIcons {
             base.draw(in: CGRect(origin: .zero, size: base.size))
         }.withRenderingMode(.alwaysTemplate)
         cache[name] = img
-        return Image(uiImage: img)
+        return img
     }
 }
 
@@ -176,7 +180,7 @@ struct TabBarStyler: UIViewControllerRepresentable {
             tbc.tabBar.addGestureRecognizer(tap); reselectBar = tbc.tabBar
         }
         /// SwiftUI 的 TabView 在 iOS 26 裡不一定是這個畫面的父層：從視窗根往下找 UITabBarController
-        private static func findTabBarController(_ vc: UIViewController?) -> UITabBarController? {
+        static func findTabBarController(_ vc: UIViewController?) -> UITabBarController? {
             guard let vc else { return nil }
             if let t = vc as? UITabBarController { return t }
             for c in vc.children { if let t = findTabBarController(c) { return t } }
@@ -210,6 +214,10 @@ struct TabBarStyler: UIViewControllerRepresentable {
             let l = platter.layer
             l.cornerRadius = min(platter.bounds.width, platter.bounds.height) / 2
             l.cornerCurve = .continuous
+            Self.ink(l, dark: dark)
+        }
+
+        static func ink(_ l: CALayer, dark: Bool) {
             l.borderWidth = 1.5
             l.borderColor = (dark ? UIColor.white.withAlphaComponent(0.24) : UIColor.black.withAlphaComponent(0.82)).cgColor
         }

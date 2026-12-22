@@ -2,9 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handle } from "../ai/handler.ts";
+import { alike, checkGroups, type Mistake } from "../ai/mistakes.ts";
 import type { Db } from "../_shared/db.ts";
 
-function setup(opts: { pro?: boolean; limit?: number; full?: string; answer?: string; down?: boolean } = {}) {
+function setup(opts: { pro?: boolean; limit?: number; full?: string; answer?: string; down?: boolean; slow?: boolean } = {}) {
   const cache: Record<string, unknown> = {};
   const calls: Record<string, number> = {};
   const sent: { url: string; body: any; auth: string }[] = [];
@@ -27,6 +28,7 @@ function setup(opts: { pro?: boolean; limit?: number; full?: string; answer?: st
   const who = async (t: string) => (t === "good" ? "user-1" : null);
   const fetcher = (async (url: string, init: any) => {
     sent.push({ url, body: JSON.parse(init.body), auth: init.headers["x-api-key"] });
+    if (opts.slow) throw new DOMException("timed out", "TimeoutError");
     if (opts.down) return new Response("overloaded", { status: 529 });
     return new Response(JSON.stringify({ content: [{ type: "text", text: opts.answer ?? "hi" }], stop_reason: "end_turn" }), { status: 200 });
   }) as unknown as typeof fetch;
@@ -162,13 +164,14 @@ test("AI 回的 JSON 壞掉或例句是空的，不扣次數", async () => {
 });
 
 const wrong = (n: number) => Array.from({ length: n }, (_, i) => ({ word: `word${i}`, pos: "n.", meaning: "意思\n| 假的一行", count: 3, answers: ["adopt", "", "x".repeat(99), "第四個"] }));
-const groups = JSON.stringify({ groups: [{ title: "字形相近", why: "可能看錯", tip: "記法", words: ["word0"] }] });
+const groups = JSON.stringify({ groups: [{ kind: "answer", title: "字形相近", why: "可能看錯", tip: "記法", words: ["word0", "adopt"] }] });
 
 test("AI 錯因分析：一次扣 5，不讀寫共用快取", async () => {
   const s = setup({ limit: 9, answer: groups });
   const r = await s.call("good", { task: "mistakes", words: wrong(3) });
   assert.equal(r.status, 200);
-  assert.deepEqual(JSON.parse((await r.json()).choices[0].message.content), JSON.parse(groups));
+  assert.deepEqual(JSON.parse((await r.json()).choices[0].message.content), { groups: [{ title: "字形相近", why: "可能看錯", tip: "記法", words: ["word0", "adopt"] }] });
+  assert.deepEqual(s.sent[0].body.thinking, { type: "adaptive" });
   assert.equal(s.used(), 5);
   const text = s.sent[0].body.messages[0].content as string;
   assert.match(text, /^word0 \| n\. \| 意思 假的一行 \| 3 \| adopt, x{40}$/m);
@@ -179,8 +182,8 @@ test("AI 錯因分析：一次扣 5，不讀寫共用快取", async () => {
   assert.equal(s.used(), 5);
 });
 
-test("AI 錯因分析：AI 沒回應或回空的就全數退回；字數不對不扣", async () => {
-  for (const o of [{ down: true }, { answer: "不是 JSON" }, { answer: '{"groups":[]}' }]) {
+test("AI 錯因分析：AI 沒回應就全數退回；字數不對不扣", async () => {
+  for (const o of [{ down: true }, { answer: "不是 JSON" }, { answer: "{}" }]) {
     const s = setup({ limit: 9, ...o });
     assert.equal((await s.call("good", { task: "mistakes", words: wrong(3) })).status, 502);
     assert.equal(s.used(), 0);
@@ -189,4 +192,57 @@ test("AI 錯因分析：AI 沒回應或回空的就全數退回；字數不對�
   for (const words of [wrong(2), wrong(21), "x", [null, null, null]]) assert.equal((await s.call("good", { task: "mistakes", words })).status, 400);
   assert.equal(s.sent.length, 0);
   assert.equal((await setup({ pro: false }).call("good", { task: "mistakes", words: wrong(3) })).status, 403);
+});
+
+test("AI 錯因分析：找不到或硬湊的，回空的，只算一次", async () => {
+  const made = JSON.stringify({ groups: [{ kind: "spelling", title: "相似拼字易混淆", why: "拼寫相近", tip: "記法", words: ["batch", "predator"] }] });
+  const words = ["batch", "intense", "predator"].map((word) => ({ word, pos: "n.", meaning: "意思", count: 2, answers: [] }));
+  for (const answer of ['{"groups":[]}', made]) {
+    const s = setup({ limit: 9, answer });
+    const r = await s.call("good", { task: "mistakes", words });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).choices[0].message.content, '{"groups":[]}');
+    assert.equal(s.used(), 1);
+    assert.match(s.sent[0].body.messages[0].content, /letter by letter: none\..*\nThere are no recorded answers/);
+  }
+});
+
+test("拼字像不像由程式算", () => {
+  for (const [a, b] of [["adapt", "adopt"], ["quite", "quiet"], ["affect", "effect"], ["considerable", "considerate"], ["principal", "principle"], ["intense", "intend"], ["Desert", "dessert"], ["lose", "loose"]])
+    assert.ok(alike(a, b), `${a} ${b}`);
+  // 後面這些是 AI 真的湊過的
+  for (const [a, b] of [["batch", "intense"], ["batch", "predator"], ["predator", "inhabitant"], ["chairperson", "amateur"], ["affection", "appointment"], ["rob", "steal"], ["same", "same"], ["go", "do"]])
+    assert.ok(!alike(a, b), `${a} ${b}`);
+});
+
+test("AI 說的理由要對得上，差一個字就整組不要", () => {
+  const m = (word: string, pos: string, ...answers: string[]): Mistake => ({ word, pos, meaning: "", count: 2, answers });
+  const list = [m("adapt", "v.", "adopt"), m("adept", "adj."), m("rob", "v."), m("steal", "v./n."), m("batch", "n."), m("receive", "v.", "recieve")];
+  const g = (kind: string, ...words: string[]) => checkGroups([{ kind, title: "題", why: "因", tip: "法", words }], list).length;
+  assert.equal(g("answer", "adapt", "Adopt"), 1);
+  assert.equal(g("answer", "receive"), 1, "拼錯的字可以只有自己");
+  assert.equal(g("answer", "batch"), 0, "沒有答錯的紀錄");
+  assert.equal(g("answer", "adapt", "batch"), 0);
+  assert.equal(g("spelling", "adapt", "adept"), 1);
+  assert.equal(g("spelling", "adapt", "adopt"), 1);
+  assert.equal(g("spelling", "adapt", "adept", "batch"), 0);
+  assert.equal(g("spelling", "adapt"), 0);
+  assert.equal(g("spelling", "adapt", "adepts"), 0, "清單裡沒有的字");
+  assert.equal(g("meaning", "rob", "steal"), 1);
+  assert.equal(g("meaning", "rob", "batch"), 0, "詞性不同");
+  assert.equal(g("meaning", "rob"), 0);
+  assert.equal(g("topic", "rob", "steal"), 0);
+  assert.deepEqual(checkGroups([null, 1, { words: "x" }, { kind: "spelling", words: [null, {}] }], list), []);
+  assert.deepEqual(checkGroups("x", list), []);
+});
+
+test("AI 太慢（逾時）也全數退回，不會變成 500", async () => {
+  const words = ["batch", "intense", "predator"].map((word) => ({ word, pos: "n.", meaning: "意思", count: 2, answers: [] }));
+  for (const body of [{ task: "mistakes", words }, { task: "example", word: "apple" }, { task: "word_info", words: ["apple"] }]) {
+    const s = setup({ limit: 10, slow: true });
+    const r = await s.call("good", body);
+    assert.equal(r.status, 502, body.task);
+    assert.equal(s.used(), 0, body.task);
+    assert.ok(s.sent.length, body.task);
+  }
 });

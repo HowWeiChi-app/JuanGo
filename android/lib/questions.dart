@@ -700,9 +700,9 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
   void _choose(String o) {
     if (_picked != null) return;
     setState(() => _picked = o);
+    // 答完不念，對錯都一樣；想聽按喇叭
     if (o == _correct) {
       Feedback2.success();
-      Speech.say(w.term);
       Future.delayed(const Duration(milliseconds: 700), () {
         if (mounted) widget.onGrade(Grade.good);
       });
@@ -917,7 +917,6 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
                       width: 96,
                       onTap: () {
                         setState(() => _picked = '');
-                        Speech.say(w.term);
                       },
                     )
                   else if (picked != _correct)
@@ -1135,7 +1134,6 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
     ok
         ? Feedback2.success()
         : (_nearMiss ? Feedback2.light() : Feedback2.error());
-    Speech.say(w.term);
     final letters = _letter.allMatches(w.term).length;
     final grade =
         _retype ??
@@ -1407,7 +1405,6 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                             _checked = false;
                           });
                           _focus.unfocus();
-                          Speech.say(w.term);
                         },
                       ),
                     ),

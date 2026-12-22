@@ -238,7 +238,7 @@ struct ChoiceQuestion: View {
                 Spacer()
                 if picked == nil {
                     // rather than guessing: a lucky guess would count as 會 and push the word days away
-                    Button("不知道") { picked = ""; Speech.say(word.term) }
+                    Button("不知道") { picked = "" }
                         .buttonStyle(PillButtonStyle(height: 46)).frame(maxWidth: 110)
                 } else if let picked, picked != correct {
                     // a Chinese option is noted by its English word, which shows what it was confused with
@@ -301,8 +301,7 @@ struct ChoiceQuestion: View {
     private func choose(_ o: String) {
         guard picked == nil else { return }
         picked = o
-        if o == correct {
-            Speech.say(word.term)
+        if o == correct {   // 答完不念，對錯都一樣；想聽按喇叭
             Task { try? await Task.sleep(for: .seconds(0.7)); onGrade(.good, nil) }
         }
     }
@@ -460,7 +459,7 @@ struct SpellingQuestion: View {
                     Text("請依正確拼法輸入一次：\(word.term)").font(.app(.headline)).foregroundStyle(.textSecondary)
                 }
                 HStack(spacing: 12) {
-                    Button("想不起來", pulso: "questionmark") { gaveUp = true; checked = false; Speech.say(word.term) }
+                    Button("想不起來", pulso: "questionmark") { gaveUp = true; checked = false }
                         .buttonStyle(PillButtonStyle(foreground: .themeAccent, height: 50))
                     Button("檢查", pulso: "checkmark") { check() }
                         .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 50, glass: true))
@@ -566,7 +565,6 @@ struct SpellingQuestion: View {
         nearMiss = !ok && answer.count >= 4 && Self.distance(typed, answer) == 1
         checked = ok
         if !ok, wrong == nil { wrong = typed }
-        Speech.say(word.term)
         let letters = word.term.filter(\.isLetter).count
         let grade: Grade = retypeGrade ?? (hints == 0 ? .good : hints * 2 > letters ? .again : .unsure)
         if ok { Task { try? await Task.sleep(for: .seconds(0.8)); onGrade(grade, wrong) } }

@@ -27,13 +27,19 @@
 //   { action: 'announce_again', id }、{ action: 'announce_cancel', id } → { ok }：再發給自己、取消預約
 //   { action: 'announce_all', id, at?, versions? } → { ok }：發給所有人；自己的手機真的收到過才行。at 是預約時間（ISO），
 //     versions 只發給這些版本，例如 ['ios 1.1.0 (14)']
-// 同一個 IP 每小時最多 30 次（擋猜密碼）；審核和公告另外算，每小時 300 次。
+// 活動徽章（59_活動徽章.sql，程式在 events.ts）：
+//   { action: 'events' } → { ok, items }
+//   { action: 'event_save', id?, title, note, back, look, color, art, party, form, need, times, from, to } → { ok, id }：from、to 是台灣日期，結束那天也算
+//   { action: 'event_test' | 'event_stop' | 'event_resume' | 'event_delete', id } → { ok }；{ action: 'event_release', id, at? } → { ok }
+//   { action: 'event_count', id } → { ok, count }：現在符合條件的人數
+// 同一個 IP 每小時最多 30 次（擋猜密碼）；審核、公告和活動另外算，每小時 300 次。
 import { body, clientIp, cors, type Env, fail, json, sameSecret, sha256 } from "../_shared/http.ts";
 import { BETA_MESSAGES as M } from "../_shared/beta-rules.ts";
 import type { Db } from "../_shared/db.ts";
 import type { Mail } from "../_shared/mail-type.ts";
 import { addMonths, email, ENTITLEMENT, grantPro, mailGranted, PRO_MONTHS } from "../_shared/beta-grant.ts";
 import { sendApproved } from "../promo-send/handler.ts";
+import { EVENTS, events } from "./events.ts";
 export { addMonths, email, ENTITLEMENT, PRO_MONTHS };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -180,6 +186,7 @@ async function announces(req: Request, db: Db, b: Record<string, unknown>): Prom
     if (url && !(url.startsWith("https://") && URL.canParse(url))) return fail(req, "invalid", "網址要以 https:// 開頭。");
     if (platform !== "all" && platform !== "ios" && platform !== "android") return fail(req, "invalid", M.invalid);
     const r = await db.rpc("admin_announce_create", { p_title: title, p_body: words, p_url: url || null, p_platform: platform });
+    if (!r.error && r.data == null) return fail(req, "invalid", "［］裡的欄位不存在，請用上面的按鈕插入；一般括號請改用【】。");
     return r.error ? fail(req, "server", M.server) : json(req, { ok: true, id: r.data });
   }
   if (!Number.isSafeInteger(b.id)) return fail(req, "not_found", "找不到這則公告。");
@@ -206,8 +213,8 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, 
   if (secret.length < 16) return fail(req, "config", `後端還沒設定好：BETA_ADMIN_KEY 太短（現在 ${secret.length} 個字元，至少要 16 個），請重新設定。`);
 
   const b = await body(req);
-  const review = REVIEW.has(String(b?.action)), announce = ANNOUNCE.has(String(b?.action));
-  const hit = await db.rpc("beta_rate_hit", { p_ip_hash: await sha256((env("PROMO_IP_SALT") ?? "") + clientIp(req)), ...(review || announce ? { p_kind: "admin-review", p_limit: 300 } : { p_kind: "admin", p_limit: 30 }) });
+  const review = REVIEW.has(String(b?.action)), announce = ANNOUNCE.has(String(b?.action)), event = EVENTS.has(String(b?.action));
+  const hit = await db.rpc("beta_rate_hit", { p_ip_hash: await sha256((env("PROMO_IP_SALT") ?? "") + clientIp(req)), ...(review || announce || event ? { p_kind: "admin-review", p_limit: 300 } : { p_kind: "admin", p_limit: 30 }) });
   if (hit.error) return fail(req, "server", M.server);
   if (hit.data !== true) return fail(req, "rate", M.rate);
 
@@ -215,6 +222,7 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, 
   if (!b) return fail(req, "invalid", M.invalid);
   if (review) return reviews(req, db, mail, b);
   if (announce) return announces(req, db, b);
+  if (event) return events(req, db, b);
 
   if (b.action === "list") {
     const r = await db.rpc("beta_list");

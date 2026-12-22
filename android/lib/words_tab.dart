@@ -1157,7 +1157,7 @@ class _WordDetailPageState extends State<WordDetailPage> {
   @override
   void initState() {
     super.initState();
-    if (AppSettings.shared.detailAutoSpeak) Speech.say(w.term);
+    if (AppSettings.shared.detailSpeaks) Speech.say(w.term);
   }
 
   List<String>? get _dictMeanings {

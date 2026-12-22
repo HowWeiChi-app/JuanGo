@@ -702,7 +702,8 @@ class _AdvancedStatsPageState extends State<AdvancedStatsPage> {
         if (_error != null && !demo)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-            child: Text(_error!, style: ts(F.sub, c: p.againInk)),
+            // 灰字：主題色是紅色時，紅字會和下面的按鈕分不出來
+            child: Text(_error!, style: ts(F.sub, c: p.sec)),
           ),
         if (_running && !demo)
           RowTile(
@@ -767,7 +768,11 @@ class _AdvancedStatsPageState extends State<AdvancedStatsPage> {
     try {
       final groups = await CloudAI.mistakes(list, store.word);
       if (round == store.mistakeRound) {
-        store.mistakeReport = MistakeReport(groups, DateTime.now());
+        // 沒有共同原因：舊的結果不能留著，和這句話會矛盾
+        store.mistakeReport = groups.isEmpty
+            ? null
+            : MistakeReport(groups, DateTime.now());
+        if (groups.isEmpty) error = '近期答錯的單字沒有明顯的共同原因，累積更多練習後可再分析一次。';
         store.save();
       }
     } on CloudFailure catch (e) {

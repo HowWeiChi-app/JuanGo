@@ -78,7 +78,6 @@ class _OnboardingViewState extends State<OnboardingView> {
     setState(() => _shown = i);
     final right = i == item.correct;
     right ? Feedback2.success() : Feedback2.error();
-    if (item.kind == LevelKind.meaning || right) Speech.say(item.entry.w);
     // 答錯要多留一點時間看正確答案
     _next = Timer(Duration(milliseconds: right ? 600 : 1300), () {
       if (!mounted) return;

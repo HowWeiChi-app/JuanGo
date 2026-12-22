@@ -586,7 +586,8 @@ struct SoundSettings: View {
                     VStack(spacing: 0) {
                         Toggle("練習與探索時自動朗讀", isOn: $settings.autoSpeak).sectionRow()
                         Divider()
-                        Toggle("開啟單字詳情時自動朗讀", isOn: $settings.detailAutoSpeak).sectionRow()
+                        Toggle("開啟單字詳情時自動朗讀", isOn: Binding { settings.detailSpeaks } set: { settings.detailAutoSpeak = $0 })
+                            .disabled(!settings.autoSpeak).sectionRow()
                     }
                 }
                 SectionBox(header: "發音速度") {

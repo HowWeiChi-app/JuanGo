@@ -2,6 +2,8 @@
 
 import 'dart:math';
 
+import 'badges.dart' show BadgeFace, BadgeParty;
+import 'cloud.dart';
 import 'dev_demo.dart';
 import 'pro.dart';
 
@@ -742,6 +744,10 @@ class BadgeKind {
     this.tiers, {
     this.look,
     this.back = '',
+    this.face,
+    this.party,
+    this.got = true,
+    this.ended = false,
   });
 
   /// [note]：點徽章時顯示的說明，這枚怎麼算
@@ -752,9 +758,16 @@ class BadgeKind {
   String get shortUnit => unit.substring(0, 1);
   final List<int> tiers;
 
-  /// 不分等級的徽章（火星贊助者）固定用第幾級的外框；背面寫 [back]，不寫數字
+  /// 不分等級的徽章（火星贊助者、活動徽章）固定用第幾級的外框；背面寫 [back]，不寫數字
   final int? look;
   final String back;
+
+  /// 活動徽章的圖和慶祝畫面是伺服器傳來的（[eventBadges]）；其他徽章照 id 從 badge_art.dart 找
+  final BadgeFace? face;
+  final BadgeParty? party;
+
+  /// 開跑了、還沒拿到的活動是 false：顯示灰色圖示，活動結束（[ended]）後還在
+  final bool got, ended;
 
   /// 火星贊助者：贊助過才出現，沒贊助的人在任何地方都看不到，總數也不算它；不和學習成就比等級，所以不進 [all]
   static const mars = BadgeKind(
@@ -767,16 +780,19 @@ class BadgeKind {
     back: '火星',
   );
 
-  /// 畫面上看得到的全部徽章
-  static List<BadgeKind> get visible =>
-      ProStore.shared.supporter ? [...all, mars] : all;
+  /// 畫面上看得到的全部徽章。活動徽章在活動開始後才出現，和火星贊助者一樣不進 [all]
+  static List<BadgeKind> get visible => [
+    ...all,
+    ...Cloud.shared.eventBadges,
+    if (ProStore.shared.supporter) mars,
+  ];
 
   int next(int value) =>
       tiers.firstWhere((t) => t > value, orElse: () => tiers.last);
   int earned(int value) => tiers.where((t) => value >= t).length;
 
   int value(Stats s) {
-    if (look != null) return 1;
+    if (look != null) return got ? 1 : 0;
     // 開發者選項的示範
     if (devOn(DevSwitch.badgesNone)) return 0;
     if (devOn(DevSwitch.badgesMixed)) return tiers[all.indexOf(this) % 5];

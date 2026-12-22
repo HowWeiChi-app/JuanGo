@@ -303,6 +303,7 @@ final class Cloud {
         let account = session?.userID
         session = s
         if s?.userID != account { Push.shared.sync() }
+        if s == nil, account != nil { Task { await EventBadges.shared.refresh() } }   // 登入的話同步完會問
         Task { await ProStore.shared.syncStore() }
         if signingIn { Task { await loadAccount() } }
         if let s, let d = try? JSONEncoder().encode(s) { Keychain.write("session", d) } else { Keychain.delete("session") }
@@ -375,7 +376,8 @@ final class Cloud {
         if let syncTask { return try await syncTask.value }
         syncing = true
         let task = Task {
-            defer { syncTask = nil; syncing = false }
+            // 成不成功都問一次活動徽章：剛上傳的練習紀錄、對戰都可能讓人拿到
+            defer { syncTask = nil; syncing = false; Task { await EventBadges.shared.refresh() } }
             return try await mergeAndUpload(ctx)
         }
         syncTask = task

@@ -54,20 +54,20 @@ import SwiftData
         let s = AppSettings.shared
         var failure = "AI 沒有回傳可用的分析，請稍後再試"
         for source in sources {
-            var groups: [MistakeReport.Group] = []
+            var groups: [MistakeReport.Group] = [], reply = ""
             do {
                 switch source {
                 case .api:
-                    groups = MistakeReport.parse(try await ChatAPI.complete(MistakePrompt.user(lines), system: MistakePrompt.system, baseURL: s.apiBaseURL,
-                                                                            model: s.apiModel, key: APIKey.value), sent: sent, known: known)
+                    reply = try await ChatAPI.complete(MistakePrompt.user(lines), system: MistakePrompt.system, baseURL: s.apiBaseURL,
+                                                       model: s.apiModel, key: APIKey.value)
                 case .cloud:
                     let body: [String: Any] = ["task": "mistakes", "words": lines.map {
                         ["word": $0.word, "pos": $0.pos, "meaning": $0.meaning, "count": $0.count, "answers": $0.answers] as [String: Any]
                     }]
-                    groups = MistakeReport.parse(try await ChatAPI.send(body, baseURL: CloudAI.baseURL, key: try await Cloud.shared.bearer(), cloud: true),
-                                                 sent: sent, known: known)
+                    reply = try await ChatAPI.send(body, baseURL: CloudAI.baseURL, key: try await Cloud.shared.bearer(), cloud: true)
                 case .onDevice, .none: break
                 }
+                groups = MistakeReport.parse(reply, sent: sent, known: known)
             } catch {
                 failure = error.localizedDescription
             }
@@ -76,6 +76,13 @@ import SwiftData
                 let new = MistakeReport(groups: groups, date: .now, source: WordTranslator.shared.name(source))
                 report = new
                 if let data = try? JSONEncoder().encode(new) { d.set(data, forKey: Self.reportKey) }
+                return
+            }
+            // 有回答，只是沒有共同原因：舊的結果不能留著，和這句話會矛盾
+            if MistakeReport.foundNone(reply) {
+                report = nil
+                d.removeObject(forKey: Self.reportKey)
+                error = "近期答錯的單字沒有明顯的共同原因，累積更多練習後可再分析一次。"
                 return
             }
         }
@@ -119,8 +126,9 @@ struct MistakeSection: View {
                     }
                     .padding(.top, 10).padding(.bottom, 2)
                 }
+                // 灰字：主題色是紅色時，紅字會和下面的按鈕分不出來
                 if let e = ai.error, !demo {
-                    Text(e).font(.app(.subheadline)).foregroundStyle(Color.againInk).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+                    Text(e).font(.app(.subheadline)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
                 }
                 action(again: report != nil)
             }

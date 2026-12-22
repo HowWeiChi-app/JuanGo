@@ -311,6 +311,9 @@ class AppSettings extends ChangeNotifier {
   /// 「自動唸單字」：設定頁和探索頁的喇叭是同一個開關
   bool get autoSpeak => !muted;
 
+  /// 單字詳情也跟著靜音：探索頁關掉喇叭後，打開詳情不會又念出來
+  bool get detailSpeaks => autoSpeak && detailAutoSpeak;
+
   AppTheme get theme => AppTheme.all.firstWhere(
     (t) => t.id == themeID,
     orElse: () => AppTheme.all.first,

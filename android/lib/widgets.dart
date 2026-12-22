@@ -1388,7 +1388,7 @@ class SwitchRow extends StatelessWidget implements RowInset {
   });
   final String title;
   final bool value;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<bool>? onChanged;
   final IconData? icon;
   @override
   double get rowInset => icon == null ? 0 : 38;

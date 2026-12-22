@@ -20,7 +20,7 @@ enum DevSwitch: String, CaseIterable, Identifiable {
             switch self {
             case .marks: "沒有拍單字表的課文，直接用內建資料標在句子上。"
             case .demo: "用示範資料看畫面；新增、投稿等動作仍會連線。"
-            case .supporter: "平常贊助過才會出現在成就裡。"
+            case .supporter: "平常贊助過才會出現在成就裡。活動徽章請在後台的「活動」分頁按「先發給自己」。"
             default: nil
             }
         }
@@ -99,6 +99,7 @@ struct DevOptionsView: View {
                         }
                     }
                 }
+                SectionBox(header: "活動徽章") { link("查看徽章與慶祝動畫", "gift") { DevBadgesView() } }
                 SectionBox(header: "每日計畫", footer: "會真的改變單字程度，可於「每日計畫」改回。") {
                     Button {
                         settings.levelYear = AppSettings.schoolYear(.now) - 1
@@ -149,6 +150,76 @@ struct DevOptionsView: View {
             .sectionRow().contentShape(Rectangle())
         }
         .buttonStyle(.press)
+    }
+}
+
+/// 活動徽章：後台設定過的活動（草稿也有），點了就播慶祝動畫。
+/// 清單來自伺服器的 dev_badges，只有開發帳號拿得到；在這裡看不影響自己的成就
+private struct DevBadgesView: View {
+    @State private var badges: [BadgeKind]?
+    /// 每一枚現在的狀態
+    @State private var steps: [String: String] = [:]
+    @State private var failure: String?
+    @State private var playing: ProPurchase?
+    @State private var silent = false
+
+    var body: some View {
+        ScrollView {
+            SectionBox(footer: "列出後台「活動」分頁的所有活動，點選即可播放慶祝動畫。在後台修改後，按「重新載入」更新。") {
+                VStack(spacing: 0) {
+                    if let badges, !badges.isEmpty, failure == nil {
+                        ForEach(badges) { row($0); Divider() }
+                    } else {
+                        HStack { Text(failure ?? (badges == nil ? "載入中…" : "還沒有活動")).foregroundStyle(.textSecondary); Spacer() }.sectionRow()
+                        Divider()
+                    }
+                    Button { Task { await load() } } label: {
+                        HStack { Text("重新載入").foregroundStyle(Color.themeAccent); Spacer() }.sectionRow().contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press)
+                }
+            }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
+        .font(.app(.body))
+        .themedBackground(title: "活動徽章")
+        .navigationTitle("活動徽章")
+        .task { await load() }
+        .fullScreenCover(item: $playing) { ProCelebrationView(purchase: $0) }
+        .appAlert("這個活動沒有設定慶祝畫面", isPresented: $silent) { Button("好") {} }
+    }
+
+    private func row(_ k: BadgeKind) -> some View {
+        HStack(spacing: 12) {
+            MedalCoin(kind: k, tier: 1, size: 52) { play(k) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(k.title)
+                Text([steps[k.id] ?? "", k.note].filter { !$0.isEmpty }.joined(separator: "・")).font(.app(.footnote)).foregroundStyle(.textSecondary)
+            }
+            Spacer(minLength: 0)
+            LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
+        }
+        .sectionRow().contentShape(Rectangle())
+        .onTapGesture { play(k) }
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private func play(_ k: BadgeKind) {
+        if k.party == nil { silent = true } else { playing = ProPurchase(kind: .event, badge: k) }
+    }
+
+    private func load() async {
+        failure = nil
+        do {
+            let data = try await Cloud.shared.rpc("dev_badges", timeout: 10)
+            badges = EventBadges.parse(data) ?? []
+            let names = ["draft": "草稿", "sent": "草稿", "seen": "草稿", "scheduled": "已預約", "live": "發送中", "stopped": "已停止"]
+            for case let j as [String: Any] in (try? JSONSerialization.jsonObject(with: data) as? [Any]) ?? [] {
+                if let id = j["id"] as? String, let step = j["step"] as? String { steps[id] = names[step] }
+            }
+        } catch {
+            failure = error.localizedDescription
+        }
     }
 }
 

@@ -1,16 +1,18 @@
 import SwiftUI
 
-// 付費完成的慶祝畫面：徽章用不同的動作登場、彩帶從徽章噴出來，再一項項列出解鎖的功能。
+// 付費完成、拿到活動徽章的慶祝畫面：徽章用不同的動作登場、彩帶從徽章噴出來，再一項項列出解鎖的功能。
 // 底色就是 App 原本的，不另外加背景（使用者 2026-12-22：加了光芒、星星會醜）。
 // Android 的在 pro_celebration.dart，時間、數量、顏色和文字兩邊要一起改。
 
-/// 剛買成功的東西
+/// 剛買成功的東西，或剛拿到的活動徽章
 struct ProPurchase: Identifiable {
-    enum Kind: String { case juango, gos, pass180, mars }
+    enum Kind: String { case juango, gos, pass180, mars, event }
     let id = UUID()
     let kind: Kind
     /// 還要告訴使用者的事（未登入時買的、要等伺服器開通）
     var note: String? = nil
+    /// kind 是 event 時的那一枚
+    var badge: BadgeKind? = nil
 }
 
 /// 每一種方案的排場
@@ -25,9 +27,11 @@ private struct CelebrationStyle {
     /// 徽章從多遠的地方進來（正的是從下面往上衝）、一開始多大
     var from: CGFloat = -180, scale = 0.2
     var button = "開始使用"
+    /// 有解鎖 Pro 功能，下面列出來；只送徽章的沒有，徽章就放大一點
+    var unlocks = true
 
-    static func of(_ k: ProPurchase.Kind) -> CelebrationStyle {
-        switch k {
+    static func of(_ p: ProPurchase) -> CelebrationStyle {
+        switch p.kind {
         case .juango:
             .init(title: "歡迎加入捲字 Pro", sub: "以下功能已全部解鎖",
                   medal: BadgeKind(id: "pro", title: "捲字 Pro", note: "", unit: "", tiers: [1], look: 3, back: "Pro"),
@@ -42,7 +46,13 @@ private struct CelebrationStyle {
                   confetti: [0xF58A3C, 0xFFD257, 0xFFF8EA], bursts: [(36, 0.7)], from: 520, scale: 1)
         case .mars:
             .init(title: "感謝您的贊助", sub: "已取得「火星贊助者」徽章\n可在「我的 › 成就」查看",
-                  medal: .mars, confetti: [0xFFD257, 0xE0693F, 0xE5485D], bursts: [(30, 0.6)], turns: 1, from: 0, button: "完成")
+                  medal: .mars, confetti: [0xFFD257, 0xE0693F, 0xE5485D], bursts: [(30, 0.6)], turns: 1, from: 0, button: "完成", unlocks: false)
+        case .event:
+            // 文字、彩帶和登場方式是後台設定的（supabase/59_活動徽章.sql）
+            .init(title: p.badge?.party?.title ?? "", sub: p.badge?.party?.sub ?? "", medal: p.badge ?? .mars,
+                  confetti: p.badge?.party?.confetti ?? [], bursts: [(40, 0.6), (30, 1.3)], turns: p.badge?.party?.turns ?? 1,
+                  from: p.badge?.party?.enter == "rise" ? 520 : p.badge?.party?.enter == "drop" ? -180 : 0,
+                  scale: p.badge?.party?.enter == "rise" ? 1 : 0.2, button: "完成", unlocks: false)
         }
     }
 }
@@ -66,18 +76,18 @@ struct ProCelebrationView: View {
     ]
 
     var body: some View {
-        let s = CelebrationStyle.of(purchase.kind), mars = purchase.kind == .mars
+        let s = CelebrationStyle.of(purchase)
         GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 0) {
-                    coin(s, size: mars ? 220 : 180).padding(.top, 20).padding(.bottom, mars ? 28 : 18)
+                    coin(s, size: s.unlocks ? 180 : 220).padding(.top, 20).padding(.bottom, s.unlocks ? 18 : 28)
                     VStack(spacing: 6) {
                         Text(s.title).font(.app(size: 30, .bold)).accessibilityAddTraits(.isHeader)
                         Text(s.sub).font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
                     }
                     .multilineTextAlignment(.center)
                     .modifier(Rise(on: shown, delay: 0))
-                    if !mars { unlocked.padding(.top, 20) }
+                    if s.unlocks { unlocked.padding(.top, 20) }
                     if let note = purchase.note {
                         Text(note).font(.app(.footnote, .semibold)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
                             .padding(.top, 14).modifier(Rise(on: shown, delay: 1.2))

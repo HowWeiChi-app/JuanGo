@@ -126,7 +126,7 @@ class CloudAI {
     return null;
   }
 
-  /// AI 錯因分析：送常錯的單字，提示詞在伺服器；結果不進共用快取。沒有可用的分析就丟 CloudFailure
+  /// AI 錯因分析：送常錯的單字，提示詞在伺服器；結果不進共用快取。沒有共同原因回空的，連不上等問題才丟 CloudFailure
   static Future<List<MistakeGroup>> mistakes(
     List<Mistake> list,
     Word? Function(String) word,
@@ -151,7 +151,9 @@ class CloudAI {
       sent: {for (final m in list) m.term},
       known: (w) => Dict.lookup(w)?.w == w,
     );
-    if (groups.isEmpty) throw const CloudFailure('AI 沒有回傳可用的分析，請稍後再試');
+    // 空的只代表「沒有共同原因」；看不懂的回覆算失敗，舊的結果才不會被清掉
+    if (groups.isEmpty && !MistakeReport.foundNone(text))
+      throw const CloudFailure('AI 沒有回傳可用的分析，請稍後再試');
     return groups;
   }
 

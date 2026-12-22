@@ -23,6 +23,7 @@ import 'explore_tab.dart';
 import 'friends.dart';
 import 'home_tab.dart';
 import 'pro.dart';
+import 'pro_celebration.dart';
 import 'profile_tab.dart';
 import 'push.dart';
 import 'services.dart';
@@ -305,6 +306,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
       _greeted = true;
       await _raiseLevel();
       await _askCloudAI();
+      await _celebrateBadge();
     });
     ProStore.shared.addListener(_askCloudAI);
     // 自動對戰（開發版）：一打開就進單字對戰
@@ -366,6 +368,37 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     await CloudAI.ask(() => appNavigator.currentContext ?? context);
   }
 
+  bool _celebrating = false;
+
+  /// 拿到活動徽章時播一次慶祝動畫。等導覽、提醒、練習和對戰都關掉才播，不打斷人
+  Future<void> _celebrateBadge() async {
+    if (_celebrating || !_greeted || Cloud.shared.freshBadge == null) return;
+    _celebrating = true;
+    try {
+      // 連續兩秒沒有別的視窗才播：視窗一個關掉、下一個還沒跳出來的空檔不算
+      for (var quiet = 0; quiet < 4;) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (!mounted) return;
+        final free =
+            !(appNavigator.currentState?.canPop() ?? true) &&
+            (WidgetsBinding.instance.lifecycleState ??
+                    AppLifecycleState.resumed) ==
+                AppLifecycleState.resumed;
+        quiet = free ? quiet + 1 : 0;
+      }
+      final k = Cloud.shared.freshBadge; // 等的時候可能登出了
+      if (k == null || !mounted) return;
+      unawaited(Cloud.shared.badgeCelebrated(k));
+      await presentFull(
+        appNavigator.currentContext ?? context,
+        ProCelebrationPage(ProPurchase(ProPurchaseKind.event, badge: k)),
+      );
+    } finally {
+      _celebrating = false;
+    }
+    return _celebrateBadge(); // 一次拿到兩枚就接著播
+  }
+
   Object? _quotaKey;
 
   /// 帳號、方案或同步有變化時再檢查一次（在別台手機訂閱、同步進很多字）
@@ -376,11 +409,15 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
       cloud.account != null,
       cloud.account?['plan'],
       cloud.lastSync,
+      switch (cloud.freshBadge) {
+        final k? => cloud.badgeKey(k),
+        null => null,
+      },
     );
     if (key == _quotaKey) return;
     _quotaKey = key;
     _checkQuota();
-    unawaited(_askCloudAI());
+    unawaited(_askCloudAI().then((_) => _celebrateBadge()));
   }
 
   @override
@@ -403,7 +440,9 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
       Cloud.shared.backgroundPush();
     } else if (state == AppLifecycleState.resumed) {
       _checkQuota();
-      unawaited(_raiseLevel().then((_) => _askCloudAI()));
+      unawaited(
+        _raiseLevel().then((_) => _askCloudAI()).then((_) => _celebrateBadge()),
+      );
       WordReport.flush();
       Cloud.shared.syncQuietly();
     }

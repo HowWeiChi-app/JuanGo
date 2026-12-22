@@ -114,6 +114,7 @@ struct RootView: View {
         .modifier(QuotaReminders())
         .modifier(UpdateNotices())
         .modifier(PushNotices())
+        .modifier(EventBadgeCelebration())
         #if DEBUG
         .task { LocalBattle.resetDemoData(ctx) }
         #endif
@@ -166,6 +167,7 @@ struct RootView: View {
                 Reminders.sync(settings, studiedToday: n > 0, dueDates: due)
             }
             if p == .active, cloud.signedIn { Task { try? await cloud.sync(ctx) } }
+            if p == .active, !cloud.signedIn { Task { await EventBadges.shared.refresh() } }   // 登入的人同步完會問
             if p == .active { Task { await WordReport.flush() } }
         }
         .appAlert(cloud.notice ?? "", isPresented: Binding(get: { cloud.notice != nil }, set: { if !$0 { cloud.notice = nil } })) {

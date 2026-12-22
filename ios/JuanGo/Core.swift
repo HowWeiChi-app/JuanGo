@@ -433,6 +433,8 @@ enum SRS {
     var muted: Bool { didSet { d.set(muted, forKey: "muted") } }
     /// 自動唸單字: the one switch Settings and the Explore toolbar both flip (stored as `muted`, inverted)
     var autoSpeak: Bool { get { !muted } set { muted = !newValue } }
+    /// 單字詳情也跟著靜音：探索頁關掉喇叭後，打開詳情不會又念出來
+    var detailSpeaks: Bool { autoSpeak && detailAutoSpeak }
     var showTranslation: Bool { didSet { d.set(showTranslation, forKey: "showTranslation") } }
     var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
     var speechRate: Double { didSet { d.set(speechRate, forKey: "speechRate") } }

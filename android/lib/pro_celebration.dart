@@ -1,4 +1,4 @@
-// 付費完成的慶祝畫面：徽章用不同的動作登場、彩帶從徽章噴出來，再一項項列出解鎖的功能。
+// 付費完成、拿到活動徽章的慶祝畫面：徽章用不同的動作登場、彩帶從徽章噴出來，再一項項列出解鎖的功能。
 // 底色就是 App 原本的，不另外加背景（使用者 2026-12-22：加了光芒、星星會醜）。
 // iOS 的在 ProCelebration.swift，時間、數量、顏色和文字兩邊要一起改。
 
@@ -15,15 +15,18 @@ import 'sf_icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-enum ProPurchaseKind { juango, gos, pass180, mars }
+enum ProPurchaseKind { juango, gos, pass180, mars, event }
 
-/// 剛買成功的東西
+/// 剛買成功的東西，或剛拿到的活動徽章
 class ProPurchase {
-  const ProPurchase(this.kind, {this.note});
+  const ProPurchase(this.kind, {this.note, this.badge});
   final ProPurchaseKind kind;
 
   /// 還要告訴使用者的事（未登入時買的、要等伺服器開通）
   final String? note;
+
+  /// kind 是 event 時的那一枚
+  final BadgeKind? badge;
 }
 
 const _ink = Color(0xFF2B2024);
@@ -37,9 +40,14 @@ class _Style {
     required this.confetti,
     required this.bursts,
     this.turns = 0,
+    this.from = -180,
     this.button = '開始使用',
+    this.unlocks = true,
   });
   final String title, sub, button;
+
+  /// 有解鎖 Pro 功能，下面列出來；只送徽章的沒有，徽章就放大一點
+  final bool unlocks;
 
   /// 中央那枚徽章；look 是外框等級
   final BadgeKind medal;
@@ -50,7 +58,10 @@ class _Style {
   final List<(int, double)> bursts;
   final double turns;
 
-  static _Style of(ProPurchaseKind k) => switch (k) {
+  /// 徽章從多遠的地方進來（正的是從下面往上衝，一開始就是原本大小）
+  final double from;
+
+  static _Style of(ProPurchase p) => switch (p.kind) {
     ProPurchaseKind.juango => const _Style(
       title: '歡迎加入捲字 Pro',
       sub: '以下功能已全部解鎖',
@@ -83,6 +94,7 @@ class _Style {
       medal: BadgeKind('pass180', '考前衝刺包', '', '', [1], look: 4, back: '180'),
       confetti: [Color(0xFFF58A3C), Color(0xFFFFD257), Color(0xFFFFF8EA)],
       bursts: [(36, .7)],
+      from: 520,
     ),
     ProPurchaseKind.mars => const _Style(
       title: '感謝您的贊助',
@@ -91,7 +103,25 @@ class _Style {
       confetti: [Color(0xFFFFD257), Color(0xFFE0693F), Color(0xFFE5485D)],
       bursts: [(30, .6)],
       turns: 1,
+      from: 0,
       button: '完成',
+      unlocks: false,
+    ),
+    // 文字、彩帶和登場方式是後台設定的（supabase/59_活動徽章.sql）
+    ProPurchaseKind.event => _Style(
+      title: p.badge?.party?.title ?? '',
+      sub: p.badge?.party?.sub ?? '',
+      medal: p.badge ?? BadgeKind.mars,
+      confetti: p.badge?.party?.confetti ?? const [Color(0xFFFFD257)],
+      bursts: const [(40, .6), (30, 1.3)],
+      turns: p.badge?.party?.turns ?? 1,
+      from: switch (p.badge?.party?.enter) {
+        'rise' => 520,
+        'drop' => -180,
+        _ => 0,
+      },
+      button: '完成',
+      unlocks: false,
     ),
   };
 }
@@ -177,10 +207,9 @@ class _ProCelebrationPageState extends State<ProCelebrationPage>
 
   @override
   Widget build(BuildContext context) {
-    final s = _Style.of(widget.purchase.kind);
+    final s = _Style.of(widget.purchase);
     final p = Palette.of(context);
     final note = widget.purchase.note;
-    final mars = widget.purchase.kind == ProPurchaseKind.mars;
     WidgetsBinding.instance.addPostFrameCallback((_) => _locate());
     return Stack(
       key: _scene,
@@ -198,8 +227,8 @@ class _ProCelebrationPageState extends State<ProCelebrationPage>
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           const SizedBox(height: 20),
-                          _coin(s, mars ? 220 : 180),
-                          SizedBox(height: mars ? 28 : 18),
+                          _coin(s, s.unlocks ? 180 : 220),
+                          SizedBox(height: s.unlocks ? 18 : 28),
                           _rise(
                             .6,
                             Column(
@@ -222,7 +251,7 @@ class _ProCelebrationPageState extends State<ProCelebrationPage>
                             ),
                           ),
                           const SizedBox(height: 20),
-                          if (!mars) _unlocked(p),
+                          if (s.unlocks) _unlocked(p),
                           if (note != null) ...[
                             const SizedBox(height: 14),
                             _rise(
@@ -284,18 +313,9 @@ class _ProCelebrationPageState extends State<ProCelebrationPage>
           // 衝刺包從下面衝上來，之後還在微微上下飄
           final float = rocket && !_still ? sin(t * 2.4) * 4 * v : 0.0;
           return Transform.translate(
-            offset: Offset(
-              0,
-              float +
-                  (1 - v) *
-                      (rocket
-                          ? 520
-                          : kind == ProPurchaseKind.mars
-                          ? 0
-                          : -180),
-            ),
+            offset: Offset(0, float + (1 - v) * s.from),
             child: Transform.scale(
-              scale: rocket ? 1 : .2 + .8 * v,
+              scale: s.from > 0 ? 1 : .2 + .8 * v,
               child: Transform(
                 alignment: Alignment.center,
                 transform: Matrix4.identity()

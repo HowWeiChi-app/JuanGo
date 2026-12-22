@@ -270,8 +270,8 @@ class _ProfileTabState extends State<ProfileTab> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return ListenableBuilder(
-      // 買完 Pro 或贊助，鎖頭和徽章要馬上換
-      listenable: Listenable.merge([appData, ProStore.shared]),
+      // 買完 Pro、贊助或拿到活動徽章，鎖頭和徽章要馬上換
+      listenable: Listenable.merge([appData, ProStore.shared, Cloud.shared]),
       builder: (context, _) {
         final s = _store.stats;
         return LargePage(
@@ -495,8 +495,10 @@ class _SettingsRoot extends StatelessWidget {
           ),
           SwitchRow(
             title: '開啟單字詳情時自動朗讀',
-            value: s.detailAutoSpeak,
-            onChanged: (v) => s.update((x) => x.detailAutoSpeak = v),
+            value: s.detailSpeaks,
+            onChanged: s.autoSpeak
+                ? (v) => s.update((x) => x.detailAutoSpeak = v)
+                : null,
           ),
         ],
       ),

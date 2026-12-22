@@ -10,8 +10,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'badges.dart' as art;
 import 'clock.dart';
 import 'dev_log.dart';
+import 'models.dart';
 import 'settings.dart';
 import 'store.dart';
 import 'textbook.dart';
@@ -115,6 +117,79 @@ class Cloud extends ChangeNotifier {
 
   bool get signedIn => session != null;
 
+  // MARK: 活動徽章
+
+  static const _badgesKey = 'cloud.events', _celebratedKey = 'cloud.celebrated';
+
+  /// 這個帳號拿到的活動徽章，和開跑了、還沒拿到的（沒登入也看得到）：伺服器判斷誰拿得到（supabase/59_活動徽章.sql）。
+  /// 整份存在手機上，離線也看得到；換帳號就不算。[_badgeOwner] 沒登入是空字串
+  String? _badgeOwner;
+  List<BadgeKind> _badges = const [];
+
+  /// 這支手機播過慶祝動畫的（[badgeKey]）。伺服器也記一份，重裝或換手機才不會再播
+  List<String> _celebrated = const [];
+
+  List<BadgeKind> get eventBadges => _badgeOwner == (session?.userId ?? '')
+      ? _badges
+      // 剛換帳號、還沒問到時，只留沒拿到的：別人拿到的不能帶過來
+      : [..._badges.where((k) => !k.got)];
+
+  /// 帳號|徽章|第幾次
+  String badgeKey(BadgeKind k) => '$_badgeOwner|${k.id}|${k.party?.rev ?? ''}';
+
+  /// 剛拿到、還沒慶祝的
+  BadgeKind? get freshBadge => eventBadges
+      .where(
+        (k) => k.got && k.party != null && !_celebrated.contains(badgeKey(k)),
+      )
+      .firstOrNull;
+
+  /// 每次同步完、登出、沒登入的人回到 App 時問一次；伺服器還沒開通或沒網路就下次再說
+  Future<void> refreshBadges() async {
+    final user = session?.userId ?? '';
+    try {
+      final got = await rpc(
+        'my_badges',
+        const {},
+        const Duration(seconds: 10),
+        user.isNotEmpty,
+      );
+      if (got is! List || (session?.userId ?? '') != user) return;
+      _badgeOwner = user;
+      _badges = art.eventBadges(got);
+      notifyListeners();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_badgesKey, [user, jsonEncode(got)]);
+      // 播過了伺服器還不知道（那時沒網路）：再報一次
+      for (final k in _badges) {
+        if (k.got && _celebrated.contains(badgeKey(k))) await _reportPlayed(k);
+      }
+    } catch (e) {
+      debugPrint('活動徽章拿不到：$e');
+    }
+  }
+
+  /// 草稿（後台按「先發給自己」）可以一直重看，不用記
+  Future<void> _reportPlayed(BadgeKind k) async {
+    if (k.party?.rev != 'live') return;
+    try {
+      await rpc('badge_played', {'p_id': k.id}, const Duration(seconds: 10));
+    } catch (e) {
+      debugPrint('慶祝紀錄回報失敗，下次再報：$e');
+    }
+  }
+
+  Future<void> badgeCelebrated(BadgeKind k) async {
+    _celebrated = [..._celebrated, badgeKey(k)];
+    unawaited(_reportPlayed(k));
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_celebratedKey, _celebrated);
+    } catch (e) {
+      debugPrint('慶祝紀錄儲存失敗：$e');
+    }
+  }
+
   /// 伺服器上的帳號資訊（supabase/02_帳號資訊.sql 的 my_account）：
   /// id（10 碼使用者 ID）、tester（開發帳號）、placed_level（程度測驗）、plan／expires_at（Pro）。登出後是 null
   Map<String, dynamic>? account;
@@ -156,6 +231,11 @@ class Cloud extends ChangeNotifier {
       final last = prefs.getString(_lastSyncKey);
       lastSync = last == null ? null : DateTime.tryParse(last)?.toLocal();
       _stamp = prefs.getString(_stampKey);
+      if (prefs.getStringList(_badgesKey) case [final user, final json]) {
+        _badges = art.eventBadges(jsonDecode(json) as List);
+        _badgeOwner = user;
+      }
+      _celebrated = prefs.getStringList(_celebratedKey) ?? const [];
     } catch (e) {
       debugPrint('登入資料讀取失敗：$e');
       session = null;
@@ -391,7 +471,11 @@ class Cloud extends ChangeNotifier {
       _stamp = null;
       unawaited(_saveSync());
     }
+    final account = session?.userId;
     session = s;
+    if (s == null && account != null) {
+      unawaited(refreshBadges()); // 登入的話同步完會問
+    }
     unawaited(_persist(s));
     if (signingIn) unawaited(loadAccount());
   }
@@ -480,6 +564,8 @@ class Cloud extends ChangeNotifier {
     _syncTask = null;
     syncing = false;
     notifyListeners();
+    // 成不成功都問一次：剛上傳的練習紀錄、對戰都可能讓人拿到活動徽章
+    unawaited(refreshBadges());
   });
 
   Future<String> _mergeAndUpload() async {
@@ -517,6 +603,7 @@ class Cloud extends ChangeNotifier {
 
   /// 回到 App 時的自動同步，失敗了下次再試，不打擾使用者
   Future<void> syncQuietly() async {
+    if (!signedIn) return refreshBadges(); // 登入的人同步完會問
     unawaited(loadAccount());
     try {
       await sync();
@@ -667,12 +754,14 @@ class Cloud extends ChangeNotifier {
     String name, [
     Map<String, dynamic> args = const {},
     Duration timeout = const Duration(seconds: 30),
+    bool auth = true,
   ]) async {
     try {
       final body = await _send(
         _rest('rpc/$name'),
         'POST',
         json: args,
+        auth: auth,
         timeout: timeout,
       );
       return body.isEmpty ? null : jsonDecode(body);

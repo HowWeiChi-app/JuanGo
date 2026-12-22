@@ -119,25 +119,30 @@ class MistakeReport {
     ]);
   }
 
+  static List? _raw(String text) {
+    final a = text.indexOf('{'), b = text.lastIndexOf('}');
+    if (a < 0 || b <= a) return null;
+    try {
+      final o = jsonDecode(text.substring(a, b + 1));
+      return o is Map && o['groups'] is List ? o['groups'] as List : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// AI 明確回答「沒有共同原因」；格式壞掉、或寫了但都不能用的不算
+  static bool foundNone(String text) => _raw(text)?.isEmpty ?? false;
+
   /// AI 的回覆 → 最多 3 組。每組至少要有一個送出去的字；其他的字要在字典裡查得到，免得顯示 AI 編出來的字
   static List<MistakeGroup> parse(
     String text, {
     required Set<String> sent,
     required bool Function(String) known,
   }) {
-    final a = text.indexOf('{'), b = text.lastIndexOf('}');
-    if (a < 0 || b <= a) return const [];
-    final Object? o;
-    try {
-      o = jsonDecode(text.substring(a, b + 1));
-    } catch (_) {
-      return const [];
-    }
-    if (o is! Map || o['groups'] is! List) return const [];
     final mine = {for (final s in sent) s.toLowerCase()};
     String trim(String s, int n) => Characters(s.trim()).take(n).toString();
     final out = <MistakeGroup>[];
-    for (final raw in o['groups'] as List) {
+    for (final raw in _raw(text) ?? const []) {
       final g = _group(raw);
       if (g == null) continue;
       final words = <String>[];

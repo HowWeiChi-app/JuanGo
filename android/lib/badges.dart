@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import 'badge_art.dart';
+import 'cloud.dart';
 import 'models.dart';
 import 'services.dart' show Feedback2;
 import 'sf_icons.dart';
@@ -57,9 +58,9 @@ class _Art {
       faces = {
         for (final MapEntry(:key, :value)
             in (j['faces'] as Map<String, dynamic>).entries)
-          key: (
-            color: hex((value as Map)['color'] as String),
-            art: _layers(value['art'] as List),
+          key: BadgeFace._(
+            hex((value as Map)['color'] as String),
+            _layers(value['art'] as List),
           ),
       },
       disc = Rect.fromCircle(
@@ -74,16 +75,83 @@ class _Art {
 
   /// 畫在正面圓框上面的（第 5 級的皇冠）
   final List<List<_Layer>> tops;
-  final Map<String, ({Color color, List<_Layer> art})> faces;
+  final Map<String, BadgeFace> faces;
   final Rect disc;
 
   static List<_Layer> _layers(List<dynamic> l) => [
     for (final x in l) _Layer(x as List),
   ];
-  static Color hex(String s) =>
-      Color(0xFF000000 | int.parse(s.substring(1), radix: 16));
+  static Color hex(String s) {
+    if (s.length != 7 || s[0] != '#') throw FormatException('不是色碼', s);
+    return Color(0xFF000000 | int.parse(s.substring(1), radix: 16));
+  }
 
   static final shared = _Art(jsonDecode(badgeArtJson) as Map<String, dynamic>);
+}
+
+/// 徽章正面的底色和插畫
+class BadgeFace {
+  BadgeFace._(this.color, this._art);
+  final Color color;
+  final List<_Layer> _art;
+}
+
+/// 拿到活動徽章時的慶祝畫面，後台設定的
+class BadgeParty {
+  BadgeParty._(Map<String, dynamic> j)
+    : title = j['title'] as String,
+      sub = j['sub'] as String? ?? '',
+      enter = j['enter'] as String? ?? '',
+      turns = (j['turns'] as num? ?? 1).toDouble(),
+      rev = j['rev'] as String? ?? '',
+      confetti = [
+        for (final c in j['confetti'] as List? ?? const [])
+          _Art.hex(c as String),
+      ] {
+    if (confetti.isEmpty) confetti.add(const Color(0xFFFFD257));
+  }
+  final String title, sub, enter;
+  final double turns;
+  final List<Color> confetti;
+
+  /// 換了就再播一次（後台按「先發給自己」）
+  final String rev;
+}
+
+const eventBadgePrefix = 'event-';
+
+/// 伺服器傳來的活動徽章（supabase/59_活動徽章.sql 的 my_badges、dev_badges）。
+/// 名稱、圖案、慶祝畫面都在後台設定，App 只負責畫，所以新活動不用改 App。一枚一枚看，壞掉的略過
+List<BadgeKind> eventBadges(List<Object?> list) {
+  final out = <BadgeKind>[];
+  for (final x in list) {
+    try {
+      final j = (x as Map).cast<String, dynamic>();
+      final id = j['id'] as String;
+      final art = _Art._layers(j['art'] as List);
+      if (!id.startsWith(eventBadgePrefix) || art.isEmpty) continue;
+      out.add(
+        BadgeKind(
+          id,
+          j['title'] as String,
+          j['note'] as String? ?? '',
+          '',
+          const [1],
+          look: (j['look'] as num? ?? 3).toInt().clamp(1, 5),
+          back: j['back'] as String? ?? '',
+          face: BadgeFace._(_Art.hex(j['color'] as String), art),
+          party: j['party'] is Map
+              ? BadgeParty._((j['party'] as Map).cast<String, dynamic>())
+              : null,
+          got: j['earned'] != false,
+          ended: j['ended'] == true,
+        ),
+      );
+    } catch (e) {
+      debugPrint('活動徽章看不懂，略過：$e');
+    }
+  }
+  return out;
 }
 
 /// 徽章的一面。tier 0 是還沒拿到：同一張圖只留淡淡的輪廓
@@ -98,7 +166,7 @@ class _MedalPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final art = _Art.shared, face = art.faces[kind.id]!;
+    final art = _Art.shared, face = kind.face ?? art.faces[kind.id]!;
     final level = kind.look ?? tier;
     final metal = art.metal[level.clamp(1, 5) - 1];
     // 皇冠、緞帶和陰影會稍微超出 100×100，縮一點才不會被切掉
@@ -135,7 +203,15 @@ class _MedalPainter extends CustomPainter {
           text: s,
           style: ts(
             words
-                ? 20
+                // 背面的字最多寬 50（圓內徑 58）：中文算一個字寬，英文數字算 0.6。後台可以寫 4 個中文字
+                ? min(
+                    20.0,
+                    50 /
+                        max(
+                          1,
+                          s.runes.fold(0.0, (n, r) => n + (r < 128 ? .6 : 1)),
+                        ),
+                  )
                 : const [30.0, 30.0, 30.0, 24.0, 19.0, 15.0][min(s.length, 5)],
             w: w7,
             c: c,
@@ -160,7 +236,7 @@ class _MedalPainter extends CustomPainter {
         }
       }
       if (back) return number(sec);
-      for (final l in face.art.where((l) => l.stroke.isNotEmpty)) {
+      for (final l in face._art.where((l) => l.stroke.isNotEmpty)) {
         if (l.fill.isNotEmpty) {
           canvas.drawPath(l.path, fill(sec.withValues(alpha: .14)));
         }
@@ -185,7 +261,7 @@ class _MedalPainter extends CustomPainter {
     canvas.restore();
     draw(frame);
     canvas.drawOval(art.disc, fill(back ? metal[1] : face.color));
-    back ? number(_ink) : draw(face.art);
+    back ? number(_ink) : draw(face._art);
     canvas.drawOval(art.disc, pen(_ink, 3));
     draw(tops);
   }
@@ -287,7 +363,11 @@ class BadgeMedal extends StatelessWidget {
     final tier = kind.earned(value);
     return Semantics(
       label: kind.look != null
-          ? '${kind.title}，已取得'
+          ? '${kind.title}，${tier > 0
+                ? '已取得'
+                : kind.ended
+                ? '活動已結束'
+                : '尚未取得'}'
           : '${kind.title}，${tier > 0 ? '第 $tier 級（共 ${kind.tiers.length} 級）' : '還沒達成'}，$value / ${kind.next(value)} ${kind.unit}',
       hint: kind.note,
       child: ExcludeSemantics(
@@ -307,7 +387,11 @@ class BadgeMedal extends StatelessWidget {
               fit: BoxFit.scaleDown,
               child: Text(
                 kind.look != null
-                    ? '已取得'
+                    ? (tier > 0
+                          ? '已取得'
+                          : kind.ended
+                          ? '已結束'
+                          : '尚未取得')
                     : '$value / ${kind.next(value)} ${kind.shortUnit}',
                 style: ts(F.cap2, w: w6, c: p.sec),
               ),
@@ -383,7 +467,7 @@ class _SnapPhysics extends ClampingScrollPhysics {
   }
 }
 
-/// 「我的」的成就卡：左右滑看已經拿到的，點標題進全部徽章的頁面
+/// 「我的」的成就卡：左右滑看已經拿到的和活動，點標題進全部徽章的頁面
 class BadgeShelf extends StatelessWidget {
   const BadgeShelf({super.key, required this.stats, required this.share});
   final Stats stats;
@@ -393,9 +477,11 @@ class BadgeShelf extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final all = BadgeKind.visible;
-    // 火星贊助者排最前面，其餘等級高的在前
+    // 正在進行、還沒拿到的活動排最前面，再來是活動徽章和火星贊助者，其餘等級高的在前；結束了沒拿到的在最後
+    final running = all.where((k) => !k.got && !k.ended);
+    final missed = all.where((k) => !k.got && k.ended);
     final earned = [
-      ...all.where((k) => k.look != null),
+      ...all.where((k) => k.look != null && k.got),
       for (final k in BadgeKind.best(BadgeKind.all.length, stats))
         if (k.earned(k.value(stats)) > 0) k,
     ];
@@ -434,7 +520,7 @@ class BadgeShelf extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 7),
-        if (earned.isEmpty)
+        if (running.isEmpty && earned.isEmpty && missed.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Tap(
@@ -462,7 +548,7 @@ class BadgeShelf extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final k in earned)
+                      for (final k in [...running, ...earned, ...missed])
                         SizedBox(
                           width: w,
                           child: BadgeMedal(
@@ -492,14 +578,28 @@ class BadgesPage extends StatefulWidget {
 }
 
 class _BadgesPageState extends State<BadgesPage> {
-  late BadgeKind _picked = BadgeKind.best(1, widget.stats).first;
+  String? _picked;
 
+  /// 開著這頁時活動徽章可能剛拿到，要跟著換
   @override
-  Widget build(BuildContext context) => NavPage(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Cloud.shared,
+    builder: (context, _) => _page(context),
+  );
+
+  Widget _page(BuildContext context) => NavPage(
     title: '成就',
     large: true,
     slivers: [
-      Sec(children: [_detail(Palette.of(context), _picked)]),
+      Sec(
+        children: [
+          _detail(
+            Palette.of(context),
+            BadgeKind.visible.where((k) => k.id == _picked).firstOrNull ??
+                BadgeKind.best(1, widget.stats).first,
+          ),
+        ],
+      ),
       Sec(
         header: '全部徽章',
         children: [
@@ -526,7 +626,7 @@ class _BadgesPageState extends State<BadgesPage> {
                                       value: all[j].value(widget.stats),
                                       size: min(68, c.maxWidth / columns - 4),
                                       onTap: () =>
-                                          setState(() => _picked = all[j]),
+                                          setState(() => _picked = all[j].id),
                                     ),
                             ),
                         ],
@@ -558,6 +658,13 @@ class _BadgesPageState extends State<BadgesPage> {
             textAlign: TextAlign.center,
             style: ts(F.sub, c: p.sec),
           ),
+          if (!k.got && (k.ended || !Cloud.shared.signedIn)) ...[
+            const SizedBox(height: 10),
+            Text(
+              k.ended ? '活動已結束' : '登入並同步後才能取得',
+              style: ts(F.foot, w: w6, c: p.sec),
+            ),
+          ],
           if (k.look == null) ...[
             const SizedBox(height: 16),
             Row(

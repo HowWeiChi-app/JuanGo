@@ -888,7 +888,7 @@ struct WordDetailView: View {
             .padding(.bottom, 30)
         }
         .themedBackground()
-        .onAppear { if AppSettings.shared.detailAutoSpeak { Speech.say(word.term) }; if related.isEmpty { pickRelated() } }
+        .onAppear { if AppSettings.shared.detailSpeaks { Speech.say(word.term) }; if related.isEmpty { pickRelated() } }
         .ownBarItems([OwnBarButton(title: "加入清單", icon: "folder") { showLists = true },
                       OwnBarButton(title: "喜歡", icon: word.favorite ? "heart.fill" : "heart") { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } }],
                      menu: ("更多", "ellipsis")) { moreItems }
