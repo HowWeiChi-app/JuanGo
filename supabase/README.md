@@ -33,6 +33,7 @@
 | 營運與安全 | `14_異動紀錄.sql` | 資料庫異動紀錄與可疑異動 email 通知，搭配 `functions/audit-alert` |
 | 營運與安全 | `44_快照.sql` | 每日快照（台灣 04:00，留 14 天）與還原函式 `快照.還原()`，用法在檔頭；異地加密備份在私人倉庫 `JuanGo-backup`。要在 `14` 之後，可以重跑 |
 | 營運與安全 | `46_推播公告.sql` | 推播公告：`juango_announcements` 新增一列就推到手機，`juango_push_tokens` 是願意收的手機，搭配 `functions/push-announce`；發法在檔頭，結果看 `管理.推播公告`。要在 `18_開發帳號.sql` 之後，可以重跑 |
+| 營運與安全 | `55_名稱掃描.sql` | 每 12 小時用 AI 檢查玩家、群組、分享清單和投稿的名稱，搭配 `functions/name-scan`；看 `管理.名稱掃描`，用 `管理.換掉玩家名稱(名稱)`、`管理.名稱沒問題(名稱)` 處理。要在 `01`、`07`、`20`、`48`、`49` 之後，可以重跑 |
 | 營運與安全 | `28_資料表分類.sql` | `管理.資料表`：每張表屬於哪個 App（捲字／共用／官網／系統），表的說明也加了 [App] 前綴。新增表時改裡面的 `資料表_app()` |
 | 營運與安全 | `26_多App帳號.sql` | `delete_my_app_data(app)`：多個 App 共用登入時，刪除只清該 App 的資料；舊版 `delete_my_account()` 改成只刪捲字資料 |
 | 營運與安全 | `25_刪帳號清資料.sql` | 刪帳號時清掉課文照片、同一個 Email 的活動申請／測試版申請／聯絡訊息，搭配 `functions/account-cleanup`。最後跑，可以重跑 |
@@ -66,7 +67,7 @@
 10. `24_單字上限提醒.sql`（要在 `12_訂閱.sql` 之後）
 11. `29_商店訂閱.sql`（要在 `12_訂閱.sql` 之後）
 12. `46_推播公告.sql`（要在 `18_開發帳號.sql` 之後）
-13. `47_好友上線與邀請.sql` → `48_群組.sql` → `49_課本投稿.sql`（要在 `08`、`09` 之後），再跑一次 `16_對戰權限.sql`、`14_異動紀錄.sql`、`26_多App帳號.sql`
+13. `47_好友上線與邀請.sql` → `48_群組.sql` → `49_課本投稿.sql`（要在 `08`、`09` 之後），再跑一次 `16_對戰權限.sql`、`14_異動紀錄.sql`、`26_多App帳號.sql`，然後 `55_名稱掃描.sql`
 14. `25_刪帳號清資料.sql`（最後跑；重跑 `17_社群活動.sql` 之後要再跑一次，否則刪帳號後可以重複申請活動）
 
 重跑規則：
@@ -87,6 +88,7 @@
 | `functions/beta-signup`、`beta-download`、`beta-admin` | 測試版申請、一次性下載、後台開 Pro（設定和部署見 `functions/README.md`） | `21_測試版下載.sql` |
 | `functions/revenuecat-webhook` | 接 RevenueCat 的商店事件（部署步驟見 `functions/README.md`） | `29_商店訂閱.sql` |
 | `functions/quota-warn` | 單字超過上限的提醒信（排程每小時呼叫） | `24_單字上限提醒.sql` |
+| `functions/name-scan` | 用 AI 檢查公開的名稱，有問題寄信到 `ALERT_EMAIL`（排程每 12 小時呼叫；部署加 `--no-verify-jwt`） | `55_名稱掃描.sql` |
 | `functions/push-announce` | 把推播公告送到 Apple 和 Google（排程每分鐘看有沒有要送的；設定和部署見 `functions/README.md`） | `46_推播公告.sql` |
 | `functions/account-cleanup` | 清掉刪帳號後留在 Storage 的課文照片和活動截圖（排程每小時呼叫） | `25_刪帳號清資料.sql` |
 | `functions/_shared` | 共用的連線、寄信、規則 | — |

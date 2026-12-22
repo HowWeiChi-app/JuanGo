@@ -1256,7 +1256,7 @@ begin
   if who is null and bot is null then raise exception '找不到這位玩家'; end if;
 end $$;
 
--- Three different players reporting the same name hides it as 玩家 + 4 digits until someone checks it;
+-- Three different players reporting the same name hides it as 玩家 + 6 digits until someone checks it;
 -- a reported computer name is taken out of use.
 create or replace function public.battle_report(p_pid text, p_reason text) returns void
 language plpgsql security definer set search_path = public as $$
@@ -1278,7 +1278,7 @@ begin
   select count(distinct reporter) into n from juango_nickname_reports where target = f.who and nickname = f.name and status = 'pending';
   if n >= 3 then
     insert into juango_battle_locked_names (name) values (f.name) on conflict do nothing;
-    update juango_battle_players set name = '玩家' || lpad(floor(random() * 10000)::int::text, 4, '0'), name_locked = true
+    update juango_battle_players set name = battle_new_name(), name_locked = true
     where user_id = f.who;
     update juango_nickname_reports set status = 'locked' where target = f.who and nickname = f.name;
   end if;

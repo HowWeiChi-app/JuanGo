@@ -115,11 +115,11 @@ language sql immutable set search_path = public as $$
   select (extract(epoch from t) * 1000)::bigint
 $$;
 
+-- 還沒取名字的人：「玩家＋6 位數」，不和現有的重複
 create or replace function public.battle_new_name() returns text
 language sql volatile set search_path = public as $$
-  select (array['勇敢的','安靜的','快樂的','認真的','聰明的','好奇的','溫柔的','機靈的'])[1 + floor(random() * 8)::int]
-      || (array['水獺','石虎','黑熊','貓頭鷹','海豚','藍鵲','穿山甲','梅花鹿'])[1 + floor(random() * 8)::int]
-      || lpad(floor(random() * 100)::int::text, 2, '0')
+  select n from (select '玩家' || lpad(floor(random() * 1000000)::int::text, 6, '0') as n from generate_series(1, 20)) x
+  order by exists (select 1 from juango_battle_players p where p.name = x.n) limit 1
 $$;
 
 -- A computer opponent's name: the kind of nickname people pick for themselves, never a generated one with a number,
