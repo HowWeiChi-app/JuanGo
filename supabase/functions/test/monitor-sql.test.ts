@@ -1,0 +1,49 @@
+// 監控後台的 SQL（57）：AI 用量看新的每日格式。用 PGlite 跑，設定方法見 store-sql.test.ts。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+const path = process.env.PGLITE, skip = path ? false : "沒設 PGLITE";
+const file = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), "utf8");
+const uid = (n: number) => `00000000-0000-0000-0000-00000000000${n}`;
+
+test("AI 用量：今日、本週、本月分開算；上限跟著 ai_limits；舊的每月紀錄只算本月", { skip }, async () => {
+  const { PGlite } = await import(pathToFileURL(path!).href);
+  const pg = new PGlite();
+  const quota = file("50_AI額度.sql"), fn = (n: string) => { const i = quota.indexOf(`create or replace function public.${n}(`); assert.ok(i >= 0, n); return quota.slice(i, quota.indexOf("$$;", quota.indexOf("$$", i) + 2) + 3); };
+  await pg.exec(`
+    create role anon; create role authenticated; create role service_role; create schema auth;
+    create table auth.users (id uuid primary key, email text, created_at timestamptz default now(), last_sign_in_at timestamptz);
+    create table juango_battle_players (user_id uuid primary key, name text, pid text, placed_level int, games int, wins int, losses int, draws int);
+    create table juango_battle_ratings (user_id uuid, season text, rating int, games int, wins int, losses int, draws int);
+    create table juango_dev_testers (user_id uuid, note text); create table juango_user_backups (user_id uuid, updated_at timestamptz);
+    create table juango_battle_matches (created_at timestamptz, status text, p1_seen timestamptz, p2_seen timestamptz, p2 uuid, bot_name text);
+    create table juango_wordwar_plays (day date, plays int); create table juango_ai_cache (created_at timestamptz);
+    create table juango_ai_usage (user_id uuid, month text, calls int, primary key (user_id, month));
+    create table juango_word_reports (status text); create table juango_dev_reports (created_at timestamptz); create table contact_messages (created_at timestamptz);
+    create table user_subscriptions (status text); create table juango_book_submissions (status text); create table juango_name_checks (verdict text);
+    create table promo_claims (status text); create table beta_applicants (app text, pro_granted_at timestamptz, ignored_at timestamptz);
+    create function battle_season() returns text language sql as $$ select 's' $$;
+    create function gos_pro_expires_at(u uuid) returns timestamptz language sql as $$ select null::timestamptz $$;
+    create function juango_pro_expires_at(u uuid) returns timestamptz language sql as $$ select null::timestamptz $$;
+    ${fn("ai_limits")} ${fn("ai_used")}
+    set check_function_bodies = off;`);
+  await pg.exec(file("57_監控後台.sql")); await pg.exec(file("57_監控後台.sql"));
+  await pg.exec(`
+    insert into auth.users (id, email) values ('${uid(1)}', 'a@x'), ('${uid(2)}', 'b@x'), ('${uid(3)}', 'c@x');
+    insert into juango_battle_players (user_id, name, pid) values ('${uid(1)}', '甲', 'aa');
+    insert into juango_ai_usage select '${uid(1)}', to_char(now() at time zone 'Asia/Taipei', 'YYYY-MM-DD'), 85;
+    insert into juango_ai_usage select '${uid(2)}', to_char(now() at time zone 'Asia/Taipei', 'YYYY-MM'), 74;
+    insert into juango_ai_usage values ('${uid(3)}', '2020-01', 9);
+    insert into juango_book_submissions values ('pending'), ('approved');`);
+  const one = async (q: string) => ((await pg.query(`select ${q} x`)).rows[0] as any).x;
+  const d = await one("juango_monitor_api_usage(25, 0)");
+  assert.deepEqual([d.total, d.total_calls, d.today_calls, d.week_calls, d.day_limit, d.week_limit, d.near_quota_users, d.over_quota_users], [2, 159, 85, 85, 100, 500, 1, 0]);
+  assert.deepEqual(d.rows.map((r: any) => [r.email, r.calls, r.day_used, r.week_used, r.day_percent, r.week_percent]), [["a@x", 85, 85, 85, 85, 17], ["b@x", 74, 0, 0, 0, 0]]);
+  const p = await one("juango_monitor_players(25, 0, 'a@')");
+  assert.deepEqual([p.total, p.rows[0].ai_calls_month, p.rows[0].ai_day_used, p.rows[0].ai_week_used, p.ai_day_limit], [1, 85, 85, 85, 100]);
+  const s = await one("juango_monitor_stats()");
+  assert.deepEqual([s.ai_calls_month, s.ai_calls_today, s.books_pending, s.beta_waiting], [159, 85, 1, 0]);
+  await assert.rejects(pg.exec("set role authenticated; select juango_monitor_stats()"), /permission denied/);
+});

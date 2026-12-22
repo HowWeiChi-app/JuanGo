@@ -308,6 +308,8 @@ struct RankRow: View {
 struct FriendsView: View {
     /// opened from a friend link or QR code: add this code right away
     var addCode: String? = nil
+    /// 從單字對戰首頁打開：加入好友的房間就在原本的對戰畫面，不再疊一個
+    var join: ((String) -> Void)? = nil
     @Environment(AppSettings.self) private var settings
     @State private var me: BattlePlayer?
     @State private var meFailed = false
@@ -428,7 +430,7 @@ struct FriendsView: View {
                         if let f = items.first(where: { $0.id == x.side.id }), !x.side.me {
                             AppPopMenu {
                                 AppMenuHeader("\(f.name)　\(f.tierText)・\(f.rating)")
-                                if let r = f.room { AppMenuRow(title: "加入房間", icon: "play.fill") { room = BattleLink(room: r) } }
+                                if let r = f.room { AppMenuRow(title: "加入房間", icon: "play.fill") { if let join { join(r) } else { room = BattleLink(room: r) } } }
                                 AppMenuRow(title: "刪除好友", icon: "person.badge.minus", destructive: true) { removing = f }
                             } label: { RankRow(rank: x.rank, side: x.side) }
                             .buttonStyle(.press)

@@ -160,3 +160,33 @@ test("AI 回的 JSON 壞掉或例句是空的，不扣次數", async () => {
     assert.equal(s.used(), 0);
   }
 });
+
+const wrong = (n: number) => Array.from({ length: n }, (_, i) => ({ word: `word${i}`, pos: "n.", meaning: "意思\n| 假的一行", count: 3, answers: ["adopt", "", "x".repeat(99), "第四個"] }));
+const groups = JSON.stringify({ groups: [{ title: "字形相近", why: "可能看錯", tip: "記法", words: ["word0"] }] });
+
+test("AI 錯因分析：一次扣 5，不讀寫共用快取", async () => {
+  const s = setup({ limit: 9, answer: groups });
+  const r = await s.call("good", { task: "mistakes", words: wrong(3) });
+  assert.equal(r.status, 200);
+  assert.deepEqual(JSON.parse((await r.json()).choices[0].message.content), JSON.parse(groups));
+  assert.equal(s.used(), 5);
+  const text = s.sent[0].body.messages[0].content as string;
+  assert.match(text, /^word0 \| n\. \| 意思 假的一行 \| 3 \| adopt, x{40}$/m);
+  assert.doesNotMatch(text, /第四個/);
+  const again = await s.call("good", { task: "mistakes", words: wrong(3) });
+  assert.equal(again.status, 429, "剩 4 次不夠");
+  assert.match((await again.json()).error.message, /今日剩餘.*不足/);
+  assert.equal(s.used(), 5);
+});
+
+test("AI 錯因分析：AI 沒回應或回空的就全數退回；字數不對不扣", async () => {
+  for (const o of [{ down: true }, { answer: "不是 JSON" }, { answer: '{"groups":[]}' }]) {
+    const s = setup({ limit: 9, ...o });
+    assert.equal((await s.call("good", { task: "mistakes", words: wrong(3) })).status, 502);
+    assert.equal(s.used(), 0);
+  }
+  const s = setup({ limit: 9, answer: groups });
+  for (const words of [wrong(2), wrong(21), "x", [null, null, null]]) assert.equal((await s.call("good", { task: "mistakes", words })).status, 400);
+  assert.equal(s.sent.length, 0);
+  assert.equal((await setup({ pro: false }).call("good", { task: "mistakes", words: wrong(3) })).status, 403);
+});

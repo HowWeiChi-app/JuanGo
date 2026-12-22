@@ -144,7 +144,6 @@ struct BookWordsView: View {
         .scrollDismissesKeyboard(.immediately)
         .themedBackground(title: "課本單字 (Beta)")
         .navigationTitle("課本單字 (Beta)")
-        .hidesTabBar()   // 課本專區裡的每一頁都不顯示分頁列
         .task(id: query) {
             if found != nil { try? await Task.sleep(for: .milliseconds(350)) }
             guard !Task.isCancelled else { return }
@@ -236,7 +235,6 @@ struct BookSubmissionView: View {
         .font(.app(.body))
         .themedBackground(title: book.lesson)
         .navigationTitle(book.lesson)
-        .hidesTabBar()   // 課本專區裡的每一頁都不顯示分頁列
         .task { do { words = try await BookWords.words(book.id) } catch { failed = BattleModel.clean(error) } }
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) }
         .backupImport($file, ctx: ctx) { if !mine { BookWords.markSaved(book.id) }; notice = $0 }

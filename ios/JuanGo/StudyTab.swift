@@ -120,7 +120,7 @@ struct StudyTab: View {
             }
             .scrollsToTopOnReselect(.study)
             .navigationTitle("主頁")
-            .themedBackground(title: "主頁")
+            .themedBackground(title: "主頁", tabRoot: true)
             .fullScreenCover(item: $flow) { StudyFlow(request: $0) }
             .fullScreenCover(item: $exam) { ExamView(exam: $0) }
             .fullScreenCover(isPresented: $showBattle) { BattleView() }

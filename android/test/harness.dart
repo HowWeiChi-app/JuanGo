@@ -9,6 +9,7 @@ import 'package:juango/exam.dart';
 import 'package:juango/models.dart';
 import 'package:juango/settings.dart';
 import 'package:juango/store.dart';
+import 'package:juango/word_families.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> setUpData() async {
@@ -24,6 +25,7 @@ Future<void> setUpData() async {
   }
   if (Dict.all.isEmpty)
     Dict.loadFromJson(File('assets/words.json').readAsStringSync());
+  WordFamilies.loadFromJson(File('assets/families.json').readAsStringSync());
   if (ExamStore.all.isEmpty)
     ExamStore.loadFromJson(File('assets/exams.json').readAsStringSync());
 }

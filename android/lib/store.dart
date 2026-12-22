@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'clock.dart';
 import 'dictionary.dart';
+import 'mistake_analysis.dart';
 import 'models.dart';
 import 'settings.dart';
 import 'word_quota.dart';
@@ -51,6 +52,13 @@ class AppStore extends ChangeNotifier {
 
   /// 套用過的「例句全部覆蓋」號碼（修正檔的 reset）
   int contentReset = 0;
+
+  /// 上一次的 AI 錯因分析，和「同意傳送常錯的單字」；只留在這支手機
+  MistakeReport? mistakeReport;
+  bool mistakeConsent = false;
+
+  /// 清除紀錄或登出時加一：還在路上的分析回來後就不存
+  int mistakeRound = 0;
 
   File? _file;
   Timer? _timer;
@@ -95,6 +103,8 @@ class AppStore extends ChangeNotifier {
       quotaWarned = j['quotaWarned'] as int? ?? 0;
       hadPro = j['hadPro'] as bool? ?? false;
       contentReset = j['contentReset'] as int? ?? 0;
+      mistakeReport = MistakeReport.fromJson(j['mistakeReport']);
+      mistakeConsent = j['mistakeConsent'] as bool? ?? false;
       _nextListId = lists.fold(0, (n, l) => l.id > n ? l.id : n) + 1;
     } catch (e) {
       // 檔案壞掉時留一份副本，不直接蓋掉使用者的資料
@@ -153,7 +163,7 @@ class AppStore extends ChangeNotifier {
     final data = jsonEncode({
       'words': words.map((w) => w.toJson()).toList(),
       'lists': lists.map((l) => l.toJson()).toList(),
-      'logs': logs.map((l) => l.toJson()).toList(),
+      'logs': logs.map((l) => l.toJson(local: true)).toList(),
       'removed': _removedJson(),
       'changes': _changesJson(),
       if (recordsOwner != null) 'recordsOwner': recordsOwner,
@@ -162,6 +172,8 @@ class AppStore extends ChangeNotifier {
       if (quotaWarned > 0) 'quotaWarned': quotaWarned,
       if (hadPro) 'hadPro': true,
       if (contentReset > 0) 'contentReset': contentReset,
+      if (mistakeReport != null) 'mistakeReport': mistakeReport!.toJson(),
+      if (mistakeConsent) 'mistakeConsent': true,
     });
     final tmp = File('${file.path}.tmp');
     await tmp.writeAsString(data, flush: true);
@@ -413,6 +425,8 @@ class AppStore extends ChangeNotifier {
   void resetProgress() {
     words.forEach(_resetWord);
     logs.clear();
+    mistakeReport = null;
+    mistakeRound += 1;
     _mark('progress', false);
     save();
   }
@@ -430,6 +444,9 @@ class AppStore extends ChangeNotifier {
     _byTerm.clear();
     lists.clear();
     logs.clear();
+    mistakeReport = null;
+    mistakeRound += 1;
+    mistakeConsent = false;
     save();
   }
 
@@ -438,6 +455,9 @@ class AppStore extends ChangeNotifier {
     _byTerm.clear();
     lists.clear();
     logs.clear();
+    mistakeReport = null;
+    mistakeRound += 1;
+    mistakeConsent = false;
     removed.clear();
     changes.clear();
     recordsOwner = null;
@@ -621,6 +641,10 @@ class AppStore extends ChangeNotifier {
           }
         case 'progress':
           logs.removeWhere((l) => _notAfter(l.date, c.at));
+          if (mistakeReport case final r? when _notAfter(r.date, c.at)) {
+            mistakeReport = null;
+            mistakeRound += 1;
+          }
           for (final w in words) {
             final at = w.lastReviewed;
             if (at != null && _notAfter(at, c.at)) _resetWord(w);

@@ -82,7 +82,7 @@ enum ProFeature {
   bookWords('課本單字不限課數'),
   aiFix('課文 AI 修正'),
   cloudAI('雲端 AI 翻譯與例句'),
-  stats('進階統計');
+  stats('進階分析');
 
   const ProFeature(this.title);
   final String title;
@@ -817,8 +817,8 @@ class _ProPaywallState extends State<ProPaywall> {
                       _feature(
                         p,
                         SFIcons.chartBar,
-                        '進階統計',
-                        '每週報告、常錯字、學測詞彙涵蓋率',
+                        '進階分析',
+                        '考試進度預估、弱點分析、每週報告',
                         last: true,
                       ),
                     ],

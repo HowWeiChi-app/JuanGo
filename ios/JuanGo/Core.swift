@@ -73,8 +73,10 @@ import UserNotifications
     /// 0 again, 1 unsure, 2 good
     var result: Int
     var wasNew: Bool
-    init(term: String, result: Int, wasNew: Bool) {
-        self.term = term; self.result = result; self.wasNew = wasNew; date = .now
+    /// 答錯時選了或拼成哪個英文字，給 AI 錯因分析用。只留在這支手機，不進備份和同步
+    var answer: String?
+    init(term: String, result: Int, wasNew: Bool, answer: String? = nil) {
+        self.term = term; self.result = result; self.wasNew = wasNew; self.answer = answer; date = .now
     }
 }
 
@@ -550,15 +552,16 @@ struct ExamPlan {
     var reviewOnly: Bool { daysLeft <= Self.reviewDays }
 
     /// nil when the countdown is off or the exam day has passed
-    @MainActor init?(settings: AppSettings, words: [Word], newToday: Int) {
+    /// `goal`: 改算第 1 至幾級，不給就用設定裡的
+    @MainActor init?(settings: AppSettings, words: [Word], newToday: Int, goal: Int? = nil) {
         guard settings.examOn else { return nil }
         let cal = Calendar.current
         let days = cal.dateComponents([.day], from: cal.startOfDay(for: .now), to: cal.startOfDay(for: settings.examDate)).day ?? -1
         guard days >= 0 else { return nil }
-        let targets = Self.targets(top: settings.examTop)
+        let targets = Self.targets(top: goal ?? settings.examTop)
         let learned = words.count { !$0.isNew && targets.contains($0.term) }
         name = settings.examName
-        top = settings.examTop
+        top = goal ?? settings.examTop
         daysLeft = days
         remaining = max(0, targets.count - learned)
         // today's new words are added back, so the number doesn't drop as the day's words are learned
@@ -912,6 +915,42 @@ struct SectionBox<Content: View>: View {
     var openID: UUID?
 }
 
+/// 左滑刪除列的手勢。用 UIKit 的：往右滑（沒展開時）和上下滑一開始就放手，系統的右滑返回和捲動才接得到。
+/// SwiftUI 的 DragGesture 不能只收單一方向，往右滑也會先搶下來，從頁面中間右滑返回就沒反應。
+private struct RowSwipe: UIGestureRecognizerRepresentable {
+    var enabled: Bool
+    var revealed: Bool
+    /// 狀態、左右移動的距離、放開時的速度（往左是負的）
+    let onChange: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
+
+    final class Gate: NSObject, UIGestureRecognizerDelegate {
+        var enabled = true, revealed = false
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard enabled, let v = (g as? UIPanGestureRecognizer)?.velocity(in: g.view?.window) else { return false }
+            return abs(v.x) > abs(v.y) * 1.3 && (revealed || v.x < 0)
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Gate { Gate() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let g = UIPanGestureRecognizer()
+        g.maximumNumberOfTouches = 1
+        g.delegate = context.coordinator
+        updateUIGestureRecognizer(g, context: context)
+        return g
+    }
+
+    func updateUIGestureRecognizer(_ g: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.enabled = enabled
+        context.coordinator.revealed = revealed
+    }
+
+    func handleUIGestureRecognizerAction(_ g: UIPanGestureRecognizer, context: Context) {
+        onChange(g.state, g.translation(in: g.view?.window).x, g.velocity(in: g.view?.window).x)
+    }
+}
+
 /// 同風格（粗墨線外框＋硬邊位移陰影）的左滑刪除列，供 ScrollView 內的單字列表使用
 struct SwipeToDeleteRow<Content: View>: View {
     var enabled: Bool = true
@@ -956,34 +995,25 @@ struct SwipeToDeleteRow<Content: View>: View {
                 .background(Color.cardFill)
                 // 手勢要在位移之前：放在位移之後，點擊範圍還是原位整列的寬度，會蓋住露出來的垃圾桶
                 .contentShape(Rectangle())
-                // simultaneous：和系統的右滑返回、清單捲動並存，不把觸控整個搶走
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 16, coordinateSpace: .global)
-                        .onChanged { value in
-                            guard enabled else { return }
-                            let dx = value.translation.width
-                            let dy = value.translation.height
-                            guard dragging || revealed || abs(dx) > abs(dy) * 1.3 else { return }
-                            // 往右（沒展開時）是返回手勢，不動這一列
-                            guard dragging || revealed || dx < 0 else { return }
-                            if !dragging { dragging = true; SwipeRowHub.shared.openID = rowID }
-                            let base = revealed ? -revealWidth : 0
-                            offsetX = min(0, max(-revealWidth - 14, base + dx))
+                .gesture(RowSwipe(enabled: enabled, revealed: revealed) { state, dx, speed in
+                    switch state {
+                    case .began, .changed:
+                        if !dragging { dragging = true; SwipeRowHub.shared.openID = rowID }
+                        offsetX = min(0, max(-revealWidth - 14, (revealed ? -revealWidth : 0) + dx))
+                    case .ended, .cancelled, .failed:
+                        guard dragging else { return }
+                        let shouldOpen = state == .ended && speed < 300 && (offsetX < -revealWidth * 0.45 || speed < -500)
+                        withAnimation(.snappy(duration: 0.22)) {
+                            revealed = shouldOpen
+                            offsetX = shouldOpen ? -revealWidth : 0
                         }
-                        .onEnded { value in
-                            guard enabled else { dragging = false; return }
-                            guard dragging else { return }
-                            let shouldOpen = offsetX < -revealWidth * 0.45 || value.predictedEndTranslation.width < -100
-                            withAnimation(.snappy(duration: 0.22)) {
-                                revealed = shouldOpen
-                                offsetX = shouldOpen ? -revealWidth : 0
-                            }
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(160))
-                                dragging = false
-                            }
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(160))
+                            dragging = false
                         }
-                )
+                    default: break
+                    }
+                })
                 .onTapGesture {
                     guard !dragging else { return }
                     if revealed {
@@ -1464,6 +1494,7 @@ enum Library {
         for w in (try? ctx.fetch(FetchDescriptor<Word>())) ?? [] { w.resetProgress() }
         try? ctx.delete(model: ReviewLog.self)
         try? ctx.save()
+        MistakeAnalyzer.shared.clear()
         SyncRecords.mark("progress", on: false)
     }
 
@@ -1481,6 +1512,7 @@ enum Library {
     /// Removes every word, list and record without noting it (signing out).
     @MainActor static func deleteEverything(in ctx: ModelContext) {
         try? ctx.delete(model: ReviewLog.self)
+        MistakeAnalyzer.shared.clear(consent: true)
         // one at a time: a batch delete of words or lists fails as soon as any word is on a list
         for w in (try? ctx.fetch(FetchDescriptor<Word>())) ?? [] { ctx.delete(w) }
         for l in (try? ctx.fetch(FetchDescriptor<WordList>())) ?? [] { ctx.delete(l) }

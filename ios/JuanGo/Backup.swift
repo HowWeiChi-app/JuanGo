@@ -541,6 +541,7 @@ enum SyncRecords {
                 lists.removeAll { $0.name == c.list && notAfter($0.createdAt, c.at) }
             case "progress":
                 for log in (try? ctx.fetch(FetchDescriptor<ReviewLog>())) ?? [] where notAfter(log.date, c.at) { ctx.delete(log) }
+                if let r = MistakeAnalyzer.shared.report, notAfter(r.date, c.at) { MistakeAnalyzer.shared.clear() }
                 for w in words.values { if let d = w.lastReviewed, notAfter(d, c.at) { w.resetProgress() } }
             default:
                 guard let w = c.term.flatMap({ words[$0] }), notAfter(w.addedAt, c.at) else { continue }

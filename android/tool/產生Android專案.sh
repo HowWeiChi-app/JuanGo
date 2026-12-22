@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 # 1. 字典和考古題：iOS 版的檔案是唯一來源，這裡只複製，不另外維護一份
 mkdir -p assets
-cp ../ios/JuanGo/words.json ../ios/JuanGo/exams.json ../ios/JuanGo/phrases.json ../ios/JuanGo/grammar_patterns.json assets/
+cp ../ios/JuanGo/words.json ../ios/JuanGo/exams.json ../ios/JuanGo/phrases.json ../ios/JuanGo/grammar_patterns.json ../ios/JuanGo/families.json assets/
 
 # 1b. 插畫與段位徽章：同樣從 iOS 的 imageset 複製（單色 template，Flutter 端用主題色著色）
 mkdir -p assets/illus

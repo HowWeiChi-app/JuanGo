@@ -53,7 +53,7 @@ struct ProfileTab: View {
             }
             .scrollsToTopOnReselect(.profile)
             .navigationTitle("我的")
-            .themedBackground(title: "我的")
+            .themedBackground(title: "我的", tabRoot: true)
             .ownBarItems([OwnBarButton(title: "設定", icon: "slider.horizontal.3", tour: "ai") { showSettings = true }], back: false)
             .toolbar { if !ownBar { ToolbarItem(placement: isDuo ? .topBarLeading : .automatic) { Button("設定", pulso: "slider.horizontal.3") { showSettings = true } } } }
             // Duo 的 sheet 四邊內縮：右上角會繞著時間那欄切一個弧，✓ 也對不上側欄，改全螢幕
@@ -105,12 +105,12 @@ struct ProfileTab: View {
         .sectionRow()
     }
 
-    /// 每週報告、常錯字、涵蓋率：捲字 Pro 的功能，免費版點了開付費頁
+    /// 學習建議、考試進度預估、弱點、每週報告：捲字 Pro 的功能，免費版點了開付費頁
     @ViewBuilder private var advancedRow: some View {
         let open = ProStore.shared.has(.stats)
         let label = HStack(spacing: 14) {
             LIcon("chart.bar.xaxis").foregroundStyle(Color.themeAccent).frame(width: 24)
-            Text("進階統計").foregroundStyle(.primary)
+            Text("進階分析").foregroundStyle(.primary)
             Spacer(minLength: 8)
             if !open { ProLock() }
             LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
@@ -455,7 +455,7 @@ struct DailyPlanSettings: View {
                             AppDateRow(title: "考試日期", date: $settings.examDate, earliest: Calendar.current.startOfDay(for: .now)).sectionRow()
                             Divider()
                             AppMenuPicker(title: "要學完", selection: $settings.examTop,
-                                          options: [2, 4, 6].map { ("大考第 1–\($0) 級", $0) }).sectionRow()
+                                          options: (2...6).map { ("大考第 1–\($0) 級", $0) }).sectionRow()
                         }
                     }
                 }

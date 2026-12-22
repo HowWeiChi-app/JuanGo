@@ -51,6 +51,7 @@ flutter:
     - assets/phrases.json
     - assets/grammar_patterns.json
     - assets/content_patch.json
+    - assets/families.json
     - assets/illus/
     - assets/icons/
     - assets/fonts/

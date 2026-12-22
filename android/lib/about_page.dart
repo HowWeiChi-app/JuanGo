@@ -1,4 +1,6 @@
-import 'package:flutter/foundation.dart' show LicenseRegistry;
+import 'package:flutter/foundation.dart'
+    show LicenseEntryWithLineBreaks, LicenseRegistry;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -35,7 +37,19 @@ class AboutPage extends StatelessWidget {
       '整理自 ECDICT（作者 skywind3000），MIT 授權，並轉換為繁體中文（台灣用語）。內容可能有誤，可於單字頁自行修改。',
       [('ECDICT', 'https://github.com/skywind3000/ECDICT')],
     ),
-    ('圖示', 'Material Icons（Apache 2.0）。', <(String, String)>[]),
+    (
+      '圖示與插圖',
+      '分頁圖示、部分介面圖示、插圖、段位與成就徽章，以及 QR code 樣式由 HowWeiChi 設計。其餘圖示為 Cupertino Icons（MIT）與 Material Icons（Apache 2.0）。',
+      <(String, String)>[],
+    ),
+    (
+      '字型',
+      '小賴字體（LXGW）、Patrick Hand（Patrick Wagesreiter）與粉圓 Huninn（justfont），皆以 SIL Open Font License 1.1 授權，全文請見「開放原始碼套件授權」。',
+      [
+        ('小賴字體', 'https://github.com/lxgw/kose-font'),
+        ('粉圓', 'https://github.com/justfont/Huninn'),
+      ],
+    ),
   ];
 
   static Future<void> _open(String url) =>
@@ -55,6 +69,34 @@ class AboutPage extends StatelessWidget {
       title: '關於與授權',
       large: true,
       slivers: [
+        Sec(
+          header: '關於我們',
+          footer: '本 App 由學生開發，並非任何學校的官方服務。',
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'HowWeiChi 是師大附中學生的自主學習專案，捲字 JuanGo 由我們設計與開發。',
+                style: ts(F.sub, c: p.ink),
+              ),
+            ),
+            RowTile(
+              title: '認識 HowWeiChi',
+              titleColor: p.accent,
+              onTap: () => _open('https://howweichi.me/about/'),
+            ),
+            RowTile(
+              title: '聯絡我們',
+              titleColor: p.accent,
+              onTap: () => _open('https://howweichi.me/contact/'),
+            ),
+            RowTile(
+              title: 'Instagram @howweichi.co',
+              titleColor: p.accent,
+              onTap: () => _open('https://www.instagram.com/howweichi.co'),
+            ),
+          ],
+        ),
         Sec(
           children: [
             Padding(
@@ -99,7 +141,7 @@ class AboutPage extends StatelessWidget {
         ),
         Sec(
           header: '隱私',
-          footer: '資料儲存於此裝置，登入後同步至雲端。開啟雲端 AI 時，字典未收錄的單字會傳送至 Claude AI。',
+          footer: '資料儲存於此裝置，登入後同步至雲端。開啟雲端 AI 時，字典未收錄的單字，以及錯因分析所需的練習紀錄，會傳送至 Claude AI。',
           children: [
             RowTile(
               title: '隱私權政策',
@@ -132,7 +174,25 @@ class AboutPage extends StatelessWidget {
 class _Licenses extends StatelessWidget {
   const _Licenses();
 
+  /// 內建字型的授權全文：Flutter 只會自動收套件的，字型要自己加
+  static const _fonts = {
+    '小賴字體 Xiaolai': 'assets/fonts/Xiaolai-OFL.txt',
+    'Patrick Hand': 'assets/fonts/PatrickHand-OFL.txt',
+    '粉圓 Huninn': 'assets/fonts/LICENSE-Huninn-OFL.txt',
+  };
+  static bool _added = false;
+
   static Future<Map<String, List<String>>> _load() async {
+    if (!_added) {
+      _added = true;
+      LicenseRegistry.addLicense(() async* {
+        for (final MapEntry(:key, :value) in _fonts.entries) {
+          yield LicenseEntryWithLineBreaks([
+            key,
+          ], await rootBundle.loadString(value));
+        }
+      });
+    }
     final out = <String, List<String>>{};
     await for (final l in LicenseRegistry.licenses) {
       final text = l.paragraphs

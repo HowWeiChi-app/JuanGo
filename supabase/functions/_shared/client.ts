@@ -28,5 +28,13 @@ export function serviceDb(): Db {
       const { data, error } = await builds.createSignedUrl(path, seconds, { download: filename });
       return error || !data ? null : data.signedUrl;
     },
+    signedView: async (name, path, seconds) => {
+      const { data, error } = await sb.storage.from(name).createSignedUrl(path, seconds);
+      return error || !data ? null : data.signedUrl;
+    },
+    readFile: async (name, path) => {
+      const { data, error } = await sb.storage.from(name).download(path);
+      return error || !data ? null : new Uint8Array(await data.arrayBuffer());
+    },
   };
 }

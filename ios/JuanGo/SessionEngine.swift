@@ -58,12 +58,13 @@ import SwiftData
     var canUndo: Bool { !undoStack.isEmpty }
     var progressText: String { endless ? "已完成 \(answered) 個" : "\(min(total, done.count + 1)) / \(total)" }
 
-    func grade(_ g: Grade, ctx: ModelContext) {
+    /// `answer`: the wrong option picked or the wrong spelling typed
+    func grade(_ g: Grade, answer: String? = nil, ctx: ModelContext) {
         guard let it = current else { return }
         let w = it.word
         // In endless mode a word comes back many times; only its first answer of the session moves its SRS schedule.
         let counts = !endless || !results.contains(where: { $0.word.term == w.term }) || failed.contains(w.term)
-        let log = counts ? ReviewLog(term: w.term, result: g.rawValue, wasNew: w.isNew) : nil
+        let log = counts ? ReviewLog(term: w.term, result: g.rawValue, wasNew: w.isNew, answer: g == .good ? nil : Mistake.clean(answer, for: w.term)) : nil
         undoStack.append(Snapshot(queue: queue, pos: pos, word: w, level: w.srsLevel, due: w.dueDate,
                                   last: w.lastReviewed, count: w.reviewCount, log: log, done: done, failed: failed,
                                   results: results, answered: answered))

@@ -64,7 +64,7 @@ struct WordsTab: View {
             .task(id: "\(words.count)|\(dismissedDuplicates)") { duplicates = scanDuplicates }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("字庫")
-            .themedBackground(title: "字庫")
+            .themedBackground(title: "字庫", tabRoot: true)
             .ownBarItems(segment == 0 ? [OwnBarButton(title: selecting ? "完成" : "選取", icon: selecting ? "checkmark" : "checklist") { selecting.toggle(); selection = [] }]
                          : segment == 3 ? [OwnBarButton(title: "新增書籍", icon: "plus") { addBook() }] : [],
                          menu: segment == 0 ? ("排序", "arrow.up.arrow.down") : nil, menuFirst: true, back: false) {
@@ -242,14 +242,16 @@ struct WordsTab: View {
                     }
                 }
             } else {
+                let rows = familyRows(filtered, together: sort == .alpha)
                 SectionBox(horizontalPadding: 0) {
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(filtered.enumerated()), id: \.element.persistentModelID) { i, w in
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+                            let w = r.word
                             if i > 0 { Divider().padding(.horizontal, 16) }
                             SwipeToDeleteRow(enabled: !selecting, edgeInset: 16,
                                              onTap: { if selecting { toggleSel(w) } else { debugWord = w } },
                                              onDelete: { Library.remove(w, in: ctx) }) {
-                                row(w)
+                                row(w, sub: r.sub)
                             }
                         }
                     }
@@ -302,12 +304,13 @@ struct WordsTab: View {
                     .buttonStyle(.press)
                     .accessibilityValue(shut ? "已收合" : "已展開")
                     if !shut {
-                        ForEach(g.words, id: \.persistentModelID) { w in
+                        ForEach(familyRows(g.words)) { r in
+                            let w = r.word
                             Divider().padding(.horizontal, 16)
                             SwipeToDeleteRow(enabled: !selecting, edgeInset: 16,
                                              onTap: { if selecting { toggleSel(w) } else { debugWord = w } },
                                              onDelete: { Library.remove(w, in: ctx) }) {
-                                row(w)
+                                row(w, sub: r.sub)
                             }
                         }
                     }
@@ -376,8 +379,9 @@ struct WordsTab: View {
         try? ctx.save()
     }
 
-    @ViewBuilder private func row(_ w: Word) -> some View {
-        if w.isLive { liveRow(w) }
+    /// `sub`: 同字族裡縮排在原字下面的字
+    @ViewBuilder private func row(_ w: Word, sub: Bool = false) -> some View {
+        if w.isLive { HStack(spacing: 10) { if sub { FamilyMark() }; liveRow(w) } }
     }
 
     private func liveRow(_ w: Word) -> some View {
@@ -539,6 +543,22 @@ enum ListRoute: Hashable {
     case myWords, favorites, custom(PersistentIdentifier), deck(String), level(String)
 }
 
+private struct FamilyRow: Identifiable {
+    let word: Word, sub: Bool
+    var id: PersistentIdentifier { word.persistentModelID }
+}
+
+private func familyRows(_ words: [Word], together: Bool = true) -> [FamilyRow] {
+    // 剛刪掉的字讀不到內容，先拿掉
+    together ? WordFamilies.arrange(words.filter(\.isLive), term: \.term).map { FamilyRow(word: $0.item, sub: $0.sub) }
+        : words.map { FamilyRow(word: $0, sub: false) }
+}
+
+/// 同字族的延伸字前面的轉折箭頭
+private struct FamilyMark: View {
+    var body: some View { LIcon("arrow.turn.down.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary) }
+}
+
 struct ListWordsView: View {
     let route: ListRoute
     @Environment(\.modelContext) private var ctx
@@ -611,11 +631,14 @@ struct ListWordsView: View {
                     } else {
                         SectionBox(horizontalPadding: 0) {
                             LazyVStack(spacing: 0) {
-                                ForEach(Array(routeWords.enumerated()), id: \.element.id) { i, w in
+                                // 自己的清單才排在一起；我的單字、喜歡照加入順序
+                                ForEach(Array(familyRows(routeWords, together: customList != nil).enumerated()), id: \.element.id) { i, r in
+                                    let w = r.word
                                     if i > 0 { Divider().padding(.horizontal, 16) }
                                     // 列本身會吃掉點擊，包在 NavigationLink 裡點了不會動，所以用 onTap 開
                                     SwipeToDeleteRow(edgeInset: 16, onTap: { opened = w }, onDelete: { removeFromRoute(w) }) {
                                         if w.isLive { HStack {
+                                            if r.sub { FamilyMark() }
                                             VStack(alignment: .leading) {
                                                 HStack(spacing: 6) { Text(w.term).font(.app(.headline)).foregroundStyle(.primary); PosChip(text: w.pos) }
                                                 Text(w.meaningLine).font(.app(.subheadline)).foregroundStyle(.textSecondary)

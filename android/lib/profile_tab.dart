@@ -316,10 +316,10 @@ class _ProfileTabState extends State<ProfileTab> {
                   s.dueCount,
                   Icon(SFIcons.arrow2Circlepath, size: 22, color: p.accent),
                 ),
-                // 每週報告、常錯字、涵蓋率：捲字 Pro 的功能，免費版點了開付費頁
+                // 學習建議、考試進度預估、弱點、每週報告：捲字 Pro 的功能，免費版點了開付費頁
                 RowTile(
                   leading: Icon(SFIcons.chartBar, size: 22, color: p.accent),
-                  title: '進階統計',
+                  title: '進階分析',
                   trailing: proLock(p, ProFeature.stats),
                   chevron: true,
                   onTap: () => ProStore.shared.has(ProFeature.stats)
@@ -482,133 +482,6 @@ class _SettingsRoot extends StatelessWidget {
   );
 
   /// 考前倒數的今日計畫；沒開倒數或考試日已過是 null
-  ExamPlan? _examPlan() =>
-      ExamPlan.of(_settings, _store.words, _store.stats.newToday);
-
-  String _countdownNote(ExamPlan plan) {
-    final why = plan.reviewOnly
-        ? '考前兩週僅複習，不新增單字。'
-        : plan.perDay == 0
-        ? '目標單字均已學習，不再新增。'
-        : plan.capped
-        ? '時間較緊迫，暫以每日上限 100 個安排。'
-        : '';
-    return '$why由考前倒數自動決定。';
-  }
-
-  Widget _goalPage() => _SubPage('每日計畫', (p) {
-    final s = _settings;
-    final plan = _examPlan();
-    return [
-      Sec(
-        header: '考前倒數',
-        footer: '自動計算每天的新字量，不足時將從大考詞彙補入「我的單字」。',
-        children: [
-          SwitchRow(
-            title: '考前倒數',
-            value: s.examOn,
-            onChanged: (v) => s.update((x) => x.examOn = v),
-          ),
-          if (s.examOn) ...[
-            Builder(
-              builder: (c) => RowTile(
-                title: '考試',
-                value: s.examName,
-                chevron: true,
-                onTap: () => showAppMenu(c, [
-                  for (final n in ExamPlan.names)
-                    MenuEntry(
-                      n,
-                      checked: n == s.examName,
-                      onTap: () => s.update((x) => x.examName = n),
-                    ),
-                ]),
-              ),
-            ),
-            Builder(
-              builder: (c) => RowTile(
-                title: '考試日期',
-                value: '${s.examDate.year}年${monthDay(s.examDate)}',
-                chevron: true,
-                onTap: () => showDateWheel(
-                  c,
-                  '考試日期',
-                  s.examDate,
-                  (d) => s.update((x) => x.examDate = d),
-                ),
-              ),
-            ),
-            Builder(
-              builder: (c) => RowTile(
-                title: '要學完',
-                value: '大考第 1–${s.examTop} 級',
-                chevron: true,
-                onTap: () => showAppMenu(c, [
-                  for (final t in const [2, 4, 6])
-                    MenuEntry(
-                      '大考第 1–$t 級',
-                      checked: t == s.examTop,
-                      onTap: () => s.update((x) => x.examTop = t),
-                    ),
-                ]),
-              ),
-            ),
-          ],
-        ],
-      ),
-      Sec(
-        header: '每日新字',
-        footer: plan != null
-            ? _countdownNote(plan)
-            : (s.examOn ? '考試日期已過。' : null),
-        children: [
-          if (plan != null)
-            RowTile(title: '${plan.perDay} 個 / 天')
-          else
-            RowTile(
-              title: '${s.dailyGoal} 個 / 天',
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircleBtn(
-                    icon: SFIcons.minus,
-                    label: '減少',
-                    size: 34,
-                    onTap: s.dailyGoal > 1
-                        ? () => s.update((x) => x.dailyGoal -= 1)
-                        : null,
-                  ),
-                  const SizedBox(width: 8),
-                  CircleBtn(
-                    icon: SFIcons.plus,
-                    label: '增加',
-                    size: 34,
-                    onTap: s.dailyGoal < 100
-                        ? () => s.update((x) => x.dailyGoal += 1)
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-      Sec(
-        header: '單字程度',
-        footer: '每年 8 月初自動提高一級，最高第 6 級。',
-        children: [
-          for (final lv in examLevels)
-            RowTile(
-              title: '${levelLabel(lv)}・${LevelTest.blurb(lv)}',
-              trailing: s.level == lv
-                  ? Icon(SFIcons.checkmark, size: 20, color: p.accent)
-                  : null,
-              onTap: () => s.update((x) => x.level = lv),
-            ),
-        ],
-      ),
-    ];
-  });
-
   Widget _soundPage() => _SubPage('發音與震動', (p) {
     final s = _settings;
     return [
@@ -926,7 +799,7 @@ class _SettingsRoot extends StatelessWidget {
                   plan == null
                       ? '每天 ${s.dailyGoal} 個・${levelLabel(s.level)}'
                       : '${plan.name}倒數・今天 ${plan.perDay} 個新字',
-                  _goalPage,
+                  dailyPlanPage,
                 ),
                 _row(
                   context,
@@ -1253,3 +1126,131 @@ class _CloudAISectionState extends State<CloudAISection> {
     );
   }
 }
+
+ExamPlan? _examPlan() =>
+    ExamPlan.of(_settings, _store.words, _store.stats.newToday);
+
+String _countdownNote(ExamPlan plan) {
+  final why = plan.reviewOnly
+      ? '考前兩週僅複習，不新增單字。'
+      : plan.perDay == 0
+      ? '目標單字均已學習，不再新增。'
+      : plan.capped
+      ? '時間較緊迫，暫以每日上限 100 個安排。'
+      : '';
+  return '$why由考前倒數自動決定。';
+}
+
+/// 設定 › 每日計畫；進階分析的「設定考試日期」也開這頁
+Widget dailyPlanPage() => _SubPage('每日計畫', (p) {
+  final s = _settings;
+  final plan = _examPlan();
+  return [
+    Sec(
+      header: '考前倒數',
+      footer: '自動計算每天的新字量，不足時將從大考詞彙補入「我的單字」。',
+      children: [
+        SwitchRow(
+          title: '考前倒數',
+          value: s.examOn,
+          onChanged: (v) => s.update((x) => x.examOn = v),
+        ),
+        if (s.examOn) ...[
+          Builder(
+            builder: (c) => RowTile(
+              title: '考試',
+              value: s.examName,
+              chevron: true,
+              onTap: () => showAppMenu(c, [
+                for (final n in ExamPlan.names)
+                  MenuEntry(
+                    n,
+                    checked: n == s.examName,
+                    onTap: () => s.update((x) => x.examName = n),
+                  ),
+              ]),
+            ),
+          ),
+          Builder(
+            builder: (c) => RowTile(
+              title: '考試日期',
+              value: '${s.examDate.year}年${monthDay(s.examDate)}',
+              chevron: true,
+              onTap: () => showDateWheel(
+                c,
+                '考試日期',
+                s.examDate,
+                (d) => s.update((x) => x.examDate = d),
+              ),
+            ),
+          ),
+          Builder(
+            builder: (c) => RowTile(
+              title: '要學完',
+              value: '大考第 1–${s.examTop} 級',
+              chevron: true,
+              onTap: () => showAppMenu(c, [
+                for (final t in const [2, 3, 4, 5, 6])
+                  MenuEntry(
+                    '大考第 1–$t 級',
+                    checked: t == s.examTop,
+                    onTap: () => s.update((x) => x.examTop = t),
+                  ),
+              ]),
+            ),
+          ),
+        ],
+      ],
+    ),
+    Sec(
+      header: '每日新字',
+      footer: plan != null
+          ? _countdownNote(plan)
+          : (s.examOn ? '考試日期已過。' : null),
+      children: [
+        if (plan != null)
+          RowTile(title: '${plan.perDay} 個 / 天')
+        else
+          RowTile(
+            title: '${s.dailyGoal} 個 / 天',
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircleBtn(
+                  icon: SFIcons.minus,
+                  label: '減少',
+                  size: 34,
+                  onTap: s.dailyGoal > 1
+                      ? () => s.update((x) => x.dailyGoal -= 1)
+                      : null,
+                ),
+                const SizedBox(width: 8),
+                CircleBtn(
+                  icon: SFIcons.plus,
+                  label: '增加',
+                  size: 34,
+                  onTap: s.dailyGoal < 100
+                      ? () => s.update((x) => x.dailyGoal += 1)
+                      : null,
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+    Sec(
+      header: '單字程度',
+      footer: '每年 8 月初自動提高一級，最高第 6 級。',
+      children: [
+        for (final lv in examLevels)
+          RowTile(
+            title: '${levelLabel(lv)}・${LevelTest.blurb(lv)}',
+            trailing: s.level == lv
+                ? Icon(SFIcons.checkmark, size: 20, color: p.accent)
+                : null,
+            onTap: () => s.update((x) => x.level = lv),
+          ),
+      ],
+    ),
+  ];
+});

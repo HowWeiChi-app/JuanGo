@@ -6,6 +6,7 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 
 import 'ink.dart';
+import 'mistake_analysis.dart';
 import 'models.dart';
 import 'profile_tab.dart';
 import 'questions.dart';
@@ -122,7 +123,8 @@ class SessionEngine extends ChangeNotifier {
   String get progressText =>
       endless ? '已完成 $answered 個' : '${min(total, done.length + 1)} / $total';
 
-  void grade(Grade g) {
+  /// [answer]：選錯的選項或拼錯的字
+  void grade(Grade g, {String? answer}) {
     final it = current;
     if (it == null) return;
     final w = it.word;
@@ -130,7 +132,12 @@ class SessionEngine extends ChangeNotifier {
     // 無盡模式一個字會出現很多次，只有第一次（或之前答錯）才算進複習排程
     final counts = !endless || !seen || _failed.contains(w.term);
     final log = counts
-        ? ReviewLog(term: w.term, result: g.index, wasNew: w.isNew)
+        ? ReviewLog(
+            term: w.term,
+            result: g.index,
+            wasNew: w.isNew,
+            answer: g == Grade.good ? null : Mistake.clean(answer, w.term),
+          )
         : null;
     _undo.add(
       _Snapshot(
@@ -779,9 +786,9 @@ class _SessionViewState extends State<SessionView> {
     ],
   );
 
-  void _grade(Grade g) {
+  void _grade(Grade g, [String? answer]) {
     if (_e.current?.type == QType.flashcard) Feedback2.light();
-    _e.grade(g);
+    _e.grade(g, answer: answer);
   }
 
   Widget _track(Palette p) {

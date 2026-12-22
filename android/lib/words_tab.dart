@@ -24,6 +24,7 @@ import 'textbook_pages.dart';
 import 'study_flow.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'word_families.dart';
 import 'word_quota.dart';
 import 'word_report.dart';
 import 'squircle.dart';
@@ -145,7 +146,8 @@ class _WordsTabState extends State<WordsTab> {
     _selection.clear();
   });
 
-  Widget _row(Palette p, Word w) {
+  /// [sub]：同字族裡縮排在原字下面的字
+  Widget _row(Palette p, Word w, [bool sub = false]) {
     final on = _selection.contains(w.term);
     final content = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -159,6 +161,7 @@ class _WordsTabState extends State<WordsTab> {
             ),
             const SizedBox(width: 10),
           ],
+          if (sub) ...[_familyMark(p), const SizedBox(width: 10)],
           Column(
             children: [
               for (var k = 5; k >= 1; k--)
@@ -385,7 +388,15 @@ class _WordsTabState extends State<WordsTab> {
       return _byList(p, ws);
     }
     if (![WordSort.byList, WordSort.newest, WordSort.oldest].contains(_sort)) {
-      return [Sec(count: ws.length, builder: (_, i) => _row(p, ws[i]))];
+      final rows = _sort == WordSort.alpha
+          ? WordFamilies.arrange(ws, (w) => w.term)
+          : [for (final w in ws) (w, false)];
+      return [
+        Sec(
+          count: rows.length,
+          builder: (_, i) => _row(p, rows[i].$1, rows[i].$2),
+        ),
+      ];
     }
     final byDay = <DateTime, List<Word>>{};
     for (final w in ws) {
@@ -427,11 +438,12 @@ class _WordsTabState extends State<WordsTab> {
           () {
             final closed =
                 _q.isEmpty && AppSettings.shared.closedLists.contains(g.name);
+            final rows = WordFamilies.arrange(g.words, (w) => w.term);
             return Sec(
               key: ValueKey('group ${g.name}'),
               count: closed ? 1 : g.words.length + 1,
               builder: (_, i) => i > 0
-                  ? _row(p, g.words[i - 1])
+                  ? _row(p, rows[i - 1].$1, rows[i - 1].$2)
                   : Semantics(
                       expanded: !closed,
                       child: RowTile(
@@ -713,6 +725,10 @@ class ListRoute {
   final String? level;
 }
 
+/// 同字族的延伸字前面的轉折箭頭
+Widget _familyMark(Palette p) =>
+    Icon(CupertinoIcons.arrow_turn_down_right, size: 16, color: p.ter);
+
 class ListWordsPage extends StatefulWidget {
   const ListWordsPage({super.key, required this.route});
   final ListRoute route;
@@ -909,6 +925,10 @@ class _ListWordsPageState extends State<ListWordsPage> {
       listenable: appData,
       builder: (context, _) {
         final words = _isDeck ? const <Word>[] : _routeWords();
+        // 自己的清單才排在一起；我的單字、喜歡照加入順序
+        final rows = r.kind == RouteKind.custom
+            ? WordFamilies.arrange(words, (w) => w.term)
+            : [for (final w in words) (w, false)];
         var entries = _isDeck ? _entries() : const <DictEntry>[];
         if (_onlyNew) {
           entries = entries.where((e) => _store.word(e.w) == null).toList();
@@ -1006,9 +1026,9 @@ class _ListWordsPageState extends State<ListWordsPage> {
                                   unlimited: WordQuota.unlimited,
                                 )
                               : null,
-                          count: words.length,
+                          count: rows.length,
                           builder: (c, i) {
-                            final w = words[i];
+                            final (w, sub) = rows[i];
                             return SwipeRow(
                               key: ValueKey(w.term),
                               actions: [
@@ -1020,6 +1040,7 @@ class _ListWordsPageState extends State<ListWordsPage> {
                                 ),
                               ],
                               child: RowTile(
+                                leading: sub ? _familyMark(p) : null,
                                 titleWidget: _termWithPos(w.term, w.pos),
                                 subtitle: w.meaningLine,
                                 subtitleStyle: ts(F.sub, c: p.sec),

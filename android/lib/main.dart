@@ -34,6 +34,7 @@ import 'theme.dart';
 import 'tour.dart';
 import 'welcome.dart';
 import 'widgets.dart';
+import 'word_families.dart';
 import 'word_translator.dart';
 import 'words_tab.dart';
 import 'word_quota.dart';
@@ -66,6 +67,7 @@ class _JuanGoAppState extends State<JuanGoApp> {
         Cloud.shared.load(),
         SenseStore.shared.load(),
         LessonScan.load(),
+        WordFamilies.load(),
       ]).then((_) {
         // 對照字與片語：本機有就用，超過 6 小時再向伺服器要（失敗沿用本機）
         SenseStore.shared.refreshIfNeeded();

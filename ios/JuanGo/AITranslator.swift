@@ -206,11 +206,11 @@ nonisolated enum ChatAPI {
     }
 
     /// One chat request; returns the reply's text.
-    static func complete(_ prompt: String, baseURL: String, model: String, key: String, cloud: Bool = false) async throws -> String {
+    static func complete(_ prompt: String, system: String = instructions, baseURL: String, model: String, key: String, cloud: Bool = false) async throws -> String {
         let body: [String: Any] = [
             "model": model,
             "temperature": 0.2,
-            "messages": [["role": "system", "content": instructions], ["role": "user", "content": prompt]],
+            "messages": [["role": "system", "content": system], ["role": "user", "content": prompt]],
         ]
         return try await send(body, baseURL: baseURL, key: key, cloud: cloud)
     }

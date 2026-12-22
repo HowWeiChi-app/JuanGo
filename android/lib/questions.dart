@@ -530,7 +530,7 @@ class ChoiceQuestion extends StatefulWidget {
 
   final bool canUndo;
   final VoidCallback onUndo;
-  final ValueChanged<Grade> onGrade;
+  final void Function(Grade, [String? answer]) onGrade;
   @override
   State<ChoiceQuestion> createState() => _ChoiceQuestionState();
 }
@@ -927,7 +927,11 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
                       width: 120,
                       fill: p.accent,
                       fg: p.onAccent,
-                      onTap: () => widget.onGrade(Grade.again),
+                      // 中文選項記它的英文，看得出和哪個字搞混
+                      onTap: () => widget.onGrade(
+                        Grade.again,
+                        _answersInZh ? _otherSide[picked] : picked,
+                      ),
                     ),
                 ],
               ),
@@ -1061,7 +1065,7 @@ class SpellingQuestion extends StatefulWidget {
   final Word word;
   final bool listen, canUndo;
   final VoidCallback onUndo;
-  final ValueChanged<Grade> onGrade;
+  final void Function(Grade, [String? answer]) onGrade;
   @override
   State<SpellingQuestion> createState() => _SpellingQuestionState();
 }
@@ -1071,6 +1075,9 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
   final _focus = FocusNode();
   bool? _checked;
   bool _nearMiss = false;
+
+  /// 第一次拼錯的樣子；按「再打一次」後也留著
+  String? _wrong;
   Grade? _retype;
   int _hints = 0;
 
@@ -1122,6 +1129,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
     setState(() {
       _nearMiss = !ok && answer.length >= 4 && editDistance(typed, answer) == 1;
       _checked = ok;
+      if (!ok) _wrong ??= typed;
     });
     _focus.unfocus();
     ok
@@ -1136,7 +1144,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
             : (_hints * 2 > letters ? Grade.again : Grade.unsure));
     if (ok) {
       Future.delayed(const Duration(milliseconds: 800), () {
-        if (mounted) widget.onGrade(grade);
+        if (mounted) widget.onGrade(grade, _wrong);
       });
     }
   }
@@ -1471,6 +1479,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                         fg: p.onAccent,
                         onTap: () => widget.onGrade(
                           _retype ?? (_nearMiss ? Grade.unsure : Grade.again),
+                          _wrong,
                         ),
                       ),
                     ],

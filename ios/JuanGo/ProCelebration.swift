@@ -62,7 +62,7 @@ struct ProCelebrationView: View {
 
     private static let features = [
         ("infinity", "「我的單字」不限數量"), ("character.bubble", "雲端 AI 翻譯、例句與掃描校對"), ("bolt.fill", "單字對戰不限場次"),
-        ("books.vertical.fill", "課文書架與課本單字不限課數"), ("chart.bar.xaxis", "進階統計"),
+        ("books.vertical.fill", "課文書架與課本單字不限課數"), ("chart.bar.xaxis", "進階分析"),
     ]
 
     var body: some View {

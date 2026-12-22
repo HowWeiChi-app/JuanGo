@@ -20,7 +20,7 @@ enum CloudAI {
     /// 可以用雲端 AI 的帳號（還要使用者同意才會送出任何內容）
     static var eligible: Bool { ProStore.shared.has(.cloudAI) && Cloud.shared.signedIn }
     static var available: Bool { eligible && AppSettings.shared.cloudAI }
-    static let disclosure = "字典未收錄的單字及需要例句的單字（含詞性、意思）會經由捲字伺服器傳送至 Anthropic 公司的 Claude AI 產生翻譯與例句，不會附上您的姓名或 Email。產生的解釋與例句會儲存於捲字資料庫供其他使用者共用，且不記錄查詢者。您可隨時於設定中關閉。"
+    static let disclosure = "字典未收錄的單字及需要例句的單字（含詞性、意思）會經由捲字伺服器傳送至 Anthropic 公司的 Claude AI 產生翻譯與例句，不會附上您的姓名或 Email。產生的解釋與例句會儲存於捲字資料庫供其他使用者共用，且不記錄查詢者。使用「AI 錯因分析」時，另會傳送常錯的單字、錯誤次數與答錯時的答案，分析結果僅儲存於您的手機。您可隨時於設定中關閉。"
 }
 
 /// 雲端 AI 的額度：今天和本週用了多少、什麼時候重置（supabase/50_AI額度.sql 的 ai_quota）

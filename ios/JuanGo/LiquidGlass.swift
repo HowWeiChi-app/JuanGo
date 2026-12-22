@@ -132,6 +132,8 @@ struct LiquidMenuPanel<Content: View>: View {
                     }
                 }
         }
+        // 選單長在導覽列旁邊時，系統會在捲動區頂端加一層模糊，蓋住前兩列
+        .scrollEdgeEffectHidden(true, for: .all)
         .scrollDisabled(!scrolls)
         .frame(width: panel.width, height: max(panel.height, 1))
         .opacity(open ? 1 : 0)
@@ -186,6 +188,8 @@ struct LiquidMorph<Closed: View, Items: View>: View {
                     .frame(width: width, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { content = $0 }
             }
+            // 選單長在導覽列旁邊時，系統會在捲動區頂端加一層模糊，蓋住前兩列
+            .scrollEdgeEffectHidden(true, for: .all)
             .scrollDisabled(content <= maxHeight)
             .frame(width: width, height: min(max(content, 1), maxHeight))
             .opacity(expanded ? 1 : 0)
@@ -415,7 +419,8 @@ private struct OwnBackButton: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { model.page = $0 }
-            .navigationBarBackButtonHidden(ownBar && canPop)
+            // 一律藏：等量到「這頁是推進來的」才藏，第一次打開時系統的返回鈕會先閃出來。首頁本來就沒有返回鈕
+            .navigationBarBackButtonHidden(ownBar)
             .background {
                 NavPopObserver { canPop = $0 }
                 if ownBar && canPop {

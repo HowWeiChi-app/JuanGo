@@ -943,6 +943,16 @@ private struct BattleHome: View {
                                 }
                                 .buttonStyle(.press)
                                 Divider()
+                                NavigationLink { FriendsView(join: { model.join($0) }) } label: {
+                                    HStack {
+                                        Label { Text("好友與群組").foregroundStyle(.primary) } icon: { LIcon("person.3.fill").foregroundStyle(Color.themeAccent) }
+                                        Spacer()
+                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
+                                    }
+                                    .sectionRow().contentShape(Rectangle())
+                                }
+                                .buttonStyle(.press)
+                                Divider()
                                 HStack {
                                     TextField("輸入 4 碼房間代碼", text: $code)
                                         .textInputAutocapitalization(.characters).autocorrectionDisabled()
@@ -1302,7 +1312,7 @@ private struct BattleRoom: View {
                                     HStack {
                                         Label { VStack(alignment: .leading, spacing: 2) {
                                             Text("目前沒有好友")
-                                            Text("至「我的 › 設定 › 好友與群組」新增").font(.app(.footnote))
+                                            Text("至單字對戰首頁的「好友與群組」新增").font(.app(.footnote))
                                         } } icon: { LIcon("person.slash") }
                                         Spacer()
                                     }

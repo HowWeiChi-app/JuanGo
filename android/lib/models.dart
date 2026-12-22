@@ -342,12 +342,14 @@ class ReviewLog {
     required this.term,
     required this.result,
     required this.wasNew,
+    this.answer,
     DateTime? date,
   }) : date = date ?? DateTime.now();
   factory ReviewLog.fromJson(Map<String, dynamic> j) => ReviewLog(
     term: j['term'] as String,
     result: j['result'] as int,
     wasNew: j['wasNew'] as bool? ?? false,
+    answer: j['answer'] as String?,
     date: parseDate(j['date']),
   );
 
@@ -357,11 +359,15 @@ class ReviewLog {
   /// 0 不會、1 不確定、2 會
   final int result;
   final bool wasNew;
-  Map<String, dynamic> toJson() => {
+
+  /// 答錯時選了或拼成哪個英文字，給 AI 錯因分析用。只留在這支手機，不進備份和同步
+  final String? answer;
+  Map<String, dynamic> toJson({bool local = false}) => {
     'term': term,
     'date': dateJson(date),
     'result': result,
     'wasNew': wasNew,
+    if (local && answer != null) 'answer': answer,
   };
 }
 

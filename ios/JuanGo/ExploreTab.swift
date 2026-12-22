@@ -67,7 +67,7 @@ struct ExploreTab: View {
             .padding(.top, 4).padding(.bottom, tabBarScrollMargin > 0 ? 58 : 12)
             .navigationTitle(deck.rawValue).navigationBarTitleDisplayMode(.inline)
             .hingeCentered()
-            .themedBackground(insetsScrollContent: false)
+            .themedBackground(insetsScrollContent: false, tabRoot: true)
             .toolbar(ownBar ? .hidden : .automatic, for: .navigationBar)
             // 讓出上方自製工具列的位置（Duo 直式的工具列跟時間同一排，不用另外讓位）
             .safeAreaInset(edge: .top, spacing: 0) {

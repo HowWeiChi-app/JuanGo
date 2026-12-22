@@ -347,16 +347,21 @@ struct ThemedBackground: ViewModifier {
     var insetsScrollContent = true
     /// the page's large title, to line it up with the column
     var title: String?
+    /// 五個分頁的首頁：只有它們顯示分頁列，其他頁面一律收起來
+    var tabRoot = false
     @Environment(AppSettings.self) private var settings
     @State private var width: CGFloat = 0
     /// 停在最上面：系統的頂部底色和細線不畫，捲動後才出現
     @State private var atTop = true
+    @ViewBuilder private func page(_ content: Content) -> some View {
+        if tabRoot { content } else { content.hidesTabBar() }
+    }
     /// nil leaves the system's own margins (every ordinary iPhone width)
     private var margin: CGFloat? {
         insetsScrollContent && width > readableWidth + 40 ? (width - readableWidth) / 2 : nil
     }
     func body(content: Content) -> some View {
-        content.scrollContentBackground(.hidden)
+        page(content).scrollContentBackground(.hidden)
             .scrollEdgeEffectHidden(atTop, for: .top)
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 4 } action: { _, top in atTop = top }
             .ownBackButton()
@@ -439,8 +444,9 @@ extension View {
 
     func hingeCentered() -> some View { modifier(HingeCentered()) }
 
-    func themedBackground(insetsScrollContent: Bool = true, title: String? = nil) -> some View {
-        modifier(ThemedBackground(insetsScrollContent: insetsScrollContent, title: title))
+    /// 每一頁都要套：底色、返回鈕、收起分頁列都在這裡。分頁的首頁傳 `tabRoot: true`
+    func themedBackground(insetsScrollContent: Bool = true, title: String? = nil, tabRoot: Bool = false) -> some View {
+        modifier(ThemedBackground(insetsScrollContent: insetsScrollContent, title: title, tabRoot: tabRoot))
     }
     /// For screens that aren't one list: the whole screen becomes a centred column on a wide window.
     func readableColumn() -> some View { frame(maxWidth: readableWidth).frame(maxWidth: .infinity) }

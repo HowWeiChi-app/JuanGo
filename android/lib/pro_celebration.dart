@@ -123,7 +123,7 @@ class _ProCelebrationPageState extends State<ProCelebrationPage>
     (SFIcons.characterBubble, '雲端 AI 翻譯、例句與掃描校對'),
     (SFIcons.boltFill, '單字對戰不限場次'),
     (SFIcons.booksVertical, '課文書架與課本單字不限課數'),
-    (SFIcons.chartBar, '進階統計'),
+    (SFIcons.chartBar, '進階分析'),
   ];
 
   @override

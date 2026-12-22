@@ -2026,6 +2026,7 @@ class MenuEntry {
     this.destructive = false,
     this.header = false,
     this.keepOpen = false,
+    this.more = false,
     this.onTap,
   }) : child = null,
        extent = 44;
@@ -2039,6 +2040,7 @@ class MenuEntry {
       destructive = false,
       header = false,
       keepOpen = true,
+      more = false,
       onTap = null;
 
   final Widget Function(VoidCallback refresh)? child;
@@ -2053,6 +2055,9 @@ class MenuEntry {
 
   /// 點了不關選單（iOS 的 closes: false，例如篩選）
   final bool keepOpen;
+
+  /// 點了會進到下一層（資料夾），右邊有箭頭
+  final bool more;
   final VoidCallback? onTap;
 }
 
@@ -2339,6 +2344,12 @@ class _ExpandingMenuState extends State<_ExpandingMenu> {
                                                 ],
                                               ),
                                             ),
+                                            if (e.more)
+                                              Icon(
+                                                SFIcons.chevronRight,
+                                                size: 14,
+                                                color: p.hint,
+                                              ),
                                           ],
                                         ),
                                       ),

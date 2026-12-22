@@ -46,7 +46,7 @@ enum DevSwitch: String, CaseIterable, Identifiable {
         case .groups: "群組與共同清單"
         case .bookWords: "已公開的課本單字"
         case .mySubmissions: "我的投稿（未通過）"
-        case .stats: "進階統計的數字"
+        case .stats: "進階分析的數字"
         case .marsBadge: "顯示徽章"
         case .quotaUsing: "使用中（32%、42%）"
         case .quotaFull: "今日已用完"

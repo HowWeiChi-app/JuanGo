@@ -51,7 +51,7 @@ enum ProFeature: String, CaseIterable, Identifiable {
         case .bookWords: "課本單字不限課數"
         case .aiFix: "課文 AI 修正"
         case .cloudAI: "雲端 AI 翻譯與例句"
-        case .stats: "進階統計"
+        case .stats: "進階分析"
         }
     }
 }
@@ -554,7 +554,7 @@ struct ProPaywall: View {
             feature("character.bubble", "AI 智慧引擎", "智慧例句、掃描校對與免填 Key 翻譯")
             feature("bolt.fill", "單字對戰不限場次", "免費版每天 10 場")
             feature("books.vertical.fill", "課文書架與課本單字不限課數", "免費版各可試用 1 課（課文 3 頁）")
-            feature("chart.bar.xaxis", "進階統計", "每週報告、常錯字、學測詞彙涵蓋率")
+            feature("chart.bar.xaxis", "進階分析", "考試進度預估、弱點分析、每週報告")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)

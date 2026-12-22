@@ -3,12 +3,15 @@
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/widgets.dart' show BuildContext;
 
 import 'cloud.dart';
 import 'dev_demo.dart';
 import 'dev_log.dart';
 import 'settings.dart';
+import 'dictionary.dart';
+import 'mistake_analysis.dart';
 import 'models.dart';
 import 'pro.dart';
 import 'widgets.dart' show AlertAction, showAlert;
@@ -67,7 +70,7 @@ class CloudAI {
 
   /// iPhone 版的說明文字（照抄，Android 的雲端 AI 也是 Claude）
   static const disclosure =
-      '字典未收錄的單字及需要例句的單字（含詞性、意思）會經由捲字伺服器傳送至 Anthropic 公司的 Claude AI 產生翻譯與例句，不會附上您的姓名或 Email。產生的解釋與例句會儲存於捲字資料庫供其他使用者共用，且不記錄查詢者。您可隨時於設定中關閉。';
+      '字典未收錄的單字及需要例句的單字（含詞性、意思）會經由捲字伺服器傳送至 Anthropic 公司的 Claude AI 產生翻譯與例句，不會附上您的姓名或 Email。產生的解釋與例句會儲存於捲字資料庫供其他使用者共用，且不記錄查詢者。使用「AI 錯因分析」時，另會傳送常錯的單字、錯誤次數與答錯時的答案，分析結果僅儲存於您的手機。您可隨時於設定中關閉。';
 
   /// 和 iPhone 一樣：有伺服器的中文訊息就直接顯示（例如「雲端 AI 是捲字 Pro 的功能」），沒有才寫 HTTP 狀態碼
   static String _aiMessage(CloudFailure e) {
@@ -123,6 +126,35 @@ class CloudAI {
     return null;
   }
 
+  /// AI 錯因分析：送常錯的單字，提示詞在伺服器；結果不進共用快取。沒有可用的分析就丟 CloudFailure
+  static Future<List<MistakeGroup>> mistakes(
+    List<Mistake> list,
+    Word? Function(String) word,
+  ) async {
+    if (!available)
+      throw const CloudFailure('雲端 AI 需於設定的「AI 功能」中開啟，並需要 Pro 及登入');
+    final text = await _send({
+      'task': 'mistakes',
+      'words': [
+        for (final m in list)
+          {
+            'word': m.term,
+            'pos': word(m.term)?.pos ?? '',
+            'meaning': word(m.term)?.meanings.take(3).join('、') ?? '',
+            'count': m.count,
+            'answers': m.answers,
+          },
+      ],
+    });
+    final groups = MistakeReport.parse(
+      text,
+      sent: {for (final m in list) m.term},
+      known: (w) => Dict.lookup(w)?.w == w,
+    );
+    if (groups.isEmpty) throw const CloudFailure('AI 沒有回傳可用的分析，請稍後再試');
+    return groups;
+  }
+
   /// 一次對話，回傳 AI 的文字；不能用（沒登入、配額用完、沒網路…）就丟 CloudFailure
   static Future<String> complete(
     String prompt, {
@@ -130,24 +162,28 @@ class CloudAI {
   }) async {
     if (!available)
       throw const CloudFailure('雲端 AI 需於設定的「AI 功能」中開啟，並需要 Pro 及登入');
+    return _send({
+      'model': 'agnes-3.0-flash', // 伺服器會換成自己設定的模型
+      'temperature': temperature,
+      'messages': [
+        {
+          'role': 'system',
+          'content': 'English→Traditional Chinese (Taiwan) helper for high-school students. Never use Simplified Chinese.',
+        },
+        {'role': 'user', 'content': prompt},
+      ],
+    });
+  }
+
+  /// 送出一個要求，回傳 AI 的文字
+  static Future<String> _send(Map<String, Object?> body) async {
+    if (fake case final f?) return f(body);
     final List<int> bytes;
     try {
       bytes = await Cloud.shared.sendBytes(
         endpoint,
         'POST',
-        body: utf8.encode(
-          jsonEncode({
-            'model': 'agnes-3.0-flash', // 伺服器會換成自己設定的模型
-            'temperature': temperature,
-            'messages': [
-              {
-                'role': 'system',
-                'content': 'English→Traditional Chinese (Taiwan) helper for high-school students. Never use Simplified Chinese.',
-              },
-              {'role': 'user', 'content': prompt},
-            ],
-          }),
-        ),
+        body: utf8.encode(jsonEncode(body)),
         timeout: const Duration(seconds: 40),
       );
     } on CloudFailure catch (e) {
@@ -165,6 +201,10 @@ class CloudAI {
     if (text is! String) throw const CloudFailure('回應格式錯誤');
     return text;
   }
+
+  /// 測試用：不連網路，直接給回覆
+  @visibleForTesting
+  static Future<String> Function(Map<String, Object?> body)? fake;
 
   /// 回覆裡的第一個 JSON 物件（容許 ```json 和前後多餘的字）
   static Map<String, dynamic>? jsonObject(String text) {

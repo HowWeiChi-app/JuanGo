@@ -350,61 +350,145 @@ struct DestinationRow: View {
     }
 }
 
+/// 選單版的「存到哪裡」：資料夾一層一層點進去，選到清單才關。打開時停在目前選的清單那一層
+struct DestinationChoices: View {
+    @Binding var list: WordList?   // nil 是我的單字
+    @Query(sort: \WordList.createdAt) private var lists: [WordList]
+    @State private var path: String
+
+    init(list: Binding<WordList?>) {
+        _list = list
+        _path = State(initialValue: list.wrappedValue?.folder ?? "")
+    }
+
+    var body: some View {
+        let folders = Folders.shared.children(of: path, lists), here = lists.filter { $0.folder == path }
+        Group {
+            if path.isEmpty {
+                AppMenuRow(title: "我的單字", on: list == nil) { list = nil }
+            } else {
+                AppMenuRow(title: Folders.name(path), subtitle: "返回上一層", icon: "chevron.left", closes: false) { path = Folders.parent(path) }
+                Divider()
+            }
+            ForEach(folders, id: \.self) { f in
+                AppMenuRow(title: Folders.name(f), icon: "folder", closes: false, more: true) { path = f }
+            }
+            ForEach(here) { l in
+                AppMenuRow(title: l.name, on: l == list) { list = l }
+            }
+            if !path.isEmpty, folders.isEmpty, here.isEmpty { AppMenuHeader("此資料夾沒有清單") }
+        }
+        // 換一層就是新的列，滑動選取記的才是這一層的動作
+        .id(path)
+    }
+}
+
 struct AddToListSheet: View {
-    var title = "加入其他清單"
+    var title: String
     /// 選「加入到哪裡」時目前選的清單（打勾，.some(nil) 是我的單字）；新建立的清單直接選起來
-    var current: WordList?? = nil
+    var current: WordList??
     var onPick: (WordList?) -> Void
-    @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
+    @State private var stack: [FolderRoute]
+    @AppStorage("ownBar") private var ownBar = true
+
+    init(title: String = "加入其他清單", current: WordList?? = nil, onPick: @escaping (WordList?) -> Void) {
+        self.title = title; self.current = current; self.onPick = onPick
+        // 從目前選的清單那一層開始，按返回可以一層一層往上
+        var path = (current ?? nil)?.folder ?? "", up: [FolderRoute] = []
+        while !path.isEmpty { up.insert(FolderRoute(path: path), at: 0); path = Folders.parent(path) }
+        _stack = State(initialValue: up)
+    }
+
+    var body: some View {
+        NavigationStack(path: $stack) {
+            AddToListLevel(path: "", title: title, current: current) { onPick($0); dismiss() }
+                .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
+                .toolbar {
+                    if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } } }
+                }
+                .navigationDestination(for: FolderRoute.self) { r in
+                    AddToListLevel(path: r.path, title: Folders.name(r.path), current: current) { onPick($0); dismiss() }
+                }
+        }
+    }
+}
+
+/// 一層資料夾：裡面的資料夾可以再點進去，新清單建立在這一層
+private struct AddToListLevel: View {
+    let path: String
+    let title: String
+    let current: WordList??
+    let pick: (WordList?) -> Void
+    @Environment(\.modelContext) private var ctx
     @Query(sort: \WordList.createdAt) private var lists: [WordList]
     @State private var newName = ""
     @State private var creating = false
-    @AppStorage("ownBar") private var ownBar = true
     @State private var search = ""
-    private var shown: [WordList] { lists.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) } }
+
+    /// 有打字就從這一層往下全部找，沒打字只列這一層
+    private var shown: [WordList] {
+        search.isEmpty ? lists.filter { $0.folder == path }
+            : lists.filter { (path.isEmpty || Folders.contains(path, $0.folder)) && $0.name.localizedCaseInsensitiveContains(search) }
+    }
 
     @ViewBuilder private func check(_ l: WordList?) -> some View {
         if let current, current?.persistentModelID == l?.persistentModelID { LIcon("checkmark").foregroundStyle(Color.themeAccent) }
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    SearchRow(text: $search, prompt: "搜尋清單", inList: false)
-                    SectionBox {
-                        Button { creating = true } label: {
-                            HStack {
-                                Label { Text("建立新清單").foregroundStyle(Color.themeAccent) } icon: { LIcon("plus.circle.fill").foregroundStyle(Color.themeAccent) }
-                                    .font(.app(.headline))
-                                Spacer()
-                            }
-                            .sectionRow().contentShape(Rectangle())
+        let folders = search.isEmpty ? Folders.shared.children(of: path, lists) : [], shown = shown
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                SearchRow(text: $search, prompt: "搜尋清單", inList: false)
+                SectionBox {
+                    Button { creating = true } label: {
+                        HStack {
+                            Label { Text("建立新清單").foregroundStyle(Color.themeAccent) } icon: { LIcon("plus.circle.fill").foregroundStyle(Color.themeAccent) }
+                                .font(.app(.headline))
+                            Spacer()
                         }
-                        .buttonStyle(.press)
+                        .sectionRow().contentShape(Rectangle())
                     }
+                    .buttonStyle(.press)
+                }
+                if path.isEmpty || !folders.isEmpty || !shown.isEmpty {
                     SectionBox(horizontalPadding: 0) {
                         VStack(spacing: 0) {
-                            Button { onPick(nil); dismiss() } label: {
-                                HStack {
-                                    Label { Text("我的單字").foregroundStyle(.primary) } icon: { LIcon("tray.full.fill").foregroundStyle(Color.themeAccent) }
-                                    Spacer()
-                                    check(nil)
+                            if path.isEmpty {
+                                Button { pick(nil) } label: {
+                                    HStack {
+                                        Label { Text("我的單字").foregroundStyle(.primary) } icon: { LIcon("tray.full.fill").foregroundStyle(Color.themeAccent) }
+                                        Spacer()
+                                        check(nil)
+                                    }
+                                    .padding(.horizontal, 16).sectionRow().contentShape(Rectangle())
                                 }
-                                .padding(.horizontal, 16).sectionRow().contentShape(Rectangle())
+                                .buttonStyle(.press)
                             }
-                            .buttonStyle(.press)
+                            ForEach(folders, id: \.self) { f in
+                                if !path.isEmpty, f == folders.first {} else { Divider().padding(.horizontal, 16) }
+                                NavigationLink(value: FolderRoute(path: f)) {
+                                    HStack {
+                                        Label { Text(Folders.name(f)).foregroundStyle(.primary) } icon: { LIcon("folder.fill").foregroundStyle(Color.themeAccent) }
+                                        Spacer()
+                                        Text("\(Folders.shared.count(in: f, lists))").foregroundStyle(.textSecondary).monospacedDigit()
+                                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
+                                    }
+                                    .padding(.horizontal, 16).sectionRow().contentShape(Rectangle())
+                                }
+                                .buttonStyle(.press)
+                            }
                             ForEach(shown) { l in
-                                Divider().padding(.horizontal, 16)
-                                SwipeToDeleteRow(edgeInset: 16, onTap: { onPick(l); dismiss() }, onDelete: { Library.remove([l], in: ctx) }) {
+                                if !path.isEmpty, folders.isEmpty, l == shown.first {} else { Divider().padding(.horizontal, 16) }
+                                SwipeToDeleteRow(edgeInset: 16, onTap: { pick(l) }, onDelete: { Library.remove([l], in: ctx) }) {
                                     LabeledContent {
                                         HStack(spacing: 8) { Text("\(l.words.count)").foregroundStyle(.textSecondary).monospacedDigit(); check(l) }
                                     } label: {
                                         Label {
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(l.name).foregroundStyle(.primary)
-                                                if !l.folder.isEmpty { Text(Folders.display(l.folder)).font(.app(.caption)).foregroundStyle(.textSecondary) }
+                                                if l.folder != path { Text(Folders.display(l.folder)).font(.app(.caption)).foregroundStyle(.textSecondary) }
                                             }
                                         } icon: { LIcon("list.bullet.rectangle").foregroundStyle(Color.themeAccent) }
                                     }
@@ -414,29 +498,27 @@ struct AddToListSheet: View {
                         }
                     }
                 }
-                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
             }
-            .themedBackground()
-            .foregroundStyle(.primary)
-            .scrollDismissesKeyboard(.immediately)
-            .navigationTitle(title)
-            .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
-            .toolbar {
-                if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } } }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
+        .themedBackground()
+        .foregroundStyle(.primary)
+        .scrollDismissesKeyboard(.immediately)
+        .navigationTitle(title)
+        .appAlert("建立新清單", isPresented: $creating) {
+            TextField("清單名稱", text: $newName)
+            Button("建立") {
+                let n = newName.trimmingCharacters(in: .whitespaces)
+                newName = ""
+                guard WordList.isNewName(n, in: ctx) else { return }
+                let l = WordList(name: n)
+                ctx.insert(l)
+                if !path.isEmpty { Folders.shared.move(l, to: path) }
+                try? ctx.save()
+                if current != nil { pick(l) }
             }
-            .appAlert("建立新清單", isPresented: $creating) {
-                TextField("清單名稱", text: $newName)
-                Button("建立") {
-                    let n = newName.trimmingCharacters(in: .whitespaces)
-                    newName = ""
-                    guard WordList.isNewName(n, in: ctx) else { return }
-                    let l = WordList(name: n)
-                    ctx.insert(l); try? ctx.save()
-                    if current != nil { onPick(l); dismiss() }
-                }
-                .disabled(!WordList.isNewName(newName, in: ctx))
-                Button("取消", role: .cancel) { newName = "" }
-            }
+            .disabled(!WordList.isNewName(newName, in: ctx))
+            Button("取消", role: .cancel) { newName = "" }
         }
     }
 }
@@ -864,7 +946,7 @@ private struct AppMenu<Items: View>: ViewModifier {
                     let list = VStack(alignment: .leading, spacing: 0, content: items).padding(.vertical, 8).frame(width: width)
                     ViewThatFits(in: .vertical) {
                         list
-                        ScrollView { list }.frame(width: width)
+                        ScrollView { list }.scrollEdgeEffectHidden(true, for: .all).frame(width: width)
                     }
                     .font(.app(.body))
                     .foregroundStyle(.primary)
@@ -1299,6 +1381,8 @@ struct AppMenuRow: View {
     var closes = true
     /// 不留圖示欄，文字貼齊左邊
     var bare = false
+    /// 點了會進到下一層（資料夾），右邊有箭頭
+    var more = false
     let action: () -> Void
     @Environment(\.appMenuClose) private var close
     @Environment(\.appMenuModel) private var menu
@@ -1326,6 +1410,7 @@ struct AppMenuRow: View {
                     if let subtitle { Text(subtitle).font(.app(.caption)).foregroundStyle(.textSecondary) }
                 }
                 Spacer(minLength: 0)
+                if more { LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary) }
             }
             .padding(.horizontal, 16).padding(.vertical, 6)
             .frame(minHeight: 44)

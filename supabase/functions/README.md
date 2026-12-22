@@ -54,6 +54,8 @@ node --test supabase/functions/test/
 
 ## 審核和寄信
 
+平常在後台 › 審核：AI 會先看截圖寫建議（`auto-review`），打開貼文確認後按「核准並寄信」。下面是後台不能用時的做法。
+
 1. Dashboard › Table Editor › `promo_claims`，打開貼文連結確認，把 `status` 改成 `approved` 或 `rejected`。
 2. 寄信（先用 `dry_run` 看會寄給誰）：
 
@@ -76,7 +78,8 @@ node --test supabase/functions/test/
 | --- | --- | --- |
 | `beta-signup` | 官網下載頁 | 重新檢查來源、Email、暱稱、手機，隱藏欄位、Turnstile、同一個 IP 每小時 10 次；存申請（同 Email 是更新），回傳只能用一次、30 分鐘有效的 token；第一次申請寄信通知開發者 |
 | `beta-download` | 官網下載頁（`location.href` 導過去） | `?t=<token>`：先標成已用，再轉到私人 bucket `beta-builds` 裡 IPA 或 APK 的簽名網址（60 秒、`Content-Disposition: attachment`）；用過、過期、無效、出錯轉回下載頁 `?link=used\|expired\|invalid\|error`（`error` 時 token 會還原） |
-| `beta-admin` | 官網後台 | `x-admin-key` 比對 `BETA_ADMIN_KEY`；`list` 列出申請者，`grant` 一鍵開捲字 Pro（RevenueCat ＋ `entitlements`，寄信通知），`invite` 寄 Android 封測邀請信（先在 Play Console 手動加進名單；回信帶 `CONTACT_FROM`，寄成功才記 `play_invited_at`） |
+| `beta-admin` | 官網後台 | `x-admin-key` 比對 `BETA_ADMIN_KEY`；`list` 列出申請者，`grant` 一鍵開捲字 Pro（RevenueCat ＋ `entitlements`，寄信通知），`invite` 寄 Android 封測邀請信（先在 Play Console 手動加進名單；回信帶 `CONTACT_FROM`，寄成功才記 `play_invited_at`）；審核分頁的 `reviews`、`book`、`name`、`promo`、`promo_proof` |
+| `auto-review` | pg_cron，每 10 分鐘 | 申請自動處理，見「[申請自動處理](#申請自動處理auto-review)」 |
 
 錯誤都是 `{ error, message, field? }`。`error`：`invalid`、`bot`、`rate`、`unauthorized`、`not_found`、`no_account`、`revenuecat`、`config`、`server`。
 
@@ -140,9 +143,26 @@ node --test supabase/functions/test/
 ## 一鍵開 Pro 怎麼運作
 
 1. 用申請的 Email 找 `auth.users` 裡的捲字帳號。找不到 → `no_account`（請對方先用這個 Email 在 App 登入一次）。
-2. 呼叫 RevenueCat `POST /v1/subscribers/{Supabase user id}/entitlements/juango_pro/promotional`（`end_time_ms` = 現在 ＋ 3 個月，跟 `docs/帳號與資料庫管理.md`「開 Pro」的 `interval '3 months'` 一樣；要改長度，改 `beta-admin/handler.ts` 的 `PRO_MONTHS` 和那份文件）。失敗 → `revenuecat`，什麼都不改，可以再按。
+2. 呼叫 RevenueCat `POST /v1/subscribers/{Supabase user id}/entitlements/juango_pro/promotional`（`end_time_ms` = 現在 ＋ 3 個月，跟 `docs/帳號與資料庫管理.md`「開 Pro」的 `interval '3 months'` 一樣；要改長度，改 `_shared/beta-grant.ts` 的 `PRO_MONTHS`、`56_申請自動化.sql` 的 `interval '3 months'` 和那份文件）。到期日第一次就存在 `pro_expires_at`，重試都用同一個。失敗 → `revenuecat`，什麼都不改，可以再按。
 3. 寫進 `entitlements`（`source = promo`、`product_id = beta_tester`）。App 目前還沒接 RevenueCat SDK，看的是這張表；之後接上時，App 要用 Supabase user id 當 RevenueCat 的 App User ID（`logIn(user.id)`），兩邊才會對得起來。
 4. 寄信通知。已經開過的再按一次，不會重複送。
+
+## 申請自動處理（auto-review）
+
+`56_申請自動化.sql` 每 10 分鐘呼叫一次，三件事各自獨立，一件失敗不影響其他。
+
+| 項目 | 自動做的 | 留給人的 |
+| --- | --- | --- |
+| 測試版申請 | Email 驗證過、登入過、有捲字資料（玩家或備份）的帳號開 3 個月 Pro 並寄信；每個帳號一次，一天最多 20 個 | 排不進去的寄一封通知、隔天繼續；Android 加入 Play 測試名單 |
+| 課本投稿 | AI 看書名、課次和單字：沒問題公開，有問題退回（原因是固定句子） | 不確定、AI 沒回應、同一課已經公開過的：寄信，到後台 › 審核決定 |
+| 社群活動 | AI 看截圖寫建議 | 核准或退回；核准就寄啟用信 |
+
+- 課本投稿每人每天最多請 AI 看 10 份、全部 100 份，收回再投也算，超過的隔天再看。
+- 只送書名、課次、單字和截圖給 AI，不帶帳號和 Email。
+- 重複呼叫、同時執行、中途失敗都由資料庫擋：先佔名額再開，正在處理的 5 分鐘內別人不能動，人已經決定的不會被 AI 改掉。
+- 暫停：`select cron.unschedule('auto-review');`，恢復就重跑 56。
+- 部署順序：`14_異動紀錄.sql` 的 `管理.audit_reason`（只換這個函式；放行自動處理的寫入，不然每次都會寄可疑異動）→ `56` → `57_監控後台.sql` → `beta-admin`、`promo-send` → `supabase functions deploy auto-review --no-verify-jwt`。新版 `beta-admin` 要用 56 的 `beta_manual_claim`，不能先部署。
+- 測試：`test/auto-review.test.ts`、`test/monitor-sql.test.ts` 用 PGlite 跑真的 SQL，設定方法見 `test/store-sql.test.ts`。
 
 ## 社群活動上線前要確認
 

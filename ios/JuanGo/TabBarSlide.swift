@@ -6,7 +6,7 @@ import UIKit
 // 讓照片滑出去；返回時照片先滑回來，等真的列出現再拿掉。版面（底部留白）仍由 toolbarVisibility 管。
 
 extension View {
-    /// 這一頁（和從它再推進去的頁）不顯示分頁列
+    /// 這一頁（和從它再推進去的頁）不顯示分頁列。`themedBackground` 已經套好，頁面不用自己寫
     func hidesTabBar() -> some View {
         toolbarVisibility(.hidden, for: .tabBar).background(TabBarSlideHook())
     }
@@ -25,8 +25,10 @@ private final class TabBarSlideController: UIViewController {
 
     /// 自己那一頁還在不在導覽堆疊裡：返回一開始就會被拿掉，側滑返回取消時會放回來；
     /// 被全螢幕畫面（練習、付費頁）蓋住時還在，分頁列就不動
+    /// 從別的地方切到另一個分頁時，這一頁的分頁列也不算收著
     var inStack: Bool {
         guard let nav = navigationController else { return false }
+        if let tab = tabBarController?.selectedViewController, !sequence(first: self as UIViewController, next: \.parent).contains(tab) { return false }
         var vc: UIViewController? = self
         while let v = vc {
             if nav.viewControllers.contains(v) { return true }
@@ -37,6 +39,7 @@ private final class TabBarSlideController: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        guard presentingViewController == nil else { return }   // 彈出頁和全螢幕畫面蓋在分頁列上面，不用收
         TabBarSlide.shared.appear(self)   // SwiftUI 推頁時 animated 一律是 false，不能拿來判斷
     }
     override func viewWillDisappear(_ animated: Bool) {

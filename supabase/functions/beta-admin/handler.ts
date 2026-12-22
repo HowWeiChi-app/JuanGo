@@ -16,48 +16,23 @@
 //     已經寄過的再按一次：直接回傳那一列，不會重複寄（play_invited_at 只記第一次）。
 //     collab: true 才會附上「想跟您合作」那一段（每次寄信各自決定，預設不附）。
 // 錯誤：{ error, message }，error 是 unauthorized、not_found、no_account、revenuecat、config、rate、invalid、mail、server。
-// 同一個 IP 每小時最多 30 次（擋猜密碼）。
+// 審核（56_申請自動化.sql）：
+//   { action: 'reviews' } → { ok, books, names, promo }：課本投稿、名稱掃描、社群活動，待處理的在前
+//   { action: 'book', id, approve, note? }、{ action: 'name', text, bad } → { ok, message }
+//   { action: 'promo', id, approve, note? } → { ok, status, mailed }：核准就直接寄啟用信；沒寄出去可以再按一次
+//   { action: 'promo_proof', id } → { ok, url }：截圖，網址 5 分鐘內有效
+// 同一個 IP 每小時最多 30 次（擋猜密碼）；審核另外算，每小時 300 次。
 import { body, clientIp, cors, type Env, fail, json, sameSecret, sha256 } from "../_shared/http.ts";
 import { BETA_MESSAGES as M } from "../_shared/beta-rules.ts";
 import type { Db } from "../_shared/db.ts";
 import type { Mail } from "../_shared/mail-type.ts";
+import { addMonths, email, ENTITLEMENT, grantPro, mailGranted, PRO_MONTHS } from "../_shared/beta-grant.ts";
+import { sendApproved } from "../promo-send/handler.ts";
+export { addMonths, email, ENTITLEMENT, PRO_MONTHS };
 
-export const ENTITLEMENT = "juango_pro";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type Row = { id: string; app?: string; email: string; nickname: string; os: string; source: string; created_at: string; pro_granted_at: string | null; play_invited_at?: string | null; ignored_at?: string | null };
 type Lookup = Row & { user_id: string | null };
-
-// 開三個月，跟 docs/帳號與資料庫管理.md「開 Pro」的 interval '3 months' 一樣。要改兩邊一起改
-export const PRO_MONTHS = 3;
-
-// 跟 Postgres 的 + interval 'N months' 一樣：月底遇到比較短的月份停在那個月最後一天（11/30 + 3 個月 = 2/28）
-export function addMonths(ms: number, months: number): number {
-  const d = new Date(ms), day = d.getUTCDate();
-  d.setUTCDate(1);
-  d.setUTCMonth(d.getUTCMonth() + months);
-  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-  d.setUTCDate(Math.min(day, last));
-  return d.getTime();
-}
-
-export function email(nickname: string) {
-  const until = `${PRO_MONTHS} 個月`;
-  const text = `${nickname}，你好：
-
-謝謝你幫忙測試捲字！我們已經幫你開好捲字 Pro（${until}）。
-打開捲字、用這個 Email 登入，Pro 就會出現；已經登入的話，重新打開 App 就好。
-
-有任何問題，到 https://howweichi.me/contact/ 告訴我們。這封信是自動寄出的，請不要直接回覆。
-
-HowWeiChi`;
-  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const html = `<div style="font:16px/1.6 -apple-system,'PingFang TC',sans-serif;color:#262421">
-<p>${esc(nickname)}，你好：</p>
-<p>謝謝你幫忙測試捲字！我們已經幫你開好<b>捲字 Pro（${until}）</b>。<br>打開捲字、用這個 Email 登入，Pro 就會出現；已經登入的話，重新打開 App 就好。</p>
-<p style="font-size:14px;color:#5f5a50">有任何問題，到<a href="https://howweichi.me/contact/">聯絡表單</a>告訴我們。這封信是自動寄出的，請不要直接回覆。</p>
-<p>HowWeiChi</p></div>`;
-  return { subject: "你的捲字 Pro 開好了", text, html };
-}
 
 // Android 封測邀請信。內容照開發者給的範本；collab 那一段是合作邀請，只有勾選才附
 export const PLAY_LINK = "https://play.google.com/apps/testing/me.howweichi.juango";
@@ -152,6 +127,37 @@ export async function manage(req: Request, db: Db, b: Record<string, unknown>): 
   return json(req, { ok: true, row: r.data as Row, mailed: false });
 }
 
+const REVIEW = new Set(["reviews", "book", "name", "promo", "promo_proof"]);
+async function reviews(req: Request, db: Db, mail: Mail | null, b: Record<string, unknown>): Promise<Response> {
+  if (b.action === "reviews") {
+    const r = await db.rpc("admin_review_list");
+    return r.error || !r.data ? fail(req, "server", M.server) : json(req, { ok: true, ...(r.data as object) });
+  }
+  const note = typeof b.note === "string" ? b.note.trim().slice(0, 200) : "";
+  if (b.action === "name") {
+    if (typeof b.text !== "string" || !b.text || typeof b.bad !== "boolean") return fail(req, "invalid", M.invalid);
+    const r = await db.rpc("admin_name_decide", { p_text: b.text, p_bad: b.bad });
+    return r.error ? fail(req, "server", M.server) : json(req, { ok: true, message: r.data });
+  }
+  if (b.action === "book") {
+    if (!Number.isSafeInteger(b.id) || typeof b.approve !== "boolean") return fail(req, "invalid", M.invalid);
+    const r = await db.rpc("admin_book_decide", { p_id: b.id, p_ok: b.approve, p_note: note });
+    return r.error ? fail(req, "server", M.server) : json(req, { ok: true, message: r.data });
+  }
+  if (typeof b.id !== "string" || !UUID.test(b.id)) return fail(req, "not_found", M.not_found);
+  if (b.action === "promo_proof") {
+    const r = await db.rpc("admin_promo_proof", { p_id: b.id });
+    const url = typeof r.data === "string" ? await db.signedView?.("promo-proofs", r.data, 300) : null;
+    return url ? json(req, { ok: true, url }) : fail(req, "not_found", "沒有截圖，或截圖打不開。");
+  }
+  if (typeof b.approve !== "boolean") return fail(req, "invalid", M.invalid);
+  const r = await db.rpc("admin_promo_decide", { p_id: b.id, p_ok: b.approve, p_note: note });
+  if (r.error) return fail(req, "server", M.server);
+  if (!r.data) return fail(req, "invalid", "這筆已經處理過了，請重新整理。");
+  const sent = b.approve && mail ? await sendApproved(db, mail, [b.id], 1) : null;
+  return json(req, { ok: true, status: sent?.sent.length ? "sent" : r.data, mailed: !!sent?.sent.length });
+}
+
 export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, fetcher: typeof fetch = fetch): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST") return fail(req, "invalid", M.invalid);
@@ -160,13 +166,15 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, 
   if (!secret) return fail(req, "config", "後端還沒設定好：缺少 BETA_ADMIN_KEY，請看 supabase/functions/README.md。");
   if (secret.length < 16) return fail(req, "config", `後端還沒設定好：BETA_ADMIN_KEY 太短（現在 ${secret.length} 個字元，至少要 16 個），請重新設定。`);
 
-  const hit = await db.rpc("beta_rate_hit", { p_ip_hash: await sha256((env("PROMO_IP_SALT") ?? "") + clientIp(req)), p_kind: "admin", p_limit: 30 });
+  const b = await body(req);
+  const review = REVIEW.has(String(b?.action));
+  const hit = await db.rpc("beta_rate_hit", { p_ip_hash: await sha256((env("PROMO_IP_SALT") ?? "") + clientIp(req)), ...(review ? { p_kind: "admin-review", p_limit: 300 } : { p_kind: "admin", p_limit: 30 }) });
   if (hit.error) return fail(req, "server", M.server);
   if (hit.data !== true) return fail(req, "rate", M.rate);
 
   if (!sameSecret(req.headers.get("x-admin-key") ?? "", secret)) return fail(req, "unauthorized", M.unauthorized);
-  const b = await body(req);
   if (!b) return fail(req, "invalid", M.invalid);
+  if (review) return reviews(req, db, mail, b);
 
   if (b.action === "list") {
     const r = await db.rpc("beta_list");
@@ -190,25 +198,16 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, 
 
   const rcKey = env("REVENUECAT_SECRET_KEY");
   if (!rcKey) return fail(req, "config", "後端還沒設定好：缺少 REVENUECAT_SECRET_KEY，請看 supabase/functions/README.md。");
-  const end = addMonths(Date.now(), PRO_MONTHS);
-  try {
-    const res = await fetcher(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(user_id)}/entitlements/${ENTITLEMENT}/promotional`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${rcKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ end_time_ms: end }),
-    });
-    if (!res.ok) return fail(req, "revenuecat", M.revenuecat);
-  } catch {
-    return fail(req, "revenuecat", M.revenuecat);
+  // 自動處理也可能正在開同一筆：先佔住，到期日也由資料庫記下
+  const claim = await db.rpc("beta_manual_claim", { p_id: row.id, p_expires: new Date(addMonths(Date.now(), PRO_MONTHS)).toISOString() });
+  if (claim.error) return fail(req, "server", M.server);
+  if (typeof claim.data !== "string") return fail(req, "invalid", "這筆正在開通，請過幾分鐘再重新整理。");
+  const done = await grantPro(db, env, fetcher, { id: row.id, user_id, expires_at: claim.data });
+  if (!done.row) {
+    await db.rpc("beta_try_done", { p_id: row.id });
+    return fail(req, done.at!, M[done.at!]);
   }
-
-  const marked = await db.rpc("beta_mark_granted", { p_id: row.id, p_user: user_id, p_expires: new Date(end).toISOString() });
-  if (marked.error || !marked.data) return fail(req, "server", M.server);
-  const out = marked.data as Row;
-
-  let mailed = false;
-  if (mail) {
-    try { await mail({ to: out.email, ...email(out.nickname) }); mailed = true; } catch { /* Pro 已經開好，信寄不出去只回報 */ }
-  }
+  const out = done.row as Row;
+  const mailed = await mailGranted(db, mail, out);   // 信寄不出去只回報，Pro 已經開好
   return json(req, { ok: true, row: out, mailed });
 }

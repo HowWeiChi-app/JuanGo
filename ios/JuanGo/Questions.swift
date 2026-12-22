@@ -171,7 +171,8 @@ struct ChoiceQuestion: View {
     let type: QType
     var canUndo = false
     var onUndo: () -> Void = {}
-    var onGrade: (Grade) -> Void
+    /// the grade, and the wrong answer if there was one
+    var onGrade: (Grade, String?) -> Void
     @Environment(\.modelContext) private var ctx
     @Environment(AppSettings.self) private var settings
     @State private var options: [String] = []
@@ -240,7 +241,8 @@ struct ChoiceQuestion: View {
                     Button("不知道") { picked = ""; Speech.say(word.term) }
                         .buttonStyle(PillButtonStyle(height: 46)).frame(maxWidth: 110)
                 } else if let picked, picked != correct {
-                    Button("下一題") { onGrade(.again) }
+                    // a Chinese option is noted by its English word, which shows what it was confused with
+                    Button("下一題") { onGrade(.again, answersInZh ? otherSide[picked] : picked) }
                         .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(maxWidth: 120)
                 }
             }
@@ -301,7 +303,7 @@ struct ChoiceQuestion: View {
         picked = o
         if o == correct {
             Speech.say(word.term)
-            Task { try? await Task.sleep(for: .seconds(0.7)); onGrade(.good) }
+            Task { try? await Task.sleep(for: .seconds(0.7)); onGrade(.good, nil) }
         }
     }
 
@@ -395,7 +397,8 @@ struct SpellingQuestion: View {
     let listen: Bool
     var canUndo = false
     var onUndo: () -> Void = {}
-    var onGrade: (Grade) -> Void
+    /// the grade, and the wrong answer if there was one
+    var onGrade: (Grade, String?) -> Void
     @Environment(\.modelContext) private var ctx
     @Environment(AppSettings.self) private var settings
     @State private var text = ""
@@ -405,6 +408,8 @@ struct SpellingQuestion: View {
     @State private var retypeGrade: Grade?
     /// one letter off (a typo, a missed double letter): shown as 差一點 and graded 不確定 rather than 不會
     @State private var nearMiss = false
+    /// the first wrong spelling, kept through 再打一次
+    @State private var wrong: String?
     @State private var typing = false
     /// letters filled in with 提示; any hint makes a right answer 不確定, more than half of the word 不會
     @State private var hints = 0
@@ -485,7 +490,7 @@ struct SpellingQuestion: View {
                         }
                         .buttonStyle(PillButtonStyle(height: 46)).frame(maxWidth: 110)
                     }
-                    Button("下一題") { onGrade(retypeGrade ?? (nearMiss ? .unsure : .again)) }
+                    Button("下一題") { onGrade(retypeGrade ?? (nearMiss ? .unsure : .again), wrong) }
                         .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(maxWidth: 110)
                 }
             }
@@ -560,10 +565,11 @@ struct SpellingQuestion: View {
         let ok = typed == answer || Self.sameWord(typed, answer)
         nearMiss = !ok && answer.count >= 4 && Self.distance(typed, answer) == 1
         checked = ok
+        if !ok, wrong == nil { wrong = typed }
         Speech.say(word.term)
         let letters = word.term.filter(\.isLetter).count
         let grade: Grade = retypeGrade ?? (hints == 0 ? .good : hints * 2 > letters ? .again : .unsure)
-        if ok { Task { try? await Task.sleep(for: .seconds(0.8)); onGrade(grade) } }
+        if ok { Task { try? await Task.sleep(for: .seconds(0.8)); onGrade(grade, wrong) } }
     }
 
     /// British spellings in the dictionary (from its UK sources) and their American forms: either is right.

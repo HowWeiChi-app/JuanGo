@@ -321,8 +321,11 @@ class BadgeMedal extends StatelessWidget {
 
 /// 離下一級還差多少的細進度條
 class ThinBar extends StatelessWidget {
-  const ThinBar({super.key, required this.value});
-  final double value;
+  const ThinBar({super.key, required this.value, this.ghost, this.height = 5});
+  final double value, height;
+
+  /// 淺色的一段，畫在 [value] 後面（預估的進度）
+  final double? ghost;
 
   @override
   Widget build(BuildContext context) {
@@ -330,13 +333,22 @@ class ThinBar extends StatelessWidget {
     return ClipPath(
       clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 3)),
       child: Container(
-        height: 5,
+        height: height,
         color: p.sec.withValues(alpha: .15),
         alignment: Alignment.centerLeft,
-        child: FractionallySizedBox(
-          widthFactor: value,
-          heightFactor: 1,
-          child: ColoredBox(color: p.accent),
+        child: Stack(
+          children: [
+            for (final (v, a) in [
+              if (ghost != null) (ghost!, .4),
+              (value, 1.0),
+            ])
+              FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: v,
+                heightFactor: 1,
+                child: ColoredBox(color: p.accent.withValues(alpha: a)),
+              ),
+          ],
         ),
       ),
     );

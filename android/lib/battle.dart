@@ -1869,6 +1869,16 @@ class _HomeState extends State<_Home> {
                       if (c != null) unawaited(m.join(c, fromPublic: true));
                     },
                   ),
+                  RowTile(
+                    leading: Icon(
+                      SFIcons.person3Fill,
+                      size: 22,
+                      color: p.accent,
+                    ),
+                    title: '好友與群組',
+                    chevron: true,
+                    onTap: () => pushPage(context, const FriendsPage()),
+                  ),
                   Padding(
                     padding: const EdgeInsets.only(left: 16, right: 8),
                     child: Row(
@@ -2515,7 +2525,7 @@ class _RoomState extends State<_Room> {
                   RowTile(
                     leading: Icon(SFIcons.personSlash, size: 21, color: p.sec),
                     title: '目前沒有好友',
-                    subtitle: '至「我的 › 設定 › 好友與群組」新增',
+                    subtitle: '至單字對戰首頁的「好友與群組」新增',
                     titleColor: p.sec,
                   ),
                 for (final f in friends ?? const <Friend>[])

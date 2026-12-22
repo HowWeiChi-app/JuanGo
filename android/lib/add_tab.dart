@@ -152,20 +152,46 @@ class _AddTabState extends State<AddTab> with AddWays {
 
   String get _destinationLabel => '存到：${_destination?.name ?? '我的單字'}';
 
-  /// 存到哪個清單（搜尋列旁邊的圓形按鈕）
-  List<MenuEntry> _destinationEntries() => [
-    MenuEntry(
-      '我的單字',
-      checked: _destination == null,
-      onTap: () => setState(() => _destination = null),
-    ),
-    for (final l in _store.lists)
-      MenuEntry(
-        l.name,
-        checked: _destination?.id == l.id,
-        onTap: () => setState(() => _destination = l),
-      ),
-  ];
+  /// 選單停在哪一層資料夾；打開時從目前選的清單那一層開始
+  String _menuFolder = '';
+
+  /// 存到哪個清單（搜尋列旁邊的圓形按鈕）：資料夾一層一層點進去，選到清單才關
+  List<MenuEntry> _destinationEntries() {
+    final path = _menuFolder;
+    final folders = _store.foldersIn(path), lists = _store.listsInFolder(path);
+    return [
+      if (path.isEmpty)
+        MenuEntry(
+          '我的單字',
+          checked: _destination == null,
+          onTap: () => setState(() => _destination = null),
+        )
+      else
+        MenuEntry(
+          FolderPath.name(path),
+          subtitle: '返回上一層',
+          icon: SFIcons.chevronLeft,
+          keepOpen: true,
+          onTap: () => _menuFolder = FolderPath.parent(path),
+        ),
+      for (final f in folders)
+        MenuEntry(
+          FolderPath.name(f),
+          icon: SFIcons.folder,
+          keepOpen: true,
+          more: true,
+          onTap: () => _menuFolder = f,
+        ),
+      for (final l in lists)
+        MenuEntry(
+          l.name,
+          checked: _destination?.id == l.id,
+          onTap: () => setState(() => _destination = l),
+        ),
+      if (path.isNotEmpty && folders.isEmpty && lists.isEmpty)
+        const MenuEntry('此資料夾沒有清單', header: true),
+    ];
+  }
 
   List<Widget> _mainSlivers(Palette p) {
     final recent = _store.words.where((w) => w.inMyWords).toList()
@@ -236,7 +262,10 @@ class _AddTabState extends State<AddTab> with AddWays {
               entries: _destinationEntries,
               // iOS：圖示 tray.and.arrow.down；無障礙標籤是「存到：<清單名>」
               button: (open) => InkPress(
-                onTap: open,
+                onTap: () {
+                  _menuFolder = _destination?.folder ?? '';
+                  open();
+                },
                 label: _destinationLabel,
                 radius: searchHeight / 2,
                 child: SizedBox(

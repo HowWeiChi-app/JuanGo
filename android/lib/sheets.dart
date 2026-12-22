@@ -383,6 +383,15 @@ class _AddToListSheet extends StatefulWidget {
 
 class _AddToListSheetState extends State<_AddToListSheet> {
   final _search = TextEditingController();
+
+  /// 目前在哪一層資料夾；從目前選的清單那一層開始
+  late String _path = widget.current?.$1?.folder ?? '';
+
+  void _go(String path) => setState(() {
+    _path = path;
+    _search.clear();
+  });
+
   @override
   void dispose() {
     _search.dispose();
@@ -405,13 +414,31 @@ class _AddToListSheetState extends State<_AddToListSheet> {
             widget.current != null && widget.current!.$1?.id == l?.id
             ? Icon(SFIcons.checkmark, size: 20, color: p.accent)
             : null;
-        final lists = _store.lists
-            .where((l) => q.isEmpty || l.name.toLowerCase().contains(q))
-            .toList();
-        return NavPage(
-          title: widget.title,
+        // 有打字就從這一層往下全部找，沒打字只列這一層
+        final folders = q.isEmpty ? _store.foldersIn(_path) : const <String>[];
+        final lists = q.isEmpty
+            ? _store.listsInFolder(_path)
+            : _store.lists
+                  .where(
+                    (l) =>
+                        (_path.isEmpty ||
+                            FolderPath.contains(_path, l.folder)) &&
+                        l.name.toLowerCase().contains(q),
+                  )
+                  .toList();
+        final top = _path.isEmpty ? 1 : 0;
+        final page = NavPage(
+          key: ValueKey(_path),
+          title: _path.isEmpty ? widget.title : FolderPath.name(_path),
           large: true,
-          close: true,
+          close: _path.isEmpty,
+          leading: _path.isEmpty
+              ? null
+              : BarIcon(
+                  icon: SFIcons.chevronLeft,
+                  label: '返回上一層',
+                  onTap: () => _go(FolderPath.parent(_path)),
+                ),
           search: SearchBox(
             controller: _search,
             hint: '搜尋清單',
@@ -436,55 +463,79 @@ class _AddToListSheetState extends State<_AddToListSheet> {
                     valid: _store.isNewListName,
                     onDone: (n) {
                       final l = _store.createList(n);
+                      if (_path.isNotEmpty) _store.moveToFolder(l, _path);
                       if (widget.current != null) _pick(l);
                     },
                   ),
                 ),
               ],
             ),
-            Sec(
-              count: lists.length + 1,
-              builder: (c, i) {
-                if (i == 0) {
-                  return RowTile(
-                    leading: Icon(
-                      SFIcons.trayFullFill,
-                      color: p.accent,
-                      size: 22,
+            if (top + folders.length + lists.length > 0)
+              Sec(
+                count: top + folders.length + lists.length,
+                builder: (c, i) {
+                  if (i < top) {
+                    return RowTile(
+                      leading: Icon(
+                        SFIcons.trayFullFill,
+                        color: p.accent,
+                        size: 22,
+                      ),
+                      title: '我的單字',
+                      trailing: check(null),
+                      onTap: () => _pick(null),
+                    );
+                  }
+                  if (i < top + folders.length) {
+                    final f = folders[i - top];
+                    return RowTile(
+                      leading: Icon(
+                        SFIcons.folderFill,
+                        color: p.accent,
+                        size: 22,
+                      ),
+                      title: FolderPath.name(f),
+                      value: '${_store.folderCount(f)}',
+                      chevron: true,
+                      onTap: () => _go(f),
+                    );
+                  }
+                  final l = lists[i - top - folders.length];
+                  return SwipeRow(
+                    actions: [
+                      SwipeAction(
+                        '刪除',
+                        SFIcons.trash,
+                        p.destructive,
+                        () => _store.deleteList(l),
+                      ),
+                    ],
+                    child: RowTile(
+                      leading: Icon(
+                        SFIcons.listBulletRectangle,
+                        color: p.accent,
+                        size: 22,
+                      ),
+                      title: l.name,
+                      subtitle: l.folder == _path
+                          ? null
+                          : FolderPath.display(l.folder),
+                      value: '${_store.wordsIn(l).length}',
+                      trailing: check(l),
+                      onTap: () => _pick(l),
                     ),
-                    title: '我的單字',
-                    trailing: check(null),
-                    onTap: () => _pick(null),
                   );
-                }
-                final l = lists[i - 1];
-                return SwipeRow(
-                  actions: [
-                    SwipeAction(
-                      '刪除',
-                      SFIcons.trash,
-                      p.destructive,
-                      () => _store.deleteList(l),
-                    ),
-                  ],
-                  child: RowTile(
-                    leading: Icon(
-                      SFIcons.listBulletRectangle,
-                      color: p.accent,
-                      size: 22,
-                    ),
-                    title: l.name,
-                    subtitle: l.folder.isEmpty
-                        ? null
-                        : FolderPath.display(l.folder),
-                    value: '${_store.wordsIn(l).length}',
-                    trailing: check(l),
-                    onTap: () => _pick(l),
-                  ),
-                );
-              },
-            ),
+                },
+              ),
           ],
+        );
+        // 系統返回鍵也是一層一層往上，到最外層才關
+        return PopScope(
+          canPop: _path.isEmpty,
+          onPopInvokedWithResult: (did, _) {
+            if (!did) _go(FolderPath.parent(_path));
+          },
+          child: page,
         );
       },
     );

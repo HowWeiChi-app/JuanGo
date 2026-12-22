@@ -108,7 +108,7 @@ order by a.at desc;
 --  · 沒登入的人改了單字回報以外的東西
 --  · 不經過函式、直接寫 Pro、開發帳號、方案、兌換碼、對戰不限場、規則、單字庫（這些只有後台和伺服器函式能改，
 --    出現就表示權限有漏洞）
---  · 用伺服器金鑰（service_role）改東西：App 和網站都沒有這把，出現就表示金鑰外流（AI 用量、商店訂閱函式的新增和修改除外）
+--  · 用伺服器金鑰（service_role）改東西：App 和網站都沒有這把，出現就表示金鑰外流（AI 用量、商店訂閱、自動審核這些函式的新增和修改除外）
 --  · 一個帳號或 IP 在 10 分鐘內改超過 200 次
 create or replace function 管理.audit_reason(a 管理.audit_log) returns text
 language sql immutable as $$
@@ -128,6 +128,10 @@ language sql immutable as $$
     -- 拿金鑰直接寫表 db_user 會是 service_role，照樣通知，刪除也是
     when a.role = 'service_role' and a.db_user = 'postgres' and a.op in ('INSERT', 'UPDATE')
          and a.tbl = 'public.user_subscriptions' then null
+    -- 自動處理和後台按鈕都經過函式（56_申請自動化.sql、55_名稱掃描.sql）：開測試版 Pro、審課本投稿、活動的申請和審核、換掉不雅名稱
+    when a.role = 'service_role' and a.db_user = 'postgres' and a.op in ('INSERT', 'UPDATE')
+         and replace(a.tbl, 'public.juango_', 'public.') in ('public.entitlements', 'public.book_submissions', 'public.promo_claims',
+             'public.promo_hits', 'public.promo_codes', 'public.battle_players', 'public.battle_locked_names') then null
     when a.role = 'service_role' then '用了伺服器金鑰'
   end
 $$;

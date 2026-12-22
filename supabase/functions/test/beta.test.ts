@@ -48,6 +48,8 @@ function fakeDb(opts: { users?: Record<string, string>; storage?: boolean } = {}
           const r = s.apps.find((x) => x.id === a.p_id);
           return ok(r ? { ...pub(r), user_id: users[r.email] ?? null } : null);
         }
+        case "beta_manual_claim": case "beta_mail_take": return ok(fn === "beta_mail_take" ? true : a.p_expires);
+        case "beta_try_done": case "beta_mail_undo": return ok(null);
         case "beta_set_ignored": {
           const r = s.apps.find((x) => x.id === a.p_id);
           if (!r) return ok(null);

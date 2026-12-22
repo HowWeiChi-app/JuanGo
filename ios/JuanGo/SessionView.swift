@@ -69,13 +69,13 @@ struct SessionView: View {
                     switch item.type {
                     case .flashcard:
                         FlashcardQuestion(word: item.word, canUndo: engine.canUndo, onUndo: { engine.undo(ctx: ctx) },
-                                          onDetail: { detail = item.word }, onGrade: grade)
+                                          onDetail: { detail = item.word }, onGrade: { grade($0) })
                     case .spelling, .listenSpell:
                         SpellingQuestion(word: item.word, listen: item.type == .listenSpell, canUndo: engine.canUndo,
-                                         onUndo: { engine.undo(ctx: ctx) }, onGrade: grade)
+                                         onUndo: { engine.undo(ctx: ctx) }, onGrade: { grade($0, $1) })
                     default:
                         ChoiceQuestion(word: item.word, type: item.type, canUndo: engine.canUndo,
-                                       onUndo: { engine.undo(ctx: ctx) }, onGrade: grade)
+                                       onUndo: { engine.undo(ctx: ctx) }, onGrade: { grade($0, $1) })
                     }
                 }
                 .id(item.id)
@@ -137,10 +137,10 @@ struct SessionView: View {
         }
     }
 
-    private func grade(_ g: Grade) {
+    private func grade(_ g: Grade, _ answer: String? = nil) {
         // typed and multiple-choice questions give their own right/wrong feedback the moment they're answered
         if engine.current?.type == .flashcard { gradeTick += 1 }
-        engine.grade(g, ctx: ctx)
+        engine.grade(g, answer: answer, ctx: ctx)
     }
 }
 

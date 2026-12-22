@@ -48,14 +48,19 @@ class ExamPlan {
   final bool capped;
   bool get reviewOnly => daysLeft <= reviewDays;
 
-  /// 沒開倒數或考試日已過時回傳 null
-  static ExamPlan? of(AppSettings s, Iterable<Word> words, int newToday) {
+  /// 沒開倒數或考試日已過時回傳 null。[goal]：改算第 1 至幾級，不給就用設定裡的
+  static ExamPlan? of(
+    AppSettings s,
+    Iterable<Word> words,
+    int newToday, {
+    int? goal,
+  }) {
     if (!s.examOn) return null;
     final days =
         startOfDay(s.examDate).difference(startOfDay(DateTime.now())).inHours ~/
         24;
     if (days < 0) return null;
-    final t = targets(s.examTop);
+    final t = targets(goal ?? s.examTop);
     final learned = words
         .where((w) => !w.isNew && t.contains(w.term.toLowerCase()))
         .length;
@@ -67,7 +72,7 @@ class ExamPlan {
         : 0;
     return ExamPlan._(
       s.examName,
-      s.examTop,
+      goal ?? s.examTop,
       days,
       remaining,
       min(100, needed),

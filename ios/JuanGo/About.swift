@@ -8,6 +8,8 @@ struct AboutView: View {
         let links: [(String, String)]
     }
 
+    private static let contacts = [("認識 HowWeiChi", "https://howweichi.me/about/"), ("聯絡我們", "https://howweichi.me/contact/"),
+                                   ("Instagram @howweichi.co", "https://www.instagram.com/howweichi.co")]
     private static let ceec = ("大考中心網站", "https://www.ceec.edu.tw")
     private static let sources: [Source] = [
         Source(title: "大考詞彙與分級",
@@ -26,14 +28,30 @@ struct AboutView: View {
         Source(title: "雅思、托福、中文解釋與音標",
                body: "整理自 ECDICT（作者 skywind3000），MIT 授權，並轉換為繁體中文（台灣用語）。內容可能有誤，可於單字頁自行修改。",
                links: [("ECDICT", "https://github.com/skywind3000/ECDICT")]),
-        Source(title: "圖示與字型",
-               body: "Apple SF Symbols 與 Apple 系統字型。",
+        Source(title: "圖示與插圖",
+               body: "分頁圖示、插圖、段位與成就徽章，以及 QR code 樣式由 HowWeiChi 設計。其餘圖示為 Apple SF Symbols。",
+               links: []),
+        Source(title: "字型",
+               body: "Apple 系統字型，包含 San Francisco、New York、Chalkboard SE，以及中文的蘋方、手札、宋體與圓體。",
                links: []),
     ]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                SectionBox(header: "關於我們", footer: "本 App 由學生開發，並非任何學校的官方服務。") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("HowWeiChi 是師大附中學生的自主學習專案，捲字 JuanGo 由我們設計與開發。")
+                            .font(.app(.subheadline)).foregroundStyle(.primary)
+                            .padding(.vertical, 8)
+                        ForEach(Self.contacts, id: \.0) { title, url in
+                            Divider()
+                            Link(title, destination: URL(string: url)!)
+                                .frame(maxWidth: .infinity, alignment: .leading).sectionRow()
+                        }
+                    }
+                    .buttonStyle(.press).foregroundStyle(Color.themeAccent)
+                }
                 SectionBox {
                     Text("大考詞彙、分級與學測考古題永久免費，不受任何付費限制。捲字 Pro 係針對 App 功能收費，並非針對上述內容收費。")
                         .font(.app(.subheadline))
@@ -59,7 +77,7 @@ struct AboutView: View {
                         }
                     }
                 }
-                SectionBox(header: "隱私", footer: "資料儲存於此裝置，登入後同步至雲端。使用自訂 API 時，字典未收錄的單字會傳送至該 API。") {
+                SectionBox(header: "隱私", footer: "資料儲存於此裝置，登入後同步至雲端。開啟雲端 AI 或使用自訂 API 時，字典未收錄的單字，以及錯因分析所需的練習紀錄，會傳送至 Claude AI 或該 API。") {
                     VStack(spacing: 0) {
                         Link("隱私權政策", destination: ProStore.privacyURL)
                             .frame(maxWidth: .infinity, alignment: .leading).sectionRow()

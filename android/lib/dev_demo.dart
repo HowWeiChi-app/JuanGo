@@ -45,7 +45,7 @@ enum DevSwitch {
   groups(DevGroup.demo, '群組與共同清單'),
   bookWords(DevGroup.demo, '已公開的課本單字'),
   mySubmissions(DevGroup.demo, '我的投稿（未通過）'),
-  stats(DevGroup.demo, '進階統計的數字'),
+  stats(DevGroup.demo, '進階分析的數字'),
   marsBadge(DevGroup.supporter, '顯示徽章'),
   quotaUsing(DevGroup.quota, '使用中（32%、42%）'),
   quotaFull(DevGroup.quota, '今日已用完'),

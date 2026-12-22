@@ -7,7 +7,6 @@ import UniformTypeIdentifiers
 struct ImportTab: View {
     @Environment(\.modelContext) private var ctx
     @Query(filter: #Predicate<Word> { $0.inMyWords }, sort: \Word.addedAt, order: .reverse) private var recent: [Word]
-    @Query(sort: \WordList.createdAt) private var lists: [WordList]
 
     @State private var query = ""
     @State private var lookup: LookupTerm?
@@ -28,7 +27,7 @@ struct ImportTab: View {
                     SearchRow(text: $query, prompt: "輸入英文單字或中文意思", inList: false,
                               accessory: destinationAccessory, onSubmit: { submit() }) {
                         Color.clear.appMenuOpen($openDestination) {
-                            AppChoices(selection: $destination, options: [("我的單字", nil)] + lists.map { ($0.name, $0) })
+                            DestinationChoices(list: $destination)
                         }
                     }
                     // 整句（三個字以上的英文）才跑 HWC Chunker；打字中途換了就丟掉舊的
@@ -68,7 +67,7 @@ struct ImportTab: View {
             .scrollDismissesKeyboard(.immediately)
             .addWays(ways, destination: destination)
             .navigationTitle("新增")
-            .themedBackground(title: "新增")
+            .themedBackground(title: "新增", tabRoot: true)
             .navigationDestination(isPresented: $showShelf) { BookshelfView() }
             #if DEBUG
             .task {   // device testing: JUANGO_TEXTBOOK=1 opens the shelf, JUANGO_TEXTBOOK_DEMO=1 adds a sample lesson
