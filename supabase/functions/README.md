@@ -196,7 +196,8 @@ node --test supabase/functions/test/
 ## 推播公告（push-announce）
 
 在 `juango_announcements` 新增一列 → 排程每分鐘看一次 → `push-announce` → Apple（APNs）／Google（FCM v1）→ 手機。
-新的公告預設只推給開發帳號（`audience = 'dev'`），自己看過再改成 `'all'`。發法寫在 `supabase/46_推播公告.sql` 開頭。
+平常在後台的「公告」分頁發（`58_後台公告.sql` ＋ `beta-admin`）：先發給開發帳號，至少一支手機收到了才能發給所有人，可以預約。
+不經後台也行：新的公告預設只推給開發帳號（`audience = 'dev'`），自己看過再改成 `'all'`，寫法在 `supabase/46_推播公告.sql` 開頭。
 
 要先準備（都要帳號擁有者自己做）：
 

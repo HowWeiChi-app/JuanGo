@@ -17,6 +17,7 @@ import 'dev_log.dart';
 import 'services.dart';
 import 'widgets.dart';
 import 'word_quota.dart';
+import 'word_report.dart' show appBuild, appVersion;
 
 class Push extends ChangeNotifier {
   Push._();
@@ -31,7 +32,7 @@ class Push extends ChangeNotifier {
 
   String? _token, _package;
 
-  /// 上次登記成功的「代碼|帳號|日期」：同一天不重複登記，換帳號要重新登記
+  /// 上次登記成功的「代碼|帳號|版本|日期」：同一天不重複登記，換帳號、更新 App 要重新登記
   String? _sent;
   Future<void> _working = Future.value();
 
@@ -116,12 +117,15 @@ class Push extends ChangeNotifier {
         final token = _token;
         if (token == null || Reminders.denied.value) return;
         final day = DateTime.now().toIso8601String().substring(0, 10);
-        final key = '$token|${Cloud.shared.session?.userId ?? ''}|$day';
+        const version = '$appVersion ($appBuild)'; // 後台可以只發給某些版本
+        final key =
+            '$token|${Cloud.shared.session?.userId ?? ''}|$version|$day';
         if (key == _sent) return;
         await Cloud.shared.push('juango_push_register', {
           'p_token': token,
           'p_platform': 'android',
           'p_bundle': _package,
+          'p_version': version,
         });
         _sent = key;
         await p.setString('pushSent', key);

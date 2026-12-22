@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { run } from "../push-announce/handler.ts";
+import { handle as admin } from "../beta-admin/handler.ts";
 import { apns, fcm, type Notice, type Phone, type Senders, senders, SetupError } from "../push-announce/senders.ts";
 import type { Db } from "../_shared/db.ts";
 
@@ -105,9 +106,11 @@ async function setup() {
       return { data: r.rows, error: null };
     } catch (e) { return { data: null, error: { message: String(e) } }; }
   } } as unknown as Db;
-  const register = async (token: string, platform: string, uid = "") => {
+  const register = async (token: string, platform: string, uid = "", version: string | null = null) => {
     await pg.query("select set_config('test.uid', $1, false)", [uid]);
-    await pg.query("select juango_push_register($1, $2, 'me.howweichi.juango')", [token, platform]);
+    // 舊版 App 不帶版本
+    if (version === null) await pg.query("select juango_push_register(p_token => $1, p_platform => $2, p_bundle => 'me.howweichi.juango', p_sandbox => false)", [token, platform]);
+    else await pg.query("select juango_push_register($1, $2, 'me.howweichi.juango', false, $3)", [token, platform, version]);
   };
   const one = async (q: string) => (await pg.query(q)).rows[0] as Record<string, any>;
   return { pg, db, register, one };
@@ -192,4 +195,94 @@ test("送太久先收工，下一次馬上接著送完；刪帳號會一起刪�
   assert.equal(new Set(got).size, 250); assert.equal(got.length, 250);
   await pg.query("delete from auth.users where id = $1", [USER]);
   assert.equal((await one("select count(*)::int n from juango_push_tokens")).n, 0);
+});
+
+test("後台發公告：先發給自己、收到了才能發給所有人；預約、取消、重按都不會多送", { skip }, async () => {
+  const { pg, db, register, one } = await setup();
+  const file = readFileSync(new URL("../../58_後台公告.sql", import.meta.url), "utf8");
+  await pg.exec(file); await pg.exec(file);
+  // 後台的函式回傳單一值，和送出用的「一列一列」不同
+  const kinds: string[] = [];
+  const adminDb = { async rpc(fn: string, a: Record<string, unknown> = {}) {
+    if (fn === "beta_rate_hit") { kinds.push(String(a.p_kind)); return { data: true, error: null }; }
+    const names = Object.keys(a);
+    try {
+      const r = await pg.query(`select ${fn}(${names.map((n, i) => `${n} => $${i + 1}`).join(", ")}) v`, Object.values(a));
+      const v = r.rows[0].v;
+      return { data: typeof v === "bigint" ? Number(v) : v, error: null };
+    } catch (e) { return { data: null, error: { message: String(e) } }; }
+  } } as unknown as Db;
+  const KEY = "a-long-enough-admin-key";
+  const act = async (body: object, key = KEY) => (await admin(new Request("https://x/", { method: "POST", headers: { "x-admin-key": key, "content-type": "application/json" }, body: JSON.stringify(body) }),
+    adminDb, (k) => k === "BETA_ADMIN_KEY" ? KEY : undefined, null)).json();
+  const list = async () => { const r = await act({ action: "announces" }); return { state: r.items[0]?.state, sent: r.items[0]?.sent, reach: r.reach, n: r.items.length }; };
+  const got: string[] = [];
+  const send: Senders = { ios: async (p) => { got.push(p.token); return "sent"; }, android: async (p) => { got.push(p.token); return "sent"; } };
+
+  assert.equal((await act({ action: "announce", title: "a", body: "b" }, "wrong")).error, "unauthorized");
+  for (const bad of [{ title: " ", body: "b" }, { title: "字".repeat(61), body: "b" }, { title: "a", body: "" }, { title: "a", body: "b", url: "http://x.y" }, { title: "a", body: "b", url: "https://" }, { title: "a", body: "b", platform: "web" }]) {
+    assert.equal((await act({ action: "announce", ...bad })).error, "invalid");
+  }
+  assert.equal((await list()).n, 0);
+
+  // 前端硬塞 audience 也只會發給開發帳號；這時還沒有開發帳號的手機
+  await register(hex(2), "ios", USER); await register(gid(3), "android");
+  const { id } = await act({ action: "announce", title: "🎉".repeat(60), body: "內容", url: "https://howweichi.me/", audience: "all" });
+  assert.equal((await list()).state, "waiting");
+  assert.equal((await act({ action: "announce_all", id })).error, "invalid");   // 還沒送
+  await run(db, send);
+  assert.deepEqual(got, []);
+  assert.match((await act({ action: "announce_all", id })).message, /還沒有任何開發帳號/);
+
+  await register(hex(1), "ios", DEV);
+  assert.equal((await act({ action: "announce_again", id })).ok, true);
+  assert.equal((await act({ action: "announce_again", id })).error, "invalid");   // 等待送出時不重複排
+  await run(db, send);
+  assert.deepEqual(got.splice(0), [hex(1)]);
+  assert.deepEqual(await list(), { state: "previewed", sent: 1, n: 1, reach: { dev: { ios: 1, android: 0 }, all: { ios: 2, android: 1 } } });
+
+  // 預約 → 取消 → 再預約，時間到才送
+  for (const at of ["2020-01-01T00:00:00Z", "x", 5, new Date(Date.now() + 800 * 86_400_000).toISOString()]) assert.equal((await act({ action: "announce_all", id, at })).error, "invalid");
+  const at = new Date(Date.now() + 3_600_000).toISOString();
+  assert.equal((await act({ action: "announce_all", id, at })).ok, true);
+  assert.equal((await list()).state, "scheduled");
+  assert.equal((await act({ action: "announce_all", id })).error, "invalid");
+  assert.equal(await (await run(db, send)).text(), "nothing due");
+  assert.equal((await act({ action: "announce_cancel", id })).ok, true);
+  assert.equal(await (await run(db, send)).text(), "nothing due");
+  assert.equal((await list()).state, "previewed");
+  assert.equal((await act({ action: "announce_cancel", id })).error, "invalid");
+
+  assert.equal((await act({ action: "announce_all", id })).ok, true);
+  assert.equal((await act({ action: "announce_all", id })).error, "invalid");   // 重按
+  assert.equal(await (await run(db, send)).text(), "sent 3, failed 0");
+  assert.equal((await list()).state, "sent");
+  for (const action of ["announce_all", "announce_again", "announce_cancel"]) assert.equal((await act({ action, id })).error, "invalid");
+  assert.equal(await (await run(db, send)).text(), "nothing due");
+  assert.equal(got.length, 3);
+  assert.equal((await act({ action: "announce_all", id: 999 })).error, "invalid");
+  assert.equal((await act({ action: "announce_all", id: "1" })).error, "not_found");
+  assert.deepEqual([...new Set(kinds)], ["admin-review"]);
+  for (const role of ["anon", "authenticated"]) {
+    await pg.exec(`set role ${role}`);
+    await assert.rejects(pg.query("select admin_announce_create('a', 'b')"), /permission denied/);
+    await assert.rejects(pg.query("select admin_announce_release(1)"), /permission denied/);
+    await assert.rejects(pg.query("select admin_announce_list()"), /permission denied/);
+    await pg.exec("reset role");
+  }
+  assert.equal((await one("select count(*)::int n from juango_announcements")).n, 1);
+
+  // 只發給某些版本：試發不管版本；沒回報或亂填版本的算「?」
+  await register(hex(1), "ios", DEV, "1.1.0 (13)"); await register(hex(4), "ios", "", "1.1.0 (14)"); await register(gid(5), "android", "", "1.1.0 (9)"); await register(gid(7), "android", "", "1.1.0 (10)"); await register(hex(6), "ios", "", "亂寫");
+  for (const v of ["999999999999 (1)", "1..2 (3)", ". (1)", "1.1.0 (99999999999)"]) await register(hex(6), "ios", "", v);   // 沒登入也能登記，亂填不能弄壞列表
+  assert.deepEqual((await act({ action: "announces" })).versions.map((v: any) => [v.key, Number(v.phones)]),
+    [["ios 1.1.0 (14)", 1], ["ios 1.1.0 (13)", 1], ["ios ?", 2], ["android 1.1.0 (10)", 1], ["android 1.1.0 (9)", 1], ["android ?", 1]]);
+  got.length = 0;
+  const two = (await act({ action: "announce", title: "新版", body: "b" })).id;
+  await run(db, send);
+  assert.deepEqual(got.splice(0), [hex(1)]);
+  for (const versions of [[], "ios ?", ["ios"], [1]]) assert.equal((await act({ action: "announce_all", id: two, versions })).error, "invalid");
+  assert.equal((await act({ action: "announce_all", id: two, versions: ["ios 1.1.0 (14)", "android 1.1.0 (9)"] })).ok, true);
+  assert.equal(await (await run(db, send)).text(), "sent 2, failed 0");
+  assert.deepEqual(got.sort(), [hex(4), gid(5)].sort());
 });

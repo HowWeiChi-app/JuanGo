@@ -21,7 +21,13 @@
 //   { action: 'book', id, approve, note? }、{ action: 'name', text, bad } → { ok, message }
 //   { action: 'promo', id, approve, note? } → { ok, status, mailed }：核准就直接寄啟用信；沒寄出去可以再按一次
 //   { action: 'promo_proof', id } → { ok, url }：截圖，網址 5 分鐘內有效
-// 同一個 IP 每小時最多 30 次（擋猜密碼）；審核另外算，每小時 300 次。
+// 推播公告（58_後台公告.sql）：
+//   { action: 'announces' } → { ok, items, reach, versions }：最近 50 則、現在會送到幾支手機、各版本幾支
+//   { action: 'announce', title, body, url?, platform? } → { ok, id }：新公告，一律先發給開發帳號
+//   { action: 'announce_again', id }、{ action: 'announce_cancel', id } → { ok }：再發給自己、取消預約
+//   { action: 'announce_all', id, at?, versions? } → { ok }：發給所有人；自己的手機真的收到過才行。at 是預約時間（ISO），
+//     versions 只發給這些版本，例如 ['ios 1.1.0 (14)']
+// 同一個 IP 每小時最多 30 次（擋猜密碼）；審核和公告另外算，每小時 300 次。
 import { body, clientIp, cors, type Env, fail, json, sameSecret, sha256 } from "../_shared/http.ts";
 import { BETA_MESSAGES as M } from "../_shared/beta-rules.ts";
 import type { Db } from "../_shared/db.ts";
@@ -158,6 +164,39 @@ async function reviews(req: Request, db: Db, mail: Mail | null, b: Record<string
   return json(req, { ok: true, status: sent?.sent.length ? "sent" : r.data, mailed: !!sent?.sent.length });
 }
 
+const ANNOUNCE = new Set(["announces", "announce", "announce_again", "announce_cancel", "announce_all"]);
+const YEAR = 366 * 86_400_000;
+async function announces(req: Request, db: Db, b: Record<string, unknown>): Promise<Response> {
+  if (b.action === "announces") {
+    const r = await db.rpc("admin_announce_list");
+    return r.error || !r.data ? fail(req, "server", M.server) : json(req, { ok: true, ...(r.data as object) });
+  }
+  if (b.action === "announce") {
+    const text = (v: unknown) => typeof v === "string" ? v.trim() : "";
+    const title = text(b.title), words = text(b.body), url = text(b.url), platform = b.platform ?? "all";
+    // 資料庫算的是字，不是 UTF-16 單位：表情符號算一個
+    if (!title || [...title].length > 60) return fail(req, "invalid", "標題要 1 到 60 個字。");
+    if (!words || [...words].length > 500) return fail(req, "invalid", "內容要 1 到 500 個字。");
+    if (url && !(url.startsWith("https://") && URL.canParse(url))) return fail(req, "invalid", "網址要以 https:// 開頭。");
+    if (platform !== "all" && platform !== "ios" && platform !== "android") return fail(req, "invalid", M.invalid);
+    const r = await db.rpc("admin_announce_create", { p_title: title, p_body: words, p_url: url || null, p_platform: platform });
+    return r.error ? fail(req, "server", M.server) : json(req, { ok: true, id: r.data });
+  }
+  if (!Number.isSafeInteger(b.id)) return fail(req, "not_found", "找不到這則公告。");
+  let r;
+  if (b.action === "announce_all") {
+    const at = b.at == null ? null : typeof b.at === "string" ? Date.parse(b.at) : NaN;
+    if (at !== null && !(at > Date.now() && at < Date.now() + YEAR)) return fail(req, "invalid", "預約時間要在現在之後、一年之內。");
+    // 選了版本卻是空的或看不懂，不能當成「全部」
+    const v = b.versions ?? null;
+    if (v !== null && !(Array.isArray(v) && v.length && v.length <= 50 && v.every((x) => typeof x === "string" && /^(ios|android) ([0-9.]{1,19} \([0-9]{1,8}\)|\?)$/.test(x)))) return fail(req, "invalid", "請選至少一個版本。");
+    r = await db.rpc("admin_announce_release", { p_id: b.id, p_at: at === null ? null : new Date(at).toISOString(), p_versions: v });
+  } else r = await db.rpc(b.action === "announce_again" ? "admin_announce_again" : "admin_announce_cancel", { p_id: b.id });
+  if (r.error) return fail(req, "server", M.server);
+  if (r.data === "unseen") return fail(req, "invalid", "還沒有任何開發帳號的手機收到這則，請先確認自己收得到。");
+  return r.data === "ok" ? json(req, { ok: true }) : fail(req, "invalid", "這則公告的狀態已經變了，請重新整理。");
+}
+
 export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, fetcher: typeof fetch = fetch): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST") return fail(req, "invalid", M.invalid);
@@ -167,14 +206,15 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, 
   if (secret.length < 16) return fail(req, "config", `後端還沒設定好：BETA_ADMIN_KEY 太短（現在 ${secret.length} 個字元，至少要 16 個），請重新設定。`);
 
   const b = await body(req);
-  const review = REVIEW.has(String(b?.action));
-  const hit = await db.rpc("beta_rate_hit", { p_ip_hash: await sha256((env("PROMO_IP_SALT") ?? "") + clientIp(req)), ...(review ? { p_kind: "admin-review", p_limit: 300 } : { p_kind: "admin", p_limit: 30 }) });
+  const review = REVIEW.has(String(b?.action)), announce = ANNOUNCE.has(String(b?.action));
+  const hit = await db.rpc("beta_rate_hit", { p_ip_hash: await sha256((env("PROMO_IP_SALT") ?? "") + clientIp(req)), ...(review || announce ? { p_kind: "admin-review", p_limit: 300 } : { p_kind: "admin", p_limit: 30 }) });
   if (hit.error) return fail(req, "server", M.server);
   if (hit.data !== true) return fail(req, "rate", M.rate);
 
   if (!sameSecret(req.headers.get("x-admin-key") ?? "", secret)) return fail(req, "unauthorized", M.unauthorized);
   if (!b) return fail(req, "invalid", M.invalid);
   if (review) return reviews(req, db, mail, b);
+  if (announce) return announces(req, db, b);
 
   if (b.action === "list") {
     const r = await db.rpc("beta_list");

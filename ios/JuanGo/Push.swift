@@ -20,7 +20,7 @@ final class Push {
     var denied: Bool { status == .denied }
 
     @ObservationIgnored private var token: String?
-    /// 上次登記成功的「代碼|帳號|日期」：同一天不重複登記，換帳號要重新登記
+    /// 上次登記成功的「代碼|帳號|版本|日期」：同一天不重複登記，換帳號、更新 App 要重新登記
     @ObservationIgnored private var sent: String? {
         get { UserDefaults.standard.string(forKey: "pushSent") }
         set { UserDefaults.standard.set(newValue, forKey: "pushSent") }
@@ -56,11 +56,13 @@ final class Push {
             await before?.value   // 一次一個，登記和取消才不會先後顛倒
             if on {
                 guard allowed, let token else { return }
-                let key = [token, Cloud.shared.session?.userID ?? "", Date.now.formatted(.iso8601.year().month().day())].joined(separator: "|")
+                let version = "\(WhatsNew.version) (\(WhatsNew.build))"   // 後台可以只發給某些版本
+                let key = [token, Cloud.shared.session?.userID ?? "", version, Date.now.formatted(.iso8601.year().month().day())].joined(separator: "|")
                 guard key != sent else { return }
                 do {
                     try await Cloud.shared.push("juango_push_register", ["p_token": token, "p_platform": "ios",
-                                                                         "p_bundle": Bundle.main.bundleIdentifier ?? "", "p_sandbox": Self.sandbox])
+                                                                         "p_bundle": Bundle.main.bundleIdentifier ?? "", "p_sandbox": Self.sandbox,
+                                                                         "p_version": version])
                     sent = key
                 } catch { DevLog.add("push", "register failed: \(error.localizedDescription)") }
             } else if let old = sent?.split(separator: "|").first {

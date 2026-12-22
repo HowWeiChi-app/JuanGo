@@ -1,7 +1,7 @@
 -- 推播公告：在這裡新增一列，時間到就推到大家的手機（iPhone 走 Apple 推播，Android 走 Firebase）。
 -- 搭配 functions/push-announce。要在 18_開發帳號.sql（juango_dev_testers）之後，可以重跑。
 --
--- 怎麼發（用 SQL Editor，或在 Table Editor 打開 juango_announcements 新增一列）：
+-- 平常用後台的「公告」分頁發（58_後台公告.sql）。不經後台的話（用 SQL Editor，或在 Table Editor 打開 juango_announcements 新增一列）：
 --   1. 先發給開發帳號自己看（audience 不寫就是 dev，不會推給別人）：
 --        insert into public.juango_announcements (title, body) values ('標題', '內容');
 --   2. 手機上看過沒問題，再改成所有人，一分鐘內送出，送出後無法收回：
@@ -30,6 +30,8 @@ create table if not exists public.juango_announcements (
 );
 alter table public.juango_announcements enable row level security;
 revoke all on public.juango_announcements from anon, authenticated;
+-- 只發給這些版本，例如 {'ios 1.1.0 (14)'}；空的是全部。發給開發帳號時不管版本
+alter table public.juango_announcements add column if not exists versions text[];
 comment on table public.juango_announcements is '推播公告：新增一列就會推送，audience 預設 dev（只給開發帳號）';
 
 create table if not exists public.juango_push_tokens (
@@ -42,13 +44,15 @@ create table if not exists public.juango_push_tokens (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table public.juango_push_tokens add column if not exists version text;   -- App 版本，例如 1.1.0 (14)；登記時回報
 create index if not exists juango_push_tokens_created on public.juango_push_tokens (created_at);
 alter table public.juango_push_tokens enable row level security;
 revoke all on public.juango_push_tokens from anon, authenticated;
 comment on table public.juango_push_tokens is '願意收公告通知的手機（推播用的裝置代碼），關掉通知就刪除';
 
 -- App：登記這支手機。沒登入也可以；登入後再叫一次就會記下帳號，登出後則清掉
-create or replace function public.juango_push_register(p_token text, p_platform text, p_bundle text, p_sandbox boolean default false)
+drop function if exists public.juango_push_register(text, text, text, boolean);   -- 多了版本；留著舊的，不帶版本的呼叫會分不出要用哪個
+create or replace function public.juango_push_register(p_token text, p_platform text, p_bundle text, p_sandbox boolean default false, p_version text default null)
 returns void language plpgsql security definer set search_path = public as $$
 begin
   if p_platform = 'ios' and p_token !~ '^[0-9a-f]{64,200}$' then raise exception '裝置代碼格式不正確'; end if;
@@ -58,14 +62,15 @@ begin
      and (select count(*) from juango_push_tokens where created_at > now() - interval '1 hour') >= 2000 then
     raise exception '目前登記的裝置過多，請稍後再試';
   end if;
-  insert into juango_push_tokens as t (token, platform, bundle, sandbox, user_id)
-  values (p_token, p_platform, p_bundle, coalesce(p_sandbox, false), auth.uid())
+  insert into juango_push_tokens as t (token, platform, bundle, sandbox, user_id, version)
+  values (p_token, p_platform, p_bundle, coalesce(p_sandbox, false), auth.uid(),
+          case when p_version ~ '^[0-9]{1,4}(\.[0-9]{1,4}){0,3} \([0-9]{1,8}\)$' then p_version end)
   on conflict (token) do update
     set platform = excluded.platform, bundle = excluded.bundle, sandbox = excluded.sandbox,
-        user_id = excluded.user_id, updated_at = now();
+        user_id = excluded.user_id, version = excluded.version, updated_at = now();
 end $$;
-revoke all on function public.juango_push_register(text, text, text, boolean) from public;
-grant execute on function public.juango_push_register(text, text, text, boolean) to anon, authenticated;
+revoke all on function public.juango_push_register(text, text, text, boolean, text) from public;
+grant execute on function public.juango_push_register(text, text, text, boolean, text) to anon, authenticated;
 
 -- App：關掉公告通知
 create or replace function public.juango_push_unregister(p_token text) returns void
@@ -119,6 +124,7 @@ language sql stable security definer set search_path = public as $$
     from juango_push_tokens t join juango_announcements a on a.id = p_id
    where t.id > p_after
      and a.platform in ('all', t.platform)
+     and (p_audience = 'dev' or a.versions is null or t.platform || ' ' || coalesce(t.version, '?') = any (a.versions))
      and (p_audience = 'all' or exists (select 1 from juango_dev_testers d where d.user_id = t.user_id))
    order by t.id limit p_limit
 $$;
