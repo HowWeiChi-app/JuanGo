@@ -14,7 +14,7 @@ for r, wp in zip(rows, P):
         else: keep.append([x, y])
     cov = {i for x, y in keep for i in range(x, y)}
     for x, y, sc in decode(wp):
-        if sc > 0.7 and not cov & set(range(x, y)) and not m & set(range(x, y)): m |= set(range(x, y)); b += 1
+        if sc > 0.7 and not cov & set(range(x, y)) and not m & set(range(x, y)) and not any(iou((x, y), q) >= 0.5 for q in r.get("n", [])): m |= set(range(x, y)); b += 1
     r["y"] = keep; r["m"] = sorted(m - cov)
 json.dump(rows, open(V2 / ARG["out"], "w"), ensure_ascii=False)
 print(f"{len(rows)} 句：規則標註改不計分 {a}、模型多標改不計分 {b}，剩片語 {sum(len(r['y']) for r in rows)}，{time.time()-t0:.0f}s")

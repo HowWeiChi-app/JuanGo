@@ -77,7 +77,7 @@ if __name__ == "__main__":
             for s in sorted(Y, key=lambda s: (-(s[1] - s[0]), s[0])):
                 if not any(s[0] < t[1] and t[0] < s[1] for t in keep): keep.append(s)
             cov = {i for a, b in keep for i in range(a, b)}
-            rows.append({"s": r["s"], "src": r["src"], "y": sorted(keep), "m": sorted({i for a, b in M for i in range(a, b)} - cov)})
+            rows.append({"s": r["s"], "src": r["src"], "y": sorted(keep), "m": sorted({i for a, b in M for i in range(a, b)} - cov), "n": sorted(set(map(tuple, N)))})   # n：明確判「不是」的位置，過濾時不可改回不計分
     rng = random.Random(41); rng.shuffle(rows)
     if (V2 / "dev-raw.json").exists(): dev = json.load(open(V2 / "dev-raw.json"))   # 開發測試集固定，資料怎麼加都不變
     else:

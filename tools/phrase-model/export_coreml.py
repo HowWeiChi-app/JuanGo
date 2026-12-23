@@ -25,7 +25,7 @@ ml = ct.convert(tr, inputs=[ct.TensorType("ids", (1, L), dtype=np.int32), ct.Ten
                 outputs=[ct.TensorType("logits")], minimum_deployment_target=ct.target.iOS17, convert_to="mlprogram")
 FP16 = "fp16" in __import__("sys").argv   # 不壓縮的 45MB 版，拿來比準度
 if not FP16: ml = linear_quantize_weights(ml, OptimizationConfig(global_config=OpLinearQuantizerConfig(mode="linear_symmetric", dtype="int8")))
-out = DIR / ("PhraseTagger16.mlpackage" if FP16 else "PhraseTagger.mlpackage"); ml.save(str(out))
+out = DIR / __import__("os").environ.get("OUT", "PhraseTagger16.mlpackage" if FP16 else "PhraseTagger.mlpackage"); ml.save(str(out))   # OUT=檔名：另存，不蓋掉現用的
 (DIR / "vocab.txt").write_text("\n".join(w for w, _ in sorted(tok.get_vocab().items(), key=lambda x: x[1])) + "\n"); print("saved", out)
 
 # 一致性：同樣的句子，PyTorch 和 CoreML 的逐字答案相同的比例

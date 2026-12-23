@@ -72,9 +72,23 @@ def report(pred_fn, note=""):
             if miss or extra: print("  漏", miss, "多", extra)
     if "exam" in ARG:
         S, G = exam(); P = [decode(x) for x in pred_fn(S)]
-        for t in (0.4, 0.5, 0.6, 0.7):
+        for t in (0.4, 0.5, 0.6, 0.7, 0.75):
             pr, rc, f = score(P, G, [[]] * len(G), t); rec[f"exam{t}"] = [round(pr, 3), round(rc, 3), round(f, 3)]
             print(f"  考卷 門檻 {t}：精準 {pr:.0%} 召回 {rc:.0%} F1 {f:.2f}", flush=True)
+        # 分組召回（門檻 0.6）：內建清單沒有的、訓練資料沒標過的
+        known = {p["phraseKey"].lower() for p in json.load(open(Path(__file__).resolve().parents[2] / "ios/JuanGo/phrases.json"))}; seen = set(); keys = []
+        for r in json.load(open(V2 / ARG.get("seen", "train-v4.json"))):
+            ws = low(WORD.findall(r["s"])); seen |= {" ".join(ws[a:b]) for a, b in r["y"]}
+        for path in sorted(DIR.glob("exam-set-*.json")):
+            for x in json.load(open(path))["sentences"]: keys.append([sp["key"].lower() for sp in x["spans"]])
+        for t in (0.6, 0.75):
+            grp = {"內建清單有": [0, 0], "內建清單沒有": [0, 0], "訓練標過": [0, 0], "訓練沒標過": [0, 0]}
+            for s, ps, gs, ks in zip(S, P, G, keys):
+                ws = low(WORD.findall(s)); ps = [p for p in ps if p[2] >= t]; assert len(gs) == len(ks)
+                for g, k in zip(gs, ks):
+                    hit = any(iou(p, g) >= 0.5 for p in ps)
+                    for n in ("內建清單有" if k in known else "內建清單沒有", "訓練標過" if " ".join(ws[g[0]:g[1]]) in seen else "訓練沒標過"): grp[n][0] += hit; grp[n][1] += 1
+            print(f"  考卷 分組召回 門檻 {t}：" + "、".join(f"{n} {a}/{b}" for n, (a, b) in grp.items()), flush=True); rec[f"group{t}"] = grp
     open(V2 / "results.jsonl", "a").write(json.dumps(rec, ensure_ascii=False) + "\n")
 if __name__ == "__main__":
     if "eval" in ARG:
