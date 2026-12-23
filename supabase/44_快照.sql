@@ -56,7 +56,7 @@ begin
     'public.juango_battle_matches', 'public.juango_battle_rules', 'public.juango_battle_banned_words',
     'public.juango_battle_locked_names', 'public.juango_battle_bot_removed',
     'public.juango_senses', 'public.juango_phrases', 'public.juango_phrase_forms', 'public.juango_phrase_components',
-    'public.juango_testflight', 'public.juango_whats_new', 'public.juango_app_releases', 'public.juango_content_patch',
+    'public.juango_testflight', 'public.juango_whats_new', 'public.juango_app_releases',
     'public.promo_campaigns', 'public.promo_codes', 'public.promo_claims',
     'public.beta_applicants', 'public.beta_tokens',
     'public.juango_badge_events', 'public.juango_badge_awards', 'public.juango_announcements',
