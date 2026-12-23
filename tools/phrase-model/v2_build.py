@@ -79,11 +79,13 @@ if __name__ == "__main__":
             cov = {i for a, b in keep for i in range(a, b)}
             rows.append({"s": r["s"], "src": r["src"], "y": sorted(keep), "m": sorted({i for a, b in M for i in range(a, b)} - cov)})
     rng = random.Random(41); rng.shuffle(rows)
-    dev = [r for r in rows if r["src"] == "news"][:70] + [r for r in rows if r["src"] in ("app", "clean5000", "round2") and 10 <= len(r["s"].split())][:110]
+    if (V2 / "dev-raw.json").exists(): dev = json.load(open(V2 / "dev-raw.json"))   # 開發測試集固定，資料怎麼加都不變
+    else:
+        dev = [r for r in rows if r["src"] == "news"][:70] + [r for r in rows if r["src"] in ("app", "clean5000", "round2") and 10 <= len(r["s"].split())][:110]
     ds = {r["s"] for r in dev}
-    json.dump(dev, open(V2 / "dev-raw.json", "w"), ensure_ascii=False)
+    if not (V2 / "dev-raw.json").exists(): json.dump(dev, open(V2 / "dev-raw.json", "w"), ensure_ascii=False)
     rows = [r for r in rows if r["s"] not in ds]
-    json.dump(rows, open(V2 / "train-v2.json", "w"), ensure_ascii=False)
+    json.dump(rows, open(V2 / (sys.argv[1] if len(sys.argv) > 1 else "train-v2.json"), "w"), ensure_ascii=False)
     for src in ("clean5000", "round2", "app", "news"):
         q = [r for r in rows if r["src"] == src]; print(src, len(q), "句，有片語", f"{sum(bool(r['y']) for r in q)/len(q):.0%}", "片語", sum(len(r["y"]) for r in q), "不計分字", f"{sum(len(r['m']) for r in q)/sum(len(W(r['s'])) for r in q):.0%}")
     for r in rng.sample([r for r in rows if r["src"] in ("news", "app")], 45):
