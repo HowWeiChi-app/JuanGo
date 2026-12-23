@@ -37,6 +37,10 @@ function fakeDb(opts: { missingFn?: boolean } = {}) {
           return ok({ total: 0, word_pending: 0, rows: [] });
         case "juango_monitor_system":
           return ok({ users_total: 10, players_total: 8 });
+        case "juango_monitor_versions":
+          return ok({ rows: [] });
+        case "juango_monitor_table":
+          return ok({ total: 0, cols: [], rows: [] });
       }
       if (opts.missingFn) return { data: null, error: { message: "Could not find the function public." + fn } };
       throw new Error("unknown rpc " + fn);
@@ -88,7 +92,7 @@ test("admin-monitor：各 action 對到 SQL 53 函式，分頁參數有 clamp", 
   assert.equal(r.status, 400);
 });
 
-test("admin-monitor：SQL 53 未執行回 config 並講清楚", async () => {
+test("admin-monitor：監控 SQL 未執行回 config 並講清楚", async () => {
   const { db } = fakeDb({ missingFn: true });
   // missingFn 只影響未知函式；這裡改用會 throw 的路徑驗證不到，
   // 所以直接測 error 訊息對應：把 stats 函式視為不存在
@@ -103,7 +107,7 @@ test("admin-monitor：SQL 53 未執行回 config 並講清楚", async () => {
   assert.equal(r.status, 500);
   const d = await r.json();
   assert.equal(d.error, "config");
-  assert.match(d.message, /53_/);
+  assert.match(d.message, /57_/);
 });
 
 test("admin-monitor：BETA_ADMIN_KEY 沒設或太短回 config", async () => {
@@ -127,4 +131,16 @@ test("admin-monitor：rate limit 是獨立 kind、每小時 300 次", async () =
   const hit = calls.find((c) => c.fn === "beta_rate_hit")!;
   assert.equal(hit.args.p_kind, "admin-monitor");
   assert.equal(hit.args.p_limit, 300);
+});
+
+test("admin-monitor：versions 不帶參數；table 帶表名、分頁與搜尋，超長會截掉", async () => {
+  const { db, calls } = fakeDb();
+  let r = await handle(post({ action: "versions", search: "x" }, "9.9.9.1", KEY), db, env());
+  assert.equal(r.status, 200);
+  assert.deepEqual(calls.at(-1), { fn: "juango_monitor_versions", args: {} });
+  r = await handle(post({ action: "table", table: "t".repeat(200), limit: 999, offset: -5, search: "a".repeat(200) }, "9.9.9.1", KEY), db, env());
+  assert.equal(r.status, 200);
+  assert.deepEqual(calls.at(-1), { fn: "juango_monitor_table", args: { p_limit: 100, p_offset: 0, p_table: "t".repeat(63), p_search: "a".repeat(100) } });
+  r = await handle(post({ action: "table" }, "9.9.9.1"), db, env());
+  assert.equal(r.status, 401);
 });

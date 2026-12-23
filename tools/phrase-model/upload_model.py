@@ -5,11 +5,11 @@
   chunker-weights  → Data/com.apple.CoreML/weights/weight.bin
 欄位 version（三筆相同）、size、summary（檔案在 .mlpackage 裡的路徑）。
 用法：python3 upload_model.py <PhraseModel.mlpackage> <版本> [--yes]；沒加 --yes 只讀現況。
-金鑰同 tools/wordwar/upload_update.py（~/.config/juango/cloudkit_key.pem、cloudkit_key_id）。"""
+金鑰同 tools/phrase-model/upload_update.py（~/.config/juango/cloudkit_key.pem、cloudkit_key_id）。"""
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "wordwar"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from upload_update import call, curl  # noqa: E402
 
 TYPE = "ContentPatch"

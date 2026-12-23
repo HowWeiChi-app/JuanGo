@@ -19,7 +19,7 @@ test("AI 用量：今日、本週、本月分開算；上限跟著 ai_limits；�
     create table juango_battle_ratings (user_id uuid, season text, rating int, games int, wins int, losses int, draws int);
     create table juango_dev_testers (user_id uuid, note text); create table juango_user_backups (user_id uuid, updated_at timestamptz);
     create table juango_battle_matches (created_at timestamptz, status text, p1_seen timestamptz, p2_seen timestamptz, p2 uuid, bot_name text);
-    create table juango_wordwar_plays (day date, plays int); create table juango_ai_cache (created_at timestamptz);
+    create table juango_ai_cache (created_at timestamptz);
     create table juango_ai_usage (user_id uuid, month text, calls int, primary key (user_id, month));
     create table juango_word_reports (status text); create table juango_dev_reports (created_at timestamptz); create table contact_messages (created_at timestamptz);
     create table user_subscriptions (status text); create table juango_book_submissions (status text); create table juango_name_checks (verdict text);

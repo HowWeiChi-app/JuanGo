@@ -37,7 +37,6 @@ begin
     'battles_playing_human_now', (select count(*) from juango_battle_matches where status = 'playing' and p2 is not null and created_at >= now() - interval '15 minutes' and greatest(p1_seen, p2_seen) >= now() - interval '30 seconds'),
     'battles_playing_computer_now', (select count(*) from juango_battle_matches where status = 'playing' and p2 is null and bot_name is not null and created_at >= now() - interval '15 minutes' and p1_seen >= now() - interval '30 seconds'),
     'battles_playing_stale', (select count(*) from juango_battle_matches where status = 'playing' and not (created_at >= now() - interval '15 minutes' and greatest(p1_seen, case when p2 is null then p1_seen else p2_seen end) >= now() - interval '30 seconds')),
-    'wordwar_plays_today', (select coalesce(sum(plays), 0) from juango_wordwar_plays where day = v_today),
     'ai_calls_month', (select coalesce(sum(calls), 0) from juango_ai_usage where left(month, 7) = v_month),
     'ai_calls_today', (select coalesce(sum(calls), 0) from juango_ai_usage where month = v_today::text),
     'ai_cache_entries', (select count(*) from juango_ai_cache),
@@ -249,7 +248,6 @@ begin
     'lessons_total', (select count(*) from juango_lessons where deleted_at is null),
     'shared_lists_active', (select count(*) from juango_shared_lists where expires_at > now()),
     'queue_now', (select count(*) from juango_battle_queue where last_seen >= now() - interval '1 minute'),
-    'wordwar_plays_total', coalesce((select sum(plays) from juango_wordwar_plays), 0),
     'matches_total', (select count(*) from juango_battle_matches),
     'cache_entries', (select count(*) from juango_ai_cache)
   );

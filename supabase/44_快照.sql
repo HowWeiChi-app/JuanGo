@@ -51,7 +51,6 @@ begin
     'public.juango_user_backups', 'public.juango_books', 'public.juango_lessons', 'public.juango_pages',
     'public.juango_user_senses', 'public.juango_shared_lists', 'public.juango_word_reports',
     'public.juango_ai_usage', 'public.juango_quota_over', 'public.juango_dev_testers',
-    'public.juango_wordwar_sync', 'public.juango_wordwar_ranks',
     'public.juango_battle_players', 'public.juango_battle_ratings', 'public.juango_battle_friends',
     'public.juango_battle_badges', 'public.juango_battle_blocks', 'public.juango_battle_unlimited',
     'public.juango_battle_matches', 'public.juango_battle_rules', 'public.juango_battle_banned_words',

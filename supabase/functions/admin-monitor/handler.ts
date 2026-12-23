@@ -10,6 +10,8 @@
 //   { action: 'battles', limit, offset }              → 最近對戰（分頁）
 //   { action: 'reports', limit, offset }              → 回報彙整（分頁）
 //   { action: 'system' }                              → 系統／內容使用量
+//   { action: 'versions' }                            → 每個使用者在每種手機上的捲字版本（SQL 60）
+//   { action: 'table', table, limit, offset, search } → 資料表清單（table 空白）或內容（SQL 60，只開放清單內的表）
 //
 // 資料查詢走 SQL 53 的 juango_monitor_* 函式（只有 service_role 能執行）。
 // 不能用 SQL 50/51/52 的 juango_admin_*：那批有 is_dev_tester() 閘門靠
@@ -18,8 +20,9 @@
 //
 // 錯誤：{ error, message }，error 是 unauthorized、rate、invalid、config、server。
 // 同一個 IP 每小時最多 300 次（kind 'admin-monitor'，跟 beta-admin 的
-// 'admin' 30 次分開算）。監控頁自動更新最快 1 分鐘一次、每次最多打
-// 總覽＋目前分頁 2 支，一小時約 120 次，加上翻頁搜尋，300 夠用；
+// 'admin' 30 次分開算）。監控頁自動更新最快 1 分鐘一次：總覽頁每次 3 支
+// （stats、versions、table），其他分頁 1～2 支（stats＋目前分頁；versions
+// 快取 5 分鐘），一小時最多約 200 次，加上翻頁搜尋，300 夠用；
 // beta-admin 的 30 次是給猜密碼和開 Pro 用的，不能共用，否則自動更新
 // 幾分鐘就把開 Pro 的額度吃光。
 import { body, clientIp, cors, type Env, fail, json, sameSecret, sha256 } from "../_shared/http.ts";
@@ -35,8 +38,10 @@ const ACTIONS: Record<string, string> = {
   battles: "juango_monitor_battles",
   reports: "juango_monitor_reports",
   system: "juango_monitor_system",
+  versions: "juango_monitor_versions",
+  table: "juango_monitor_table",
 };
-const PAGED = new Set(["players", "api_usage", "battles", "reports"]);
+const PAGED = new Set(["players", "api_usage", "battles", "reports", "table"]);
 
 function clampInt(v: unknown, def: number, min: number, max: number): number {
   const n = typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : def;
@@ -71,11 +76,15 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
   if (b.action === "players") {
     args.p_search = typeof b.search === "string" ? b.search.slice(0, 100) : "";
   }
+  if (b.action === "table") {
+    args.p_table = typeof b.table === "string" ? b.table.slice(0, 63) : "";
+    args.p_search = typeof b.search === "string" ? b.search.slice(0, 100) : "";
+  }
 
   const r = await db.rpc(fn, args);
   if (r.error) {
     if (/could not find the function|does not exist|PGRST202/i.test(r.error.message)) {
-      return fail(req, "config", "監控資料函式還沒建立：請先在 SQL Editor 執行 53_監控後台管理員函式.sql（需 Chen 同意），再重新整理後台。");
+      return fail(req, "config", "監控資料函式還沒建立：請先執行 supabase/57_監控後台.sql 和 60_後台資料瀏覽.sql，再重新整理後台。");
     }
     return fail(req, "server", M.server);
   }
