@@ -9,14 +9,15 @@
 --
 -- 怎麼看、怎麼處理（SQL Editor）：
 --   select * from 管理.名稱掃描;
---   select 管理.換掉玩家名稱('那個名稱');      -- 不確定的，看過覺得要換
+--   select 管理.換掉玩家名稱('那個名稱');      -- 不確定的，看過覺得要換（只換玩家）
+--   select 管理.擋下名稱('那個名稱');          -- 玩家、群組、清單都換成系統名稱，投稿退回，之後不能再用（後台的「擋下」）
 --   select 管理.名稱沒問題('那個名稱');        -- 誤判：以後不再列出，也可以再使用（已經換掉的要請對方自己改回來）
 
 create table if not exists public.juango_name_checks (
   text       text primary key,
   verdict    text not null check (verdict in ('ok', 'unsure', 'bad')),
   reason     text not null default '',
-  renamed    int not null default 0,          -- 換掉了幾位玩家的名稱
+  renamed    int not null default 0,          -- 換掉了幾處（自動掃描只換玩家，人工擋下包含群組和清單）
   checked_at timestamptz not null default now()
 );
 create table if not exists public.juango_name_scan (
@@ -112,15 +113,51 @@ begin
   on conflict (text) do update set verdict = 'bad', renamed = juango_name_checks.renamed + n;
   return '已換掉 ' || n || ' 位玩家的名稱';
 end $$;
+-- 人工看過這個名稱：檢舉一起結案，因為檢舉被鎖住改名的人（07_排位賽.sql battle_report）解開。內部用
+create or replace function public.name_reports_close(p_text text, p_status text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update juango_battle_players p set name_locked = false where name_locked
+    and exists (select 1 from juango_nickname_reports r where r.target = p.user_id and r.nickname = p_text and r.status in ('pending', 'locked'));
+  update juango_nickname_reports set status = p_status where nickname = p_text and status in ('pending', 'locked');
+end $$;
+revoke all on function public.name_reports_close(text, text) from public, anon, authenticated;
+
+-- 人工擋下：不刪任何東西。自動掃描不會走這裡，AI 不能自己改群組。分享清單的到期時間會因為更新重新計算
+create or replace function 管理.擋下名稱(p_text text) returns text
+language plpgsql set search_path = public as $$
+declare
+  players int := name_scan_rename(p_text); groups_ int; lists int; shared int; books int; total int;
+  tail constant text := lpad(floor(random() * 1000000)::text, 6, '0');
+begin
+  update juango_groups set name = '群組' || tail where name = p_text;
+  get diagnostics groups_ = row_count;
+  update juango_group_lists set name = '清單' || tail where name = p_text;
+  get diagnostics lists = row_count;
+  update juango_shared_lists set name = '清單' || tail where name = p_text and expires_at > now();
+  get diagnostics shared = row_count;
+  update juango_book_submissions set status = 'rejected', note = '名稱不適合公開，請修改後再投稿。', reviewed_at = now()
+    where status <> 'rejected' and p_text in (publisher, book, lesson);
+  get diagnostics books = row_count;
+  total := players + groups_ + lists + shared + books;
+  insert into juango_battle_locked_names (name) values (p_text) on conflict do nothing;
+  perform name_reports_close(p_text, 'confirmed');
+  insert into juango_name_checks (text, verdict, reason, renamed) values (p_text, 'bad', '人工判斷', total)
+  on conflict (text) do update set verdict = 'bad', renamed = juango_name_checks.renamed + total;
+  return case when total = 0 then '已經沒有人使用，之後也不能再用' else '已換掉 ' || concat_ws('、',
+    case when players > 0 then players || ' 位玩家' end, case when groups_ > 0 then groups_ || ' 個群組' end,
+    case when lists + shared > 0 then lists + shared || ' 個清單' end, case when books > 0 then '退回 ' || books || ' 份投稿' end) end;
+end $$;
 create or replace function 管理.名稱沒問題(p_text text) returns text
 language plpgsql set search_path = public as $$
 begin
   insert into juango_name_checks (text, verdict, reason) values (p_text, 'ok', '人工判斷')
   on conflict (text) do update set verdict = 'ok', reason = '人工判斷';
   delete from juango_battle_locked_names where name = p_text;
+  perform name_reports_close(p_text, 'dismissed');
   return '好，以後不再列出';
 end $$;
-revoke all on function 管理.換掉玩家名稱(text), 管理.名稱沒問題(text) from public, anon, authenticated;
+revoke all on function 管理.換掉玩家名稱(text), 管理.擋下名稱(text), 管理.名稱沒問題(text) from public, anon, authenticated;
 
 -- 每天台灣時間 05:07、17:07 各一次（部署時加 --no-verify-jwt）
 create extension if not exists pg_cron;

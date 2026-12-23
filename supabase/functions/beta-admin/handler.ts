@@ -19,6 +19,7 @@
 // 審核（56_申請自動化.sql）：
 //   { action: 'reviews' } → { ok, books, names, promo }：課本投稿、名稱掃描、社群活動，待處理的在前
 //   { action: 'book', id, approve, note? }、{ action: 'name', text, bad } → { ok, message }
+//   { action: 'report', id, status: 'pending' | 'fixed' | 'wontfix' } → { ok }：單字回報
 //   { action: 'promo', id, approve, note? } → { ok, status, mailed }：核准就直接寄啟用信；沒寄出去可以再按一次
 //   { action: 'promo_proof', id } → { ok, url }：截圖，網址 5 分鐘內有效
 // 推播公告（58_後台公告.sql）：
@@ -139,7 +140,7 @@ export async function manage(req: Request, db: Db, b: Record<string, unknown>): 
   return json(req, { ok: true, row: r.data as Row, mailed: false });
 }
 
-const REVIEW = new Set(["reviews", "book", "name", "promo", "promo_proof", "rank_lock"]);
+const REVIEW = new Set(["reviews", "book", "name", "report", "promo", "promo_proof", "rank_lock"]);
 async function reviews(req: Request, db: Db, mail: Mail | null, b: Record<string, unknown>): Promise<Response> {
   if (b.action === "reviews") {
     const r = await db.rpc("admin_review_list");
@@ -150,6 +151,12 @@ async function reviews(req: Request, db: Db, mail: Mail | null, b: Record<string
     if (typeof b.text !== "string" || !b.text || typeof b.bad !== "boolean") return fail(req, "invalid", M.invalid);
     const r = await db.rpc("admin_name_decide", { p_text: b.text, p_bad: b.bad });
     return r.error ? fail(req, "server", M.server) : json(req, { ok: true, message: r.data });
+  }
+  if (b.action === "report") {   // 單字回報的處理結果
+    if (!Number.isSafeInteger(b.id) || !["pending", "fixed", "wontfix"].includes(b.status as string)) return fail(req, "invalid", M.invalid);
+    const r = await db.rpc("admin_report_status", { p_id: b.id, p_status: b.status });
+    if (r.error) return fail(req, "server", M.server);
+    return r.data === "ok" ? json(req, { ok: true }) : fail(req, "not_found", M.not_found);
   }
   if (b.action === "rank_lock") {   // 封／解封排位賽（62_排位管理.sql）。id 是後台看到的使用者 ID
     if (typeof b.pid !== "string" || !/^[0-9a-z]{1,40}$/i.test(b.pid) || typeof b.locked !== "boolean") return fail(req, "invalid", M.invalid);

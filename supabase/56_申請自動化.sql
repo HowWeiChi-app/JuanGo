@@ -211,8 +211,15 @@ language sql security definer set search_path = public as $$
 $$;
 create or replace function public.admin_name_decide(p_text text, p_bad boolean) returns text
 language sql security definer set search_path = public as $$
-  select case when p_bad then 管理.換掉玩家名稱(p_text) else 管理.名稱沒問題(p_text) end
+  select case when p_bad then 管理.擋下名稱(p_text) else 管理.名稱沒問題(p_text) end
 $$;
+-- 單字回報：fixed 已修正、wontfix 不處理、pending 改回待處理
+create or replace function public.admin_report_status(p_id bigint, p_status text) returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  update juango_word_reports set status = p_status where id = p_id;
+  return case when found then 'ok' else 'gone' end;
+end $$;
 -- 只有待審的能核准或退回，寄過信的不會被改回來
 create or replace function public.admin_promo_decide(p_id uuid, p_ok boolean, p_note text default '') returns text
 language sql security definer set search_path = public as $$
@@ -228,7 +235,7 @@ begin
   foreach f in array array['auto_notice(text)', 'beta_auto_ready()', 'beta_auto_claim(int)', 'beta_manual_claim(uuid, timestamptz)', 'beta_try_done(uuid)',
     'beta_mail_take(uuid)', 'beta_mail_undo(uuid)', 'book_review_take(int, int)', 'book_review_save(bigint, text, text, text)', 'book_review_unsure()',
     'book_review_notified(jsonb)', 'promo_review_take()', 'promo_review_save(uuid, text)', 'promo_review_waiting()', 'admin_review_list()',
-    'admin_book_decide(bigint, boolean, text)', 'admin_name_decide(text, boolean)', 'admin_promo_decide(uuid, boolean, text)', 'admin_promo_proof(uuid)'] loop
+    'admin_book_decide(bigint, boolean, text)', 'admin_name_decide(text, boolean)', 'admin_report_status(bigint, text)', 'admin_promo_decide(uuid, boolean, text)', 'admin_promo_proof(uuid)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;

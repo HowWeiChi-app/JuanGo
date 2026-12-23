@@ -87,11 +87,13 @@ begin
 end $$;
 
 create or replace function public.group_name(p_name text, p_max int) returns text
-language plpgsql immutable as $$
+language plpgsql stable set search_path = public as $$
 declare n text := trim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
 begin
   if n = '' then raise exception '名稱不能空白'; end if;
   if char_length(n) > p_max then raise exception '名稱最多 % 個字', p_max; end if;
+  -- 後台擋下的名稱（55_名稱掃描.sql）不能再改回來
+  if exists (select 1 from juango_battle_locked_names l where lower(l.name) = lower(n)) then raise exception '這個名稱不能使用'; end if;
   return n;
 end $$;
 

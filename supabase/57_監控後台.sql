@@ -44,7 +44,9 @@ begin
     'ai_cache_hit_rate', null,
     'word_reports_pending', (select count(*) from juango_word_reports where status = 'pending'),
     'books_pending', (select count(*) from juango_book_submissions where status = 'pending'),
-    'names_unsure', (select count(*) from juango_name_checks where verdict = 'unsure'),
+    -- AI 判定不雅的只自動換玩家；群組、清單、投稿還在用的也要人工處理
+    'names_unsure', (select count(*) from juango_name_checks c where c.verdict = 'unsure'
+      or (c.verdict = 'bad' and exists (select 1 from name_scan_sources() s where s.text = c.text))),
     'promo_pending', (select count(*) from promo_claims where status = 'pending'),
     'beta_waiting', (select count(*) from beta_applicants where app = 'juango' and pro_granted_at is null and ignored_at is null),
     'dev_reports_7d', (select count(*) from juango_dev_reports where created_at >= now() - interval '7 days'),
@@ -191,6 +193,7 @@ begin
 end;
 $function$;
 
+-- table、key 給後台打開或刪除那一筆（key 的算法和 63 的 admin_data_show 一樣）
 CREATE OR REPLACE FUNCTION public.juango_monitor_reports(p_limit integer DEFAULT 25, p_offset integer DEFAULT 0)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -210,19 +213,22 @@ begin
       from (
         select created_at, row_data from (
           select w.created_at,
-            jsonb_build_object('kind', '單字回報', 'created_at', w.created_at, 'name', p.name, 'title', w.word,
+            jsonb_build_object('kind', '單字回報', 'table', 'juango_word_reports', 'id', w.id, 'key', md5(jsonb_build_object('id', w.id)::text), 'report_kind', w.kind, 'note', w.note, 'snapshot', w.snapshot,
+              'created_at', w.created_at, 'name', p.name, 'title', w.word,
               'detail', concat_ws(' · ', w.kind, nullif(w.note, '')), 'status', w.status,
               'platform', w.platform, 'version', w.app_version) as row_data
           from juango_word_reports w left join juango_battle_players p on p.user_id = w.user_id
           union all
           select d.created_at,
-            jsonb_build_object('kind', '問題回報', 'created_at', d.created_at, 'name', p.name,
+            jsonb_build_object('kind', '問題回報', 'table', 'juango_dev_reports', 'id', d.id, 'key', md5(jsonb_build_object('id', d.id)::text),
+              'created_at', d.created_at, 'name', p.name,
               'title', concat_ws(' ', d.app, d.version, d.build), 'detail', left(d.message, 500),
               'status', null, 'platform', d.platform, 'version', d.version)
           from juango_dev_reports d left join juango_battle_players p on p.user_id = d.user_id
           union all
           select c.created_at,
-            jsonb_build_object('kind', '聯絡表單', 'created_at', c.created_at, 'name', c.nickname,
+            jsonb_build_object('kind', '聯絡表單', 'table', 'contact_messages', 'id', c.id, 'key', md5(jsonb_build_object('id', c.id)::text),
+              'created_at', c.created_at, 'name', c.nickname,
               'title', concat_ws(' · ', c.app, c.topic), 'detail', left(c.message, 500),
               'status', null, 'platform', null, 'version', null)
           from contact_messages c

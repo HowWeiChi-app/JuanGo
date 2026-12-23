@@ -1,0 +1,166 @@
+// 後台資料編輯（63_後台資料編輯.sql 和 functions/admin-data）。SQL 用 PGlite 跑，設定方法見 store-sql.test.ts。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { handle } from "../admin-data/handler.ts";
+import type { Db } from "../_shared/db.ts";
+
+const path = process.env.PGLITE, skip = path ? false : "沒設 PGLITE";
+const sql = readFileSync(new URL("../../63_後台資料編輯.sql", import.meta.url), "utf8");
+const A = "00000000-0000-0000-0000-00000000000a", B = "00000000-0000-0000-0000-00000000000b";
+
+async function setup() {
+  const { PGlite } = await import(pathToFileURL(path!).href);
+  const pg = new PGlite();
+  await pg.exec(`
+    create role anon; create role authenticated; create role service_role; create schema auth; create schema storage;
+    create table auth.users (id uuid primary key, email text, encrypted_password text, email_confirmed_at timestamptz, banned_until timestamptz, created_at timestamptz default now());
+    create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, metadata jsonb, created_at timestamptz default now(), unique (bucket_id, name));
+    create table auth.identities (id int primary key, user_id uuid references auth.users on delete cascade);
+    create table public.scores (user_id uuid references auth.users on delete cascade, season text, rating int, tags text[], extra jsonb, note text, at timestamptz, primary key (user_id, season));
+    create table public.phones (id int generated always as identity primary key, user_id uuid references auth.users on delete cascade, token text, platform text);
+    create table public.hits (ip_hash text, at timestamptz);
+    create table public.juango_announcements (id int primary key, audience text);
+    insert into auth.users (id, email, encrypted_password) values ('${A}', 'a@x', 'SECRETPW'), ('${B}', 'b@x', 'SECRETPW2');
+    insert into auth.identities values (1, '${A}');
+    insert into scores values ('${A}', 's1', 1200, '{x}', '{"k":1}', 'old', now()), ('${B}', 's1', 1500, null, null, repeat('長', 30000), now());
+    insert into phones (user_id, token, platform) values ('${A}', 'SECRETTOKEN', 'ios');
+    insert into hits values ('h', now());
+    insert into juango_announcements values (1, 'dev');
+    insert into storage.objects (bucket_id, name, metadata) values ('b', 'f.apk', '{}');`);
+  await pg.exec(sql); await pg.exec(sql);   // 可重跑
+  const one = async (q: string, p: unknown[] = []) => ((await pg.query(q, p)).rows[0] as any)?.x;
+  const rows = (t: string, search = "") => one("select admin_data_rows($1, 25, 0, $2) x", [t, search]);
+  const row = (t: string, key: string) => one("select admin_data_row($1, $2) x", [t, key]);
+  const apply = (t: string, key: string, rev: string, patch: unknown, del = false) =>
+    one("select admin_data_apply($1, $2, $3, $4::jsonb, $5) x", [t, key, rev, patch == null ? null : JSON.stringify(patch), del]);
+  return { pg, one, rows, row, apply };
+}
+
+test("讀：每張表都在，權杖和密碼不送出，長的值截斷", { skip }, async () => {
+  const { one, rows, row } = await setup();
+  const tables = await one("select admin_data_tables() x");
+  const mode = Object.fromEntries(tables.map((t: any) => [t.table, t.mode]));
+  assert.deepEqual([mode["auth.users"], mode.scores, mode.hits, mode.juango_announcements, mode["storage.objects"], mode.juango_admin_undo],
+    ["full", "full", "read", "delete", "delete", "read"]);
+  const all = JSON.stringify([await rows("auth.users"), await rows("phones")]);
+  assert.ok(!/SECRET/.test(all));
+  assert.equal((await rows("phones", "SECRETTOKEN")).total, 0);          // 搜尋也碰不到
+  assert.equal((await rows("scores", "1500")).total, 1);
+  const long = (await rows("scores", "1500")).rows[0];
+  assert.deepEqual(long.cut, ["note"]);
+  assert.ok(long.v.note.length < 250);
+  const full = await row("scores", long.key);
+  assert.deepEqual([full.rev, full.cut], [long.rev, ["note"]]);          // 清單和單列的 rev 一樣
+  await assert.rejects(rows("pg_authid"), /unknown table/);
+  await assert.rejects(rows("auth.identities"), /unknown table/);
+});
+
+test("改：複合主鍵、陣列、jsonb、時間、空值；看過之後被改過就擋", { skip }, async () => {
+  const { pg, one, rows, row, apply } = await setup();
+  const r = (await rows("scores", "old")).rows[0];
+  assert.equal(await apply("scores", r.key, r.rev, { rating: "1300", tags: ["y", "z"], extra: { n: [1] }, note: null, at: "2026-01-02T03:04:05+08:00" }), "ok");
+  const got = (await pg.query("select rating, tags, extra, note, at = '2026-01-02T03:04:05+08:00'::timestamptz as t from scores where user_id = $1", [A])).rows[0];
+  assert.deepEqual(got, { rating: 1300, tags: ["y", "z"], extra: { n: [1] }, note: null, t: true });
+  assert.equal(await apply("scores", r.key, r.rev, { rating: "1" }), "changed");       // 舊的 rev
+  const now = await row("scores", r.key);                                              // key 不因修改而變
+  assert.equal(await apply("scores", r.key, now.rev, { user_id: B }), "column");       // 主鍵不能改
+  assert.equal(await apply("scores", r.key, now.rev, { nope: 1 }), "column");
+  await assert.rejects(apply("scores", r.key, now.rev, { rating: "很高" }));
+  assert.equal(await one("select old->>'rating' x from juango_admin_undo where op = 'UPDATE' order by id limit 1"), "1200");
+
+  const u = (await rows("auth.users", "a@x")).rows[0];
+  assert.equal(await apply("auth.users", u.key, u.rev, { email: "c@x" }), "column");
+  assert.equal(await apply("auth.users", u.key, u.rev, { email_confirmed_at: "2026-01-01T00:00:00Z" }), "ok");
+  const p = (await rows("phones")).rows[0];
+  assert.equal(await apply("phones", p.key, p.rev, { id: "9" }), "column");
+});
+
+test("刪：先看得到連帶刪什麼；帳號只留 id；不能改的表擋住", { skip }, async () => {
+  const { one, rows, row, apply } = await setup();
+  const u = (await rows("auth.users", "a@x")).rows[0];
+  const cascade = (await row("auth.users", u.key)).cascade.map((c: any) => [c.table, c.rows, c.effect]).sort();
+  assert.deepEqual(cascade, [["phones", 1, "一起刪掉"], ["scores", 1, "一起刪掉"]]);
+  assert.equal(await apply("auth.users", u.key, u.rev, null, true), "ok");
+  assert.equal(await one("select count(*)::int x from scores"), 1);
+  assert.deepEqual(await one("select old x from juango_admin_undo"), { id: A });
+  assert.equal(await apply("auth.users", u.key, u.rev, null, true), "gone");
+
+  const n = (await rows("juango_announcements")).rows[0];
+  assert.equal(await apply("juango_announcements", n.key, n.rev, { audience: "all" }), "readonly");
+  assert.equal(await apply("juango_announcements", n.key, n.rev, null, true), "ok");
+  assert.equal((await rows("hits")).rows[0].key, null);
+  assert.equal(await apply("hits", "x", "y", null, true), "readonly");
+  const f = (await rows("storage.objects")).rows[0];
+  assert.equal(await apply("storage.objects", f.key, f.rev, null, true), "readonly");
+});
+
+test("備份裡的權杖後台看不到，但有留著", { skip }, async () => {
+  const { one, rows, row, apply } = await setup();
+  const p = (await rows("phones")).rows[0];
+  assert.equal(await apply("phones", p.key, p.rev, null, true), "ok");
+  const undo = (await rows("juango_admin_undo")).rows[0];
+  assert.ok(!/SECRETTOKEN/.test(JSON.stringify([undo, await row("juango_admin_undo", undo.key)])));
+  assert.equal((await rows("juango_admin_undo", "SECRETTOKEN")).total, 0);
+  assert.equal(undo.v.old.platform, "ios");
+  assert.equal(await one("select old_token->>'token' x from juango_admin_undo"), "SECRETTOKEN");
+});
+
+test("只有 service_role 能叫", { skip }, async () => {
+  const { pg } = await setup();
+  const rows = (await pg.query(`select proname, has_function_privilege('anon', oid, 'execute') a, has_function_privilege('authenticated', oid, 'execute') b
+    from pg_proc where proname like 'admin\\_data\\_%'`)).rows as any[];
+  assert.ok(rows.length >= 8);
+  assert.deepEqual(rows.filter((r) => r.a || r.b), []);
+  assert.equal(((await pg.query("select has_table_privilege('anon', 'public.juango_admin_undo', 'select') x")).rows[0] as any).x, false);
+});
+
+test("函式：密碼錯不查；檔案走 Storage API；資料庫的錯誤講出來", async () => {
+  const calls: any[] = [], removed: any[] = [];
+  const db = {
+    async rpc(fn: string, a: any) {
+      calls.push([fn, a]);
+      if (fn === "beta_rate_hit") return { data: true, error: null };
+      if (fn === "admin_data_row") return { data: { rev: "r1", v: { bucket_id: "b", name: "f.apk" } }, error: null };
+      if (fn === "admin_data_apply") return a.p_table === "boom" ? { data: null, error: { message: "violates foreign key" } } : { data: "changed", error: null };
+      return { data: [], error: null };
+    },
+    async removeFrom(b: string, p: string[]) { removed.push([b, p]); },
+  } as unknown as Db;
+  // 兩台裝置：第二台綁定，第一台沒有
+  const pair = () => crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const pub = async (k: CryptoKeyPair) => Buffer.from(await crypto.subtle.exportKey("raw", k.publicKey)).toString("base64");
+  const dev = await pair(), bio = await pair(), stranger = await pair();
+  const bound = `${await pub(await pair())}:${await pub(await pair())}, ${await pub(dev)}:${await pub(bio)}`;
+  const go = async (b: any, key = "k".repeat(20), o: { by?: CryptoKeyPair | null; ago?: number; swap?: string; keys?: string } = {}) => {
+    const raw = JSON.stringify(b), ts = String(Math.floor(Date.now() / 1000) - (o.ago ?? 0));
+    const by = o.by === undefined ? (b.action === "update" || b.action === "delete" ? bio : dev) : o.by;
+    const sig = by ? Buffer.from(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, by.privateKey, new TextEncoder().encode(`admin-data\n${ts}\n${raw}`))).toString("base64") : "";
+    const r = await handle(new Request("https://x/admin-data", { method: "POST", headers: { "x-admin-key": key, "x-admin-ts": ts, "x-admin-sig": sig, "content-type": "application/json" }, body: o.swap ?? raw }), db,
+      (k) => k === "BETA_ADMIN_KEY" ? "k".repeat(20) : k === "ADMIN_DEVICE_KEYS" ? o.keys ?? bound : undefined);
+    return { status: r.status, ...(await r.json()) };
+  };
+  const reads = () => calls.filter(([fn]) => fn.startsWith("admin_data")).length;
+  assert.equal((await go({ action: "tables" }, "wrong")).status, 401);
+  const del = { action: "delete", table: "scores", key: "a", rev: "r" };
+  const k = "k".repeat(20);
+  assert.equal((await go({ action: "tables" }, k, { by: null })).error, "device");                       // 只有密碼
+  assert.equal((await go({ action: "tables" }, k, { by: stranger })).error, "device");                   // 沒綁定的裝置
+  assert.equal((await go({ action: "tables" }, k, { ago: 300 })).error, "device");                       // 舊的簽名
+  assert.equal((await go(del, k, { by: dev })).error, "device");                                         // 沒刷臉不能刪
+  assert.equal((await go({ action: "tables" }, k, { swap: JSON.stringify({ action: "tables", x: 1 }) })).error, "device");   // 內容被換掉
+  assert.equal((await go({ action: "tables" }, k, { swap: JSON.stringify(del) })).error, "device");
+  assert.equal((await go({ action: "tables" }, k, { keys: "" })).error, "config");
+  assert.equal(reads(), 0);
+  assert.equal((await go({ action: "tables" })).ok, true);
+  assert.equal((await go({ action: "delete", table: "storage.objects", key: "a", rev: "old" })).status >= 400, true);
+  assert.equal(removed.length, 0);
+  assert.equal((await go({ action: "delete", table: "storage.objects", key: "a", rev: "r1" })).ok, true);
+  assert.deepEqual(removed, [["b", ["f.apk"]]]);
+  assert.match((await go({ action: "update", table: "scores", key: "a", rev: "r", patch: { rating: "1" } })).message, /剛剛被改過/);
+  assert.match((await go({ action: "delete", table: "boom", key: "a", rev: "r" })).message, /violates foreign key/);
+  assert.equal((await go({ action: "update", table: "scores", key: "a", rev: "r" })).status >= 400, true);   // 沒給 patch
+  await go({ action: "update", table: "scores", key: "a", rev: "r", patch: { note: "長".repeat(20000) } });
+  assert.equal(calls.at(-1)[1].p_patch.note.length, 20000);
+});

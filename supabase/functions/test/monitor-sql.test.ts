@@ -23,7 +23,8 @@ test("AI 用量：今日、本週、本月分開算；上限跟著 ai_limits；�
     create table juango_ai_cache (created_at timestamptz);
     create table juango_ai_usage (user_id uuid, month text, calls int, micros int not null default 0, primary key (user_id, month));
     create table juango_word_reports (status text); create table juango_dev_reports (created_at timestamptz); create table contact_messages (created_at timestamptz);
-    create table user_subscriptions (status text); create table juango_book_submissions (status text); create table juango_name_checks (verdict text);
+    create table user_subscriptions (status text); create table juango_book_submissions (status text); create table juango_name_checks (text text, verdict text);
+    create function name_scan_sources() returns table (kind text, text text) language sql as $$ select '群組', '還在用' $$;
     create table promo_claims (status text); create table beta_applicants (app text, pro_granted_at timestamptz, ignored_at timestamptz);
     create function battle_season() returns text language sql as $$ select 's' $$;
     create function gos_pro_expires_at(u uuid) returns timestamptz language sql as $$ select null::timestamptz $$;
@@ -38,6 +39,7 @@ test("AI 用量：今日、本週、本月分開算；上限跟著 ai_limits；�
     insert into juango_ai_usage select '${uid(2)}', to_char(now() at time zone 'Asia/Taipei', 'YYYY-MM'), 74, 0;
     insert into juango_ai_usage values ('${uid(3)}', '2020-01', 9, 0);
     insert into juango_book_submissions values ('pending'), ('approved');
+    insert into juango_name_checks values ('a', 'unsure'), ('還在用', 'bad'), ('換掉了', 'bad'), ('b', 'ok');
     insert into juango_battle_name_history values ('${uid(1)}', '舊名', now() - interval '1 day'), ('${uid(1)}', '甲', now()), ('${uid(2)}', '別人的', now());`);
   const one = async (q: string) => ((await pg.query(`select ${q} x`)).rows[0] as any).x;
   const d = await one("juango_monitor_api_usage(25, 0)");
@@ -51,6 +53,7 @@ test("AI 用量：今日、本週、本月分開算；上限跟著 ai_limits；�
   assert.deepEqual(p.rows[0].old_names, ["舊名"]);   // 現在用的不列、別人的不混進來
   assert.deepEqual([p.total, p.rows[0].ai_calls_month, p.rows[0].ai_day_used, p.rows[0].ai_week_used, p.ai_day_limit], [1, 85, 4782, 4782, 5625]);
   const s = await one("juango_monitor_stats()");
+  assert.equal(s.names_unsure, 2);   // 不確定的＋判定不雅但還有人在用的
   assert.deepEqual([s.ai_calls_month, s.ai_calls_today, s.books_pending, s.beta_waiting], [159, 85, 1, 0]);
   await assert.rejects(pg.exec("set role authenticated; select juango_monitor_stats()"), /permission denied/);
 });

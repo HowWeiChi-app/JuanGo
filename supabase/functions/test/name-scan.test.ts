@@ -35,9 +35,10 @@ async function setup() {
     create function cron.schedule(n text, s text, c text) returns bigint language sql as $$ insert into cron.job values (n, s); select 1::bigint $$;
     create table juango_battle_players (user_id uuid primary key, name text, name_locked boolean default false);
     create table juango_battle_locked_names (name text primary key);
+    create table juango_nickname_reports (id bigserial, reporter uuid, target uuid, nickname text, reason text, status text default 'pending', created_at timestamptz default now());
     create table juango_shared_lists (name text, expires_at timestamptz);
     create table juango_groups (name text); create table juango_group_lists (name text);
-    create table juango_book_submissions (publisher text, book text, lesson text, status text);
+    create table juango_book_submissions (publisher text, book text, lesson text, status text, note text, reviewed_at timestamptz);
     insert into juango_battle_players values ('${uid(1)}', '壞名字'), ('${uid(2)}', '壞名字'), ('${uid(3)}', '怪名字'), ('${uid(4)}', '王小明'), ('${uid(5)}', '玩家012345');
     insert into juango_shared_lists values ('壞清單', now() + interval '1 hour'), ('過期清單', now() - interval '1 hour');
     insert into juango_groups values ('王小明');

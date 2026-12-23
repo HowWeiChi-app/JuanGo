@@ -50,6 +50,7 @@ async function setup() {
     create table juango_battle_players (user_id uuid primary key references auth.users on delete cascade, name text, name_locked boolean default false);
     create table juango_user_backups (user_id uuid primary key);
     create table juango_battle_locked_names (name text primary key);
+    create table juango_nickname_reports (id bigserial, reporter uuid, target uuid, nickname text, reason text, status text default 'pending', created_at timestamptz default now());
     create table juango_shared_lists (name text, expires_at timestamptz); create table juango_groups (name text); create table juango_group_lists (name text);`);
   for (const f of ["17_社群活動.sql", "21_測試版下載.sql", "49_課本投稿.sql"]) await pg.exec(file(f));
   const s = file("05_對戰基礎.sql"), i = s.indexOf("create or replace function public.battle_new_name()");
@@ -244,6 +245,11 @@ test("後台審核：列表、核准退回、名稱；密碼錯就不給", { ski
   assert.equal((await act({ action: "book", id, approve: true })).message, "已公開");
   assert.match((await act({ action: "name", text: "玩家1", bad: true })).message, /已換掉 1 位/);
   assert.equal((await act({ action: "name", text: "玩家1" })).error, "invalid");
+  await rows("create table juango_word_reports (id bigint, status text)"); await rows("insert into juango_word_reports values (7, 'pending')");
+  assert.equal((await act({ action: "report", id: 7, status: "fixed" })).ok, true);
+  assert.equal((await rows("select status from juango_word_reports"))[0].status, "fixed");
+  assert.equal((await act({ action: "report", id: 8, status: "fixed" })).error, "not_found");
+  assert.equal((await act({ action: "report", id: 7, status: "deleted" })).error, "invalid");
 });
 
 test("可疑異動：自動處理和後台按鈕不會誤報；直接拿伺服器金鑰寫表照樣通知", { skip }, async () => {

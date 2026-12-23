@@ -1,4 +1,4 @@
-// 好友上線與邀請（47）、群組（48）、課本投稿（49）、分享時間（01）。SQL 用 PGlite 跑，設定方法見 store-sql.test.ts。
+// 好友上線與邀請（47）、群組（48）、課本投稿（49）、分享時間（01）、後台處理名稱和回報（55、56、57）。SQL 用 PGlite 跑，設定方法見 store-sql.test.ts。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -20,6 +20,8 @@ async function setup() {
     create function cron.unschedule(n text) returns boolean language sql as $$ delete from cron.job where jobname = n; select true $$;
     create function cron.schedule(n text, s text, c text) returns bigint language sql as $$ insert into cron.job values (n); select 1::bigint $$;
     create table juango_battle_players (user_id uuid primary key references auth.users on delete cascade, name text, pid text, rating int);
+    create table juango_battle_locked_names (name text primary key);
+    create table juango_nickname_reports (id bigserial, reporter uuid, target uuid, nickname text, reason text, status text default 'pending', created_at timestamptz default now());
     create table juango_battle_blocks (blocker uuid, blocked uuid);
     create function battle_blocked_between(x uuid, y uuid) returns boolean language sql stable as $$ select exists (select 1 from juango_battle_blocks where (blocker, blocked) in ((x, y), (y, x))) $$;
     create function battle_player(l int) returns juango_battle_players language sql as $$ select p from juango_battle_players p where user_id = auth.uid() $$;
@@ -154,4 +156,75 @@ test("課本投稿：待審的別人看不到；核准後公開；退回會寫�
   assert.deepEqual([(await as(A, "book_submissions_mine()"))[0].note, await as(B, "book_search('')")], ["單字不完整", []]);
   await as(A, "book_submission_remove($1)", [id]);
   assert.deepEqual(await as(A, "book_submissions_mine()"), []);
+});
+
+test("後台擋下名稱：群組、清單、投稿都處理，不能改回來；放行後可以再用；自動掃描不動群組", { skip }, async () => {
+  const { pg, as } = await setup();
+  const cut = (f: string, from: string, to: string) => { const s = file(f), i = s.indexOf(from); assert.ok(i >= 0, from); return s.slice(i, s.indexOf(to, i) + to.length); };
+  await pg.exec("create or replace function battle_new_name() returns text language sql as $$ select '玩家000001' $$; alter table juango_battle_players add column name_locked boolean default false");
+  await pg.exec(file("55_名稱掃描.sql"));
+  await pg.exec(cut("56_申請自動化.sql", "create or replace function public.admin_name_decide", "$$;"));
+  const rows = async (q: string) => (await pg.query(q)).rows as any[];
+  const decide = async (t: string, bad: boolean) => (await pg.query("select admin_name_decide($1, $2) x", [t, bad])).rows[0] as any;
+
+  const g = await as(A, "group_create('壞名字')"), h = await as(B, "group_create('壞名字')");
+  await pg.exec(`insert into juango_nickname_reports (reporter, target, nickname) values ('${A}', '${B}', '乙'), ('${A}', '${C}', '丙'), ('${B}', '${C}', '丙');
+    update juango_battle_players set name_locked = true where user_id in ('${B}', '${C}')`);
+  for (const n of ["壞名字", "壞清單", "好清單"]) await as(A, "group_list_add($1, $2)", [g, n]);
+  await pg.query("select set_config('test.uid', $1, false)", [A]);
+  await pg.exec("insert into juango_shared_lists (name, data) values ('壞名字', '{}'); insert into juango_book_submissions (user_id, publisher, book, lesson, words, word_count) values ('" + A + "', '龍騰', '壞名字', 'L1', '[]', 0)");
+
+  // AI 判斷不雅只記下來，群組要人工才會動
+  await pg.exec(`select name_scan_save('[{"text":"壞名字","verdict":"bad","reason":"怪"}]')`);
+  assert.equal((await rows("select count(*)::int n from juango_groups where name = '壞名字'"))[0].n, 2);
+
+  assert.equal((await decide("壞名字", true)).x, "已換掉 2 個群組、2 個清單、退回 1 份投稿");
+  await decide("壞清單", true);   // 同一個群組換兩個清單不會撞名
+  assert.ok((await rows("select name from juango_groups")).every((r) => /^群組\d{6}$/.test(r.name)));
+  assert.deepEqual((await rows("select regexp_replace(name, '\\d{6}', '#') n from juango_group_lists order by id")).map((r) => r.n), ["清單#", "清單#", "好清單"]);
+  assert.match((await rows("select name from juango_shared_lists"))[0].name, /^清單\d{6}$/);
+  assert.deepEqual((await rows("select status, note from juango_book_submissions"))[0], { status: "rejected", note: "名稱不適合公開，請修改後再投稿。" });
+  assert.deepEqual((await rows("select verdict, renamed from juango_name_checks where text = '壞名字'"))[0], { verdict: "bad", renamed: 5 });
+
+  await assert.rejects(as(A, "group_rename($1, ' 壞名字 ')", [g]), /不能使用/);
+  await assert.rejects(as(A, "group_create('壞名字')"), /不能使用/);
+  await assert.rejects(as(A, "group_list_add($1, '壞清單')", [g]), /不能使用/);
+  await assert.rejects(pg.exec("update juango_shared_lists set name = '壞名字'"), /不能使用/);
+  await decide("壞名字", false);
+  await as(B, "group_rename($1, '壞名字')", [h]);
+  // 檢舉跟著結案，被鎖住改名的解開；別的名稱不受影響
+  const closed = async () => (await rows("select r.nickname n, r.status s, p.name_locked l from juango_nickname_reports r join juango_battle_players p on p.user_id = r.target order by r.id")).map((r) => [r.n, r.s, r.l]);
+  await decide("乙", false);
+  assert.deepEqual(await closed(), [["乙", "dismissed", false], ["丙", "pending", true], ["丙", "pending", true]]);
+  assert.equal((await decide("丙", true)).x, "已換掉 1 位玩家");
+  assert.deepEqual((await closed()).slice(1), [["丙", "confirmed", false], ["丙", "confirmed", false]]);
+  assert.equal((await decide("沒人用", true)).x, "已經沒有人使用，之後也不能再用");
+  for (const role of ["anon", "authenticated"]) assert.equal((await rows(`select has_function_privilege('${role}', '管理.擋下名稱(text)', 'execute') x`))[0].x, false);
+});
+
+test("後台回報：帶得到那一筆的 key 和當時的內容；處理結果只收三種", { skip }, async () => {
+  const { pg } = await setup();
+  const cut = (f: string, from: string, to: string) => { const s = file(f), i = s.indexOf(from); assert.ok(i >= 0, from); return s.slice(i, s.indexOf(to, i) + to.length); };
+  await pg.exec("create table juango_dev_reports (id bigserial primary key, user_id uuid, app text, version text, build text, message text, platform text, created_at timestamptz default now())");
+  await pg.exec(cut("23_聯絡表單.sql", "create table if not exists public.contact_messages", ");\n"));
+  await pg.exec(cut("57_監控後台.sql", "CREATE OR REPLACE FUNCTION public.juango_monitor_reports", "$function$;"));
+  await pg.exec(cut("56_申請自動化.sql", "create or replace function public.admin_report_status", "$$;"));
+  await pg.exec("create schema storage; create table storage.objects (bucket_id text, name text, id uuid, metadata jsonb)");
+  await pg.exec(file("63_後台資料編輯.sql"));
+  await pg.exec(`insert into juango_word_reports (user_id, word, kind, note, snapshot, platform) values ('${A}', 'surveyor', 'other', '沒翻譯', '{"term":"surveyor","meanings":[]}', 'android');
+    insert into juango_dev_reports (message, app) values ('壞了', 'juango');
+    insert into contact_messages (topic, app, message, nickname, email) values ('bug', 'juango', '測試訊息內容', '丙', 'c@example.com')`);
+  const one = async (q: string, a: unknown[] = []) => ((await pg.query(`select ${q} x`, a)).rows[0] as any).x;
+  const list = (await one("juango_monitor_reports(25, 0)")).rows as any[];
+  assert.equal(list.length, 3);
+  for (const r of list) {
+    const row = await one("admin_data_row($1, $2)", [r.table, r.key]);
+    assert.equal(String(row?.v.id), String(r.id), r.table);   // key 對得到同一筆，後台才打得開、刪得掉
+  }
+  const w = list.find((r) => r.kind === "單字回報");
+  assert.deepEqual([w.report_kind, w.note, w.snapshot.term, w.status], ["other", "沒翻譯", "surveyor", "pending"]);
+  assert.equal(await one("admin_report_status($1, 'fixed')", [w.id]), "ok");
+  assert.equal((await one("juango_monitor_reports(25, 0)")).word_pending, 0);
+  assert.equal(await one("admin_report_status(999, 'fixed')"), "gone");
+  await assert.rejects(one("admin_report_status($1, 'x')", [w.id]), /check/);
 });

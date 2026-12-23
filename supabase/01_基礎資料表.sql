@@ -34,8 +34,10 @@ create policy "owner manages" on public.juango_shared_lists for all to authentic
   using (owner = auth.uid()) with check (owner = auth.uid());
 
 create or replace function public.shared_list_expiry() returns trigger
-language plpgsql set search_path = public as $$
+language plpgsql security definer set search_path = public as $$
 begin
+  -- 後台擋下的名稱（55_名稱掃描.sql）不能再分享
+  if exists (select 1 from juango_battle_locked_names l where lower(l.name) = lower(trim(new.name))) then raise exception '這個名稱不能使用'; end if;
   new.hours := least(168, greatest(1, coalesce(new.hours, 72)));
   new.expires_at := now() + make_interval(hours => new.hours);
   new.updated_at := now();
