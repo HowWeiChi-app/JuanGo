@@ -11,7 +11,7 @@ import 'battle.dart' show BattleSide;
 import 'cloud.dart';
 import 'dev_demo.dart';
 import 'dictionary.dart';
-import 'friends.dart' show RankRow, ranked;
+import 'friends.dart' show QrView, RankRow, groupLink, ranked;
 import 'models.dart';
 import 'sf_icons.dart';
 import 'sheets.dart';
@@ -329,6 +329,20 @@ Widget _loading() => const Padding(
 
 Widget _note(Palette p, String text) => NoteRow(text);
 
+/// 貼上整段邀請訊息、連結或只有代碼都可以。群組代碼 8 碼、沒有 0 1 I L O。和 iOS 的 BattleLink.groupCode 相同
+String groupCodeIn(String text) {
+  final t = text.toUpperCase();
+  const a = '[2-9A-HJKMNP-Z]';
+  for (final pattern in [
+    '(?<=GROUP/)$a{8}',
+    '(?<![A-Z0-9])$a{4}-?$a{4}(?![A-Z0-9])',
+  ]) {
+    final m = RegExp(pattern).firstMatch(t);
+    if (m != null) return m[0]!;
+  }
+  return t.trim();
+}
+
 // MARK: 我的群組
 
 class GroupsPage extends StatefulWidget {
@@ -393,10 +407,12 @@ class _GroupsPageState extends State<GroupsPage> {
                   context,
                   '輸入群組代碼',
                   hint: '例如 K7Q3-P9XM',
-                  message: '向群組成員索取代碼即可加入。',
+                  message: '向群組成員索取代碼，或直接貼上邀請訊息。',
                   confirm: '加入',
                   valid: (t) => t.trim().isNotEmpty,
-                  onDone: (t) => unawaited(_enter('group_join', {'p_code': t})),
+                  onDone: (t) => unawaited(
+                    _enter('group_join', {'p_code': groupCodeIn(t)}),
+                  ),
                 ),
               ),
             ],
@@ -464,7 +480,8 @@ class _GroupPageState extends State<GroupPage> {
     unawaited(
       SharePlus.instance.share(
         ShareParams(
-          text: '加入我的捲字 JuanGo 群組「${g.name}」\n於「設定 › 好友與群組 › 我的群組」輸入代碼 $code',
+          text:
+              '加入我的捲字 JuanGo 群組「${g.name}」\n群組代碼：$code\n${groupLink(g.code)}\n連結打不開的話，到捲字「好友與群組」貼上代碼。',
           sharePositionOrigin: box == null
               ? null
               : box.localToGlobal(Offset.zero) & box.size,
@@ -541,7 +558,7 @@ class _GroupPageState extends State<GroupPage> {
         large: true,
         slivers: [
           Sec(
-            footer: '輸入代碼即可加入此群組。',
+            footer: '掃描 QR code、點邀請連結或輸入代碼，即可加入此群組。',
             children: [
               RowTile(
                 title: '群組代碼',
@@ -555,6 +572,12 @@ class _GroupPageState extends State<GroupPage> {
                   );
                   if (context.mounted) await showAlert(context, '已拷貝群組代碼');
                 },
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Center(
+                  child: QrView(data: groupLink(g.code), size: 150),
+                ),
               ),
               Builder(
                 builder: (c) => RowTile(

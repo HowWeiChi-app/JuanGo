@@ -312,9 +312,9 @@ struct GroupsView: View {
         }
         .appAlert("輸入群組代碼", isPresented: $joining) {
             TextField("例如 K7Q3-P9XM", text: $text).textInputAutocapitalization(.characters).autocorrectionDisabled()
-            Button("加入") { if !text.trimmingCharacters(in: .whitespaces).isEmpty { enter("group_join", ["p_code": text]) } }
+            Button("加入") { if !text.trimmingCharacters(in: .whitespaces).isEmpty { enter("group_join", ["p_code": BattleLink.groupCode(in: text)]) } }
             Button("取消", role: .cancel) {}
-        } message: { Text("向群組成員索取代碼即可加入。") }
+        } message: { Text("向群組成員索取代碼，或直接貼上邀請訊息。") }
         .appAlert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("好") {} }
     }
 
@@ -403,7 +403,7 @@ struct GroupView: View {
 
     @ViewBuilder private func content(_ g: GroupInfo) -> some View {
         let code = Cloud.pretty(g.code)
-        SectionBox(footer: "輸入代碼即可加入此群組。") {
+        SectionBox(footer: "掃描 QR code、點邀請連結或輸入代碼，即可加入此群組。") {
             VStack(spacing: 0) {
                 Button { UIPasteboard.general.string = code; notice = "已拷貝群組代碼" } label: {
                     HStack {
@@ -415,8 +415,11 @@ struct GroupView: View {
                 }
                 .buttonStyle(.press)
                 Divider()
+                QRCodeView(text: BattleLink.groupURL(g.code), size: 150)
+                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                Divider()
                 ActionRow(title: "邀請成員", icon: "square.and.arrow.up") {
-                    presentShareSheet(["加入我的捲字 JuanGo 群組「\(g.name)」\n於「設定 › 好友與群組 › 我的群組」輸入代碼 \(code)"])
+                    presentShareSheet(["加入我的捲字 JuanGo 群組「\(g.name)」\n群組代碼：\(code)\n\(BattleLink.groupURL(g.code))\n連結打不開的話，到捲字「好友與群組」貼上代碼。"])
                 }
             }
         }

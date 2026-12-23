@@ -61,10 +61,11 @@ import SwiftData
                     reply = try await ChatAPI.complete(MistakePrompt.user(lines), system: MistakePrompt.system, baseURL: s.apiBaseURL,
                                                        model: s.apiModel, key: APIKey.value)
                 case .cloud:
-                    let body: [String: Any] = ["task": "mistakes", "words": lines.map {
+                    let body: [String: Any] = ["task": "analysis", "words": lines.map {
                         ["word": $0.word, "pos": $0.pos, "meaning": $0.meaning, "count": $0.count, "answers": $0.answers] as [String: Any]
                     }]
-                    reply = try await ChatAPI.send(body, baseURL: CloudAI.baseURL, key: try await Cloud.shared.bearer(), cloud: true)
+                    reply = try await ChatAPI.send(body, baseURL: CloudAI.baseURL, key: try await Cloud.shared.bearer(), cloud: true,
+                                                   timeout: 100)   // 伺服器最多想 90 秒
                 case .onDevice, .none: break
                 }
                 groups = MistakeReport.parse(reply, sent: sent, known: known)

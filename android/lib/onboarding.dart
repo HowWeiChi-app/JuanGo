@@ -535,7 +535,7 @@ class _OnboardingViewState extends State<OnboardingView> {
                       ? SwitchRow(
                           title: '公告通知',
                           icon: SFIcons.megaphoneFill,
-                          value: Push.shared.on,
+                          value: Push.shared.wanted,
                           onChanged: (v) => unawaited(Push.shared.set(v)),
                         )
                       : const SizedBox.shrink(),
@@ -648,7 +648,16 @@ class _OnboardingViewState extends State<OnboardingView> {
           3 => [primary('繼續', () => _go(4))],
           _ => [
             primary('完成並開始使用', () {
-              _settings.update((s) => s.onboarded = true);
+              _settings.update((s) {
+                s.onboarded = true;
+                s.reminderAsked = true;
+              });
+              // 系統的通知詢問這時才跳
+              if (_settings.reminderOn) {
+                unawaited(Reminders.sync());
+              } else if (Push.shared.wanted) {
+                unawaited(Push.shared.set(true));
+              }
               unawaited(Tour.startOnce(() => appNavigator.currentContext));
             }),
           ],

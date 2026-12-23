@@ -15,6 +15,8 @@ struct StudyTab: View {
     @State private var showContrastQuiz = false
     @State private var exam: Exam?
     @State private var showBattle = false
+    @State private var showFriends = false
+    @AppStorage("ownBar") private var ownBar = true
 
     /// the home screen only shows today's count and the streak, which come from the logs alone
     private var stats: Stats { Stats(logs: logs, words: []) }
@@ -120,6 +122,9 @@ struct StudyTab: View {
             .scrollsToTopOnReselect(.study)
             .navigationTitle("主頁")
             .themedBackground(title: "主頁", tabRoot: true)
+            .ownBarItems([OwnBarButton(title: "好友與群組", icon: "person.2.fill") { showFriends = true }], back: false)
+            .toolbar { if !ownBar { ToolbarItem { Button("好友與群組", pulso: "person.2.fill") { showFriends = true } } } }
+            .navigationDestination(isPresented: $showFriends) { FriendsView() }
             .fullScreenCover(item: $flow) { StudyFlow(request: $0) }
             .fullScreenCover(item: $exam) { ExamView(exam: $0) }
             .fullScreenCover(isPresented: $showBattle) { BattleView() }

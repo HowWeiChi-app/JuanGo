@@ -1054,7 +1054,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('同意'));
       await t.pumpAndSettle();
-      expect(sent.single['task'], 'mistakes');
+      expect(sent.single['task'], 'analysis');
       expect((sent.single['words'] as List).length, 3);
       expect(find.text('字形相近'), findsOneWidget);
       expect(find.text('重新分析'), findsOneWidget);

@@ -1,5 +1,5 @@
 // 好友和公開房間：好友代碼（就是對戰的 pid）、連結、QR code、Instagram 限時動態圖片。
-// 伺服器端在 supabase/08_對戰社交.sql。連結格式：juango://friend/<好友代碼>、juango://room/<房間代碼>。
+// 伺服器端在 supabase/08_對戰社交.sql。連結格式：juango://friend/<好友代碼>、juango://room/<房間代碼>、juango://group/<群組代碼>。
 
 import 'dart:async';
 import 'dart:io' show File, Platform;
@@ -27,6 +27,7 @@ import 'sf_icons.dart';
 String friendCode(String pid) => pid.toUpperCase();
 String friendLink(String code) => 'juango://friend/${code.toUpperCase()}';
 String roomLink(String code) => 'juango://room/${code.toUpperCase()}';
+String groupLink(String code) => 'juango://group/${code.toUpperCase()}';
 
 class Friend extends BattleSide {
   Friend(super.j)
@@ -245,7 +246,12 @@ Future<void> openShareLink(BuildContext c, Uri uri) async {
     await presentFull(c, BattlePage(joinCode: code));
     return;
   }
-  await presentFull(c, FriendsPage(addCode: code));
+  await presentFull(
+    c,
+    uri.host == 'group'
+        ? FriendsPage(groupCode: code)
+        : FriendsPage(addCode: code),
+  );
 }
 
 /// 進好友的房間：對戰首頁已經開著就用那一頁，不然蓋一個上來，離開後回到原本的地方
@@ -548,7 +554,10 @@ Future<void> shareToStory(
 // MARK: 好友頁
 
 class FriendsPage extends StatefulWidget {
-  const FriendsPage({super.key, this.addCode});
+  const FriendsPage({super.key, this.addCode, this.groupCode});
+
+  /// 從群組邀請連結打開：先問再加入
+  final String? groupCode;
 
   /// 從好友連結或 QR code 打開時，自動加這個代碼
   final String? addCode;
@@ -557,7 +566,7 @@ class FriendsPage extends StatefulWidget {
 }
 
 class _FriendsPageState extends State<FriendsPage> {
-  final _code = TextEditingController();
+  final _code = TextEditingController(), _groupText = TextEditingController();
   BattlePlayer? _me;
   bool _meFailed = false;
   List<Friend>? _friends;
@@ -578,6 +587,27 @@ class _FriendsPageState extends State<FriendsPage> {
     if (add != null && add.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_add(add)));
     }
+    final group = widget.groupCode;
+    if (group != null && group.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(
+          showAlert(
+            context,
+            '加入群組？',
+            message: '群組代碼 ${Cloud.pretty(group)}。加入後，成員看得到您的對戰名稱與積分。',
+            actions: [
+              const AlertAction('取消'),
+              AlertAction(
+                '加入',
+                bold: true,
+                onTap: () => unawaited(_join(group)),
+              ),
+            ],
+          ),
+        );
+      });
+    }
     // 好友開房間時「加入房間」要及時出現
     _refresh = Timer.periodic(
       const Duration(seconds: 8),
@@ -589,7 +619,21 @@ class _FriendsPageState extends State<FriendsPage> {
   void dispose() {
     _refresh?.cancel();
     _code.dispose();
+    _groupText.dispose();
     super.dispose();
+  }
+
+  Future<void> _join(String text) async {
+    final code = groupCodeIn(text);
+    if (code.isEmpty) return;
+    final r = await Groups.shared.run(context, 'group_join', {'p_code': code});
+    if (!mounted || !r.ok) return;
+    _groupText.clear();
+    setState(() {});
+    final id = r.value;
+    if (id is String && Groups.shared.byId(id) != null) {
+      unawaited(pushPage(context, GroupPage(id: id)));
+    }
   }
 
   Future<void> _loadMe() async {
@@ -878,6 +922,41 @@ class _FriendsPageState extends State<FriendsPage> {
               title: '我的群組',
               chevron: true,
               onTap: () => pushPage(context, const GroupsPage()),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _groupText,
+                      textCapitalization: TextCapitalization.characters,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (t) => unawaited(_join(t)),
+                      style: ts(F.body, c: p.ink),
+                      decoration: InputDecoration(
+                        hintText: '貼上群組代碼或邀請訊息',
+                        hintStyle: ts(F.body, c: p.hint),
+                        border: InputBorder.none,
+                      ),
+                    ),
+                  ),
+                  Tap(
+                    onTap: _groupText.text.trim().isEmpty
+                        ? null
+                        : () => unawaited(_join(_groupText.text)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 12,
+                      ),
+                      child: Text('加入群組', style: ts(F.body, c: p.accent)),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

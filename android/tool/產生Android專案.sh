@@ -75,9 +75,14 @@ share = """
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="juango" android:host="friend"/>
                 <data android:scheme="juango" android:host="room"/>
+                <data android:scheme="juango" android:host="group"/>
             </intent-filter>"""
 if 'android:host="friend"' not in m:
     m = m.replace("</activity>", share + "\n        </activity>", 1)
+# 群組邀請連結是後來加的：已經產生過的專案補上這一行
+if 'android:host="group"' not in m:
+    m = m.replace('<data android:scheme="juango" android:host="room"/>',
+                  '<data android:scheme="juango" android:host="room"/>\n                <data android:scheme="juango" android:host="group"/>', 1)
 
 # 分享到 Instagram 限動：要能看到 Instagram（Android 11 以上的套件可見性），並把圖片用 content:// 給它讀
 ig = """

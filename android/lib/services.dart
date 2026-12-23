@@ -194,7 +194,7 @@ class Reminders {
         await _plugin.cancel(i);
       }
       final s = AppSettings.shared;
-      if (!s.reminderOn) return;
+      if (!s.reminderOn || !s.onboarded) return; // 導覽做完才問系統的通知權限
       // 在前景才跳權限詢問；進背景時（例如剛跳去系統設定）只查狀態
       final state = WidgetsBinding.instance.lifecycleState;
       final allowed = state == null || state == AppLifecycleState.resumed

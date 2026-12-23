@@ -20,8 +20,8 @@ async function setup() {
     create function cron.unschedule(n text) returns boolean language sql as $$ delete from cron.job where jobname = n; select true $$;
     create function cron.schedule(n text, s text, c text) returns bigint language sql as $$ insert into cron.job values (n); select 1::bigint $$;
     create table juango_battle_players (user_id uuid primary key references auth.users on delete cascade, name text, pid text, rating int);
-    create table juango_battle_blocks (a uuid, b uuid);
-    create function battle_blocked_between(x uuid, y uuid) returns boolean language sql stable as $$ select exists (select 1 from juango_battle_blocks where (a, b) in ((x, y), (y, x))) $$;
+    create table juango_battle_blocks (blocker uuid, blocked uuid);
+    create function battle_blocked_between(x uuid, y uuid) returns boolean language sql stable as $$ select exists (select 1 from juango_battle_blocks where (blocker, blocked) in ((x, y), (y, x))) $$;
     create function battle_player(l int) returns juango_battle_players language sql as $$ select p from juango_battle_players p where user_id = auth.uid() $$;
     create function battle_side(u uuid, n text, r int, s int, v uuid) returns jsonb language sql stable as $$ select jsonb_build_object('name', name, 'pid', pid, 'rating', rating) from juango_battle_players where user_id = u $$;
     create table juango_battle_matches (id uuid primary key, code text, status text, p1 uuid, p2 uuid, bot_rating int,
@@ -95,6 +95,13 @@ test("群組：成員一起編輯；外人讀不到也改不了；管理者離�
   assert.equal((await mine(A))[0].name, "三年 五班");
   assert.deepEqual(await mine(B), []);
   await assert.rejects(as(B, "group_join('XXXXXXXX')"), /找不到/);
+  // 自己封鎖了管理者：說得出原因；被管理者封鎖：含糊的訊息
+  await pg.query("insert into juango_battle_blocks values ($1, $2)", [B, A]);
+  await assert.rejects(as(B, "group_join($1)", [code]), /您封鎖了/);
+  await pg.query("delete from juango_battle_blocks");
+  await pg.query("insert into juango_battle_blocks values ($1, $2)", [A, B]);
+  await assert.rejects(as(B, "group_join($1)", [code]), /無法加入/);
+  await pg.query("delete from juango_battle_blocks");
   assert.equal(await as(B, "group_join($1)", [`${code.slice(0, 4)}-${code.slice(4)}`.toLowerCase()]), g);
   assert.equal(await as(B, "group_join($1)", [code]), g);   // 重複加入沒關係
   assert.deepEqual((await mine(B))[0].members.map((m: any) => [m.name, m.rating, m.owner, m.me]), [["甲", 1200, true, false], ["乙", 1500, false, true]]);

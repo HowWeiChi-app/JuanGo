@@ -17,6 +17,8 @@ final class Push {
 
     private var allowed: Bool { [.authorized, .provisional, .ephemeral].contains(status) }
     var on: Bool { choice ?? allowed }
+    /// 導覽裡的開關：還沒選過就當作要
+    var wanted: Bool { choice ?? true }
     var denied: Bool { status == .denied }
 
     @ObservationIgnored private var token: String?

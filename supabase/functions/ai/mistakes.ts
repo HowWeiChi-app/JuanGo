@@ -1,7 +1,6 @@
 // AI 錯因分析：收單字、組提示詞、檢查 AI 的回答。不連網路，可以用 node 測。
 // AI 找不到共同原因時會硬湊（把 batch 和 predator 說成拼字相近），所以拼字像不像由程式算：
 // 先把真的像的配對給它看，回來再查一次，說錯的整組丟掉。
-export const MISTAKES_COST = 5;
 export type Mistake = { word: string; pos: string; meaning: string; count: number; answers: string[] };
 type Group = { title: string; why: string; tip: string; words: string[] };
 

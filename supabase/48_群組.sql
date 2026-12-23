@@ -141,6 +141,11 @@ begin
   where code = upper(regexp_replace(coalesce(p_code, ''), '[^0-9A-Za-z]', '', 'g')) for update;
   if g is null then raise exception '找不到這個群組代碼'; end if;
   if exists (select 1 from juango_group_members where group_id = g and user_id = auth.uid()) then return g; end if;
+  -- 自己封鎖了管理者：說得出原因，解除就能加。反過來（被封鎖）維持含糊的訊息
+  if exists (select 1 from juango_group_members m join juango_battle_blocks b on b.blocker = auth.uid() and b.blocked = m.user_id
+             where m.group_id = g and m.owner) then
+    raise exception '您封鎖了這個群組的管理者，請到「排行榜與封鎖」解除後再加入';
+  end if;
   if exists (select 1 from juango_group_members m where m.group_id = g and m.owner and battle_blocked_between(m.user_id, auth.uid())) then
     raise exception '無法加入這個群組';
   end if;

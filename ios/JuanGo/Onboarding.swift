@@ -266,7 +266,7 @@ struct OnboardingView: View {
                 if settings.reminderOn {
                     AppDateRow(title: "提醒時間", date: $settings.reminderDate, time: true)
                 }
-                Toggle(isOn: Binding(get: { Push.shared.on }, set: { Push.shared.set($0) })) { switchLabel("megaphone.fill", "公告通知") }
+                Toggle(isOn: Binding(get: { Push.shared.wanted }, set: { Push.shared.set($0) })) { switchLabel("megaphone.fill", "公告通知") }
             }
             .card(padding: 16, radius: Radius.section)
             .padding(.horizontal, 20)
@@ -349,10 +349,18 @@ struct OnboardingView: View {
             case 3:
                 Button("繼續") { page = 4 }.buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
             default:
-                Button("完成並開始使用") { settings.onboarded = true; Tour.shared.startOnce() }
+                Button("完成並開始使用") { finish() }
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
             }
         }
+    }
+
+    private func finish() {
+        settings.onboarded = true
+        settings.reminderAsked = true
+        settings.reminderOn = settings.reminderOn   // 寫下選擇；開著的話這時跳系統的通知詢問
+        if !settings.reminderOn, Push.shared.wanted { Push.shared.set(true) }
+        Tour.shared.startOnce()
     }
 
     private func back() {

@@ -1,12 +1,12 @@
 // 好友和公開房間：好友代碼（就是對戰的 pid）、連結、QR code、Instagram 限時動態圖片。和 Android 版 android/lib/friends.dart 相同。
-// 伺服器端在 supabase/08_對戰社交.sql、47_好友上線與邀請.sql。連結格式：juango://friend/<好友代碼>、juango://room/<房間代碼>。
+// 伺服器端在 supabase/08_對戰社交.sql、47_好友上線與邀請.sql。連結格式：juango://friend/<好友代碼>、juango://room/<房間代碼>、juango://group/<群組代碼>。
 
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 import UIKit
 
 struct BattleLink: Identifiable, Hashable {
-    enum Kind: Hashable { case friend, room }
+    enum Kind: Hashable { case friend, room, group }
     let kind: Kind
     let code: String
     var id: String { "\(kind)-\(code)" }
@@ -19,6 +19,7 @@ struct BattleLink: Identifiable, Hashable {
         switch host {
         case "friend": kind = .friend
         case "room": kind = .room
+        case "group": kind = .group
         default: return nil
         }
         code = c
@@ -26,6 +27,17 @@ struct BattleLink: Identifiable, Hashable {
 
     static func friendURL(_ c: String) -> String { "juango://friend/\(c.uppercased())" }
     static func roomURL(_ c: String) -> String { "juango://room/\(c.uppercased())" }
+    static func groupURL(_ c: String) -> String { "juango://group/\(c.uppercased())" }
+
+    /// 貼上整段邀請訊息、連結或只有代碼都可以。群組代碼 8 碼、沒有 0 1 I L O
+    static func groupCode(in text: String) -> String {
+        let t = text.uppercased()
+        let a = "[2-9A-HJKMNP-Z]"
+        for pattern in ["(?<=GROUP/)\(a){8}", "(?<![A-Z0-9])\(a){4}-?\(a){4}(?![A-Z0-9])"] {
+            if let r = t.range(of: pattern, options: .regularExpression) { return String(t[r]) }
+        }
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     /// a room to join, e.g. from a friend's invite
     init(room code: String) { kind = .room; self.code = code.uppercased() }
@@ -308,6 +320,8 @@ struct RankRow: View {
 struct FriendsView: View {
     /// opened from a friend link or QR code: add this code right away
     var addCode: String? = nil
+    /// 從群組邀請連結打開：先問再加入
+    var groupCode: String? = nil
     /// 從單字對戰首頁打開：加入好友的房間就在原本的對戰畫面，不再疊一個
     var join: ((String) -> Void)? = nil
     @Environment(AppSettings.self) private var settings
@@ -323,6 +337,9 @@ struct FriendsView: View {
     @State private var room: BattleLink?
     @State private var removing: Friend?
     @State private var renaming = false
+    @State private var invited: String?
+    @State private var groupText = ""
+    @State private var openedGroup: String?
     private var cloud: Cloud { .shared }
     private var myCode: String? { me?.pid.map { $0.uppercased() } }
     private var cleanCode: String { code.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) } }
@@ -335,11 +352,12 @@ struct FriendsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if !signedIn {
-                    SectionBox { Text("登入後即可新增好友、查看好友積分榜，並與群組共用單字清單。").foregroundStyle(.textSecondary).sectionRow() }
+                    SectionBox { Text(groupCode == nil ? "登入後即可新增好友、查看好友積分榜，並與群組共用單字清單。" : "請先到「我的 › 設定」登入，再打開一次邀請連結加入群組。").foregroundStyle(.textSecondary).sectionRow() }
                 } else {
                     profile
                     board
                     SectionBox(header: "群組", footer: "與同學、朋友建立群組，查看群組積分榜並共用單字清單。") {
+                        VStack(spacing: 0) {
                         NavigationLink { GroupsView() } label: {
                             HStack {
                                 Label { Text("我的群組").foregroundStyle(.primary) } icon: { LIcon("person.3.fill").foregroundStyle(Color.themeAccent) }
@@ -349,6 +367,17 @@ struct FriendsView: View {
                             .sectionRow().contentShape(Rectangle())
                         }
                         .buttonStyle(.press)
+                        Divider()
+                        HStack {
+                            TextField("貼上群組代碼或邀請訊息", text: $groupText)
+                                .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                                .onSubmit { join(groupText) }
+                            Button("加入群組") { join(groupText) }
+                                .buttonStyle(.press).foregroundStyle(Color.themeAccent)
+                                .disabled(groupText.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+                        }
+                        .sectionRow()
+                        }
                     }
                     addFriend
                 }
@@ -368,6 +397,11 @@ struct FriendsView: View {
             }
         }
         .fullScreenCover(item: $room) { BattleView(link: $0).environment(settings) }
+        .navigationDestination(item: $openedGroup) { GroupView(id: $0) }
+        .appAlert("加入群組？", isPresented: Binding(get: { invited != nil }, set: { if !$0 { invited = nil } }), presenting: invited) { c in
+            Button("加入") { join(c) }
+            Button("取消", role: .cancel) {}
+        } message: { c in Text("群組代碼 \(Cloud.pretty(c))。加入後，成員看得到您的對戰名稱與積分。") }
         .appAlert("刪除好友「\(removing?.name ?? "")」？", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { f in
             Button("刪除", role: .destructive) { remove(f) }
             Button("取消", role: .cancel) {}
@@ -497,6 +531,21 @@ struct FriendsView: View {
         await loadFriends()
         await mine
         if let a = addCode, !a.isEmpty { add(a) }
+        if let g = groupCode, !g.isEmpty { invited = g }
+    }
+
+    private func join(_ text: String) {
+        let c = BattleLink.groupCode(in: text)
+        guard !c.isEmpty, !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let d = try await Groups.shared.run("group_join", ["p_code": c])
+                groupText = ""
+                if let id = try? JSONSerialization.jsonObject(with: d, options: .fragmentsAllowed) as? String, Groups.shared.group(id) != nil { openedGroup = id }
+            } catch { notice = BattleModel.clean(error) }
+        }
     }
 
     private func loadMe() async {
@@ -545,12 +594,12 @@ struct FriendsView: View {
 
 /// 從好友連結或 QR code 打開：蓋一頁在 App 上面，關掉回到原本的地方
 struct FriendsCover: View {
-    let code: String
+    let link: BattleLink
     @Environment(\.dismiss) private var dismiss
     @AppStorage("ownBar") private var ownBar = true
     var body: some View {
         NavigationStack {
-            FriendsView(addCode: code)
+            FriendsView(addCode: link.kind == .friend ? link.code : nil, groupCode: link.kind == .group ? link.code : nil)
                 .ownLeadingButton(icon: "xmark", label: "關閉") { dismiss() }
                 .toolbar { if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } } }
         }

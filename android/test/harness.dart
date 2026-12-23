@@ -33,6 +33,7 @@ Future<void> setUpData() async {
 Future<void> resetState({bool onboarded = false}) async {
   SharedPreferences.setMockInitialValues({
     'onboarded': onboarded,
+    'reminderAsked': true,
     'whatsNewSeen': '1.1.0 1',
   });
   await AppSettings.shared.load();

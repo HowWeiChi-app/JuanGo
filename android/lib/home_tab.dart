@@ -11,6 +11,7 @@ import 'battle.dart';
 import 'ink.dart';
 import 'dictionary.dart';
 import 'exam.dart';
+import 'friends.dart' show FriendsPage;
 import 'models.dart';
 import 'sense_views.dart';
 import 'senses.dart';
@@ -86,6 +87,14 @@ class HomeTab extends StatelessWidget {
 
         return LargePage(
           title: '主頁',
+          actions: [
+            BarIcon(
+              icon: SFIcons.person2Fill,
+              label: '好友與群組',
+              color: Palette.of(context).accent,
+              onTap: () => pushPage(context, const FriendsPage()),
+            ),
+          ],
           slivers: [
             if (QuotaBanner.showing)
               const SliverPadding(

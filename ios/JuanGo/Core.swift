@@ -490,7 +490,8 @@ enum SRS {
         levelTested = d.bool(forKey: "levelTested")
         levelRetest = d.bool(forKey: "levelRetest")
         dailyGoal = d.integer(forKey: "dailyGoal")
-        reminderOn = d.bool(forKey: "reminderOn")
+        // 通知預設開啟（新安裝）。已經用過、沒設定過的人維持關，另外問一次（JuanGoApp 的 askReminders）
+        reminderOn = d.object(forKey: "reminderOn") == nil ? !d.bool(forKey: "onboarded") : d.bool(forKey: "reminderOn")
         reminderMinutes = d.integer(forKey: "reminderMinutes")
         reminderAsked = d.bool(forKey: "reminderAsked")
         appearance = d.integer(forKey: "appearance")
@@ -615,11 +616,11 @@ enum Reminders {
     static func sync(_ s: AppSettings, studiedToday: Bool = false, dueDates: [Date] = []) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: ["daily"] + (0..<14).map { "day\($0)" })
-        guard s.reminderOn else { return }
+        guard s.reminderOn, s.onboarded else { return }   // 導覽做完才問系統的通知權限
         let minutes = s.reminderMinutes
         Task {
             let ok = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-            await NotificationAccess.shared.refresh()
+            await Push.shared.refresh()   // 剛允許的話，公告也要登記
             guard ok else { return }
             let cal = Calendar.current, today = cal.startOfDay(for: .now)
             for d in 0..<14 {

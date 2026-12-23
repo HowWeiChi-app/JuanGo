@@ -417,7 +417,7 @@ extension AppSettings {
     func resetAccount() {
         // the same values as the defaults registered in AppSettings.init
         language = "zh-Hant"; level = "3"; levelYear = 0; levelTested = false; levelRetest = false
-        dailyGoal = 10; reminderOn = false; reminderMinutes = 20 * 60
+        dailyGoal = 10; reminderMinutes = 20 * 60
         appearance = 0; fontStyle = 0; themeID = "phoenix"; muted = false
         showTranslation = true; haptics = true; speechRate = 0.45
         exploreTipsDone = false; studyRulesSeen = false; listShowMeaning = true

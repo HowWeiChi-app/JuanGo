@@ -70,7 +70,7 @@ struct RootView: View {
     @Environment(\.modelContext) private var ctx
     @Environment(\.scenePhase) private var phase
     private var cloud: Cloud { .shared }
-    /// juango://friend/… or juango://room/… opened the app
+    /// juango://friend/…、room/… or group/… opened the app
     @State private var battleLink: BattleLink?
     @State private var friendLink: BattleLink?
     /// a friend's invite to their room (supabase/09_房間等候室.sql)
@@ -120,13 +120,13 @@ struct RootView: View {
         #endif
         // the emailed sign-in link comes back as juango://login-callback#access_token=…
         .onOpenURL { url in
-            if let l = BattleLink(url: url) { if l.kind == .friend { friendLink = l } else { battleLink = l }; return }
+            if let l = BattleLink(url: url) { if l.kind == .room { battleLink = l } else { friendLink = l }; return }
             if cloud.handle(url), cloud.signedIn {
                 Task { if (try? await cloud.sync(ctx)) != nil { cloud.notice = "已登入 \(cloud.session?.email ?? "")，已完成同步" } }
             }
         }
         .fullScreenCover(item: $battleLink) { BattleView(link: $0).environment(settings) }
-        .fullScreenCover(item: $friendLink) { FriendsCover(code: $0.code).environment(settings) }
+        .fullScreenCover(item: $friendLink) { FriendsCover(link: $0).environment(settings) }
         // a friend tapped 邀請 in their room: check every 2 s while the app is open and no battle screen is up.
         // The same call also tells friends that I'm online.
         .task(id: phase) {
@@ -148,6 +148,7 @@ struct RootView: View {
         } message: {
             Text(CloudAI.disclosure)
         }
+        .modifier(ReminderPrompt(wait: askCloudAI))
         .task { ContentPatch.updateSaved(ctx) }
         .task(id: phase) { if phase == .active { raiseLevel() } }
         .modifier(ContentPatchPrompt())
@@ -173,6 +174,38 @@ struct RootView: View {
         .appAlert(cloud.notice ?? "", isPresented: Binding(get: { cloud.notice != nil }, set: { if !$0 { cloud.notice = nil } })) {
             Button("好") { cloud.notice = nil }
         }
+    }
+}
+
+/// 通知預設開啟之前就在用、還沒問過的人：問一次。和 Android 的 _askReminders 同樣的條件
+private struct ReminderPrompt: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+    /// 別的詢問還沒回答完
+    let wait: Bool
+    @State private var show = false
+
+    private var due: Bool { settings.onboarded && !settings.reminderAsked && !settings.reminderOn && !wait }
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: due) {
+                guard due else { return }
+                // 更新說明、新版提醒、導覽都要先走完：連續三秒沒有別的視窗才問
+                var quiet = 0
+                while quiet < 6 {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    if Task.isCancelled { return }
+                    quiet = ContentPatchPrompt.somethingPresented || TabBarSlide.shared.hidden || Tour.shared.index != nil ? 0 : quiet + 1
+                }
+                show = true
+            }
+            // 按了按鈕才算問過；被別的視窗擠掉的話下次再問
+            .appAlert("開啟通知？", isPresented: $show) {
+                Button("開啟") { settings.reminderAsked = true; settings.reminderOn = true }
+                Button("暫不", role: .cancel) { settings.reminderAsked = true }
+            } message: {
+                Text("每天提醒您複習到期的單字。時間可在「設定 › 通知」調整。")
+            }
     }
 }
 

@@ -332,7 +332,7 @@ class Cloud extends ChangeNotifier {
     if (raw == _lastLink) return; // 畫面重建時系統可能再給一次同一個連結
     _lastLink = raw;
     if (uri.scheme == 'juango' &&
-        (uri.host == 'friend' || uri.host == 'room')) {
+        (uri.host == 'friend' || uri.host == 'room' || uri.host == 'group')) {
       final h = onShareLink;
       if (h != null) {
         h(uri);

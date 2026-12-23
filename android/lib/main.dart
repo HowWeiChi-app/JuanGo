@@ -305,6 +305,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
       await ContentPatch.offer(ctx);
       _greeted = true;
       await _raiseLevel();
+      await _askReminders();
       await _askCloudAI();
       await _celebrateBadge();
     });
@@ -358,6 +359,28 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     await showAlert(
       appNavigator.currentContext ?? context,
       '新學年開始，單字程度已提高至${levelLabel(lv)}。如需更改，請至「設定 › 每日計畫」。',
+    );
+  }
+
+  /// 通知預設開啟之前就在用、還沒問過的人：問一次
+  Future<void> _askReminders() async {
+    final s = AppSettings.shared;
+    if (!mounted || !s.onboarded || s.reminderAsked || s.reminderOn) return;
+    await showAlert(
+      appNavigator.currentContext ?? context,
+      '開啟通知？',
+      message: '每天提醒您複習到期的單字。時間可在「設定 › 通知」調整。',
+      actions: [
+        AlertAction('暫不', onTap: () => s.update((x) => x.reminderAsked = true)),
+        AlertAction(
+          '開啟',
+          bold: true,
+          onTap: () => s.update((x) {
+            x.reminderAsked = true;
+            x.reminderOn = true;
+          }),
+        ),
+      ],
     );
   }
 

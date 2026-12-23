@@ -203,7 +203,8 @@ class AppSettings extends ChangeNotifier {
     welcomed = p.getBool('welcomed') ?? false;
     levelTested = p.getBool('levelTested') ?? false;
     levelRetest = p.getBool('levelRetest') ?? false;
-    reminderOn = p.getBool('reminderOn') ?? false;
+    // 通知預設開啟（新安裝）。已經用過的人維持原狀，另外問一次（main.dart 的 _askReminders）
+    reminderOn = p.getBool('reminderOn') ?? !(p.getBool('onboarded') ?? false);
     reminderAsked = p.getBool('reminderAsked') ?? false;
     muted = p.getBool('muted') ?? false;
     showTranslation = p.getBool('showTranslation') ?? true;
@@ -348,7 +349,6 @@ class AppSettings extends ChangeNotifier {
     s
       ..levelTested = false
       ..levelRetest = false
-      ..reminderOn = false
       ..muted = d.muted
       ..showTranslation = d.showTranslation
       ..haptics = d.haptics

@@ -30,6 +30,9 @@ class Push extends ChangeNotifier {
   bool? _choice;
   bool get on => _choice ?? !Reminders.denied.value;
 
+  /// 導覽裡的開關：還沒選過就當作要
+  bool get wanted => _choice ?? true;
+
   String? _token, _package;
 
   /// 上次登記成功的「代碼|帳號|版本|日期」：同一天不重複登記，換帳號、更新 App 要重新登記

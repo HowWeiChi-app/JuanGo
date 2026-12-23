@@ -215,9 +215,9 @@ nonisolated enum ChatAPI {
         return try await send(body, baseURL: baseURL, key: key, cloud: cloud)
     }
 
-    static func send(_ body: [String: Any], baseURL: String, key: String, cloud: Bool) async throws -> String {
+    static func send(_ body: [String: Any], baseURL: String, key: String, cloud: Bool, timeout: TimeInterval = 40) async throws -> String {
         guard let url = endpoint(baseURL), url.scheme == "https" else { throw Failure(message: "API 網址要用 https://") }
-        var req = URLRequest(url: url, timeoutInterval: 40)
+        var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")

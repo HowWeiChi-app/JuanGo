@@ -1,6 +1,6 @@
 -- 監控後台（本機 juango-monitor.html）的資料，搭配 Edge Function admin-monitor。
 -- 在 12、21、31、49、50、55 之後執行，可以重跑。只有 service_role 能執行。
--- AI 用量是「額度單位」不是次數：查一個字扣 1，錯因分析一次扣 5。上限和已用看 50_AI額度.sql 的 ai_limits()、ai_used()。
+-- AI 的 day_used／week_used 和上限是花費（微美元），calls 是問 AI 的次數。看 50_AI額度.sql 的 ai_limits()、ai_used()。
 -- 2026-12-22 之前用每月格式（YYYY-MM）記的舊紀錄只算進「本月」，不影響今日和本週。
 
 CREATE OR REPLACE FUNCTION public.juango_monitor_stats()

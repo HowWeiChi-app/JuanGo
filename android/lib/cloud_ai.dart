@@ -1,4 +1,4 @@
-// 捲字雲端 AI（Pro）：伺服器（supabase/functions/ai）轉送到 Anthropic 的 Claude，Pro 每天 100 次、每週 500 次（supabase/50_AI額度.sql）。和 iPhone 版走同一個端點。
+// 捲字雲端 AI（Pro）：伺服器（supabase/functions/ai）轉送到 Anthropic 的 Claude，Pro 有每天和每週的額度，按花費算（supabase/50_AI額度.sql）。和 iPhone 版走同一個端點。
 // App 不帶任何 AI 金鑰，用登入的帳號呼叫；伺服器檢查 Pro、配額，提示詞也在伺服器組。iPhone 版對照 ios/JuanGo/Cloud.swift 的 CloudAI。
 
 import 'dart:convert';
@@ -133,8 +133,9 @@ class CloudAI {
   ) async {
     if (!available)
       throw const CloudFailure('雲端 AI 需於設定的「AI 功能」中開啟，並需要 Pro 及登入');
-    final text = await _send({
-      'task': 'mistakes',
+    final text = await _send(timeout: const Duration(seconds: 100), {
+      // 伺服器最多想 90 秒
+      'task': 'analysis',
       'words': [
         for (final m in list)
           {
@@ -178,7 +179,10 @@ class CloudAI {
   }
 
   /// 送出一個要求，回傳 AI 的文字
-  static Future<String> _send(Map<String, Object?> body) async {
+  static Future<String> _send(
+    Map<String, Object?> body, {
+    Duration timeout = const Duration(seconds: 40),
+  }) async {
     if (fake case final f?) return f(body);
     final List<int> bytes;
     try {
@@ -186,7 +190,7 @@ class CloudAI {
         endpoint,
         'POST',
         body: utf8.encode(jsonEncode(body)),
-        timeout: const Duration(seconds: 40),
+        timeout: timeout,
       );
     } on CloudFailure catch (e) {
       DevLog.add('ai', '雲端 AI 失敗：$e');

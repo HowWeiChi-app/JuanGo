@@ -28,60 +28,80 @@ async function setup(now = "2026-12-30 10:00+08") {
   const at = (t: string) => pg.query("select set_config('test.now', $1, false)", [t]);
   await at(now);
   const one = async (q: string, a: unknown[] = []) => (await pg.query(q, a)).rows[0].x;
+  const day = () => one("select to_char(fake.now() at time zone 'Asia/Taipei', 'YYYY-MM-DD') as x");
   return {
-    pg, at,
-    use: (n: number, u = U) => one("select ai_use($1, $2) as x", [u, n]),
+    pg, at, day,
+    reserve: (n: number, u = U) => one("select ai_reserve($1, $2) as x", [u, n]),
+    settle: (d: unknown, reserved: number, actual: number) => pg.query("select ai_settle($1, $2, $3, $4)", [U, d, reserved, actual]),
+    use: (n: number) => one("select ai_use($1, $2) as x", [U, n]),
     unuse: (n: number) => pg.query("select ai_unuse($1, $2)", [U, n]),
     quota: async (u: string | null = U) => { await pg.query("select set_config('test.uid', $1, false)", [u ?? ""]); return one("select ai_quota() as x"); },
   };
 }
 
-test("每天 100 次，隔天重置", { skip }, async () => {
+// 每天 100×75×¾ = 5625 微美元，每週 28125
+test("還有剩就能預扣，用超過就擋；隔天重置", { skip }, async () => {
   const s = await setup();
-  assert.equal(await s.use(1, FREE), "not_pro");
-  assert.equal(await s.use(99), "ok");
-  assert.equal(await s.use(2), "quota_day");   // 不夠整批就不扣
-  assert.equal(await s.use(1), "ok");
-  assert.equal(await s.use(1), "quota_day");
+  assert.equal(await s.reserve(1, FREE), "not_pro");
+  assert.equal(await s.reserve(5000), "2026-12-30");
+  assert.equal(await s.reserve(30_000), "2026-12-30");   // 剩一點也能問
+  assert.equal(await s.reserve(1), "quota_week");
+  await s.settle("2026-12-30", 30_000, 100);
+  assert.equal((await s.quota()).day.used, 5100);
+  assert.equal(await s.reserve(525), "2026-12-30");
+  assert.equal(await s.reserve(1), "quota_day");
   await s.at("2026-12-31 00:00+08");
-  assert.equal(await s.use(1), "ok");
+  assert.equal(await s.reserve(1), "2026-12-31");
 });
 
-test("每週 500 次，星期一重置；跨年不受舊的每月紀錄影響", { skip }, async () => {
+test("每週上限，星期一重置；跨年不受舊的每月紀錄影響", { skip }, async () => {
   const s = await setup("2026-12-28 09:00+08");   // 星期一
-  await s.pg.query("insert into juango_ai_usage values ($1, '2026-12', 300), ($1, '2027-01', 300), ($1, '2026-12-27', 100)", [U]);
+  await s.pg.query("insert into juango_ai_usage (user_id, month, calls, micros) values ($1, '2026-12', 300, 99999), ($1, '2027-01', 300, 99999), ($1, '2026-12-27', 100, 5625)", [U]);
   for (const d of ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"]) {
     await s.at(`${d} 12:00+08`);
-    assert.equal(await s.use(100), "ok", d);
+    assert.equal(await s.reserve(5625), d, d);
   }
   await s.at("2027-01-02 12:00+08");
-  assert.equal(await s.use(1), "quota_week");
+  assert.equal(await s.reserve(1), "quota_week");
   await s.at("2027-01-03 23:59+08");
-  assert.equal(await s.use(1), "quota_week");
+  assert.equal(await s.reserve(1), "quota_week");
   await s.at("2027-01-04 00:00+08");
-  assert.equal(await s.use(1), "ok");
+  assert.equal(await s.reserve(1), "2027-01-04");
 });
 
-test("退回；剛過半夜退在昨天", { skip }, async () => {
+test("結算記回預扣那天；全退的不算次數", { skip }, async () => {
   const s = await setup("2026-12-30 23:59+08");
-  await s.use(10); await s.unuse(4);
-  assert.equal((await s.quota()).day.used, 6);
+  const d = await s.reserve(300);
+  await s.at("2026-12-31 00:01+08");
+  await s.settle(d, 300, 80);
+  const q = await s.quota();
+  assert.deepEqual([q.day.used, q.week.used], [0, 80]);
+  await s.settle(d, 80, 0);
+  assert.equal((await s.quota()).week.used, 0);
+  assert.equal((await s.pg.query("select calls as x from juango_ai_usage where user_id = $1", [U])).rows[0].x, 0);
+});
+
+test("舊版 function 的 ai_use／ai_unuse：一次算查一個字的花費", { skip }, async () => {
+  const s = await setup("2026-12-30 23:59+08");
+  assert.equal(await s.use(10), "ok");
+  await s.unuse(4);
+  assert.equal((await s.quota()).day.used, 450);
   await s.at("2026-12-31 00:01+08");
   await s.unuse(5);
   const q = await s.quota();
-  assert.deepEqual([q.day.used, q.week.used], [0, 1]);
+  assert.deepEqual([q.day.used, q.week.used], [0, 75]);
 });
 
 test("App 看到的用量、上限和重置時間", { skip }, async () => {
   const s = await setup();
-  await s.use(32);
+  await s.reserve(1800);
   const sec = (t: string) => new Date(t).getTime() / 1000;
   assert.deepEqual(await s.quota(), {
-    day: { used: 32, limit: 100, resets_at: sec("2026-12-31T00:00+08:00") },
-    week: { used: 32, limit: 500, resets_at: sec("2027-01-04T00:00+08:00") },
+    day: { used: 1800, limit: 5625, resets_at: sec("2026-12-31T00:00+08:00") },
+    week: { used: 1800, limit: 28125, resets_at: sec("2027-01-04T00:00+08:00") },
   });
   assert.equal(await s.quota(null), null);
   // 舊的函式還能用（換版期間）
   assert.equal((await s.pg.query("select ai_take($1, 300, 3) as x", [U])).rows[0].x, "ok");
-  assert.equal((await s.quota()).day.used, 32);
+  assert.equal((await s.quota()).day.used, 1800);
 });
