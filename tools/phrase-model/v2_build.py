@@ -62,7 +62,7 @@ if __name__ == "__main__":
             for a, b, v in idioms(ws, None): (Y if v == "y" else M).append((a, b))
             for k, a, b in r["c"]:
                 v = judge(k, types[k][0])
-                if v == "y" and k[:3] in ("vn|", "vnp") and b - a > (5 if k[:3] == "vnp" else 4): v = "?"
+                if v == "y" and k[:3] in ("vn|", "vnp") and b - a > (5 if k[:3] == "vnp" else 4): v = "n"   # 中間塞太多字就是自由搭配
                 if k.startswith("vto") and k == "vto|use to" and ws[a] != "used": v = "n"
                 {"y": Y, "n": N, "?": M}[v].append((a, b))
             if r["s"] in old:
