@@ -70,7 +70,7 @@ if __name__ == "__main__":
                     if (a, b) in N and not any(x in ws[a:b] for x in ("up", "off")): M.append((a, b))   # 新規則說不是、舊標註說是：不計分
                     else: Y.append((a, b))
             else:
-                M += [(a, b) for a, b in locate(ws, weak.get(r["s"], [])) if (a, b) not in N]
+                M += [(a, b) for a, b in locate(ws, weak.get(r["s"], [])) if (a, b) not in N and 2 <= b - a <= 5 and ws[b - 1] not in ("that", "the", "a", "an") and not (ws[b - 1] == "of" and b - a == 2) and ws[a] not in ("want", "wants", "wanted", "need", "needs", "try", "tries", "tried", "trying", "like", "likes", "have", "has", "had")]   # 弱標註只留 2～5 字、不以 that／冠詞結尾的
             # 重疊時長的優先；結尾不能是冠詞／代名詞
             Y = [s for s in set(Y) if not any(x in ",;:.!?" for x in ws[s[0]:s[1]]) and ws[s[1] - 1] not in ("a", "an", "the", "his", "her", "their", "its", "my", "your", "our") and s[1] - s[0] <= 7]
             keep = []
