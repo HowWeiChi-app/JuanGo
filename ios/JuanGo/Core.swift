@@ -953,7 +953,15 @@ private struct RowSwipe: UIGestureRecognizerRepresentable {
     }
 }
 
-/// 同風格（粗墨線外框＋硬邊位移陰影）的左滑刪除列，供 ScrollView 內的單字列表使用
+extension View {
+    /// ScrollView 裡有 `SwipeToDeleteRow` 就要掛這個，iOS 27 的系統左滑才會有作用
+    @ViewBuilder func systemSwipeContainer() -> some View {
+        if #available(iOS 27, *) { swipeActionsContainer() } else { self }
+    }
+}
+
+/// ScrollView 清單裡的左滑刪除列。iOS 27 起用系統的滑動動作（滑到底直接刪）；
+/// iOS 26 的系統滑動只在 List 裡有效，沿用自己畫的那一套。
 struct SwipeToDeleteRow<Content: View>: View {
     var enabled: Bool = true
     var edgeInset: CGFloat = 0
@@ -969,6 +977,36 @@ struct SwipeToDeleteRow<Content: View>: View {
     private let revealWidth: CGFloat = 72
 
     var body: some View {
+        if #available(iOS 27, *) { system } else { drawn }
+    }
+
+    private var label: some View {
+        PressHold(isPressed: tapped) { lit in content().opacity(lit ? 0.72 : 1) }
+            .padding(.horizontal, edgeInset)
+            .background(Color.cardFill)
+            .contentShape(Rectangle())
+    }
+
+    private func tap() {
+        guard let onTap else { return }
+        tapped = true
+        Task { @MainActor in try? await Task.sleep(for: .milliseconds(50)); tapped = false }
+        onTap()
+    }
+
+    @available(iOS 27, *)
+    private var system: some View {
+        label
+            .onTapGesture { tap() }
+            .swipeActions {
+                if enabled {
+                    // 不用 role: .destructive：有些頁面會先問過才刪，那樣列會先消失又跑回來
+                    Button { onDelete() } label: { Label("刪除", systemImage: "trash") }.tint(Color.themeAccent)
+                }
+            }
+    }
+
+    private var drawn: some View {
         ZStack(alignment: .trailing) {
             if offsetX < -4 {
                 Button {
@@ -983,7 +1021,7 @@ struct SwipeToDeleteRow<Content: View>: View {
                         .foregroundStyle(Color.onAccent)
                         .frame(width: 58)
                         .frame(maxHeight: .infinity)
-                        .outlinedHardShadow(radius: 18, fill: .againInk)
+                        .outlinedHardShadow(radius: 18, fill: .themeAccent)
                 }
                 .buttonStyle(.pressCard)
                 .padding(.vertical, 4)
@@ -992,11 +1030,8 @@ struct SwipeToDeleteRow<Content: View>: View {
                 .accessibilityLabel("刪除")
             }
 
-            PressHold(isPressed: tapped) { lit in content().opacity(lit ? 0.72 : 1) }
-                .padding(.horizontal, edgeInset)
-                .background(Color.cardFill)
+            label
                 // 手勢要在位移之前：放在位移之後，點擊範圍還是原位整列的寬度，會蓋住露出來的垃圾桶
-                .contentShape(Rectangle())
                 .gesture(RowSwipe(enabled: enabled, revealed: revealed) { state, dx, speed in
                     switch state {
                     case .began, .changed:
@@ -1023,10 +1058,8 @@ struct SwipeToDeleteRow<Content: View>: View {
                             revealed = false
                             offsetX = 0
                         }
-                    } else if let onTap {
-                        tapped = true
-                        Task { @MainActor in try? await Task.sleep(for: .milliseconds(50)); tapped = false }
-                        onTap()
+                    } else {
+                        tap()
                     }
                 }
                 .offset(x: offsetX)
@@ -1550,12 +1583,15 @@ struct Stats {
 
         var learned = 0, mastered = 0, due = 0, liked = 0
         var dist = [Int](repeating: 0, count: 6)
+        // SwiftData 的屬性每讀一次都有成本，一個字只讀一次
+        let now = Date.now
         for w in words {
-            if w.srsLevel > 0 { learned += 1 }
-            if w.isMastered { mastered += 1 }
+            let level = w.srsLevel
+            if level > 0 { learned += 1 }
+            if level >= 5 { mastered += 1 }
             if w.favorite { liked += 1 }
-            if w.isDue { due += 1 }
-            if (0...5).contains(w.srsLevel) { dist[w.srsLevel] += 1 }
+            if level != 0, (w.dueDate ?? .distantPast) <= now { due += 1 }
+            if (0...5).contains(level) { dist[level] += 1 }
         }
         learnedTotal = learned; masteredTotal = mastered; dueCount = due; distribution = dist; favorites = liked
     }
@@ -1587,6 +1623,13 @@ struct Stats {
                            studiedToday: termsByDay[today]?.count ?? 0, streak: n, habits: Habits(logs, perDay: perDay))
         if Thread.isMainThread { logMemo = (key, part) }
         return part
+    }
+}
+
+extension Sequence {
+    /// 先把排序鍵取出來再排：SwiftData 的屬性每讀一次都有成本，在比較時讀會讀上好幾倍
+    func sorted<K>(on key: (Element) -> K, by less: (K, K) -> Bool) -> [Element] {
+        map { ($0, key($0)) }.sorted { less($0.1, $1.1) }.map(\.0)
     }
 }
 

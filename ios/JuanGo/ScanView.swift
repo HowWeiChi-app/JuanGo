@@ -923,6 +923,7 @@ struct ScanView: View {
                 }
                 .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
             }
+            .systemSwipeContainer()
             .themedBackground()
             .task(id: unknownKeys) { if !unknownKeys.isEmpty { _ = await translator.translate(unknownKeys) } }
             .navigationTitle("已選 \(selected.count) 個")

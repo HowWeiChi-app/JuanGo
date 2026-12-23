@@ -501,6 +501,7 @@ private struct AddToListLevel: View {
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
+        .systemSwipeContainer()
         .themedBackground()
         .foregroundStyle(.primary)
         .scrollDismissesKeyboard(.immediately)

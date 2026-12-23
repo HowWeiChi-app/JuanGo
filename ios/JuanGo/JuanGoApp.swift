@@ -203,7 +203,7 @@ struct MainTabs: View {
     var body: some View {
         TabView(selection: $tab) {   // 點分頁列直接切換（不淡出：淡出的照片會連分頁列一起拍進去，殘影疊好幾秒）；程式換分頁才用 select()
             // 系統分頁列，只換圖示（TabBar.swift）
-            Tab(value: AppTab.study) { StudyTab(onFindWords: { select(.explore) }) } label: { TabIcons.image("juango.home").accessibilityLabel("主頁") }
+            Tab(value: AppTab.study) { StudyTab() } label: { TabIcons.image("juango.home").accessibilityLabel("主頁") }
             Tab(value: AppTab.explore) { ExploreTab() } label: { TabIcons.image("juango.cards").accessibilityLabel("探索") }
             Tab(value: AppTab.importing) { ImportTab() } label: { TabIcons.image("juango.add").accessibilityLabel("新增") }
             Tab(value: AppTab.words) { WordsTab() } label: { TabIcons.image("juango.book").accessibilityLabel("字庫") }
@@ -217,6 +217,11 @@ struct MainTabs: View {
         // 開始今日學習 from Siri / Spotlight / Shortcuts: the home tab takes it from here
         .onChange(of: Tour.shared.step?.tab) { _, t in if let t { tab = t } }
         .onChange(of: AppRouter.shared.startToday, initial: true) { _, go in if go { tab = .study } }
+        .onChange(of: AppRouter.shared.findWords) { _, go in
+            guard go else { return }
+            AppRouter.shared.findWords = false
+            select(.explore)
+        }
         .task {
             migrateLevels()
             tidyScannedWords()

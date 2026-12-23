@@ -11,8 +11,9 @@ enum WordQuota {
 
     /// Whether a saved word takes one of the 1,000 places: it is in 我的單字, 喜歡 or one of the user's lists,
     /// and is neither 大考 vocabulary (level 1–6) nor a word added from an exam's missed words.
-    static func counts(cefr: String, fromExam: Bool, inMyWords: Bool, favorite: Bool, inList: Bool) -> Bool {
-        (inMyWords || favorite || inList) && !fromExam && !examLevels.contains(cefr)
+    /// `inList` 用到才讀：問一個字在哪些清單要查資料庫
+    static func counts(cefr: String, fromExam: Bool, inMyWords: Bool, favorite: Bool, inList: @autoclosure () -> Bool) -> Bool {
+        !fromExam && !examLevels.contains(cefr) && (inMyWords || favorite || inList())
     }
 
     /// Which of the words being added may go in, in order. `wanted[i]` is whether word i would take a new place;

@@ -280,6 +280,7 @@ struct BookView: View {
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
+        .systemSwipeContainer()
         .themedBackground(title: shelf.book(bookID)?.title ?? "")
         .navigationTitle(shelf.book(bookID)?.title ?? "")
         .ownBarItems([], menu: ("更多", "ellipsis")) { bookItems }

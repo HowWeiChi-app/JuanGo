@@ -63,6 +63,7 @@ struct ImportTab: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .hingeCentered()
             }
+            .systemSwipeContainer()
             .scrollsToTopOnReselect(.importing)
             .scrollDismissesKeyboard(.immediately)
             .addWays(ways, destination: destination)

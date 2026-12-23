@@ -53,6 +53,7 @@ struct WordsTab: View {
                 .padding(.bottom, 28)
                 .hingeCentered()
             }
+            .systemSwipeContainer()
             .scrollsToTopOnReselect(.words)
             .task(id: search) { shelfHits = ShelfHit.search(search) }
             .sheet(item: $shelfLookup) { WordConfirmSheet(term: $0.term) }
@@ -170,16 +171,13 @@ struct WordsTab: View {
             }
         }
         switch sort {
-        case .byList, .newest: ws.sort { $0.addedAt > $1.addedAt }
-        case .oldest: ws.sort { $0.addedAt < $1.addedAt }
-        case .alpha: ws.sort { $0.term.localizedCaseInsensitiveCompare($1.term) == .orderedAscending }   // "Monday" among the m's
-        case .level: ws.sort { ($0.srsLevel, $0.term) < ($1.srsLevel, $1.term) }
+        case .byList, .newest: return ws.sorted(on: \.addedAt, by: >)
+        case .oldest: return ws.sorted(on: \.addedAt, by: <)
+        case .alpha: return ws.sorted(on: \.term) { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }   // "Monday" among the m's
+        case .level: return ws.sorted(on: { ($0.srsLevel, $0.term) }, by: <)
         case .due:   // soonest first; words not studied yet go last
-            ws.sort { (a: Word, b: Word) -> Bool in
-                (a.isNew ? 1 : 0, a.dueDate ?? .distantPast, a.term) < (b.isNew ? 1 : 0, b.dueDate ?? .distantPast, b.term)
-            }
+            return ws.sorted(on: { ($0.isNew ? 1 : 0, $0.dueDate ?? .distantPast, $0.term) }, by: <)
         }
-        return ws
     }
 
     /// Words grouped by the day they were added, newest or oldest first (spelled out with explicit types:
@@ -187,10 +185,8 @@ struct WordsTab: View {
     private var dayGroups: (days: [Date], words: [Date: [Word]]) {
         let newest = sort != .oldest
         var byDay: [Date: [Word]] = [:]
+        // filtered 已經照加入時間排好，分組後每天裡的順序不變，不用再排
         for w in filtered { byDay[Calendar.current.startOfDay(for: w.addedAt), default: []].append(w) }
-        for (d, ws) in byDay {
-            byDay[d] = ws.sorted { (a: Word, b: Word) -> Bool in newest ? a.addedAt > b.addedAt : a.addedAt < b.addedAt }
-        }
         let days: [Date] = byDay.keys.sorted { (a: Date, b: Date) -> Bool in newest ? a > b : a < b }
         return (days, byDay)
     }
@@ -656,6 +652,7 @@ struct ListWordsView: View {
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
+        .systemSwipeContainer()
         .navigationTitle(title)
         .themedBackground(title: title)
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) }

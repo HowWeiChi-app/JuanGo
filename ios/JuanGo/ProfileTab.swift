@@ -22,29 +22,31 @@ struct ProfileTab: View {
         return min(b.width, b.height) > 450
     }
 
+    /// 每讀一次就把整個字庫算一遍：body 裡只讀一次，再傳給各張卡片
     private var stats: Stats { Stats(logs: logs, words: words) }
 
     var body: some View {
+        let s = stats
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    SectionBox(verticalPadding: 14) { streakCard }
+                    SectionBox(verticalPadding: 14) { streakCard(s) }
                     SectionBox(header: "統計") {
                         VStack(spacing: 0) {
-                            statRow("今天練習", stats.studiedToday, "checklist")
+                            statRow("今天練習", s.studiedToday, "checklist")
                             Divider().padding(.leading, 38)
-                            statRow("學過的字", stats.learnedTotal, "book.pages")
+                            statRow("學過的字", s.learnedTotal, "book.pages")
                             Divider().padding(.leading, 38)
-                            statRow("精通", stats.masteredTotal, "crown")
+                            statRow("精通", s.masteredTotal, "crown")
                             Divider().padding(.leading, 38)
-                            statRow("待複習", stats.dueCount, "arrow.triangle.2.circlepath")
+                            statRow("待複習", s.dueCount, "arrow.triangle.2.circlepath")
                             Divider().padding(.leading, 38)
                             advancedRow
                         }
                     }
-                    SectionBox(verticalPadding: 14) { calendarCard }
-                    SectionBox(verticalPadding: 14) { badgesCard }
-                    SectionBox(verticalPadding: 14) { MasteryCard(distribution: stats.distribution, boxed: false) }
+                    SectionBox(verticalPadding: 14) { calendarCard(s) }
+                    SectionBox(verticalPadding: 14) { badgesCard(s) }
+                    SectionBox(verticalPadding: 14) { MasteryCard(distribution: s.distribution, boxed: false) }
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
@@ -72,7 +74,7 @@ struct ProfileTab: View {
     }
 
     /// Streak up front, drawn in the flame colour.
-    private var streakCard: some View {
+    private func streakCard(_ stats: Stats) -> some View {
         HStack(spacing: 16) {
             LIcon("juango.flame").font(.app(size: 40))
                 .foregroundStyle(Color.themeAccent)
@@ -121,7 +123,7 @@ struct ProfileTab: View {
     }
 
     /// The last five weeks as a calendar grid; darker squares mean more words that day.
-    private var calendarCard: some View {
+    private func calendarCard(_ stats: Stats) -> some View {
         let cal = Calendar(identifier: .iso8601)
         let today = cal.startOfDay(for: .now)
         let weekStart = cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: today))!
@@ -184,7 +186,7 @@ struct ProfileTab: View {
         }
     }
 
-    private var badgesCard: some View {
+    private func badgesCard(_ stats: Stats) -> some View {
         BadgeShelf(stats: stats) {
             Button { story = StoryRequest(achievement: stats) } label: { LIcon("square.and.arrow.up").font(.app(.body)).frame(width: 32, height: 32).contentShape(Rectangle()) }
                 .buttonStyle(.press).foregroundStyle(Color.themeAccent).accessibilityLabel("分享到 Instagram 限時動態")
@@ -371,7 +373,7 @@ struct SettingsView: View {
     }
 
     private var planSummary: String {
-        if let p = ExamPlan(settings: settings, words: words, newToday: Stats(logs: logs, words: words).newToday) {
+        if let p = ExamPlan(settings: settings, words: words, newToday: Stats(logs: logs, words: []).newToday) {
             return "\(p.name)倒數・今天 \(p.perDay) 個新字"
         }
         return "每天 \(settings.dailyGoal) 個・\(levelLabel(settings.level))"
@@ -441,7 +443,7 @@ struct DailyPlanSettings: View {
     var body: some View {
         @Bindable var settings = settings
         // with the countdown on, it decides the number of new words, so that is the number to show
-        let plan = ExamPlan(settings: settings, words: words, newToday: Stats(logs: logs, words: words).newToday)
+        let plan = ExamPlan(settings: settings, words: words, newToday: Stats(logs: logs, words: []).newToday)
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 SectionBox(header: "考前倒數", footer: "自動計算每天的新字量，不足時將從大考詞彙補入「我的單字」。") {
@@ -965,6 +967,7 @@ struct AccountView: View {
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
+        .systemSwipeContainer()
         .themedBackground(title: "帳號")
         .navigationTitle("帳號")
         .appAlert(openList?.name ?? "", isPresented: Binding(get: { openList != nil }, set: { if !$0 { openList = nil } }),

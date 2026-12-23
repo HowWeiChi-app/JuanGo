@@ -15,8 +15,6 @@ struct StudyTab: View {
     @State private var showContrastQuiz = false
     @State private var exam: Exam?
     @State private var showBattle = false
-    /// Switches to the Explore tab when the daily goal needs more words than are saved.
-    var onFindWords: () -> Void = {}
 
     /// the home screen only shows today's count and the streak, which come from the logs alone
     private var stats: Stats { Stats(logs: logs, words: []) }
@@ -29,13 +27,14 @@ struct StudyTab: View {
         init(words: [Word], newLeft: Int) {
             studyable = words.filter { $0.inMyWords || !$0.lists.isEmpty }
             due = studyable.filter(\.isDue)
-            newWords = Array(studyable.filter(\.isNew).sorted { $0.addedAt < $1.addedAt }.prefix(newLeft))
+            newWords = Array(studyable.filter(\.isNew).sorted(on: \.addedAt, by: <).prefix(newLeft))
         }
     }
 
     var body: some View {
-        let plan = ExamPlan(settings: settings, words: words, newToday: stats.newToday)
-        let h = Home(words: words, newLeft: newLeft(plan))
+        let s = stats   // 每讀一次都要算一遍紀錄，一次重畫只算一次
+        let plan = ExamPlan(settings: settings, words: words, newToday: s.newToday)
+        let h = Home(words: words, newLeft: newLeft(plan, done: s.newToday))
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -46,8 +45,8 @@ struct StudyTab: View {
                                 countdownRow(plan)
                                 Divider()
                             }
-                            todayRing(h, plan: plan)
-                            startButton(h, plan: plan)
+                            todayRing(h, plan: plan, stats: s)
+                            startButton(h, plan: plan, stats: s)
                         }
                     }
                     sectionBox(header: "單字遊戲", fill: Color.themeAccent, tour: "battle") {
@@ -147,13 +146,13 @@ struct StudyTab: View {
                 if flow == nil, !today.isEmpty { flow = StudyRequest(title: "今日學習", words: today) }
             }
             // the summary screen and the reminders read the day's goal from the settings
-            .onChange(of: ExamPlan(settings: settings, words: words, newToday: stats.newToday)?.perDay, initial: true) { _, g in
+            .onChange(of: plan?.perDay, initial: true) { _, g in
                 settings.examGoal = g
             }
         }
     }
 
-    private func newLeft(_ plan: ExamPlan?) -> Int { max(0, (plan?.perDay ?? settings.dailyGoal) - stats.newToday) }
+    private func newLeft(_ plan: ExamPlan?, done: Int? = nil) -> Int { max(0, (plan?.perDay ?? settings.dailyGoal) - (done ?? stats.newToday)) }
 
     /// Today's words. With the countdown on and too few new words saved, target words are added to 我的單字.
     private func todayWords(_ h: Home, plan: ExamPlan?) -> [Word] {
@@ -201,7 +200,7 @@ struct StudyTab: View {
     }
 
     /// Today's new words as a ring beside the day's numbers.
-    private func todayRing(_ h: Home, plan: ExamPlan?) -> some View {
+    private func todayRing(_ h: Home, plan: ExamPlan?, stats: Stats) -> some View {
         @Bindable var settings = settings
         let goal = plan?.perDay ?? settings.dailyGoal
         let progress = goal == 0 ? 1 : Double(stats.newToday) / Double(goal)
@@ -244,13 +243,13 @@ struct StudyTab: View {
         .padding(.vertical, 8)
     }
 
-    private func startButton(_ h: Home, plan: ExamPlan?) -> some View {
-        let newLeft = newLeft(plan)
+    private func startButton(_ h: Home, plan: ExamPlan?, stats: Stats) -> some View {
+        let newLeft = newLeft(plan, done: stats.newToday)
         // the countdown fills up the day with target words, so there's something to start while any are left
         let empty = h.nothingQueued && !(plan.map { $0.remaining > 0 && newLeft > 0 } ?? false)
         return VStack(spacing: 8) {
             Button {
-                if empty { onFindWords() } else { flow = StudyRequest(title: "今日學習", words: todayWords(h, plan: plan)) }
+                if empty { AppRouter.shared.findWords = true } else { flow = StudyRequest(title: "今日學習", words: todayWords(h, plan: plan)) }
             } label: {
                 Label(empty ? (newLeft > 0 ? "前往探索新單字" : "今日任務已完成") : "開始今日學習",
                       pulso: empty ? (newLeft > 0 ? "sparkles" : "checkmark") : "play.fill")

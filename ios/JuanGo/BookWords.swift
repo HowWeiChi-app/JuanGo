@@ -140,6 +140,7 @@ struct BookWordsView: View {
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
+        .systemSwipeContainer()
         .font(.app(.body))
         .scrollDismissesKeyboard(.immediately)
         .themedBackground(title: "課本單字 (Beta)")

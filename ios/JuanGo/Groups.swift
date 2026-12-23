@@ -354,6 +354,7 @@ struct GroupView: View {
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
+        .systemSwipeContainer()
         .font(.app(.body))
         .themedBackground(title: g?.name ?? "群組")
         .navigationTitle(g?.name ?? "群組")
@@ -514,6 +515,7 @@ struct GroupListView: View {
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
+        .systemSwipeContainer()
         .font(.app(.body))
         .themedBackground(title: name)
         .navigationTitle(name)
