@@ -20,23 +20,24 @@
 //
 // rev 是看到這一列時的雜湊，之後被動過就回 changed，不會蓋掉。
 // 錯誤：{ error, message }。同一個 IP 每小時最多 600 次（kind 'admin-data'）。
-import { clientIp, cors, type Env, fail, json, sameSecret, sha256 } from "../_shared/http.ts";
+import { cors, type Env, fail, json } from "../_shared/http.ts";
+import { whoIs } from "../_shared/admin-auth.ts";
 import { BETA_MESSAGES as M } from "../_shared/beta-rules.ts";
 import type { Db } from "../_shared/db.ts";
 
 export const RATE_LIMIT = 600;
 
 const RESULTS: Record<string, string> = {
-  gone: "這筆資料已經不在了，重新整理看看。",
-  changed: "這筆資料剛剛被改過，重新整理後再改一次。",
-  readonly: "這張表不能這樣改。",
-  column: "裡面有不能改的欄位。",
-  toomany: "連帶會刪掉超過 5000 筆，備份不了，所以沒有刪。",
-  exists: "已經有同一筆了，不用還原。",
-  restored: "這筆已經還原過了。",
-  norestore: "帳號、檔案和公告刪掉就救不回來。",
-  none: "這個人本來就沒有送的 Pro。",
-  dev: "開發帳號不能停用，免得把自己鎖在外面。",
+  gone: "這筆資料已不存在，請重新整理。",
+  changed: "這筆資料已有其他變更，請重新整理後再試。",
+  readonly: "這張資料表不支援這項變更。",
+  column: "包含無法變更的欄位。",
+  toomany: "連帶刪除的資料超過 5000 筆，無法備份，因此未刪除。",
+  exists: "已有相同資料，無須還原。",
+  restored: "這筆資料已還原。",
+  norestore: "帳號、檔案和公告刪除後無法還原。",
+  none: "使用者目前沒有贈送的 Pro。",
+  dev: "開發帳號無法停用。",
 };
 /** 沒列在這裡的都當成寫入，要 Face ID */
 const READS = new Set<unknown>(["tables", "rows", "row", "push"]);
@@ -65,14 +66,8 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST") return fail(req, "invalid", M.invalid);
 
-  const secret = env("BETA_ADMIN_KEY");
-  if (!secret || secret.length < 16) return fail(req, "config", "後端還沒設定好：BETA_ADMIN_KEY 沒設或太短（至少 16 個字元）。");
-
-  const hit = await db.rpc("beta_rate_hit", { p_ip_hash: await sha256((env("PROMO_IP_SALT") ?? "") + clientIp(req)), p_kind: "admin-data", p_limit: RATE_LIMIT });
-  if (hit.error) return fail(req, "server", M.server);
-  if (hit.data !== true) return fail(req, "rate", M.rate);
-
-  if (!sameSecret(req.headers.get("x-admin-key") ?? "", secret)) return fail(req, "unauthorized", M.unauthorized);
+  const who = await whoIs(req, db, env, { kind: "admin-data", limit: RATE_LIMIT }, new Set(), "data");   // 只有管理員
+  if (who instanceof Response) return who;
   // 共用的 body() 只收 1 萬字，長欄位（最多 2 萬字可改）會存不進去；這裡已經驗過密碼，放寬
   const raw = await req.text();
   let b: Record<string, unknown> | null = null;
@@ -81,10 +76,10 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
     b = v && typeof v === "object" && !Array.isArray(v) ? v : null;
   } catch { /* 不是 JSON */ }
   const keys = env("ADMIN_DEVICE_KEYS");
-  if (!keys) return fail(req, "config", "後端還沒綁定任何裝置（ADMIN_DEVICE_KEYS）。");
+  if (!keys) return fail(req, "config", "伺服器尚未登記任何裝置（ADMIN_DEVICE_KEYS）。");
   const device = await signed(req, raw, keys, !READS.has(b?.action));
   if (!device) {
-    return fail(req, "device", "這台裝置還沒綁定，或裝置時間不準。綁定碼在「資料」分頁最下面。");
+    return fail(req, "device", "這台裝置尚未登記，或裝置時間不正確。綁定碼位於「資料」頁最下方。");
   }
   if (!b) return fail(req, "invalid", M.invalid);
 
@@ -122,7 +117,7 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
       if (!words || [...words].length > 500) return fail(req, "invalid", "內容要 1 到 500 個字。");
       if (/[［］]/.test(title + words)) return fail(req, "invalid", "單獨通知不能用 ［］，一般括號請改用【】。");
       const phones = await ask("admin_notify", { p_user: b.user, p_title: title, p_body: words });
-      return phones ? json(req, { ok: true, phones }) : fail(req, "invalid", "這個人沒有開通知的手機，沒有送出。");
+      return phones ? json(req, { ok: true, phones }) : fail(req, "invalid", "使用者沒有開啟通知的手機，通知未送出。");
     }
     if (!table) return fail(req, "invalid", M.invalid);
     if (b.action === "insert") {

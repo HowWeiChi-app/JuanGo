@@ -281,7 +281,7 @@ test("後台從頭做一次：存草稿、試看、預約、停止、刪除", sk
   const { id: n } = await act({ action: "event_save", ...DRAFT });
   await t.backup(1, t.log("2026-05-01T10:00:00Z"));
   assert.equal((await act({ action: "event_count", id: n })).count, 1);
-  assert.equal((await act({ action: "event_release", id: n })).message, "還沒有任何開發帳號的手機看過這枚徽章，請先在手機上看過。");
+  assert.equal((await act({ action: "event_release", id: n })).message, "尚未有開發帳號的手機確認這枚徽章，請先在手機上確認。");
   assert.equal((await act({ action: "event_test", id: n })).ok, true);
   assert.equal(await step(), "sent");
   await t.mine(30);
@@ -312,7 +312,7 @@ test("後台從頭做一次：存草稿、試看、預約、停止、刪除", sk
   // 登入就有的：活動結束後才發，沒有人拿得到，先擋下來
   const m = (await act({ action: "event_save", ...DRAFT, need: "login", from: "2020-01-01", to: "2020-01-02" })).id;
   await act({ action: "event_test", id: m }); await t.mine(30);
-  assert.match((await act({ action: "event_release", id: m })).message, /活動結束之後/);
+  assert.match((await act({ action: "event_release", id: m })).message, /晚於活動結束/);
   assert.equal((await act({ action: "event_delete", id: m })).ok, true);
-  assert.deepEqual([...new Set(kinds)].length, 1, kinds.join());
+  assert.deepEqual([...new Set(kinds)].sort(), ["adm_log", "admin-review"]);
 });

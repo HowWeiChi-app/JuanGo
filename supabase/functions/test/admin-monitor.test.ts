@@ -5,9 +5,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handle, RATE_LIMIT } from "../admin-monitor/handler.ts";
+import { letters, unreachable, why } from "../_shared/brevo-log.ts";
 import type { Db } from "../_shared/db.ts";
 
 const KEY_VALUE = "test-admin-key-1234567890";
+const USER = "11111111-1111-1111-1111-111111111111";
 const env = (extra: Record<string, string | undefined> = {}) =>
   (k: string) => ({ BETA_ADMIN_KEY: KEY_VALUE, PROMO_IP_SALT: "salt", ...extra } as Record<string, string | undefined>)[k];
 
@@ -39,6 +41,8 @@ function fakeDb(opts: { missingFn?: boolean } = {}) {
           return ok({ users_total: 10, players_total: 8 });
         case "juango_monitor_versions":
           return ok({ rows: [] });
+        case "admin_person_more":
+          return ok(a.p_user === USER ? { email: "a+b@example.com", pro_until: null, bought: [] } : null);
         case "juango_monitor_table":
           return ok({ total: 0, cols: [], rows: [] });
       }
@@ -67,7 +71,7 @@ test("admin-monitor：沒密碼／錯密碼擋下，對的密碼 verify 通過�
   assert.equal(r.status, 401);
   r = await handle(post({ action: "verify" }, "1.2.3.4", KEY), db, env());
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { ok: true });
+  assert.deepEqual(await r.json(), { ok: true, name: "admin", owner: true, must_change: false });
   // verify 只打 rate limit，不查任何資料函式
   assert.deepEqual(calls.map((c) => c.fn), ["beta_rate_hit", "beta_rate_hit", "beta_rate_hit"]);
 });
@@ -143,4 +147,49 @@ test("admin-monitor：versions 不帶參數；table 帶表名、分頁與搜尋�
   assert.deepEqual(calls.at(-1), { fn: "juango_monitor_table", args: { p_limit: 100, p_offset: 0, p_table: "t".repeat(63), p_search: "a".repeat(100) } });
   r = await handle(post({ action: "table" }, "9.9.9.1"), db, env());
   assert.equal(r.status, 401);
+});
+
+const full = "452-4.2.2 The recipient's inbox is out of storage space. Please direct the\n   452-4.2.2 recipient to";
+const ev = (event: string, messageId: string, date: string, more = {}) => ({ email: "a+b@example.com", event, messageId, date, subject: "歡迎加入捲字，這是你的驗證碼：123456", ...more });
+
+test("寄信紀錄：一封合成一筆，退信說中文，不露出驗證碼；後來收到了就不算收不到", () => {
+  const list = letters([
+    ev("softBounces", "m2", "2026-12-05T18:20:30.000+08:00", { reason: full }), ev("requests", "m2", "2026-12-05T18:20:30.075+08:00"),
+    ev("requests", "m1", "2026-12-05T12:00:00+08:00"), ev("delivered", "m1", "2026-12-05T12:00:02+08:00"), ev("softBounces", "m1", "2026-12-05T12:00:01+08:00", { reason: "try later" }),
+    ev("requests", "m3", "2026-12-05T19:00:00+08:00"), { event: "delivered" },
+  ]);
+  assert.deepEqual(list.map((l) => [l.state, l.why]), [["sending", undefined], ["failed", "收件人信箱已滿"], ["got", undefined]]);
+  assert.equal(list[1].at, "2026-12-05T10:20:30.000Z");
+  assert.ok(list.every((l) => l.subject === "歡迎加入捲字，這是你的驗證碼"));
+  assert.equal(unreachable(list).length, 1);
+  assert.equal(unreachable([{ ...list[2], at: "2026-12-06T00:00:00.000Z" }, ...list]).length, 0);
+  assert.equal(why("hardBounces", "550 5.1.1 The email account that you tried to reach does not exist"), "信箱不存在，地址可能有誤");
+  assert.match(why("blocked"), /停止寄送/);
+  assert.match(why("softBounces", "421 busy"), /421 busy/);
+  assert.match(why("error"), /原因不明/);
+});
+
+test("person、mail：Brevo 壞了其他照樣回；不收亂給的帳號；沒密碼不碰 Brevo", async () => {
+  const { db } = fakeDb();
+  const urls: string[] = [];
+  let down = false;
+  const http = (async (u: string) => {
+    urls.push(String(u));
+    if (down) throw new TypeError("offline");
+    return Response.json(String(u).endsWith("/account") ? { plan: [{ type: "sms", credits: 3 }, { type: "free", credits: 275 }] } : { events: [ev("hardBounces", "m", "2026-12-05T10:00:00Z", { reason: full })] });
+  }) as unknown as typeof fetch;
+  const e = env({ BREVO_API_KEY: ' "xkeysib-x" ' });
+  const ask = async (b: unknown, h: Record<string, string> = KEY) => await (await handle(post(b, "9.9.9.9", h), db, e, http)).json();
+  assert.equal((await ask({ action: "mail" }, {})).error, "unauthorized");
+  assert.equal(urls.length, 0);
+  assert.equal((await ask({ action: "person", user: "x' or 1=1" })).error, "invalid");
+  assert.equal((await ask({ action: "person", user: USER.replace(/1$/, "2") })).error, "invalid");
+  const p = await ask({ action: "person", user: USER });
+  assert.deepEqual([p.data.email, p.data.bought, p.data.mail[0].why], [undefined, [], "收件人信箱已滿"]);
+  assert.ok(urls[0].includes("email=a%2Bb%40example.com"));
+  const m = await ask({ action: "mail" });
+  assert.deepEqual([m.data.left, m.data.failed.length], [275, 1]);
+  down = true;
+  assert.deepEqual((await ask({ action: "mail" })).data, { left: null, failed: null });
+  assert.deepEqual((await ask({ action: "person", user: USER })).data, { pro_until: null, bought: [], mail: null });
 });

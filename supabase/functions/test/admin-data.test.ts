@@ -158,7 +158,7 @@ test("函式：密碼錯不查；檔案走 Storage API；資料庫的錯誤講�
   assert.equal(removed.length, 0);
   assert.equal((await go({ action: "delete", table: "storage.objects", key: "a", rev: "r1" })).ok, true);
   assert.deepEqual(removed, [["b", ["f.apk"]]]);
-  assert.match((await go({ action: "update", table: "scores", key: "a", rev: "r", patch: { rating: "1" } })).message, /剛剛被改過/);
+  assert.match((await go({ action: "update", table: "scores", key: "a", rev: "r", patch: { rating: "1" } })).message, /已有其他變更/);
   assert.match((await go({ action: "delete", table: "boom", key: "a", rev: "r" })).message, /violates foreign key/);
   assert.equal((await go({ action: "update", table: "scores", key: "a", rev: "r" })).status >= 400, true);   // 沒給 patch
   await go({ action: "update", table: "scores", key: "a", rev: "r", patch: { note: "長".repeat(20000) } });
@@ -233,10 +233,16 @@ test("帳號：送、延長、收回 Pro；停用會登出；只通知一個人"
     create table bought (user_id uuid, until timestamptz);
     create function juango_pro_expires_at(u uuid) returns timestamptz language sql stable as $$ select greatest((select until from bought where user_id = u), (select expires_at from entitlements where user_id = u and status = 'active')) $$;
     create table auth.sessions (user_id uuid); insert into auth.sessions values ('${A}'), ('${B}');
+    create table user_subscriptions (id bigint generated always as identity, user_id uuid, product_id text, platform text, kind text, status text, purchased_at timestamptz, expires_at timestamptz);
+    insert into user_subscriptions (user_id, product_id, platform, kind, status, purchased_at) values ('${A}', 'juango.pass_180', 'app_store', 'prepaid', 'active', '2026-12-01'), ('${A}', 'juango.tip.mars', 'app_store', 'tip', 'refunded', '2026-12-05'), ('${B}', 'juango.tip.mars', 'app_store', 'tip', 'active', '2026-12-05');
     create table juango_dev_testers (user_id uuid); insert into juango_dev_testers values ('${B}');
     create table juango_battle_queue (user_id uuid); create table juango_push_tokens (user_id uuid); insert into juango_push_tokens values ('${A}'), ('${A}')`);
   const more = readFileSync(new URL("../../64_後台帳號操作.sql", import.meta.url), "utf8");
   await pg.exec(more); await pg.exec(more);
+  const seen = await one("select admin_person_more($1) x", [A]);
+  assert.deepEqual(seen.bought.map((x: any) => [x.product, x.status]), [["juango.tip.mars", "refunded"], ["juango.pass_180", "active"]]);   // 只有自己的，新的在前
+  assert.equal(await one("select admin_person_more('00000000-0000-0000-0000-0000000000ff') x"), null);
+  assert.deepEqual([await one("select has_function_privilege('anon', 'admin_person_more(uuid)', 'execute') x"), await one("select has_function_privilege('authenticated', 'admin_person_more(uuid)', 'execute') x")], [false, false]);
   const pro = (u: string, d: string | null) => one("select admin_pro_set($1, $2) x", [u, d]);
   const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString();
   assert.equal(await pro(A, null), "none");
@@ -283,7 +289,7 @@ test("函式：新的動作都要 Face ID 金鑰，內容不對不會叫到資�
   assert.deepEqual(calls, []);
   for (const b of good) assert.equal((await go(b)).ok, true, b.action);
   assert.equal((await go(good[2])).paid, true);
-  assert.match((await go({ action: "notify", user: A, title: "a", body: "b" })).message, /沒有開通知/);
+  assert.match((await go({ action: "notify", user: A, title: "a", body: "b" })).message, /沒有開啟通知/);
   calls.length = 0;
   for (const b of [{ action: "pro", user: A }, { action: "pro", user: A, until: "亂寫" }, { action: "pro", user: "x", until: null }, { action: "ban", user: A }, { action: "restore", id: "1" }, { action: "insert", table: "t", values: [] },
     { action: "notify", user: A, title: "", body: "b" }, { action: "notify", user: A, title: "［名稱］", body: "b" }]) assert.equal((await go(b)).error, "invalid", JSON.stringify(b));

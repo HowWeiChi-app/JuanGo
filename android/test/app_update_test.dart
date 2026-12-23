@@ -42,6 +42,13 @@ void main() {
     );
   });
 
+  test('Play 版一天只提醒一次', () {
+    final now = DateTime(2026, 12, 23, 22);
+    expect(AppUpdate.dueToday(null, now), isTrue);
+    expect(AppUpdate.dueToday('2026-12-23', now), isFalse);
+    expect(AppUpdate.dueToday('2026-12-23', DateTime(2026, 12, 24)), isTrue);
+  });
+
   test('本次更新內容：只列沒看過、而且已發的項目', () {
     WhatsNew.items = const [
       WhatsNewItem(1, '1.1.0', 'sparkles', '甲', ''),

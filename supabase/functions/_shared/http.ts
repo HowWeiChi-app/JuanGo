@@ -36,7 +36,7 @@ export const MESSAGES: Record<string, string> = {
 const STATUS: Record<string, number> = {
   duplicate: 409, closed: 410, rate: 429, invalid: 400, bot: 403, expired: 410, redeemed: 410, sold_out: 409, not_found: 404, server: 500,
   // 測試版（beta-*）另外用到的
-  unauthorized: 401, device: 403, no_account: 409, revenuecat: 502, config: 500,
+  unauthorized: 401, device: 403, forbidden: 403, must_change: 403, no_account: 409, revenuecat: 502, config: 500,
 };
 
 // 比對密碼，花的時間跟哪裡不一樣無關

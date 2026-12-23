@@ -302,7 +302,7 @@ test("後台發公告：先發給自己、收到了才能發給所有人；預�
   assert.equal((await act({ action: "announce_all", id })).error, "invalid");   // 還沒送
   await run(db, send);
   assert.deepEqual(got, []);
-  assert.match((await act({ action: "announce_all", id })).message, /還沒有任何開發帳號/);
+  assert.match((await act({ action: "announce_all", id })).message, /尚未有開發帳號/);
 
   await register(hex(1), "ios", DEV);
   assert.equal((await act({ action: "announce_again", id })).ok, true);

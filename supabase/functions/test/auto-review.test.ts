@@ -155,7 +155,7 @@ test("後台一鍵啟用：自動處理正在開同一筆時擋下；失敗可�
   let rc = 500; const n = net({ rc: () => rc });
   await go(db, b, n);
   let r = await (await admin(post({ action: "grant", id }), db, env, b.mails.user as never, n.http)).json();
-  assert.match(r.message, /正在開通/);
+  assert.match(r.message, /正在贈送 Pro/);
   await rows("update beta_applicants set pro_try_at = null");
   assert.equal((await (await admin(post({ action: "grant", id }), db, env, b.mails.user as never, n.http)).json()).error, "revenuecat");
   rc = 200;

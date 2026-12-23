@@ -34,8 +34,11 @@
 //   { action: 'event_save', id?, title, note, back, look, color, art, party, form, need, times, from, to } → { ok, id }：from、to 是台灣日期，結束那天也算
 //   { action: 'event_test' | 'event_stop' | 'event_resume' | 'event_delete', id } → { ok }；{ action: 'event_release', id, at? } → { ok }
 //   { action: 'event_count', id } → { ok, count }：現在符合條件的人數
-// 同一個 IP 每小時最多 30 次（擋猜密碼）；審核、公告和活動另外算，每小時 300 次。
-import { body, clientIp, cors, type Env, fail, json, sameSecret, sha256 } from "../_shared/http.ts";
+// 成員帳號（66_後台帳號.sql，程式在 accounts.ts）；成員能做的動作是下面的 MEMBER。
+// 同一個 IP（成員照帳號算）每小時最多 30 次（擋猜密碼）；審核、公告、活動和帳號另外算，每小時 300 次。
+import { body, cors, type Env, fail, json } from "../_shared/http.ts";
+import { type Who, whoIs } from "../_shared/admin-auth.ts";
+import { ACCOUNTS, accounts, login } from "./accounts.ts";
 import { BETA_MESSAGES as M } from "../_shared/beta-rules.ts";
 import type { Db } from "../_shared/db.ts";
 import type { Mail } from "../_shared/mail-type.ts";
@@ -57,23 +60,23 @@ export async function invite(req: Request, db: Db, env: Env, mail: Mail | null, 
   const a = found.data as Lookup | null;
   if (!a) return fail(req, "not_found", M.not_found);
   const { user_id: _, ...row } = a;
-  if (row.ignored_at) return fail(req, "invalid", "這筆申請已忽略，要先取消忽略才能寄信。");
-  if (row.app && row.app !== "juango") return fail(req, "invalid", "零記的申請不寄捲字的 Play 封測信。");
-  if (row.os !== "android") return fail(req, "invalid", "只有 Android 的申請才寄 Play 封測信。");
+  if (row.ignored_at) return fail(req, "invalid", "這筆申請已略過，請先取消略過再寄信。");
+  if (row.app && row.app !== "juango") return fail(req, "invalid", "零記的申請無法寄送捲字安裝信。");
+  if (row.os !== "android") return fail(req, "invalid", "僅 Android 申請可寄送安裝信。");
   if (row.play_invited_at) return json(req, { ok: true, row, mailed: false, already: true });
-  if (!mail) return fail(req, "config", "後端還沒設定好：缺少 BREVO_API_KEY，寄不出邀請信。");
+  if (!mail) return fail(req, "config", "伺服器設定不完整：缺少 BREVO_API_KEY，無法寄送安裝信。");
 
   // 回覆要回到收信的地方（範本寫「直接回這封信」）。寄件人仍是 no-reply，所以用 replyTo
   const replyTo = env("CONTACT_FROM") || "contact@howweichi.me";
   try {
     await mail({ to: row.email, ...playEmail(row.nickname, row.email, b.collab === true, groupUrl(env)), replyTo });
   } catch {
-    return fail(req, "mail", "邀請信寄不出去，這次沒有記錄，可以再按一次。");
+    return fail(req, "mail", "安裝信寄送失敗，可以重新寄送。");
   }
   const marked = await db.rpc("beta_mark_invited", { p_id: row.id });
   if (marked.error || !marked.data) {
     // 信已經寄出去了，記錄失敗：講清楚，不要讓人直接再按一次（會重寄）
-    return fail(req, "server", "邀請信已經寄出，但沒有記錄成功，請先查 play_invited_at，不要直接再按。");
+    return fail(req, "server", "安裝信已寄出，但紀錄更新失敗。請勿重新寄送，並改用「標記為已寄送」。");
   }
   return json(req, { ok: true, row: marked.data as Row, mailed: true });
 }
@@ -94,15 +97,24 @@ export async function manage(req: Request, db: Db, b: Record<string, unknown>): 
   }
   const r = await db.rpc("beta_mark_invited", { p_id: b.id });
   if (r.error) return fail(req, "server", M.server);
-  if (!r.data) return fail(req, "invalid", "只有 Android 的捲字申請才能標記已寄 Play 信。");
+  if (!r.data) return fail(req, "invalid", "僅 Android 的捲字申請可標記為已寄送。");
   return json(req, { ok: true, row: r.data as Row, mailed: false });
 }
 
 const REVIEW = new Set(["reviews", "book", "name", "report", "promo", "promo_proof", "rank_lock"]);
-async function reviews(req: Request, db: Db, mail: Mail | null, b: Record<string, unknown>): Promise<Response> {
+// 成員能做的（其他要管理員）。reviews 給成員時拿掉分享活動和 Email
+const MEMBER = new Set(["reviews", "book", "name", "report", "list", "grant", "invite", "ignore", "mark_sent", "sync_pro"]);
+// 只是讀，不寫進操作紀錄
+const QUIET = new Set(["reviews", "promo_proof", "list", "announces", "events", "event_count", "accounts", "logout"]);
+
+async function reviews(req: Request, db: Db, mail: Mail | null, b: Record<string, unknown>, owner: boolean): Promise<Response> {
   if (b.action === "reviews") {
     const r = await db.rpc("admin_review_list");
-    return r.error || !r.data ? fail(req, "server", M.server) : json(req, { ok: true, ...(r.data as object) });
+    if (r.error || !r.data) return fail(req, "server", M.server);
+    const all = r.data as Record<string, unknown>;
+    if (owner) return json(req, { ok: true, ...all });
+    const reported = ((all.reported as Record<string, unknown>[] | undefined) ?? []).map(({ email: _, ...x }) => x);
+    return json(req, { ok: true, ...all, reported, promo: [] });
   }
   const note = typeof b.note === "string" ? b.note.trim().slice(0, 200) : "";
   if (b.action === "name") {
@@ -138,12 +150,12 @@ async function reviews(req: Request, db: Db, mail: Mail | null, b: Record<string
   if (b.action === "promo_proof") {
     const r = await db.rpc("admin_promo_proof", { p_id: b.id });
     const url = typeof r.data === "string" ? await db.signedView?.("promo-proofs", r.data, 300) : null;
-    return url ? json(req, { ok: true, url }) : fail(req, "not_found", "沒有截圖，或截圖打不開。");
+    return url ? json(req, { ok: true, url }) : fail(req, "not_found", "沒有截圖，或截圖無法開啟。");
   }
   if (typeof b.approve !== "boolean") return fail(req, "invalid", M.invalid);
   const r = await db.rpc("admin_promo_decide", { p_id: b.id, p_ok: b.approve, p_note: note });
   if (r.error) return fail(req, "server", M.server);
-  if (!r.data) return fail(req, "invalid", "這筆已經處理過了，請重新整理。");
+  if (!r.data) return fail(req, "invalid", "這筆申請已處理，請重新整理。");
   const sent = b.approve && mail ? await sendApproved(db, mail, [b.id], 1) : null;
   return json(req, { ok: true, status: sent?.sent.length ? "sent" : r.data, mailed: !!sent?.sent.length });
 }
@@ -164,43 +176,50 @@ async function announces(req: Request, db: Db, b: Record<string, unknown>): Prom
     if (url && !(url.startsWith("https://") && URL.canParse(url))) return fail(req, "invalid", "網址要以 https:// 開頭。");
     if (platform !== "all" && platform !== "ios" && platform !== "android") return fail(req, "invalid", M.invalid);
     const r = await db.rpc("admin_announce_create", { p_title: title, p_body: words, p_url: url || null, p_platform: platform });
-    if (!r.error && r.data == null) return fail(req, "invalid", "［］裡的欄位不存在，請用上面的按鈕插入；一般括號請改用【】。");
+    if (!r.error && r.data == null) return fail(req, "invalid", "［］裡的欄位不存在，請使用上方的按鈕插入；一般括號請改用【】。");
     return r.error ? fail(req, "server", M.server) : json(req, { ok: true, id: r.data });
   }
   if (!Number.isSafeInteger(b.id)) return fail(req, "not_found", "找不到這則公告。");
   let r;
   if (b.action === "announce_all") {
     const at = b.at == null ? null : typeof b.at === "string" ? Date.parse(b.at) : NaN;
-    if (at !== null && !(at > Date.now() && at < Date.now() + YEAR)) return fail(req, "invalid", "預約時間要在現在之後、一年之內。");
+    if (at !== null && !(at > Date.now() && at < Date.now() + YEAR)) return fail(req, "invalid", "預約時間必須晚於現在，且在一年之內。");
     // 選了版本卻是空的或看不懂，不能當成「全部」
     const v = b.versions ?? null;
     if (v !== null && !(Array.isArray(v) && v.length && v.length <= 50 && v.every((x) => typeof x === "string" && /^(ios|android) ([0-9.]{1,19} \([0-9]{1,8}\)|\?)$/.test(x)))) return fail(req, "invalid", "請選至少一個版本。");
     r = await db.rpc("admin_announce_release", { p_id: b.id, p_at: at === null ? null : new Date(at).toISOString(), p_versions: v });
   } else r = await db.rpc(b.action === "announce_again" ? "admin_announce_again" : "admin_announce_cancel", { p_id: b.id });
   if (r.error) return fail(req, "server", M.server);
-  if (r.data === "unseen") return fail(req, "invalid", "還沒有任何開發帳號的手機收到這則，請先確認自己收得到。");
-  return r.data === "ok" ? json(req, { ok: true }) : fail(req, "invalid", "這則公告的狀態已經變了，請重新整理。");
+  if (r.data === "unseen") return fail(req, "invalid", "尚未有開發帳號的手機收到這則公告，請先發送測試。");
+  return r.data === "ok" ? json(req, { ok: true }) : fail(req, "invalid", "公告狀態已變更，請重新整理。");
 }
 
 export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, fetcher: typeof fetch = fetch): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST") return fail(req, "invalid", M.invalid);
 
-  const secret = env("BETA_ADMIN_KEY");
-  if (!secret) return fail(req, "config", "後端還沒設定好：缺少 BETA_ADMIN_KEY，請看 supabase/functions/README.md。");
-  if (secret.length < 16) return fail(req, "config", `後端還沒設定好：BETA_ADMIN_KEY 太短（現在 ${secret.length} 個字元，至少要 16 個），請重新設定。`);
-
   const b = await body(req);
-  const review = REVIEW.has(String(b?.action)), announce = ANNOUNCE.has(String(b?.action)), event = EVENTS.has(String(b?.action));
-  const hit = await db.rpc("beta_rate_hit", { p_ip_hash: await sha256((env("PROMO_IP_SALT") ?? "") + clientIp(req)), ...(review || announce || event ? { p_kind: "admin-review", p_limit: 300 } : { p_kind: "admin", p_limit: 30 }) });
-  if (hit.error) return fail(req, "server", M.server);
-  if (hit.data !== true) return fail(req, "rate", M.rate);
-
-  if (!sameSecret(req.headers.get("x-admin-key") ?? "", secret)) return fail(req, "unauthorized", M.unauthorized);
+  if (b?.action === "login") return login(req, db, env, b);
+  const action = String(b?.action), often = REVIEW.has(action) || ANNOUNCE.has(action) || EVENTS.has(action) || ACCOUNTS.has(action);
+  const who = await whoIs(req, db, env, often ? { kind: "admin-review", limit: 300 } : { kind: "admin", limit: 30 }, MEMBER, b?.action);
+  if (who instanceof Response) return who;
   if (!b) return fail(req, "invalid", M.invalid);
-  if (review) return reviews(req, db, mail, b);
-  if (announce) return announces(req, db, b);
-  if (event) return events(req, db, b);
+  const res = await act(req, db, env, mail, fetcher, who, b);
+  // 誰做了什麼。記不進去不影響已經做完的事
+  if (res.ok && !QUIET.has(action)) {
+    const r = await db.rpc("adm_log", { p_username: who.name, p_action: action + (b.approve === false || b.bad === false || b.status === "pending" || b.locked === false || b.ignored === false || b.disabled === false ? ":no" : ""),
+      p_target: String((typeof b.username === "string" ? b.username.trim().toLowerCase() : null) ?? b.text ?? b.pid ?? b.title ?? b.id ?? "") }).catch(() => null);
+    if (!r || r.error) console.error("後台操作紀錄沒寫進去", action);
+  }
+  return res;
+}
+
+async function act(req: Request, db: Db, env: Env, mail: Mail | null, fetcher: typeof fetch, who: Who, b: Record<string, unknown>): Promise<Response> {
+  const action = String(b.action);
+  if (ACCOUNTS.has(action)) return accounts(req, db, who, b);
+  if (REVIEW.has(action)) return reviews(req, db, mail, b, who.owner);
+  if (ANNOUNCE.has(action)) return announces(req, db, b);
+  if (EVENTS.has(action)) return events(req, db, b);
 
   if (b.action === "list") {
     const r = await db.rpc("beta_list");
@@ -217,17 +236,17 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, 
   const a = found.data as Lookup | null;
   if (!a) return fail(req, "not_found", M.not_found);
   const { user_id, ...row } = a;
-  if (row.ignored_at) return fail(req, "invalid", "這筆申請已忽略，要先取消忽略才能開 Pro。");
+  if (row.ignored_at) return fail(req, "invalid", "這筆申請已略過，請先取消略過再贈送 Pro。");
   if (row.app && row.app !== "juango") return fail(req, "invalid", M.no_pro);
   if (row.pro_granted_at) return json(req, { ok: true, row, mailed: false, already: true });
   if (!user_id) return fail(req, "no_account", M.no_account);
 
   const rcKey = env("REVENUECAT_SECRET_KEY");
-  if (!rcKey) return fail(req, "config", "後端還沒設定好：缺少 REVENUECAT_SECRET_KEY，請看 supabase/functions/README.md。");
+  if (!rcKey) return fail(req, "config", "伺服器設定不完整：缺少 REVENUECAT_SECRET_KEY，請看 supabase/functions/README.md。");
   // 自動處理也可能正在開同一筆：先佔住，到期日也由資料庫記下
   const claim = await db.rpc("beta_manual_claim", { p_id: row.id, p_expires: new Date(addMonths(Date.now(), PRO_MONTHS)).toISOString() });
   if (claim.error) return fail(req, "server", M.server);
-  if (typeof claim.data !== "string") return fail(req, "invalid", "這筆正在開通，請過幾分鐘再重新整理。");
+  if (typeof claim.data !== "string") return fail(req, "invalid", "正在贈送 Pro，請於幾分鐘後重新整理。");
   const done = await grantPro(db, env, fetcher, { id: row.id, user_id, expires_at: claim.data });
   if (!done.row) {
     await db.rpc("beta_try_done", { p_id: row.id });

@@ -34,9 +34,9 @@ export function parseEvent(b: Record<string, unknown>): Record<string, unknown> 
   if (!title || len(title) > 12) return "徽章名稱要 1 到 12 個字。";
   if (!note || len(note) > 40) return "徽章說明要 1 到 40 個字。";
   if (len(back) > 4) return "背面文字最多 4 個字。";
-  if (typeof b.color !== "string" || !HEX.test(b.color)) return "底色不對。";
+  if (typeof b.color !== "string" || !HEX.test(b.color)) return "底色格式錯誤。";
   if (!Number.isInteger(b.look) || (b.look as number) < 1 || (b.look as number) > 5) return "請選外框。";
-  if (!Array.isArray(b.art) || !b.art.length || b.art.length > 120 || !b.art.every(goodLayer)) return "圖案格式不對，請重新選圖。";
+  if (!Array.isArray(b.art) || !b.art.length || b.art.length > 120 || !b.art.every(goodLayer)) return "圖案格式錯誤，請重新選擇。";
   if (typeof b.need !== "string" || !["any", "practice", "battle", "login"].includes(b.need)) return "請選條件。";
   const times = b.need === "login" ? 1 : b.times;
   if (!Number.isInteger(times) || (times as number) < 1 || (times as number) > 1000) return "次數要 1 到 1000。";
@@ -70,7 +70,7 @@ export async function events(req: Request, db: Db, b: Record<string, unknown>): 
     if (typeof row === "string") return fail(req, "invalid", row);
     const r = await db.rpc("admin_badge_save", { p_id: isNew ? null : b.id, p: row });
     if (r.error) return fail(req, "server", M.server);
-    return r.data ? json(req, { ok: true, id: r.data }) : fail(req, "not_found", "找不到這個活動，可能已經刪除了。");
+    return r.data ? json(req, { ok: true, id: r.data }) : fail(req, "not_found", "找不到這個活動，可能已刪除。");
   }
   if (b.action === "event_count") {
     const r = await db.rpc("admin_badge_count", { p_id: b.id });
@@ -79,12 +79,12 @@ export async function events(req: Request, db: Db, b: Record<string, unknown>): 
   let args: Record<string, unknown> = { p_id: b.id };
   if (b.action === "event_release") {
     const at = b.at == null ? null : typeof b.at === "string" ? Date.parse(b.at) : NaN;
-    if (at !== null && !(at > Date.now() && at < Date.now() + YEAR)) return fail(req, "invalid", "預約時間要在現在之後、一年之內。");
+    if (at !== null && !(at > Date.now() && at < Date.now() + YEAR)) return fail(req, "invalid", "預約時間必須晚於現在，且在一年之內。");
     args = { p_id: b.id, p_at: at === null ? null : new Date(at).toISOString() };
   }
   const r = await db.rpc(`admin_badge_${(b.action as string).slice(6)}`, args);
   if (r.error) return fail(req, "server", M.server);
-  if (r.data === "unseen") return fail(req, "invalid", "還沒有任何開發帳號的手機看過這枚徽章，請先在手機上看過。");
-  if (r.data === "late") return fail(req, "invalid", "發送時間在活動結束之後，沒有人拿得到。請改日期或早一點發。");
-  return r.data === "ok" ? json(req, { ok: true }) : fail(req, "invalid", "這個活動的狀態已經變了，請重新整理。");
+  if (r.data === "unseen") return fail(req, "invalid", "尚未有開發帳號的手機確認這枚徽章，請先在手機上確認。");
+  if (r.data === "late") return fail(req, "invalid", "發送時間晚於活動結束日期，使用者將無法取得。請調整日期或發送時間。");
+  return r.data === "ok" ? json(req, { ok: true }) : fail(req, "invalid", "活動狀態已變更，請重新整理。");
 }

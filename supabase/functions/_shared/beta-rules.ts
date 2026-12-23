@@ -36,7 +36,7 @@ export const BETA_MESSAGES: Record<string, string> = {
   rate: "送出太多次了，請一個小時後再試。",
   invalid: "有欄位不符合規則，請回去檢查。",
   bot: "沒有通過機器人檢查，請重新整理再試一次。",
-  unauthorized: "後台密碼不對。",
+  unauthorized: "後台密碼錯誤。",
   not_found: "找不到這筆申請。",
   no_account: "這個 Email 還沒登入過捲字。請對方先用這個 Email 在 App 裡登入一次，再按啟用。",
   revenuecat: "RevenueCat 沒有回應，Pro 還沒開，請稍後再試。",
