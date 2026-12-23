@@ -16,9 +16,11 @@ revoke all on function public.ai_word_micros() from public, anon, authenticated;
 
 -- 額度只寫在這裡：扣款和 App 顯示用同一份
 create or replace function public.ai_limits() returns table (day_limit int, week_limit int)
-language sql immutable set search_path = public as $$
-  select 100 * public.ai_word_micros() * 3 / 4, 500 * public.ai_word_micros() * 3 / 4
-$$;
+language plpgsql stable security definer set search_path = public as $$
+begin
+  -- 次數在後台「系統設定」改（68_後台設定.sql，要先跑），預設每天 100、每週 500
+  return query select adm_setting('ai_day') * ai_word_micros() * 3 / 4, adm_setting('ai_week') * ai_word_micros() * 3 / 4;
+end $$;
 revoke all on function public.ai_limits() from public, anon, authenticated;
 
 create or replace function public.ai_used(p_user uuid) returns table (day_used int, week_used int)

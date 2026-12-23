@@ -4,6 +4,7 @@ import type { Db } from "../_shared/db.ts";
 import type { Env } from "../_shared/http.ts";
 import type { Mail } from "../_shared/mail-type.ts";
 import { tell } from "../_shared/tell.ts";
+import { settings } from "../_shared/settings.ts";
 
 export const BATCH = 40, MAX_BATCHES = 10;
 const MODEL = "claude-haiku-5-5", BASE = "https://api.anthropic.com/v1";
@@ -76,6 +77,11 @@ export async function run(db: Db, env: Env, mail: Mail | null, fetcher: typeof f
     if (error) throw new Error(`${fn}: ${error.message}`);
     return data as T;
   };
+  // 後台「系統設定」可以關掉；讀不到設定就不掃，下一次再試
+  try { if (!(await settings(db))("name_scan")) return new Response("off"); } catch (e) {
+    console.error("name scan", e instanceof Error ? e.message : e);
+    return new Response("settings error", { status: 502 });
+  }
   const found: Found[] = [];
   let checked = 0, problem = "";
   try {

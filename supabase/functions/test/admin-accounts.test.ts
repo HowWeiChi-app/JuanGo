@@ -7,6 +7,7 @@ import { handle as admin } from "../beta-admin/handler.ts";
 import { handle as monitor } from "../admin-monitor/handler.ts";
 import { handle as data } from "../admin-data/handler.ts";
 import type { Db } from "../_shared/db.ts";
+import { PERMS } from "../_shared/admin-auth.ts";
 
 const path = process.env.PGLITE, skip = path ? false : "沒設 PGLITE";
 const KEY = "a-long-enough-admin-key", env = (k: string) => ({ BETA_ADMIN_KEY: KEY, ADMIN_DEVICE_KEYS: "a:b" } as Record<string, string>)[k];
@@ -39,7 +40,7 @@ async function setup() {
     const r = await (h as any)(new Request("https://x.test/", { method: "POST", headers: { "content-type": "application/json", "x-admin-key": key, "x-forwarded-for": ip }, body: JSON.stringify(b) }), db, env, null);
     return { status: r.status, ...(await r.json()) };
   };
-  return { pg, call, other, one: async (q: string) => (await pg.query(q)).rows[0] as any };
+  return { pg, call, other, hits, one: async (q: string) => (await pg.query(q)).rows[0] as any };
 }
 
 test("成員帳號：新增、第一次要改密碼、只能做清單裡的事、停用馬上失效", { skip }, async () => {
@@ -62,7 +63,7 @@ test("成員帳號：新增、第一次要改密碼、只能做清單裡的事�
   // 還沒改密碼：什麼都不能看
   assert.equal((await call(monitor, { action: "stats" }, a.token)).error, "must_change");
   assert.equal((await call(admin, { action: "reviews" }, a.token)).error, "must_change");
-  assert.deepEqual(await call(monitor, { action: "verify" }, a.token), { status: 200, ok: true, name: "amy", owner: false, must_change: true });
+  assert.deepEqual(await call(monitor, { action: "verify" }, a.token), { status: 200, ok: true, name: "amy", owner: false, must_change: true, perms: ["reports", "books", "names", "apply", "grant", "invite"] });
   assert.match((await call(admin, { action: "password", old: made.password, new: "short" }, a.token)).message, /10 至 100/);
   assert.match((await call(admin, { action: "password", old: "bad", new: "a-better-password" }, a.token)).message, /目前密碼錯誤/);
   const second = await call(admin, { action: "login", username: "amy", password: made.password });
@@ -79,7 +80,7 @@ test("成員帳號：新增、第一次要改密碼、只能做清單裡的事�
   // 不能做的：一個一個試，資料庫都不能被叫到
   const before = other.length;
   for (const action of ["promo", "promo_proof", "rank_lock", "announces", "announce", "announce_all", "announce_again", "announce_cancel", "events", "event_save", "event_test", "event_release", "event_stop",
-    "event_resume", "event_delete", "event_count", "accounts", "account_add", "account_reset", "account_disable", "whatever", undefined]) {
+    "event_resume", "event_delete", "event_count", "accounts", "account_add", "account_reset", "account_disable", "account_perms", "account_logout", "account_delete", "settings", "setting_save", "whatever", undefined]) {
     assert.equal((await call(admin, { action, username: "eve", id: 1 }, a.token)).error, "forbidden", String(action));
   }
   for (const action of ["players", "api_usage", "battles", "system", "versions", "table", "person", "mail", undefined]) assert.equal((await call(monitor, { action }, a.token)).error, "forbidden", String(action));
@@ -122,4 +123,63 @@ test("登入：換 IP 也不能一直猜同一個帳號；成員的次數照帳�
   for (let i = 0; i < 300; i++) await call(monitor, { action: "verify" }, KEY);
   assert.equal((await call(monitor, { action: "verify" }, KEY)).error, "rate");
   assert.equal((await call(monitor, { action: "verify" }, b.token)).ok, true);
+});
+
+test("成員權限逐項開關：開了才能做，關掉馬上不行；改不到自己、開不了管理員才有的；登出、刪除", { skip }, async () => {
+  const { call, hits } = await setup();
+  const made = await call(admin, { action: "account_add", username: "amy" }, KEY);
+  const a = await call(admin, { action: "login", username: "amy", password: made.password });
+  await call(admin, { action: "password", old: made.password, new: "a-better-password" }, a.token);
+  const set = (perms: unknown) => call(admin, { action: "account_perms", username: "amy", perms }, KEY);
+  // 每個權限單獨開：只有那一項的動作過得了權限檢查
+  const all: Record<string, string[]> = Object.fromEntries(Object.entries(PERMS).map(([k, v]) => [k, [...v]]));
+  const monitorOnly = new Set(["reports", "players", "versions", "api_usage", "person", "mail", "battles", "system"]);
+  const every = [...new Set(Object.values(all).flat())];
+  for (const [perm, mine] of Object.entries(all)) {
+    hits.clear();   // 次數限制另外測
+    assert.equal((await set([perm])).ok, true, perm);
+    for (const action of every) {
+      const r = await call(monitorOnly.has(action) ? monitor : admin, { action }, a.token);
+      assert.equal(r.error === "forbidden", !mine.includes(action), `${perm} ${action}`);
+    }
+    for (const action of ["accounts", "account_perms", "settings", "setting_save"]) assert.equal((await call(admin, { action, username: "amy", perms: ["users"], key: "ai_day", value: 1 }, a.token)).error, "forbidden");
+    assert.equal((await call(monitor, { action: "table", table: "" }, a.token)).error, "forbidden");
+    assert.equal((await call(data as any, { action: "tables" }, a.token)).error, "forbidden");
+    assert.equal((await call(monitor, { action: "stats" }, a.token)).ok, true);
+  }
+  // 審核清單只給有權限的那幾段；Email 要能看使用者
+  await set(["promo"]);
+  let r = await call(admin, { action: "reviews" }, a.token);
+  assert.deepEqual([r.promo.length, r.reported], [1, []]);
+  await set(["names", "users"]);
+  r = await call(admin, { action: "reviews" }, a.token);
+  assert.deepEqual([r.promo, r.reported], [[], [{ name: "x", email: "r@example.com" }]]);
+  // 通知回報者要另外開
+  await set(["reports"]);
+  const tell = { action: "report", table: "contact_messages", id: "1", status: "working", notify: { title: "a", body: "b" } };
+  assert.equal((await call(admin, tell, a.token)).error, "forbidden");
+  await set(["reports", "reply"]);
+  assert.notEqual((await call(admin, tell, a.token)).error, "forbidden");
+
+  for (const bad of [["owner"], ["accounts"], ["toString"], "users", [1], undefined]) assert.equal((await set(bad)).error, "invalid", String(bad));
+  assert.equal((await call(admin, { action: "account_perms", username: "nobody", perms: [] }, KEY)).error, "not_found");
+  assert.deepEqual((await call(monitor, { action: "verify" }, a.token)).perms, ["reports", "reply"]);
+  assert.deepEqual((await call(admin, { action: "accounts" }, KEY)).accounts.map((x: any) => [x.username, x.perms, x.devices]), [["amy", ["reports", "reply"], 1]]);
+
+  assert.equal((await call(admin, { action: "account_logout", username: "amy" }, KEY)).ok, true);
+  assert.equal((await call(monitor, { action: "stats" }, a.token)).error, "unauthorized");
+  const b = await call(admin, { action: "login", username: "amy", password: "a-better-password" });
+  assert.equal((await call(admin, { action: "account_delete", username: "amy" }, KEY)).ok, true);
+  assert.equal((await call(monitor, { action: "stats" }, b.token)).error, "unauthorized");
+  assert.equal((await call(admin, { action: "account_delete", username: "amy" }, KEY)).error, "not_found");
+  assert.ok((await call(admin, { action: "accounts" }, KEY)).log.some((x: any) => x.action === "account_delete" && x.target === "amy"));   // 紀錄留著
+});
+
+test("系統設定：管理員能讀能改，留紀錄；超出範圍擋下", { skip }, async () => {
+  const { pg, call } = await setup();
+  await pg.exec(readFileSync(new URL("../../68_後台設定.sql", import.meta.url), "utf8"));
+  assert.equal((await call(admin, { action: "settings" }, KEY)).settings.auto_pro_daily.value, 20);
+  assert.equal((await call(admin, { action: "setting_save", key: "auto_pro_daily", value: 5 }, KEY)).settings.auto_pro_daily.value, 5);
+  for (const bad of [{ key: "auto_pro", value: 2 }, { key: "x", value: 1 }, { key: "ai_day", value: 1.5 }, { key: "ai_day", value: "9" }]) assert.equal((await call(admin, { action: "setting_save", ...bad }, KEY)).error, "invalid");
+  assert.deepEqual((await call(admin, { action: "accounts" }, KEY)).log.map((x: any) => [x.action, x.target]), [["setting_save", "auto_pro_daily 5"]]);
 });

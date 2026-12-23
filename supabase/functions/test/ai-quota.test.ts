@@ -21,6 +21,7 @@ async function setup(now = "2026-12-30 10:00+08") {
   const s12 = sql("12_訂閱.sql"), from = s12.indexOf("create table if not exists public.juango_ai_usage");
   await pg.exec(s12.slice(from, s12.indexOf("revoke all on function public.ai_take", from)));
   await pg.exec(sql("42_AI扣次.sql"));
+  await pg.exec("create schema 管理"); await pg.exec(sql("68_後台設定.sql"));   // ai_limits 讀這裡的次數
   // now() 換成測試指定的時間
   await pg.exec(`create schema fake; create function fake.now() returns timestamptz language sql stable as $$ select current_setting('test.now')::timestamptz $$;`);
   const file = sql("50_AI額度.sql").replaceAll("now()", "fake.now()");
@@ -122,4 +123,16 @@ test("錯因分析一週 2 次：不扣花費額度、花費額度滿了也能�
   assert.equal(await take(), "2027-01-04");
   const rows = (await s.pg.query("select month, micros, analyses from juango_ai_usage where user_id = $1 order by month", [U])).rows;
   assert.deepEqual(rows.map((r: any) => [r.month, r.micros, r.analyses]), [["2026-12-28", 30000, 1], ["2026-12-30", 0, 1], ["2027-01-04", 0, 1]]);
+});
+
+test("後台改 AI 次數上限：馬上生效；超出範圍或沒有的設定改不了；一般帳號叫不到", { skip }, async () => {
+  const { pg, quota } = await setup();
+  const one = async (q: string) => ((await pg.query(q)).rows[0] as any).x;
+  const day = (await quota()).day.limit;
+  assert.equal(await one("select adm_setting_save('ai_day', 50) x"), true);
+  assert.deepEqual([(await quota()).day.limit, (await quota()).week.limit], [Math.floor(day / 2), day * 5]);
+  for (const bad of ["'ai_day', 1001", "'ai_day', -1", "'nope', 1", "'auto_pro', 2"]) assert.equal(await one(`select adm_setting_save(${bad}) x`), false, bad);
+  assert.deepEqual((await one("select adm_settings() x")).ai_day, { value: 50, def: 100, min: 0, max: 1000 });
+  assert.equal(await one("select adm_setting('ai_week') x"), 500);
+  for (const role of ["anon", "authenticated"]) assert.equal(await one(`select bool_or(has_function_privilege('${role}', p.oid, 'execute')) x from pg_proc p where proname like 'adm\\_%'`), false);
 });

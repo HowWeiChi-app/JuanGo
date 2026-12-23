@@ -228,12 +228,13 @@ begin
   return case when found then 'ok' else 'gone' end;
 end $$;
 -- 有測試用的 Google 群組時（secret PLAY_GROUP），Android 申請自動寄 Play 封測信：先標記再寄，重疊呼叫不會重複寄。一天最多 50 封
-create or replace function public.play_invite_take(p_limit int) returns jsonb
+drop function if exists public.play_invite_take(int);
+create or replace function public.play_invite_take(p_limit int, p_daily int default 50) returns jsonb
 language plpgsql volatile security definer set search_path = public as $$
 declare v_left int; v_out jsonb;
 begin
   perform pg_advisory_xact_lock(hashtext('play_invite'));
-  select 50 - count(*) into v_left from beta_applicants where play_invited_at >= date_trunc('day', now() at time zone 'Asia/Taipei') at time zone 'Asia/Taipei';
+  select p_daily - count(*) into v_left from beta_applicants where play_invited_at >= date_trunc('day', now() at time zone 'Asia/Taipei') at time zone 'Asia/Taipei';
   with x as (
     update beta_applicants set play_invited_at = now() where id in (
       select id from beta_applicants where app = 'juango' and os = 'android' and ignored_at is null and play_invited_at is null
@@ -277,7 +278,7 @@ begin
   foreach f in array array['auto_notice(text)', 'beta_auto_ready()', 'beta_auto_claim(int)', 'beta_manual_claim(uuid, timestamptz)', 'beta_try_done(uuid)',
     'beta_mail_take(uuid)', 'beta_mail_undo(uuid)', 'book_review_take(int, int)', 'book_review_save(bigint, text, text, text)', 'book_review_unsure()',
     'book_review_notified(jsonb)', 'promo_review_take()', 'promo_review_save(uuid, text)', 'promo_review_waiting()', 'admin_review_list()',
-    'admin_book_decide(bigint, boolean, text)', 'admin_name_decide(text, boolean)', 'admin_report_status(bigint, text)', 'admin_report_done(text, text, boolean)', 'reports_new()', 'play_invite_take(int)', 'play_invite_undo(uuid)', 'admin_promo_decide(uuid, boolean, text)', 'admin_promo_proof(uuid)'] loop
+    'admin_book_decide(bigint, boolean, text)', 'admin_name_decide(text, boolean)', 'admin_report_status(bigint, text)', 'admin_report_done(text, text, boolean)', 'reports_new()', 'play_invite_take(int, int)', 'play_invite_undo(uuid)', 'admin_promo_decide(uuid, boolean, text)', 'admin_promo_proof(uuid)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;

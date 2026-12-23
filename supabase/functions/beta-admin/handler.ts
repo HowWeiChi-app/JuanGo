@@ -20,7 +20,7 @@
 // 審核（56_申請自動化.sql）：
 //   { action: 'reviews' } → { ok, books, names, promo }：課本投稿、名稱掃描、社群活動，待處理的在前
 //   { action: 'book', id, approve, note? }、{ action: 'name', text, bad } → { ok, message }
-//   { action: 'report', table?, id, status: 'pending' | 'fixed' | 'wontfix' } → { ok }：單字回報；問題回報和聯絡表單沒有 wontfix
+//   { action: 'report', … }：回報的處理結果和通知，寫在 report.ts
 //   { action: 'promo', id, approve, note? } → { ok, status, mailed }：核准就直接寄啟用信；沒寄出去可以再按一次
 //   { action: 'promo_proof', id } → { ok, url }：截圖，網址 5 分鐘內有效
 // 推播公告（58_後台公告.sql）：
@@ -34,10 +34,12 @@
 //   { action: 'event_save', id?, title, note, back, look, color, art, party, form, need, times, from, to } → { ok, id }：from、to 是台灣日期，結束那天也算
 //   { action: 'event_test' | 'event_stop' | 'event_resume' | 'event_delete', id } → { ok }；{ action: 'event_release', id, at? } → { ok }
 //   { action: 'event_count', id } → { ok, count }：現在符合條件的人數
-// 成員帳號（66_後台帳號.sql，程式在 accounts.ts）；成員能做的動作是下面的 MEMBER。
-// 同一個 IP（成員照帳號算）每小時最多 30 次（擋猜密碼）；審核、公告、活動和帳號另外算，每小時 300 次。
+// 成員帳號（66_後台帳號.sql，程式在 accounts.ts）；成員能做的動作看他的權限（_shared/admin-auth.ts 的 PERMS）。
+// 系統設定（68_後台設定.sql，只有管理員）：
+//   { action: 'settings' } → { ok, settings: { key: { value, def, min, max } } }；{ action: 'setting_save', key, value } → 同上
+// 同一個 IP（成員照帳號算）每小時最多 30 次（擋猜密碼）；審核、公告、活動、帳號和設定另外算，每小時 300 次。
 import { body, cors, type Env, fail, json } from "../_shared/http.ts";
-import { type Who, whoIs } from "../_shared/admin-auth.ts";
+import { can, type Who, whoIs } from "../_shared/admin-auth.ts";
 import { ACCOUNTS, accounts, login } from "./accounts.ts";
 import { BETA_MESSAGES as M } from "../_shared/beta-rules.ts";
 import type { Db } from "../_shared/db.ts";
@@ -45,6 +47,7 @@ import type { Mail } from "../_shared/mail-type.ts";
 import { addMonths, email, ENTITLEMENT, grantPro, mailGranted, PRO_MONTHS } from "../_shared/beta-grant.ts";
 import { sendApproved } from "../promo-send/handler.ts";
 import { EVENTS, events } from "./events.ts";
+import { report } from "./report.ts";
 import { groupUrl, IG_URL, PLAY_LINK, playEmail } from "../_shared/play-mail.ts";
 export { addMonths, email, ENTITLEMENT, IG_URL, PLAY_LINK, playEmail, PRO_MONTHS };
 
@@ -102,19 +105,19 @@ export async function manage(req: Request, db: Db, b: Record<string, unknown>): 
 }
 
 const REVIEW = new Set(["reviews", "book", "name", "report", "promo", "promo_proof", "rank_lock"]);
-// 成員能做的（其他要管理員）。reviews 給成員時拿掉分享活動和 Email
-const MEMBER = new Set(["reviews", "book", "name", "report", "list", "grant", "invite", "ignore", "mark_sent", "sync_pro"]);
+const SETTINGS = new Set(["settings", "setting_save"]);
 // 只是讀，不寫進操作紀錄
-const QUIET = new Set(["reviews", "promo_proof", "list", "announces", "events", "event_count", "accounts", "logout"]);
+const QUIET = new Set(["reviews", "promo_proof", "list", "announces", "events", "event_count", "accounts", "logout", "settings"]);
 
-async function reviews(req: Request, db: Db, mail: Mail | null, b: Record<string, unknown>, owner: boolean): Promise<Response> {
+async function reviews(req: Request, db: Db, env: Env, mail: Mail | null, b: Record<string, unknown>, who: Who): Promise<Response> {
   if (b.action === "reviews") {
     const r = await db.rpc("admin_review_list");
     if (r.error || !r.data) return fail(req, "server", M.server);
     const all = r.data as Record<string, unknown>;
-    if (owner) return json(req, { ok: true, ...all });
-    const reported = ((all.reported as Record<string, unknown>[] | undefined) ?? []).map(({ email: _, ...x }) => x);
-    return json(req, { ok: true, ...all, reported, promo: [] });
+    // 沒有權限的那幾段給空的；檢舉名單的 Email 要能看使用者才給
+    const part = (perm: string, key: string) => can(who, perm) ? (all[key] as Record<string, unknown>[] | undefined) ?? [] : [];
+    const reported = part("names", "reported").map(({ email, ...x }) => can(who, "users") ? { ...x, email } : x);
+    return json(req, { ok: true, books: part("books", "books"), names: part("names", "names"), reported, promo: part("promo", "promo") });
   }
   const note = typeof b.note === "string" ? b.note.trim().slice(0, 200) : "";
   if (b.action === "name") {
@@ -122,17 +125,9 @@ async function reviews(req: Request, db: Db, mail: Mail | null, b: Record<string
     const r = await db.rpc("admin_name_decide", { p_text: b.text, p_bad: b.bad });
     return r.error ? fail(req, "server", M.server) : json(req, { ok: true, message: r.data });
   }
-  if (b.action === "report") {   // 單字回報的處理結果
-    if (b.table === "juango_dev_reports" || b.table === "contact_messages") {   // 這兩種只有「已處理」
-      if (!["string", "number"].includes(typeof b.id) || !["pending", "fixed"].includes(b.status as string)) return fail(req, "invalid", M.invalid);
-      const r = await db.rpc("admin_report_done", { p_table: b.table, p_id: String(b.id), p_done: b.status === "fixed" });
-      if (r.error) return fail(req, "server", M.server);
-      return r.data === "ok" ? json(req, { ok: true }) : fail(req, "not_found", M.not_found);
-    }
-    if (!Number.isSafeInteger(b.id) || !["pending", "fixed", "wontfix"].includes(b.status as string)) return fail(req, "invalid", M.invalid);
-    const r = await db.rpc("admin_report_status", { p_id: b.id, p_status: b.status });
-    if (r.error) return fail(req, "server", M.server);
-    return r.data === "ok" ? json(req, { ok: true }) : fail(req, "not_found", M.not_found);
+  if (b.action === "report") {
+    if (b.notify != null && !can(who, "reply")) return fail(req, "forbidden", "此帳號沒有通知回報者的權限。");
+    return report(req, db, env, mail, b);
   }
   if (b.action === "rank_lock") {   // 封／解封排位賽（62_排位管理.sql）。id 是後台看到的使用者 ID
     if (typeof b.pid !== "string" || !/^[0-9a-z]{1,40}$/i.test(b.pid) || typeof b.locked !== "boolean") return fail(req, "invalid", M.invalid);
@@ -200,15 +195,15 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, 
 
   const b = await body(req);
   if (b?.action === "login") return login(req, db, env, b);
-  const action = String(b?.action), often = REVIEW.has(action) || ANNOUNCE.has(action) || EVENTS.has(action) || ACCOUNTS.has(action);
-  const who = await whoIs(req, db, env, often ? { kind: "admin-review", limit: 300 } : { kind: "admin", limit: 30 }, MEMBER, b?.action);
+  const action = String(b?.action), often = REVIEW.has(action) || ANNOUNCE.has(action) || EVENTS.has(action) || ACCOUNTS.has(action) || SETTINGS.has(action);
+  const who = await whoIs(req, db, env, often ? { kind: "admin-review", limit: 300 } : { kind: "admin", limit: 30 }, b?.action);
   if (who instanceof Response) return who;
   if (!b) return fail(req, "invalid", M.invalid);
   const res = await act(req, db, env, mail, fetcher, who, b);
   // 誰做了什麼。記不進去不影響已經做完的事
   if (res.ok && !QUIET.has(action)) {
-    const r = await db.rpc("adm_log", { p_username: who.name, p_action: action + (b.approve === false || b.bad === false || b.status === "pending" || b.locked === false || b.ignored === false || b.disabled === false ? ":no" : ""),
-      p_target: String((typeof b.username === "string" ? b.username.trim().toLowerCase() : null) ?? b.text ?? b.pid ?? b.title ?? b.id ?? "") }).catch(() => null);
+    const r = await db.rpc("adm_log", { p_username: who.name, p_action: action + (b.approve === false || b.bad === false || b.status === "pending" || b.locked === false || b.ignored === false || b.disabled === false ? ":no" : b.status === "working" ? ":working" : ""),
+      p_target: String((typeof b.username === "string" ? b.username.trim().toLowerCase() : null) ?? b.text ?? b.pid ?? b.title ?? b.id ?? (action === "setting_save" ? `${b.key} ${b.value}` : "")) }).catch(() => null);
     if (!r || r.error) console.error("後台操作紀錄沒寫進去", action);
   }
   return res;
@@ -217,9 +212,20 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, 
 async function act(req: Request, db: Db, env: Env, mail: Mail | null, fetcher: typeof fetch, who: Who, b: Record<string, unknown>): Promise<Response> {
   const action = String(b.action);
   if (ACCOUNTS.has(action)) return accounts(req, db, who, b);
-  if (REVIEW.has(action)) return reviews(req, db, mail, b, who.owner);
+  if (REVIEW.has(action)) return reviews(req, db, env, mail, b, who);
   if (ANNOUNCE.has(action)) return announces(req, db, b);
   if (EVENTS.has(action)) return events(req, db, b);
+  if (SETTINGS.has(action)) {
+    if (!who.owner) return fail(req, "forbidden", "此帳號沒有這項權限。");
+    if (action === "setting_save") {
+      if (typeof b.key !== "string" || !Number.isSafeInteger(b.value)) return fail(req, "invalid", M.invalid);
+      const r = await db.rpc("adm_setting_save", { p_key: b.key, p_value: b.value });
+      if (r.error) return fail(req, "server", M.server);
+      if (r.data !== true) return fail(req, "invalid", "數值超出允許範圍。");
+    }
+    const r = await db.rpc("adm_settings");
+    return r.error || !r.data ? fail(req, "server", M.server) : json(req, { ok: true, settings: r.data });
+  }
 
   if (b.action === "list") {
     const r = await db.rpc("beta_list");

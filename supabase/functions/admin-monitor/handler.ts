@@ -40,13 +40,11 @@ const ACTIONS: Record<string, string> = {
   players: "juango_monitor_players",
   api_usage: "juango_monitor_api_usage",
   battles: "juango_monitor_battles",
-  reports: "juango_monitor_reports",
+  reports: "admin_reports",
   system: "juango_monitor_system",
   versions: "juango_monitor_versions",
   table: "juango_monitor_table",
 };
-// 成員能看的；其他要管理員
-const MEMBER = new Set(["stats", "reports"]);
 const PAGED = new Set(["players", "api_usage", "battles", "reports", "table"]);
 
 function clampInt(v: unknown, def: number, min: number, max: number): number {
@@ -59,11 +57,11 @@ export async function handle(req: Request, db: Db, env: Env, http: typeof fetch 
   if (req.method !== "POST") return fail(req, "invalid", M.invalid);
 
   const b = await body(req);
-  const who = await whoIs(req, db, env, { kind: "admin-monitor", limit: RATE_LIMIT }, MEMBER, b?.action);
+  const who = await whoIs(req, db, env, { kind: "admin-monitor", limit: RATE_LIMIT }, b?.action);
   if (who instanceof Response) return who;
   if (!b) return fail(req, "invalid", M.invalid);
 
-  if (b.action === "verify") return json(req, { ok: true, name: who.name, owner: who.owner, must_change: who.must_change });
+  if (b.action === "verify") return json(req, { ok: true, name: who.name, owner: who.owner, must_change: who.must_change, perms: who.perms });
   // Brevo 讀不到時 mail／left／failed 是 null，其他照樣回
   if (b.action === "mail") return json(req, { ok: true, data: await mailHealth(env, http) });
   if (b.action === "person") {

@@ -31,6 +31,7 @@ test("AI 用量：今日、本週、本月分開算；上限跟著 ai_limits；�
     create function battle_season() returns text language sql as $$ select 's' $$;
     create function gos_pro_expires_at(u uuid) returns timestamptz language sql as $$ select null::timestamptz $$;
     create function juango_pro_expires_at(u uuid) returns timestamptz language sql as $$ select null::timestamptz $$;
+    create schema 管理; ${file("68_後台設定.sql")}
     ${fn("ai_word_micros")} ${fn("ai_limits")} ${fn("ai_used")}
     set check_function_bodies = off;`);
   await pg.exec(file("57_監控後台.sql")); await pg.exec(file("57_監控後台.sql"));

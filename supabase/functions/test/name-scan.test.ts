@@ -46,6 +46,7 @@ async function setup() {
   const s = file("05_對戰基礎.sql"), i = s.indexOf("create or replace function public.battle_new_name()");
   await pg.exec(s.slice(i, s.indexOf("$$;", i) + 3));
   await pg.exec(file("55_名稱掃描.sql")); await pg.exec(file("55_名稱掃描.sql"));   // 可重跑
+  await pg.exec(file("68_後台設定.sql"));
   const rows = async (q: string, a: unknown[] = []) => (await pg.query(q, a)).rows as any[];
   const db = {
     rpc: async (fn: string, args: Record<string, unknown> = {}) => {
@@ -135,4 +136,15 @@ test("缺金鑰就不開始；信裡的名稱會跳脫", async () => {
   assert.equal((await run(none, env, null)).status, 500);
   const f: Found = { text: "<img src=x>", kind: "群組", verdict: "unsure", reason: "", renamed: 0 };
   assert.ok(report([f]).html.includes("&lt;img src=x&gt;") && !report([f]).html.includes("<img"));
+});
+
+test("後台關掉名稱掃描就不掃；讀不到設定也不掃", { skip }, async () => {
+  const { db, rows } = await setup(), b = box();
+  let asked = 0;
+  const http = (async () => { asked++; return new Response("{}"); }) as unknown as typeof fetch;
+  await rows("select adm_setting_save('name_scan', 0)");
+  assert.equal(await (await run(db, env, b.mail, http)).text(), "off");
+  await rows("drop function adm_settings()");
+  assert.equal((await run(db, env, b.mail, http)).status, 502);
+  assert.equal(asked, 0);
 });

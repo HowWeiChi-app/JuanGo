@@ -58,6 +58,7 @@ async function setup() {
   const s = file("05_對戰基礎.sql"), i = s.indexOf("create or replace function public.battle_new_name()");
   await pg.exec(s.slice(i, s.indexOf("$$;", i) + 3));
   await pg.exec(file("55_名稱掃描.sql"));
+  await pg.exec(file("68_後台設定.sql"));
   await pg.exec(file("56_申請自動化.sql")); await pg.exec(file("56_申請自動化.sql"));   // 可重跑
   const rows = async (q: string, a: unknown[] = []) => (await pg.query(q, a)).rows as any[];
   const fail = new Set<string>();
@@ -333,5 +334,10 @@ test("封測信：沒設群組不寄；設了就寄給還沒寄的 Android，失
   for (let i = 10; i < 70; i++) await add(i);
   for (let i = 0; i < 8; i++) await goWith("juango-test@googlegroups.com");
   assert.equal((await rows("select count(*)::int n from beta_applicants where play_invited_at is not null"))[0].n, 50);
-  assert.deepEqual((await rows("select has_function_privilege('anon', 'play_invite_take(int)', 'execute') a, has_function_privilege('authenticated', 'play_invite_undo(uuid)', 'execute') b"))[0], { a: false, b: false });
+  // 後台改上限、關掉：馬上照新的
+  await rows("select adm_setting_save('auto_play_daily', 52)"); await goWith("juango-test@googlegroups.com");
+  assert.equal((await rows("select count(*)::int n from beta_applicants where play_invited_at is not null"))[0].n, 52);
+  await rows("select adm_setting_save('auto_play_daily', 60)"); await rows("select adm_setting_save('auto_play', 0)"); await goWith("juango-test@googlegroups.com");
+  assert.equal((await rows("select count(*)::int n from beta_applicants where play_invited_at is not null"))[0].n, 52);
+  assert.deepEqual((await rows("select has_function_privilege('anon', 'play_invite_take(int, int)', 'execute') a, has_function_privilege('authenticated', 'play_invite_undo(uuid)', 'execute') b"))[0], { a: false, b: false });
 });

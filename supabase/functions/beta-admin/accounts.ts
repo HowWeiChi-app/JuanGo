@@ -3,13 +3,14 @@
 //   { action: 'password', old, new }、{ action: 'logout' } → { ok }：成員自己用
 //   只有管理員：{ action: 'accounts' } → { ok, accounts, log }；
 //   { action: 'account_add' | 'account_reset', username } → { ok, password }：初始密碼只回這一次，第一次登入要改掉；
-//   { action: 'account_disable', username, disabled } → { ok }
+//   { action: 'account_disable', username, disabled }、{ action: 'account_perms', username, perms }、
+//   { action: 'account_logout', username }（登出所有裝置）、{ action: 'account_delete', username } → { ok }
 import { clientIp, type Env, fail, json, sameSecret, sha256 } from "../_shared/http.ts";
 import { BETA_MESSAGES as M } from "../_shared/beta-rules.ts";
 import type { Db } from "../_shared/db.ts";
-import { hit, OWNER, type Who } from "../_shared/admin-auth.ts";
+import { hit, OWNER, PERMS, type Who } from "../_shared/admin-auth.ts";
 
-export const ACCOUNTS = new Set(["accounts", "account_add", "account_reset", "account_disable", "password", "logout"]);
+export const ACCOUNTS = new Set(["accounts", "account_add", "account_reset", "account_disable", "account_perms", "account_logout", "account_delete", "password", "logout"]);
 const NAME = /^[a-z0-9][a-z0-9._-]{2,19}$/, WRONG = "帳號或密碼錯誤。";
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
@@ -74,6 +75,18 @@ export async function accounts(req: Request, db: Db, who: Who, b: Record<string,
   if (b.action === "account_disable") {
     if (typeof b.disabled !== "boolean") return fail(req, "invalid", M.invalid);
     const r = await db.rpc("adm_account_disable", { p_username: name, p_disabled: b.disabled });
+    if (r.error) return fail(req, "server", M.server);
+    return r.data === true ? json(req, { ok: true }) : fail(req, "not_found", "找不到這個帳號。");
+  }
+  if (b.action === "account_perms") {
+    const perms = b.perms;
+    if (!Array.isArray(perms) || !perms.every((p) => typeof p === "string" && Object.hasOwn(PERMS, p))) return fail(req, "invalid", M.invalid);
+    const r = await db.rpc("adm_account_perms", { p_username: name, p_perms: [...new Set(perms)] });
+    if (r.error) return fail(req, "server", M.server);
+    return r.data === true ? json(req, { ok: true }) : fail(req, "not_found", "找不到這個帳號。");
+  }
+  if (b.action === "account_logout" || b.action === "account_delete") {
+    const r = await db.rpc(b.action === "account_logout" ? "adm_account_logout" : "adm_account_delete", { p_username: name });
     if (r.error) return fail(req, "server", M.server);
     return r.data === true ? json(req, { ok: true }) : fail(req, "not_found", "找不到這個帳號。");
   }

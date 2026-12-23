@@ -1,6 +1,6 @@
 // POST admin-data：後台（捲字 Adm）讀、改、刪任何一張表的資料（SQL 63）。
 // 能改能刪所有使用者的資料，所以除了後台密碼（x-admin-key）還要綁定的裝置簽名：
-//   ADMIN_DEVICE_KEYS = 「裝置公鑰:Face ID 公鑰」，多台用逗號隔開（X9.63 的 base64，捲字 Adm 的「資料」分頁最下面可以複製）。
+//   ADMIN_DEVICE_KEYS = 「裝置公鑰:Face ID 公鑰」，多台用逗號隔開（X9.63 的 base64，捲字 Adm 的「設定」頁可以複製）。
 //   沒有登記的 API：光有密碼加不了裝置，要有 Supabase 專案權限的人改這個設定。
 //   Header x-admin-ts（秒）和 x-admin-sig（ECDSA P-256 對 "admin-data\n<ts>\n<body>" 的簽名，r||s 的 base64）。
 //   讀用裝置金鑰簽；update、delete 用 Face ID 金鑰簽（安全晶片每次都要刷臉）。
@@ -66,7 +66,7 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST") return fail(req, "invalid", M.invalid);
 
-  const who = await whoIs(req, db, env, { kind: "admin-data", limit: RATE_LIMIT }, new Set(), "data");   // 只有管理員
+  const who = await whoIs(req, db, env, { kind: "admin-data", limit: RATE_LIMIT }, "data");   // 只有管理員
   if (who instanceof Response) return who;
   // 共用的 body() 只收 1 萬字，長欄位（最多 2 萬字可改）會存不進去；這裡已經驗過密碼，放寬
   const raw = await req.text();
@@ -79,7 +79,7 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
   if (!keys) return fail(req, "config", "伺服器尚未登記任何裝置（ADMIN_DEVICE_KEYS）。");
   const device = await signed(req, raw, keys, !READS.has(b?.action));
   if (!device) {
-    return fail(req, "device", "這台裝置尚未登記，或裝置時間不正確。綁定碼位於「資料」頁最下方。");
+    return fail(req, "device", "這台裝置尚未登記，或裝置時間不正確。綁定碼位於「設定」頁。");
   }
   if (!b) return fail(req, "invalid", M.invalid);
 

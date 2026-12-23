@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { handle, RATE_LIMIT } from "../admin-monitor/handler.ts";
 import { letters, unreachable, why } from "../_shared/brevo-log.ts";
 import type { Db } from "../_shared/db.ts";
+import { PERMS } from "../_shared/admin-auth.ts";
 
 const KEY_VALUE = "test-admin-key-1234567890";
 const USER = "11111111-1111-1111-1111-111111111111";
@@ -35,7 +36,7 @@ function fakeDb(opts: { missingFn?: boolean } = {}) {
           return ok({ month: "2026-12", limit_default: 300, total_calls: 290, rows: [] });
         case "juango_monitor_battles":
           return ok({ total: 0, rows: [] });
-        case "juango_monitor_reports":
+        case "admin_reports":
           return ok({ total: 0, word_pending: 0, rows: [] });
         case "juango_monitor_system":
           return ok({ users_total: 10, players_total: 8 });
@@ -71,7 +72,7 @@ test("admin-monitor：沒密碼／錯密碼擋下，對的密碼 verify 通過�
   assert.equal(r.status, 401);
   r = await handle(post({ action: "verify" }, "1.2.3.4", KEY), db, env());
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { ok: true, name: "admin", owner: true, must_change: false });
+  assert.deepEqual(await r.json(), { ok: true, name: "admin", owner: true, must_change: false, perms: Object.keys(PERMS) });
   // verify 只打 rate limit，不查任何資料函式
   assert.deepEqual(calls.map((c) => c.fn), ["beta_rate_hit", "beta_rate_hit", "beta_rate_hit"]);
 });
