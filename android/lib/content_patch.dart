@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -13,9 +14,52 @@ import 'package:path_provider/path_provider.dart';
 
 import 'cloud.dart';
 import 'ink.dart';
+import 'models.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'squircle.dart';
+
+/// 已存單字的中文意思和英文解釋跟著修正檔換。只換還是舊內建內容的，使用者選過、改過的不動。
+/// iPhone 是 ios/JuanGo/SavedWordFix.swift，案例共用 tools/已存單字修正案例.json。
+class SavedWordFix {
+  /// [p] 是修正檔的一筆。有改就回傳 true
+  static bool apply(Word w, Map<String, dynamic> p) {
+    final set = p['set'] as Map<String, dynamic>;
+    final was = p['was'] as Map<String, dynamic>?;
+    final zh = (set['zh'] as List?)?.cast<String>();
+    bool isNew() => zh != null && listEquals(w.meanings, zh);
+    var changed = false;
+    final blank = w.meanings.every((m) => m.isEmpty); // 存的時候字典還沒有這個字
+    if (zh != null &&
+        zh.isNotEmpty &&
+        !isNew() &&
+        (blank ||
+            (was?['zh'] as List? ?? const []).any(
+              (o) => listEquals((o as List).cast<String>(), w.meanings),
+            ))) {
+      w.meanings = List.of(zh);
+      changed = true;
+    }
+    // 空的解釋可能是刻意清掉的（單字表教的是別的意思），意思和字典一樣才補
+    final def = set['def'] as String?;
+    if (def != null &&
+        def != w.definition &&
+        (w.definition.isEmpty
+            ? isNew()
+            : (was?['def'] as List? ?? const []).contains(w.definition))) {
+      w.definition = def;
+      changed = true;
+    }
+    if (!blank || !isNew()) return changed;
+    if (w.pos.isEmpty) w.pos = set['pos'] as String? ?? '';
+    if (w.ipa.isEmpty) w.ipa = set['ipa'] as String? ?? '';
+    if (w.example.isEmpty && set['ex'] != null) {
+      w.example = set['ex'] as String;
+      w.exampleZh = set['exZh'] as String? ?? '';
+    }
+    return true;
+  }
+}
 
 class ContentPatch {
   static int version = 0;

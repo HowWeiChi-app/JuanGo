@@ -198,7 +198,20 @@ enum Dictionary_ {
         "lent": "lend", "lit": "light", "sought": "seek", "shot": "shoot", "slid": "slide", "spun": "spin", "stuck": "stick",
         "stung": "sting", "swept": "sweep", "swung": "swing", "wept": "weep", "wound": "wind", "arose": "arise", "arisen": "arise",
         "forgot": "forget", "forgotten": "forget", "forgave": "forgive", "forgiven": "forgive", "froze": "freeze", "frozen": "freeze",
-        "mistook": "mistake", "mistaken": "mistake", "overcame": "overcome", "withdrew": "withdraw", "withdrawn": "withdraw"]
+        "mistook": "mistake", "mistaken": "mistake", "overcame": "overcome", "withdrew": "withdraw", "withdrawn": "withdraw",
+        "became": "become", "goes": "go", "lying": "lie", "drawn": "draw", "aging": "age", "ageing": "age", "using": "use",
+        "rang": "ring", "rung": "ring", "sank": "sink", "sunk": "sink", "rebuilt": "rebuild", "swollen": "swell", "blew": "blow",
+        "blown": "blow", "woven": "weave", "shown": "show", "crept": "creep", "risen": "rise", "going": "go", "doing": "do",
+        "clung": "cling", "misled": "mislead", "forbidden": "forbid", "forbade": "forbid", "beaten": "beat", "bitten": "bite", "dying": "die",
+        "burnt": "burn", "knelt": "kneel", "oxen": "ox", "fishermen": "fisherman", "shone": "shine", "flung": "fling", "fully": "full",
+        "tying": "tie", "overthrew": "overthrow", "overthrown": "overthrow", "undertook": "undertake", "undertaken": "undertake", "underwent": "undergo", "undergone": "undergo",
+        "foresaw": "foresee", "outgrew": "outgrow", "stank": "stink", "shrank": "shrink", "shrunk": "shrink", "sprang": "spring", "sprung": "spring",
+        "strode": "stride", "trodden": "tread", "trod": "tread", "wrung": "wring", "spilt": "spill", "spelt": "spell", "learnt": "learn",
+        "leapt": "leap", "leant": "lean", "dreamt": "dream", "flown": "fly", "sung": "sing", "swum": "swim", "begot": "beget",
+        "scarves": "scarf", "wharves": "wharf", "selves": "self", "hypotheses": "hypothesis", "diagnoses": "diagnosis", "theses": "thesis",
+        "oases": "oasis", "fungi": "fungus", "cacti": "cactus", "nuclei": "nucleus", "stimuli": "stimulus", "firemen": "fireman", "policemen": "policeman",
+        "businessmen": "businessman", "salesmen": "salesman", "worshipped": "worship", "travelled": "travel", "travelling": "travel", "picnicking": "picnic", "panicked": "panic",
+        "mimicked": "mimic", "craftsmen": "craftsman", "grandchildren": "grandchild", "bookshelves": "bookshelf", "passersby": "passerby", "hooves": "hoof"]
 
     private static let byMeaning: [String: [DictEntry]] = {
         var m: [String: [DictEntry]] = [:]
@@ -308,6 +321,10 @@ enum Dictionary_ {
             let stem = String(t.dropLast(suffix.count))
             if let e = index[stem] ?? index[stem + "e"] { return e }
             if let last = stem.last, stem.dropLast().last == last, let e = index[String(stem.dropLast())] { return e } // stopped, running
+        }
+        // heavily、gently、automatically、easier、busiest：只接受原形是形容詞的，supplier、skier 才不會變成 supply、sky
+        for (suffix, cut, end) in [("ly", 1, "e"), ("ily", 3, "y"), ("ally", 4, ""), ("ier", 3, "y"), ("iest", 4, "y")] where t.hasSuffix(suffix) {
+            if let e = index[String(t.dropLast(cut)) + end], e.pos.contains("adj") { return e }
         }
         return nil
     }

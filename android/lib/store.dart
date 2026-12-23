@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'clock.dart';
+import 'content_patch.dart';
 import 'dictionary.dart';
 import 'mistake_analysis.dart';
 import 'models.dart';
@@ -113,7 +114,8 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  /// 已存的單字：例句還是舊的內建句子（沒換過、沒改過）才跟著修正檔換
+  /// 已存的單字：還是舊內建內容（沒換過、沒改過）的才跟著修正檔換。
+  /// [reset] 只管例句，意思和解釋不受影響
   void applyContentPatch(List<Map<String, dynamic>> patch, {int reset = 0}) {
     final overwrite = reset > contentReset;
     var changed = false;
@@ -123,6 +125,7 @@ class AppStore extends ChangeNotifier {
       final old = was?['ex'] as List?;
       final w = word(p['w'] as String);
       if (w == null) continue;
+      if (SavedWordFix.apply(w, p)) changed = true;
       // 按「換一句」換成第二句的字，跟著第二句的修正走
       final old2 = was?['ex2'] as List?;
       if (!overwrite &&
