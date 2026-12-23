@@ -84,7 +84,7 @@ struct ContentPatch: Decodable {
     private static let downloadedKey = "contentPatchVersion2"
     private static let resetKey = "contentPatchReset"
     private static var have: Int64 {
-        max(Int64(UserDefaults.standard.integer(forKey: downloadedKey)), Int64(max(bundled?.version ?? 0, read(file)?.version ?? 0)))
+        max(Int64(UserDefaults.standard.integer(forKey: downloadedKey)), Int64(saved?.version ?? 0))
     }
 
     /// 已存的單字：還是舊內建內容的才跟著換；`reset` 有新的就把例句全部換一次（意思和解釋不受 reset 影響）。

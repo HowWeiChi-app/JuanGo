@@ -730,7 +730,7 @@ class _ProPaywallState extends State<ProPaywall> {
                 Icon(SFIcons.sparkles, size: 40, color: p.accent),
                 const SizedBox(height: 8),
                 Text(
-                  upgrade ? '升級到 GOs PRO' : '解鎖捲字 Pro',
+                  owned ? '捲字 Pro' : (upgrade ? '升級到 GOs PRO' : '解鎖捲字 Pro'),
                   style: ts(F.title, w: w7, c: p.ink),
                 ),
                 const SizedBox(height: 8),
@@ -874,7 +874,7 @@ class _ProPaywallState extends State<ProPaywall> {
                   ),
                 ],
                 const SizedBox(height: 22),
-                _more(p),
+                _more(p, owned),
                 const SizedBox(height: 22),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -918,8 +918,8 @@ class _ProPaywallState extends State<ProPaywall> {
     );
   }
 
-  /// 「更多方案」：預設收合，主畫面只留兩個訂閱
-  Widget _more(Palette p) => InkBox(
+  /// 「更多方案」：預設收合，主畫面只留兩個訂閱。GOs PRO 已含衝刺包的內容，只列贊助並直接展開
+  Widget _more(Palette p, bool owned) => InkBox(
     radius: Radii.lg,
     // ExpansionTile 需要 Material 祖先來畫水波，這裡用透明的 Material
     child: Material(
@@ -927,16 +927,20 @@ class _ProPaywallState extends State<ProPaywall> {
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
+          key: ValueKey(owned),
+          initiallyExpanded: owned,
           tilePadding: const EdgeInsets.symmetric(horizontal: 16),
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
           iconColor: p.ink,
           collapsedIconColor: p.ink,
           title: Text(
-            '更多方案',
+            owned ? '贊助捲字' : '更多方案',
             style: ts(F.sub, w: w6, c: p.ink),
           ),
           children: [
-            for (final e in ProExtra.values)
+            for (final e in ProExtra.values.where(
+              (e) => !owned || e == ProExtra.tipMars,
+            ))
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: Row(
@@ -1167,14 +1171,18 @@ class ProSettingsPage extends StatelessWidget {
           Sec(
             footer: '大考詞彙與學測考古題永久免費。',
             children: [
-              if (plan != ProPlan.gos || pro.devUnlocked)
-                RowTile(
-                  title: pro.devUnlocked
-                      ? '查看付費牆（展示用）'
-                      : (plan == ProPlan.juango ? '升級到 GOs PRO' : '查看 Pro 方案'),
-                  titleColor: p.accent,
-                  onTap: () => presentFull(context, const ProPaywall()),
-                ),
+              // GOs PRO 也要能進付費牆：火星贊助者只在那裡
+              RowTile(
+                title: pro.devUnlocked
+                    ? '查看付費牆（展示用）'
+                    : switch (plan) {
+                        ProPlan.gos => '贊助捲字',
+                        ProPlan.juango => '升級到 GOs PRO',
+                        null => '查看 Pro 方案',
+                      },
+                titleColor: p.accent,
+                onTap: () => presentFull(context, const ProPaywall()),
+              ),
               if (pro.isPro && !pro.devUnlocked)
                 RowTile(
                   title: '管理訂閱',

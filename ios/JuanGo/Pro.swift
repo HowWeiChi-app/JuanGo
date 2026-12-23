@@ -488,7 +488,7 @@ struct ProPaywall: View {
             .fullScreenCover(item: $celebration, onDismiss: { dismiss() }) { ProCelebrationView(purchase: $0) }
             .sheet(isPresented: $signingIn) { NavigationStack { AccountView() } }
             .offerCodeRedemption(isPresented: $redeeming) { _ in Task { await Cloud.shared.loadAccount() } }
-            .onAppear { if held == .juango { plan = .gos } }
+            .onAppear { if held == .juango { plan = .gos } else if held == .gos { moreOpen = true } }
             .task { await pro.loadProducts() }
             .task { await pro.checkIntroEligibility() }
         }
@@ -497,7 +497,7 @@ struct ProPaywall: View {
     private var header: some View {
         VStack(spacing: 8) {
             LIcon("sparkles").font(.app(size: 40, .bold)).foregroundStyle(Color.themeAccent)
-            Text(held == .juango ? "升級到 GOs PRO" : "解鎖捲字 Pro").font(.app(.title, .bold))
+            Text(held == .gos ? "捲字 Pro" : held == .juango ? "升級到 GOs PRO" : "解鎖捲字 Pro").font(.app(.title, .bold))
             Text("大考詞彙與考古題永久免費，捲字 Pro 提供額外進階功能。")
                 .font(.app(.subheadline)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
         }
@@ -617,11 +617,12 @@ struct ProPaywall: View {
         }
     }
 
-    /// 更多方案, folded by default so the paywall stays two choices
+    /// 更多方案, folded by default so the paywall stays two choices. GOs PRO already covers 衝刺包, so its owners
+    /// only see the tip, unfolded
     private var more: some View {
         DisclosureGroup(isExpanded: $moreOpen) {
             VStack(spacing: 12) {
-                ForEach(ProExtra.allCases) { e in
+                ForEach(ProExtra.allCases.filter { held != .gos || $0 == .tipMars }) { e in
                     HStack(alignment: .center, spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(e.name).font(.app(.subheadline, .semibold))
@@ -636,7 +637,7 @@ struct ProPaywall: View {
             }
             .padding(.top, 10)
         } label: {
-            Text("更多方案").font(.app(.subheadline, .semibold))
+            Text(held == .gos ? "贊助捲字" : "更多方案").font(.app(.subheadline, .semibold))
         }
         .tint(.primary)
         .padding(16)
@@ -687,19 +688,18 @@ struct ProSettingsView: View {
                 }
                 SectionBox(footer: "大考詞彙與學測考古題永久免費。") {
                     VStack(spacing: 0) {
-                        if pro.plan != .gos || pro.devUnlocked {
-                            Button { paywall = true } label: {
-                                HStack {
-                                    Text(pro.devUnlocked ? "查看付費牆（展示用）" : pro.plan == .juango ? "升級到 GOs PRO" : "查看 Pro 方案")
-                                        .foregroundStyle(Color.themeAccent)
-                                    Spacer()
-                                }
-                                .sectionRow().contentShape(Rectangle())
+                        // GOs PRO 也要能進付費牆：火星贊助者只在那裡
+                        Button { paywall = true } label: {
+                            HStack {
+                                Text(pro.devUnlocked ? "查看付費牆（展示用）" : pro.plan == .gos ? "贊助捲字" : pro.plan == .juango ? "升級到 GOs PRO" : "查看 Pro 方案")
+                                    .foregroundStyle(Color.themeAccent)
+                                Spacer()
                             }
-                            .buttonStyle(.press)
+                            .sectionRow().contentShape(Rectangle())
                         }
+                        .buttonStyle(.press)
                         if pro.isPro && !pro.devUnlocked {
-                            if pro.plan != .gos || pro.devUnlocked { Divider() }
+                            Divider()
                             Button { managing = true } label: {
                                 HStack { Text("管理訂閱").foregroundStyle(Color.themeAccent); Spacer() }
                                     .sectionRow().contentShape(Rectangle())
