@@ -567,7 +567,7 @@ begin
 
   perform battle_check_open();
   if exists (select 1 from juango_battle_players where user_id = me.user_id and ranked_locked) then
-    raise exception '排位賽暫停中：系統偵測到疑似外掛。如果是誤判，請聯絡開發者';
+    raise exception '排位賽暫停中：%', (select battle_lock_text(ranked_lock_reason) from juango_battle_players where user_id = me.user_id);
   end if;
   mine := battle_rating(me.user_id);
   my_tier := battle_tier(mine.rating);
@@ -1159,6 +1159,7 @@ begin
     'streak', coalesce(r.win_streak, 0),
     'season', battle_season_label(s), 'season_notice', notice, 'open', battle_phase() = 'open',
     'free_left', battle_free_left(p.user_id), 'hidden', p.hide_board, 'name_locked', p.name_locked, 'retest', p.retest,
+    'ranked_lock', case when p.ranked_locked then battle_lock_text(p.ranked_lock_reason) end, 'ranked_locked_at', p.ranked_locked_at,
     'badges', coalesce((select jsonb_agg(jsonb_build_object('season', battle_season_label(b.season), 'name', b.name) order by b.season desc)
                         from juango_battle_badges b where b.user_id = p.user_id), '[]'::jsonb));
 end $$;
@@ -1168,6 +1169,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   me    public.juango_battle_players := battle_player(p_level);
   clean text := btrim(regexp_replace(coalesce(p_name, ''), '[[:space:]　]+', ' ', 'g'));
+  week  date := date_trunc('week', now() at time zone 'Asia/Taipei')::date;
 begin
   if me.name_locked then raise exception '你的名稱被檢舉，審核完成前不能修改'; end if;
   if char_length(clean) not between 2 and 12 then raise exception '名稱要 2 到 12 個字'; end if;
@@ -1177,10 +1179,16 @@ begin
   if battle_name_problem(clean) is not null then raise exception '%', battle_name_problem(clean); end if;
   if exists (select 1 from unnest(battle_bot_names() || battle_boss_name()) n where lower(n) = lower(clean)) then raise exception '這個名稱已經有人使用'; end if;
   perform pg_advisory_xact_lock(hashtext('battle_set_name'));
+  select * into me from juango_battle_players where user_id = me.user_id;   -- 拿到鎖之後重讀，同時送兩次也只算得到一次
+  if me.name = clean then return battle_me(p_level); end if;               -- 沒改到不算次數
+  -- 一週最多改 3 次（週一重算，和 AI 額度一樣看台北時間）；只算改成功的
+  if me.name_week = week and me.name_changes >= 3 then raise exception '一週最多改名 3 次，下週一可以再改'; end if;
   if exists (select 1 from juango_battle_players where lower(name) = lower(clean) and user_id <> me.user_id) then
     raise exception '這個名稱已經有人使用';
   end if;
-  update juango_battle_players set name = clean where user_id = me.user_id;
+  update juango_battle_players
+     set name = clean, name_week = week, name_changes = case when name_week = week then name_changes + 1 else 1 end
+   where user_id = me.user_id;
   return battle_me(p_level);
 end $$;
 

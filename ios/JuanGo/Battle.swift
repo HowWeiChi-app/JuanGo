@@ -66,6 +66,8 @@ struct BattlePlayer: Decodable {
     var badges: [Badge]? = nil
     /// the developer asked this player to take the level test again (battle_players.retest)
     var retest: Bool? = nil
+    /// 排位賽被暫停的原因；沒被暫停是 nil。rankedLockedAt 用來每次暫停只跳一次提示
+    var rankedLock: String? = nil, rankedLockedAt: String? = nil
 }
 
 /// 第 2 級 used to be shown for the tier; the server now names it (尊貴鉑金…傳奇卷神).
@@ -199,6 +201,12 @@ final class BattleModel {
                     waited = t.waited ?? waited
                     if let id = t.match { play(id); return }
                 } catch {
+                    // 排位賽被暫停：回大廳顯示原因，不要當成連不上伺服器
+                    if Self.clean(error).contains("排位賽暫停中") {
+                        reset(.home)
+                        Task { await load() }
+                        return
+                    }
                     failures += 1
                     if failures >= 4 { fail(error); return }
                 }
@@ -881,6 +889,8 @@ private struct BattleHome: View {
     @AppStorage("ownBar") private var ownBar = true
     @State private var showBoard = false
     @State private var season: BattleSeasonBundle?
+    @AppStorage("rankLockSeen") private var rankLockSeen = ""
+    private var rankLockKey: String? { model.me?.rankedLockedAt ?? model.me?.rankedLock }
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var typing: Bool
     private var cloud: Cloud { .shared }
@@ -906,9 +916,16 @@ private struct BattleHome: View {
                             VStack(spacing: 0) {
                                 playerCard.padding(.vertical, 6)
                                 Divider()
+                                if let why = model.me?.rankedLock {
+                                    Text("排位賽暫停中：\(why)")
+                                        .font(.app(.subheadline)).foregroundStyle(.textSecondary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .sectionRow()
+                                    Divider()
+                                }
                                 Button { model.find() } label: { Label("開始配對", pulso: "bolt.fill") }
                                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
-                                    .disabled(model.me?.open == false || model.me?.freeLeft == 0)
+                                    .disabled(model.me?.open == false || model.me?.freeLeft == 0 || model.me?.rankedLock != nil)
                                     .padding(.vertical, 10)
                                 Divider()
                                 NavigationLink { BattleBoardView(model: model) } label: {
@@ -987,6 +1004,12 @@ private struct BattleHome: View {
             .navigationTitle("單字對戰")
             .ownBarItems([OwnBarButton(title: "關閉", icon: "xmark", action: close)], back: false)
             .toolbar { if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .close, action: close) } } }
+            .appAlert("排位賽已暫停", isPresented: Binding(get: { rankLockKey != nil && rankLockKey != rankLockSeen },
+                                                        set: { if !$0 { rankLockSeen = rankLockKey ?? "" } })) {
+                Button("知道了") {}
+            } message: {
+                Text(model.me?.rankedLock ?? "")
+            }
             .task(id: cloud.signedIn) { await model.load() }
             // 主題橫幅：啟動與回前景時讀取，快取約 6 小時（BattleSeason.swift）
             .task(id: scenePhase == .active && cloud.signedIn) {

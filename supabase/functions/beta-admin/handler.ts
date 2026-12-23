@@ -139,7 +139,7 @@ export async function manage(req: Request, db: Db, b: Record<string, unknown>): 
   return json(req, { ok: true, row: r.data as Row, mailed: false });
 }
 
-const REVIEW = new Set(["reviews", "book", "name", "promo", "promo_proof"]);
+const REVIEW = new Set(["reviews", "book", "name", "promo", "promo_proof", "rank_lock"]);
 async function reviews(req: Request, db: Db, mail: Mail | null, b: Record<string, unknown>): Promise<Response> {
   if (b.action === "reviews") {
     const r = await db.rpc("admin_review_list");
@@ -150,6 +150,13 @@ async function reviews(req: Request, db: Db, mail: Mail | null, b: Record<string
     if (typeof b.text !== "string" || !b.text || typeof b.bad !== "boolean") return fail(req, "invalid", M.invalid);
     const r = await db.rpc("admin_name_decide", { p_text: b.text, p_bad: b.bad });
     return r.error ? fail(req, "server", M.server) : json(req, { ok: true, message: r.data });
+  }
+  if (b.action === "rank_lock") {   // 封／解封排位賽（62_排位管理.sql）。id 是後台看到的使用者 ID
+    if (typeof b.pid !== "string" || !/^[0-9a-z]{1,40}$/i.test(b.pid) || typeof b.locked !== "boolean") return fail(req, "invalid", M.invalid);
+    const reason = typeof b.reason === "string" ? b.reason.trim().slice(0, 100) : "";
+    const r = await db.rpc("admin_rank_lock", { p_pid: b.pid, p_lock: b.locked, p_reason: reason || null });
+    if (r.error) return fail(req, "server", M.server);
+    return r.data === "ok" ? json(req, { ok: true }) : fail(req, "not_found", M.not_found);
   }
   if (b.action === "book") {
     if (!Number.isSafeInteger(b.id) || typeof b.approve !== "boolean") return fail(req, "invalid", M.invalid);

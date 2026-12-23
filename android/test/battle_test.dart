@@ -323,4 +323,25 @@ void main() {
       });
     }
   }
+
+  testWidgets('排位賽被暫停：跳一次提示，看得到原因，不能開始配對', (t) async {
+    final m = BattleModel(level: '4')..demo('home');
+    m.me = BattlePlayer({
+      ...m.me!.raw,
+      'ranked_lock': '惡意拖延。如有疑問請聯絡開發者',
+      'ranked_locked_at': '2026-12-23T06:00:00Z',
+    });
+    Widget page() => MaterialApp(home: Material(child: BattlePage(model: m)));
+    await t.pumpWidget(page());
+    await t.pumpAndSettle();
+    expect(find.text('排位賽已暫停'), findsOneWidget);
+    await t.tap(find.text('知道了'));
+    await t.pumpAndSettle();
+    expect(find.text('排位賽已暫停'), findsNothing);
+    expect(find.text('排位賽暫停中：惡意拖延。如有疑問請聯絡開發者'), findsOneWidget);
+    await t.tap(find.text('開始配對'));
+    await t.pump();
+    expect(m.phase, BattlePhase.home);
+  });
+
 }

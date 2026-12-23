@@ -32,6 +32,8 @@ alter table public.juango_announcements enable row level security;
 revoke all on public.juango_announcements from anon, authenticated;
 -- 只發給這些版本，例如 {'ios 1.1.0 (14)'}；空的是全部。發給開發帳號時不管版本
 alter table public.juango_announcements add column if not exists versions text[];
+-- 只發給這一個人（排位賽暫停通知，62_排位管理.sql）；空的照 audience 和版本發
+alter table public.juango_announcements add column if not exists target_user uuid references auth.users (id) on delete cascade;
 comment on table public.juango_announcements is '推播公告：新增一列就會推送，audience 預設 dev（只給開發帳號）';
 
 create table if not exists public.juango_push_tokens (
@@ -124,6 +126,7 @@ language sql stable security definer set search_path = public as $$
     from juango_push_tokens t join juango_announcements a on a.id = p_id
    where t.id > p_after
      and a.platform in ('all', t.platform)
+     and (a.target_user is null or t.user_id = a.target_user)
      and (p_audience = 'dev' or a.versions is null or t.platform || ' ' || coalesce(t.version, '?') = any (a.versions))
      and (p_audience = 'all' or exists (select 1 from juango_dev_testers d where d.user_id = t.user_id))
    order by t.id limit p_limit
@@ -165,7 +168,7 @@ grant execute on function public.juango_announce_done(bigint, text, text) to ser
 create schema if not exists 管理;
 create or replace view 管理.推播公告 as
 select id as 編號, title as 標題, body as 內容, url as 連結, platform as 平台,
-       case audience when 'all' then '所有人' else '開發帳號' end as 對象,
+       case when target_user is not null then '指定的人' when audience = 'all' then '所有人' else '開發帳號' end as 對象,
        publish_at as 預定時間,
        case when error is not null then '失敗，稍後重試'
             when sent_audience = audience then '已送出'

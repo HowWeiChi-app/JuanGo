@@ -83,6 +83,9 @@ begin
         'pro', case when public.gos_pro_expires_at(u.id) is not null then 'GOs PRO' when public.juango_pro_expires_at(u.id) is not null then '捲字 Pro' end,
         'pro_expires', greatest(public.gos_pro_expires_at(u.id), public.juango_pro_expires_at(u.id)),
         'placed_level', p.placed_level, 'rating', r.rating,
+        'ranked_locked', p.ranked_locked, 'ranked_reason', p.ranked_lock_reason,
+        'old_names', (select coalesce(jsonb_agg(h.name order by h.until desc), '[]'::jsonb)
+                        from juango_battle_name_history h where h.user_id = u.id and h.name is distinct from p.name),
         'season_games', r.games, 'season_wins', r.wins, 'season_losses', r.losses, 'season_draws', r.draws,
         'games', p.games, 'wins', p.wins, 'losses', p.losses, 'draws', p.draws,
         'ai_calls_month', coalesce(a.calls, 0),

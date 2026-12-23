@@ -42,7 +42,7 @@ language sql stable security definer set search_path = public as $$
                   when sent_audience is distinct from audience and publish_at > now() then 'scheduled'
                   when sent_audience is distinct from audience then 'waiting'
                   else 'previewed' end as state
-        from juango_announcements order by id desc limit 50) x),
+        from juango_announcements where target_user is null order by id desc limit 50) x),   -- 發給單一個人的系統通知不列
     -- 收得到的手機各是哪一版；? 是沒回報版本的
     'versions', (select coalesce(jsonb_agg(x), '[]') from (
       select platform || ' ' || coalesce(version, '?') as key, platform, version, count(*) as phones

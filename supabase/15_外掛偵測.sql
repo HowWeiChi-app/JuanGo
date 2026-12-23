@@ -26,7 +26,8 @@ begin
   insert into juango_battle_bot_flags (user_id, match_id, quick, avg_ms) values (p_user, p_match, p_quick, p_ms);
   update juango_battle_players set flagged = flagged + 1,
     ranked_locked = ranked_locked or (select count(*) >= 3 from juango_battle_bot_flags
-                                      where user_id = p_user and at > now() - interval '7 days')
+                                      where user_id = p_user and at > now() - interval '7 days'
+                                        and at > coalesce(ranked_unlocked_at, '-infinity'))
   where user_id = p_user;
 end $$;
 revoke all on function public.battle_flag_bot(uuid, uuid, int, int) from public, anon, authenticated;

@@ -14,6 +14,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'services.dart' show Feedback2;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'account_page.dart';
@@ -65,6 +66,8 @@ class BattlePlayer extends BattleSide {
       freeLeft = j['free_left'] as int?,
       hidden = j['hidden'] as bool? ?? false,
       retest = j['retest'] as bool? ?? false,
+      rankedLock = j['ranked_lock'] as String?,
+      rankedLockedAt = j['ranked_locked_at'] as String?,
       raw = j;
   final int wins, losses, draws;
   final int? tierFrom, tierNext;
@@ -73,6 +76,9 @@ class BattlePlayer extends BattleSide {
 
   /// 開發者要這個人重新做 18 題程度測驗（battle_players.retest）
   final bool retest;
+
+  /// 排位賽被暫停的原因；沒被暫停是 null。rankedLockedAt 用來每次暫停只跳一次提示
+  final String? rankedLock, rankedLockedAt;
 
   /// 免費版今天還能打幾場排名賽；Pro 是 null
   final int? freeLeft;
@@ -471,6 +477,12 @@ class BattleModel extends ChangeNotifier {
         final w = t['waited'] as int? ?? waited;
         if (w != waited) _set(() => waited = w);
       } catch (e) {
+        // 排位賽被暫停：回大廳顯示原因，不要當成連不上伺服器
+        if ('$e'.contains('排位賽暫停中')) {
+          if (run != _run) return;
+          _reset(BattlePhase.home);
+          return load();
+        }
         if (++failures >= 4) return _fail(run, e);
       }
       await _wait(const Duration(seconds: 1));
@@ -1388,10 +1400,32 @@ class _BattlePageState extends State<BattlePage> {
     }
   }
 
+  /// 這次暫停跳過提示了沒
+  String? _lockShown;
+
+  Future<void> _noticeRankLock() async {
+    final me = _m.me, why = me?.rankedLock;
+    if (why == null || _m.phase != BattlePhase.home) return;
+    final key = me!.rankedLockedAt ?? why;
+    if (key == _lockShown) return;
+    _lockShown = key;
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted || prefs.getString('rankLockSeen') == key) return;
+    await showAlert(
+      context,
+      '排位賽已暫停',
+      message: why,
+      actions: const [AlertAction('知道了', bold: true)],
+    );
+    await prefs.setString('rankLockSeen', key);
+  }
+
   void _start() {
     _model = widget.model ?? BattleModel();
+    _m.addListener(_noticeRankLock);
     unawaited(
       _m.load().then((_) {
+        if (mounted) unawaited(_noticeRankLock());
         if (mounted && widget.model == null && _m.me?.retest == true) {
           unawaited(_retest());
           return;
@@ -1822,12 +1856,28 @@ class _HomeState extends State<_Home> {
                       horizontal: 16,
                       vertical: 12,
                     ),
-                    child: PrimaryButton(
-                      label: '開始配對',
-                      icon: SFIcons.boltFill,
-                      onTap: me?.open == false || me?.freeLeft == 0
-                          ? null
-                          : () => unawaited(m.find()),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (me?.rankedLock case final why?)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Text(
+                              '排位賽暫停中：$why',
+                              style: ts(F.sub, c: p.sec),
+                            ),
+                          ),
+                        PrimaryButton(
+                          label: '開始配對',
+                          icon: SFIcons.boltFill,
+                          onTap:
+                              me?.open == false ||
+                                  me?.freeLeft == 0 ||
+                                  me?.rankedLock != null
+                              ? null
+                              : () => unawaited(m.find()),
+                        ),
+                      ],
                     ),
                   ),
                   // 包一層，上面的分隔線才會從卡片邊開始（iOS 這條沒有縮到文字）

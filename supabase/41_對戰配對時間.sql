@@ -36,7 +36,7 @@ begin
 
   perform battle_check_open();
   if exists (select 1 from juango_battle_players where user_id = me.user_id and ranked_locked) then
-    raise exception '排位賽暫停中：系統偵測到疑似外掛。如果是誤判，請聯絡開發者';
+    raise exception '排位賽暫停中：%', (select battle_lock_text(ranked_lock_reason) from juango_battle_players where user_id = me.user_id);
   end if;
   mine := battle_rating(me.user_id);
   my_tier := battle_tier(mine.rating);
