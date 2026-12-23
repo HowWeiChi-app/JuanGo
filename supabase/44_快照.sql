@@ -1,4 +1,4 @@
--- 每日快照：凌晨 4 點（台灣）把重要的表複製一份到私有 schema「快照」，留 14 天。整個檔可以重跑。
+-- 每日快照：凌晨 4 點（台灣）把重要的表複製一份到私有 schema「快照」，留 7 天。整個檔可以重跑。
 -- 要在 14_異動紀錄.sql 之後（沒跑成功的通知走 audit-alert）。
 -- 擋的是亂刪亂改、SQL 打錯、App bug；Supabase 帳號被盜要靠另一份異地備份（私人倉庫 JuanGo-backup）。
 --
@@ -9,7 +9,8 @@
 --   連多出來的也刪掉：  select 快照.還原('2026-12-20', 'entitlements', '完全一樣');
 --   先試不留下結果：    begin; select 快照.還原(...); -- 看完 rollback;
 -- 還原時觸發器和外鍵檢查是關的（不會連鎖刪除、不會寄可疑通知），所以有關聯的表要自己先還原上層
--- （課文：juango_books → juango_lessons → juango_pages）。
+-- （課文：juango_books → juango_lessons → juango_pages；群組：juango_groups → 成員、清單、單字；
+--   徽章：juango_badge_events → juango_badge_awards）。
 -- auth.users、auth.identities 只存著備查，這個函式不還原它們。
 
 create schema if not exists 快照;
@@ -58,7 +59,13 @@ begin
     'public.juango_senses', 'public.juango_phrases', 'public.juango_phrase_forms', 'public.juango_phrase_components',
     'public.juango_testflight', 'public.juango_whats_new', 'public.juango_app_releases', 'public.juango_content_patch',
     'public.promo_campaigns', 'public.promo_codes', 'public.promo_claims',
-    'public.beta_applicants', 'public.beta_tokens']
+    'public.beta_applicants', 'public.beta_tokens',
+    'public.juango_badge_events', 'public.juango_badge_awards', 'public.juango_announcements',
+    'public.juango_groups', 'public.juango_group_members', 'public.juango_group_lists', 'public.juango_group_words',
+    'public.juango_book_submissions', 'public.juango_book_review_days',
+    'public.juango_dev_reports', 'public.juango_nickname_reports', 'public.contact_messages',
+    'public.juango_battle_season_themes', 'public.juango_battle_exam_dates',
+    'public.deleted_accounts']
   loop
     if to_regclass(t) is null then continue; end if;
     execute format('insert into 快照.資料 select $1, $2, to_jsonb(x) from %s x', t::regclass) using d, t;
@@ -66,8 +73,8 @@ begin
     insert into 快照.紀錄 (taken_on, tbl, n) values (d, t, c);
     total := total + c;
   end loop;
-  delete from 快照.資料 where taken_on < d - 13;
-  delete from 快照.紀錄 where taken_on < d - 13;
+  delete from 快照.資料 where taken_on < d - 6;
+  delete from 快照.紀錄 where taken_on < d - 6;
   return d || ' 拍了 ' || total || ' 列';
 end $$;
 
