@@ -11,6 +11,7 @@ function setup(opts: { pro?: boolean; limit?: number; full?: string; answer?: st
   const cache: Record<string, unknown> = {};
   const used: Record<string, number> = {};
   const reserved: number[] = [];
+  const analyses = { n: 0 };
   const sent: { url: string; body: any; auth: string; beta?: string }[] = [];
   const db: Db = {
     async rpc(fn, a: any = {}) {
@@ -21,6 +22,14 @@ function setup(opts: { pro?: boolean; limit?: number; full?: string; answer?: st
         used[a.p_user] = Math.max(0, (used[a.p_user] ?? 0) - a.p_reserved + a.p_actual);
         return { data: null, error: null };
       }
+      // 錯因分析按次數算（每週 2 次），和花費額度分開
+      if (fn === "ai_analysis_reserve") {
+        if (opts.pro === false) return { data: "not_pro", error: null };
+        if (analyses.n >= 2) return { data: "quota_analysis", error: null };
+        analyses.n++;
+        return { data: "2026-12-23", error: null };
+      }
+      if (fn === "ai_analysis_refund") { analyses.n--; return { data: null, error: null }; }
       assert.equal(fn, "ai_reserve");
       if (opts.pro === false) return { data: "not_pro", error: null };
       const n = used[a.p_user] ?? 0;
@@ -46,7 +55,7 @@ function setup(opts: { pro?: boolean; limit?: number; full?: string; answer?: st
       headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(body),
     }), db, env, who, fetcher);
-  return { call, sent, reserved, used: () => used["user-1"] ?? 0 };
+  return { call, sent, reserved, analyses, used: () => used["user-1"] ?? 0 };
 }
 
 test("Pro 帳號轉送到 Claude，模型和上限由伺服器決定", async () => {
@@ -184,7 +193,7 @@ test("舊版 App 的 mistakes：照舊用 Haiku，扣實際花費，不讀寫共
   assert.match((await again.json()).error.message, /今日.*明天/);
 });
 
-test("analysis 用 Sonnet：不關思考、被擋下自動換模型，照 Sonnet 價錢扣", async () => {
+test("analysis 用 Sonnet：不關思考、被擋下自動換模型，算次數不扣花費額度", async () => {
   const s = setup({ answer: groups, data: { model: "claude-sonnet-5-6", usage: { input_tokens: 1000, output_tokens: 1500 } } });
   const r = await s.call("good", { task: "analysis", words: wrong(3) });
   assert.equal(r.status, 200);
@@ -196,7 +205,24 @@ test("analysis 用 Sonnet：不關思考、被擋下自動換模型，照 Sonnet
   assert.equal(body.fallbacks, "default");
   assert.equal(beta, "server-side-fallback-2026-07-01");
   assert.equal(auth, "sk-test");
-  assert.equal(s.used(), 17_000);   // 1000×2 + 1500×10
+  assert.deepEqual([s.used(), s.analyses.n], [0, 1]);
+});
+
+test("analysis 一週 2 次；查字額度用完照樣能分析，分析用完照樣能查字", async () => {
+  const s = setup({ answer: groups, limit: 0 });   // 花費額度是滿的
+  const go = () => s.call("good", { task: "analysis", words: wrong(3) });
+  assert.equal((await go()).status, 200);
+  assert.equal((await go()).status, 200);
+  const r = await go();
+  assert.equal(r.status, 429);
+  const e = (await r.json()).error;
+  assert.equal(e.code, "quota");
+  assert.equal(e.message, "本週的錯因分析已用完，下週一 00:00 重置");
+  assert.equal(s.sent.length, 2);
+  const free = setup({ answer: groups });
+  await free.call("good", { task: "analysis", words: wrong(3) });
+  await free.call("good", { task: "analysis", words: wrong(3) });
+  assert.equal((await free.call("good")).status, 200);
 });
 
 test("analysis 有另外設的金鑰就用那把", async () => {
@@ -205,11 +231,11 @@ test("analysis 有另外設的金鑰就用那把", async () => {
   assert.equal(s.sent[0].auth, "sk-analysis");
 });
 
-test("analysis 格式沒鎖住或被拒絕，不扣", async () => {
-  for (const stop of ["schema_enforcement_failed", "refusal", "max_tokens"]) {
-    const s = setup({ answer: groups, stop });
-    assert.equal((await s.call("good", { task: "analysis", words: wrong(3) })).status, 502, stop);
-    assert.equal(s.used(), 0, stop);
+test("analysis 格式沒鎖住、被拒絕、AI 沒回應或回的不是 JSON，那次退回", async () => {
+  for (const o of [{ stop: "schema_enforcement_failed" }, { stop: "refusal" }, { stop: "max_tokens" }, { down: true }, { slow: true }, { answer: "not json" }]) {
+    const s = setup({ answer: groups, ...o });
+    assert.equal((await s.call("good", { task: "analysis", words: wrong(3) })).status, 502, JSON.stringify(o));
+    assert.deepEqual([s.used(), s.analyses.n], [0, 0], JSON.stringify(o));
   }
 });
 

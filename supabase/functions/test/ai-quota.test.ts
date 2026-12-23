@@ -105,3 +105,21 @@ test("App 看到的用量、上限和重置時間", { skip }, async () => {
   assert.equal((await s.pg.query("select ai_take($1, 300, 3) as x", [U])).rows[0].x, "ok");
   assert.equal((await s.quota()).day.used, 1800);
 });
+
+test("錯因分析一週 2 次：不扣花費額度、花費額度滿了也能做、退回會還、下週重算", { skip }, async () => {
+  const s = await setup("2026-12-28 09:00+08");   // 星期一
+  const take = (u = U) => s.pg.query("select ai_analysis_reserve($1) as x", [u]).then((r: any) => r.rows[0].x);
+  assert.equal(await take(FREE), "not_pro");
+  assert.equal(await s.reserve(30_000), "2026-12-28");            // 花費額度用滿
+  assert.equal(await take(), "2026-12-28");
+  assert.equal((await s.quota()).week.used, 30_000);              // 分析沒有加到花費上
+  await s.at("2026-12-30 09:00+08");
+  assert.equal(await take(), "2026-12-30");
+  assert.equal(await take(), "quota_analysis");                   // 跨天合計
+  await s.pg.query("select ai_analysis_refund($1, '2026-12-30')", [U]);
+  assert.equal(await take(), "2026-12-30");
+  await s.at("2027-01-04 00:00+08");                              // 下週一
+  assert.equal(await take(), "2027-01-04");
+  const rows = (await s.pg.query("select month, micros, analyses from juango_ai_usage where user_id = $1 order by month", [U])).rows;
+  assert.deepEqual(rows.map((r: any) => [r.month, r.micros, r.analyses]), [["2026-12-28", 30000, 1], ["2026-12-30", 0, 1], ["2027-01-04", 0, 1]]);
+});

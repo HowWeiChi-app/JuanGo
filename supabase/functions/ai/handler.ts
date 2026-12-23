@@ -48,11 +48,12 @@ const MESSAGES: Record<string, string> = {
   not_pro: "雲端 AI 是捲字 Pro 的功能",
   quota_day: "今日雲端 AI 額度已用完，明天 00:00 重置",
   quota_week: "本週雲端 AI 額度已用完，下週一 00:00 重置",
+  quota_analysis: "本週的錯因分析已用完，下週一 00:00 重置",
   invalid: "要求的格式不對",
   upstream: "AI 服務暫時沒有回應，請稍後再試（錯誤 067）",
   server: "伺服器出了一點問題，請稍後再試",
 };
-const STATUS: Record<string, number> = { unauthorized: 401, not_pro: 403, quota_day: 429, quota_week: 429, invalid: 400, upstream: 502, server: 500 };
+const STATUS: Record<string, number> = { unauthorized: 401, not_pro: 403, quota_day: 429, quota_week: 429, quota_analysis: 429, invalid: 400, upstream: 502, server: 500 };
 
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -116,6 +117,19 @@ export async function handle(req: Request, db: Db, env: Env, who: WhoAmI, fetche
     return { out: got.out, refund: () => settle(got.micros, 0) };
   };
 
+  // 按次數算的（錯因分析）：先佔一次，AI 沒回應或回答不能用就退回
+  const counted = async (forward: Record<string, unknown>,
+                         o: { key?: string; beta?: string; timeout?: number }): Promise<Answer | Response> => {
+    const t = await db.rpc("ai_analysis_reserve", { p_user: user });
+    if (t.error) return fail("server");
+    const day = String(t.data);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return fail(["not_pro", "quota_analysis"].includes(day) ? day : "server");
+    const refund = async () => { await db.rpc("ai_analysis_refund", { p_user: user, p_day: day }); };
+    const got = await ask(forward, o);
+    if (!got) { await refund(); return fail("upstream"); }
+    return { out: got.out, refund };
+  };
+
   const ask = async (forward: Record<string, unknown>,
                      o: { key?: string; beta?: string; timeout?: number }): Promise<{ out: string; micros: number } | null> => {
     try {
@@ -157,8 +171,8 @@ export async function handle(req: Request, db: Db, env: Env, who: WhoAmI, fetche
     // 要比對字母、判斷有沒有共同原因，不思考會亂湊
     const got = sonnet
       // Sonnet 5.6 不能關思考（不帶 thinking）；被安全檢查擋下時讓 API 自己換模型
-      // 預扣一天的額度就好（擋住同時送很多次）；預扣整次的花費會讓分析途中連查字都被擋
-      ? await spend(100 * WORD_MICROS * 3 / 4, { ...request, model: DEFAULTS.analysisModel, thinking: undefined, max_tokens: 8000,
+      // 不扣花費額度，每週固定次數（50_AI額度.sql 的 ai_analysis_reserve）
+      ? await counted({ ...request, model: DEFAULTS.analysisModel, thinking: undefined, max_tokens: 8000,
           output_config: { effort: "medium", format }, fallbacks: "default" },
           { key: env("ANTHROPIC_ANALYSIS_KEY") ?? key, beta: "server-side-fallback-2026-07-01", timeout: 90_000 })
       : await spend(1_000, { ...request, thinking: { type: "adaptive" }, max_tokens: 5000,

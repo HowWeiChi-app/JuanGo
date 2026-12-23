@@ -1,6 +1,7 @@
 -- 雲端 AI 的額度按花費算（台灣時間，每天 00:00、每週一 00:00 重置）。整個檔可以重跑。
 -- 上限 = 次數上限（每天 100、每週 500）× 查一個字的花費 × 75%。單位是微美元（百萬分之一美元）。
--- 查字、例句、錯因分析、自訂提示詞都照 API 的實際用量扣；共用快取有的不算，AI 沒回應就退回。
+-- 查字、例句、舊版 App 的錯因分析、自訂提示詞都照 API 的實際用量扣；共用快取有的不算，AI 沒回應就退回。
+-- 新版的錯因分析（Sonnet）不算在這個額度裡：每週固定 2 次（檔案最後面的 ai_analysis_*）。
 -- 還有剩就能再問一次（一次錯因分析可能比一天的上限還貴），問完照實際花費扣，超過就等重置。
 -- 先跑這個檔，再部署 functions/ai。12、42 的舊函式（ai_take、ai_refund）和這裡的 ai_use、ai_unuse 留給換版期間的舊 function。
 -- 用量沿用 juango_ai_usage：month 欄放日期 'YYYY-MM-DD'（以前的每月紀錄是 'YYYY-MM'，長度不同，不會算在一起）；
@@ -99,3 +100,40 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.ai_quota() from public, anon;
 grant execute on function public.ai_quota() to authenticated;
+
+-- ── 新版錯因分析（task "analysis"）：每人每週 2 次，不扣上面的花費額度 ──
+-- 次數記在同一張表的 analyses 欄；和上面一樣週一 00:00（台灣時間）重算
+alter table public.juango_ai_usage add column if not exists analyses int not null default 0;
+
+create or replace function public.ai_analysis_limit() returns int
+language sql immutable set search_path = public as $$ select 2 $$;
+revoke all on function public.ai_analysis_limit() from public, anon, authenticated;
+
+-- 先佔一次再問 AI。成功回記帳的日期（退回時要用），不行回 'not_pro'、'quota_analysis'
+create or replace function public.ai_analysis_reserve(p_user uuid) returns text
+language plpgsql security definer set search_path = public as $$
+declare t date := (now() at time zone 'Asia/Taipei')::date; today text := to_char(t, 'YYYY-MM-DD');
+begin
+  if not has_pro(p_user) then return 'not_pro'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('juango_ai:' || p_user, 0));   -- 同時送兩個也搶不到多的
+  if (select coalesce(sum(analyses), 0) from juango_ai_usage
+       where user_id = p_user and length(month) = 10
+         and month >= to_char(date_trunc('week', t), 'YYYY-MM-DD') and month <= today) >= ai_analysis_limit() then
+    return 'quota_analysis';
+  end if;
+  insert into juango_ai_usage (user_id, month, calls, analyses) values (p_user, today, 1, 1)
+  on conflict (user_id, month) do update
+    set calls = juango_ai_usage.calls + 1, analyses = juango_ai_usage.analyses + 1;
+  return today;
+end $$;
+revoke all on function public.ai_analysis_reserve(uuid) from public, anon, authenticated;
+grant execute on function public.ai_analysis_reserve(uuid) to service_role;
+
+-- AI 沒回應或回答不能用：那一次退回
+create or replace function public.ai_analysis_refund(p_user uuid, p_day text) returns void
+language sql security definer set search_path = public as $$
+  update juango_ai_usage set analyses = greatest(0, analyses - 1), calls = greatest(0, calls - 1)
+  where user_id = p_user and month = p_day
+$$;
+revoke all on function public.ai_analysis_refund(uuid, text) from public, anon, authenticated;
+grant execute on function public.ai_analysis_refund(uuid, text) to service_role;
