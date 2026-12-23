@@ -123,7 +123,7 @@ def score(preds, golds, thr):
     return pr, rc, 2 * pr * rc / max(1e-9, pr + rc), tp, fp, fn
 
 # ---- 訓練
-tok = AutoTokenizer.from_pretrained(BASE)
+tok = AutoTokenizer.from_pretrained(OUTM if "eval" in ARG else BASE)   # 只考試時一定用模型自己的分詞器，否則字全對不上、成績會變 0
 data = load_haiku()
 sents = list(data); random.shuffle(sents)
 spans_of = {}
@@ -195,7 +195,7 @@ for preds, golds, kn in res.values():
                 tot_u += 1; tp += any(iou(p, g) >= 0.5 for p in kept)
             k += 1
 print(f"內建清單沒有的片語：{tot_u} 個，模型認出 {tp} 個（{tp/max(1,tot_u):.0%}）")
-json.dump({"thr": thr}, open(DIR / "bert-results.json", "w"))
+if "eval" not in ARG: json.dump({"thr": thr}, open(DIR / "bert-results.json", "w"))
 
 # ---- 你親手標的清單外題目（discover-labels.json，一般例句）：模型標出的位置和你的 Y/N 一致嗎
 if "human" in ARG:
