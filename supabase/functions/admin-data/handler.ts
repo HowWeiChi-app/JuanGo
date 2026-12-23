@@ -15,7 +15,8 @@
 //   { action: 'pro', user, until }                     → 送或延長 Pro 到 until；null 是收回（64_後台帳號操作.sql）
 //   { action: 'ban', user, banned }                    → 停用或恢復帳號
 //   { action: 'notify', user, title, body }            → 只推播給這個人，回 phones
-// 前三個是讀，其他都要用 Face ID 金鑰簽。
+//   { action: 'push', token, sandbox }                 → 這台手機收後台通知；token 是 null 就取消（65_後台推播.sql）
+// 讀和 push 用裝置金鑰簽，其他都要用 Face ID 金鑰簽。
 //
 // rev 是看到這一列時的雜湊，之後被動過就回 changed，不會蓋掉。
 // 錯誤：{ error, message }。同一個 IP 每小時最多 600 次（kind 'admin-data'）。
@@ -38,24 +39,26 @@ const RESULTS: Record<string, string> = {
   dev: "開發帳號不能停用，免得把自己鎖在外面。",
 };
 /** 沒列在這裡的都當成寫入，要 Face ID */
-const READS = new Set<unknown>(["tables", "rows", "row"]);
+const READS = new Set<unknown>(["tables", "rows", "row", "push"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const text = (v: unknown, max: number) => typeof v === "string" ? v.slice(0, max) : "";
 const int = (v: unknown, def: number) => typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : def;
 
 const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-async function signed(req: Request, raw: string, keys: string, write: boolean): Promise<boolean> {
+/** 簽名對的話回這台的裝置公鑰 */
+async function signed(req: Request, raw: string, keys: string, write: boolean): Promise<string | null> {
   const ts = req.headers.get("x-admin-ts") ?? "";
-  if (!/^\d{10}$/.test(ts) || Math.abs(Date.now() / 1000 - Number(ts)) > 120) return false;
+  if (!/^\d{10}$/.test(ts) || Math.abs(Date.now() / 1000 - Number(ts)) > 120) return null;
   const msg = new TextEncoder().encode(`admin-data\n${ts}\n${raw}`);
   for (const pair of keys.split(",")) {
+    const pubs = pair.trim().split(":");
     try {
-      const key = await crypto.subtle.importKey("raw", b64(pair.trim().split(":")[write ? 1 : 0]), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
-      if (await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, b64(req.headers.get("x-admin-sig") ?? ""), msg)) return true;
+      const key = await crypto.subtle.importKey("raw", b64(pubs[write ? 1 : 0]), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+      if (await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, b64(req.headers.get("x-admin-sig") ?? ""), msg)) return pubs[0];
     } catch { /* 格式不對就是不符 */ }
   }
-  return false;
+  return null;
 }
 
 export async function handle(req: Request, db: Db, env: Env): Promise<Response> {
@@ -79,7 +82,8 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
   } catch { /* 不是 JSON */ }
   const keys = env("ADMIN_DEVICE_KEYS");
   if (!keys) return fail(req, "config", "後端還沒綁定任何裝置（ADMIN_DEVICE_KEYS）。");
-  if (!await signed(req, raw, keys, !READS.has(b?.action))) {
+  const device = await signed(req, raw, keys, !READS.has(b?.action));
+  if (!device) {
     return fail(req, "device", "這台裝置還沒綁定，或裝置時間不準。綁定碼在「資料」分頁最下面。");
   }
   if (!b) return fail(req, "invalid", M.invalid);
@@ -92,6 +96,11 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
   };
   const table = text(b.table, 80), key = text(b.key, 32), rev = text(b.rev, 32);
   try {
+    if (b.action === "push") {
+      if (b.token !== null && !(typeof b.token === "string" && /^[0-9a-f]{64,200}$/.test(b.token))) return fail(req, "invalid", M.invalid);
+      await ask("admin_phone_save", { p_device: device, p_token: b.token, p_sandbox: b.sandbox === true });
+      return json(req, { ok: true });
+    }
     if (b.action === "tables") return json(req, { ok: true, data: await ask("admin_data_tables") });
     const said = (out: unknown) => out === "ok" ? json(req, { ok: true }) : fail(req, "invalid", RESULTS[String(out)] ?? M.server);
     if (b.action === "restore") {

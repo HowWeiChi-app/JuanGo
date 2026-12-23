@@ -2,18 +2,20 @@
 //   1. 測試版申請：資料庫挑出可以開的（用過捲字、每帳號一次、一天 20 個）→ 開 3 個月 Pro → 寄信
 //   2. 課本投稿：AI 看過，沒問題公開、有問題退回、不確定寄信給開發者
 //   3. 社群活動：AI 看截圖寫建議，核准一律由人按
-//   4. 單字、問題、暱稱的新回報：寄一封提醒
+//   4. 單字、問題、暱稱的新回報：通知一次
+// 通知開發者都是推播到捲字 Adm，沒送到才寄信（_shared/tell.ts）
 // 不依賴 Deno，node 也能測。
 import type { Db } from "../_shared/db.ts";
 import type { Env } from "../_shared/http.ts";
 import type { Mail } from "../_shared/mail-type.ts";
+import { type Letter, type Push, tell } from "../_shared/tell.ts";
 import { grantPro, mailGranted } from "../_shared/beta-grant.ts";
 
 export const DAILY_PRO = 20, MAX_BOOKS = 5, MAX_PROMO = 5, MAX_INPUT = 40_000, MAX_IMAGE = 3_500_000;
 const MODEL = "claude-haiku-5-5", BASE = "https://api.anthropic.com/v1";
 
 type Rpc = <T>(fn: string, args?: Record<string, unknown>) => Promise<T>;
-type Ctx = { db: Db; call: Rpc; env: Env; http: typeof fetch; user: Mail | null; dev: Mail; to: string };
+type Ctx = { db: Db; call: Rpc; env: Env; http: typeof fetch; user: Mail | null; tell: (n: Push, letter: Letter) => Promise<void> };
 
 /** AI 讀完但沒給能用的結果（拒答、太長、格式不對）：留給人看。連不上、忙線則丟一般錯誤，下一次再試 */
 export class NoAnswer extends Error {}
@@ -57,7 +59,8 @@ async function beta(c: Ctx): Promise<string> {
       ...(t.waiting ? [`今天已經自動開了 ${DAILY_PRO} 個捲字 Pro，還有 ${t.waiting} 個申請在排隊。`, "不用處理的話，明天會繼續自動開；想現在開就到後台按「一鍵啟用 Pro」，不想開就按「忽略」。"] : []),
       ...(t.stuck ? [`有 ${t.stuck} 個申請超過一天還沒開成功，可能是 RevenueCat 有問題，系統會繼續重試。`] : []),
     ];
-    await c.dev({ to: c.to, ...plain("捲字測試版申請：需要看一下", [...lines, "後台 › 測試版申請"]) });
+    await c.tell({ title: "測試版申請需要看一下", body: [t.waiting ? `${t.waiting} 個在排隊` : "", t.stuck ? `${t.stuck} 個超過一天還沒開成功` : ""].filter(Boolean).join("、"), open: "apply" },
+      plain("捲字測試版申請：需要看一下", [...lines, "後台 › 測試版申請"]));
   }
   return `beta ${granted}${failed ? ` failed ${failed}` : ""}`;
 }
@@ -119,10 +122,10 @@ async function books(c: Ctx): Promise<string> {
   // 中途失敗，前面留給人看的還是要通知
   const left = await c.call<{ id: number; publisher: string; book: string; lesson: string; word_count: number; reason: string }[]>("book_review_unsure");
   if (left.length) {
-    await c.dev({ to: c.to, ...plain(`捲字課本投稿：${left.length} 份要你決定`, [
+    await c.tell({ title: "課本投稿", body: `${left.length} 份要你決定`, open: "review" }, plain(`捲字課本投稿：${left.length} 份要你決定`, [
       ...left.map((b) => `${[b.publisher, b.book, b.lesson].filter(Boolean).join(" ")}（${b.word_count} 個單字）${b.reason ? `：${b.reason}` : ""}`),
       "後台 › 審核",
-    ]) });
+    ]));
     await c.call("book_review_notified", { p_ids: left.map((b) => b.id) });
   }
   if (problem) throw problem;
@@ -171,20 +174,22 @@ async function promo(c: Ctx): Promise<string> {
   }
   const waiting = await c.call<number>("promo_review_waiting");
   if (waiting && await c.call<boolean>("auto_notice", { p_key: "promo" })) {
-    await c.dev({ to: c.to, ...plain(`捲字社群活動：${waiting} 件等你核准`, ["AI 已經看過截圖、寫好建議，核准後會自動寄啟用信。", "後台 › 審核"]) });
+    await c.tell({ title: "社群活動", body: `${waiting} 件等你核准`, open: "review" },
+      plain(`捲字社群活動：${waiting} 件等你核准`, ["AI 已經看過截圖、寫好建議，核准後會自動寄啟用信。", "後台 › 審核"]));
   }
   return `promo ${n}`;
 }
 
-// ------------------------------------------------------------------ 4. 玩家的回報：一天最多一封，提醒去看
+// ------------------------------------------------------------------ 4. 玩家的回報：一天最多通知一次
 async function reports(c: Ctx): Promise<string> {
   const n = await c.call<{ word: number; dev: number; nickname: number }>("reports_new"), total = n.word + n.dev + n.nickname;
   if (total && await c.call<boolean>("auto_notice", { p_key: "reports" })) {
-    await c.dev({ to: c.to, ...plain(`捲字：${total} 件新的回報`, [
+    const body = [n.nickname ? `被檢舉的名稱 ${n.nickname} 個` : "", n.dev ? `問題回報 ${n.dev} 件` : "", n.word ? `單字回報 ${n.word} 件` : ""].filter(Boolean).join("、");
+    await c.tell({ title: `${total} 件新的回報`, body, open: n.nickname ? "review" : "reports" }, plain(`捲字：${total} 件新的回報`, [
       ...(n.nickname ? [`被檢舉的名稱 ${n.nickname} 個（後台 › 待辦 › 審核）`] : []),
       ...(n.dev ? [`問題回報 ${n.dev} 件（後台 › 待辦 › 回報）`] : []),
       ...(n.word ? [`單字回報 ${n.word} 件（後台 › 待辦 › 回報）`] : []),
-    ]) });
+    ]));
   }
   return `reports ${total}`;
 }
@@ -200,7 +205,7 @@ export async function run(db: Db, env: Env, mails: { user: Mail | null; dev: Mai
     if (error) throw new Error(`${fn}: ${error.message}`);
     return data as T;
   };
-  const c: Ctx = { db, call, env, http, user: mails.user, dev: mails.dev, to };
+  const c: Ctx = { db, call, env, http, user: mails.user, tell: (n, letter) => tell({ db, env, http, mail: mails.dev, to }, n, letter) };
   const done: string[] = [];
   let bad = false;
   for (const [name, job] of [["beta", beta], ["books", books], ["promo", promo], ["reports", reports]] as const) {

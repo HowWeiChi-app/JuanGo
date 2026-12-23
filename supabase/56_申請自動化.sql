@@ -282,4 +282,4 @@ create extension if not exists pg_cron;
 create extension if not exists pg_net;
 select cron.unschedule('auto-review') where exists (select 1 from cron.job where jobname = 'auto-review');
 select cron.schedule('auto-review', '*/10 * * * *',
-  $$select net.http_post('https://zqvxfundqjegjveifqus.supabase.co/functions/v1/auto-review', '{}'::jsonb)$$);
+  $$select net.http_post('https://zqvxfundqjegjveifqus.supabase.co/functions/v1/auto-review', '{}'::jsonb, timeout_milliseconds := 30000)$$);

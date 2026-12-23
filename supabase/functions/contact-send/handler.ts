@@ -9,6 +9,7 @@ import { ABOUT, checkContact, type Contact, TOPICS } from "../_shared/contact-ru
 import { BETA_MESSAGES as M } from "../_shared/beta-rules.ts";
 import type { Db } from "../_shared/db.ts";
 import type { Mail } from "../_shared/mail-type.ts";
+import { tell } from "../_shared/tell.ts";
 
 export const LIMIT_PER_HOUR = 5;
 
@@ -57,6 +58,8 @@ export async function handle(
   if (r.error || r.data !== "ok") return fail(req, "server", M.server);
 
   const to = env("BETA_NOTIFY_EMAIL") || env("GMAIL_USER");
-  if (mail && to) later(mail({ to, ...notifyEmail(c) }).catch((e) => console.error("contact-send 通知信寄不出去", e)));
+  // 信也要寄：直接按回覆就能回給對方
+  later(tell({ db, env, http: fetcher, mail, to }, { title: "聯絡表單有新訊息", body: "可以在信裡直接回覆。", open: "reports" }, notifyEmail(c), true)
+    .catch((e) => console.error("contact-send 通知信寄不出去", e)));
   return json(req, { ok: true });
 }

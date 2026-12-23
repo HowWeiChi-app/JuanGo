@@ -1,6 +1,7 @@
 // 送到 Apple（APNs）和 Google（FCM v1）。只用標準的 fetch 和 WebCrypto，node 也能測。
 export type Phone = { id: number; token: string; platform: "ios" | "android"; bundle: string; sandbox: boolean };
-export type Notice = { id: number; title: string; body: string; url: string | null };
+/** open：只有給開發者自己的通知（_shared/tell.ts）才有，點了打開後台哪一頁 */
+export type Notice = { id: number; title: string; body: string; url: string | null; open?: string };
 /** dead：手機已經移除 App，之後不用再送 */
 export type Result = "sent" | "failed" | "dead";
 export type Send = (p: Phone, n: Notice) => Promise<Result>;
@@ -50,10 +51,12 @@ export function apns(key: string, keyId: string, teamId: string, http: typeof fe
         "apns-topic": p.bundle,
         "apns-push-type": "alert",
         "apns-priority": "10",
-        "apns-collapse-id": `announce-${n.id}`,   // 萬一重送，手機上也只留一則
+        ...(n.open ? {} : { "apns-collapse-id": `announce-${n.id}` }),   // 萬一重送，手機上也只留一則
         "apns-expiration": String(Math.floor(now() / 1000) + 3 * 86_400),
       },
-      body: JSON.stringify({ aps: { alert: { title: n.title, body: n.body }, sound: "default" }, announcement: n.id, url: n.url ?? undefined }),
+      body: JSON.stringify(n.open
+        ? { aps: { alert: { title: n.title, body: n.body }, sound: "default", "thread-id": n.open }, open: n.open }
+        : { aps: { alert: { title: n.title, body: n.body }, sound: "default" }, announcement: n.id, url: n.url ?? undefined }),
     });
     if (res.ok) { await res.body?.cancel(); return "sent"; }
     const reason = ((await res.json().catch(() => ({}))) as { reason?: string }).reason ?? "";

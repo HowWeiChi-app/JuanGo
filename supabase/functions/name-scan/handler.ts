@@ -3,6 +3,7 @@
 import type { Db } from "../_shared/db.ts";
 import type { Env } from "../_shared/http.ts";
 import type { Mail } from "../_shared/mail-type.ts";
+import { tell } from "../_shared/tell.ts";
 
 export const BATCH = 40, MAX_BATCHES = 10;
 const MODEL = "claude-haiku-5-5", BASE = "https://api.anthropic.com/v1";
@@ -94,7 +95,7 @@ export async function run(db: Db, env: Env, mail: Mail | null, fetcher: typeof f
   }
   // 中途失敗，前面已經處理的還是要通知
   if (found.length) {
-    try { await mail({ to, ...report(found) }); } catch (e) {
+    try { await tell({ db, env, http: fetcher, mail, to }, { title: "名稱掃描", body: `${found.length} 個名稱需要看一下`, open: "review" }, report(found)); } catch (e) {
       problem ||= "mail failed";
       console.error("name scan mail failed", e instanceof Error ? e.message : e);
     }
