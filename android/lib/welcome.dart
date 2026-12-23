@@ -237,7 +237,7 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                 Text(
                   sent == null
                       ? '登入後可使用雲端同步與單字對戰。之後亦可於設定中登入。'
-                      : '驗證碼已寄至 $sent。若未收到，請查看垃圾郵件。',
+                      : '驗證碼已寄至 $sent。若未收到，請查看垃圾郵件，或確認信箱容量是否已滿。',
                   style: ts(F.sub, c: p.sec),
                 ),
                 const SizedBox(height: 22),

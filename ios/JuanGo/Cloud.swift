@@ -165,8 +165,13 @@ final class Cloud {
     func sendCode(to email: String) async throws {
         let email = email.trimmingCharacters(in: .whitespaces).lowercased()
         if email == Self.reviewEmail { return }
-        _ = try await send(CloudConfig.url.appendingPathComponent("auth/v1/otp"), method: "POST",
-                           json: ["email": email, "create_user": true], auth: false)
+        do {
+            _ = try await send(CloudConfig.url.appendingPathComponent("auth/v1/otp"), method: "POST",
+                               json: ["email": email, "create_user": true], auth: false)
+        } catch let e as Failure where (e.status ?? 0) >= 500 {
+            // 伺服器寄不出信，原文是英文（Error sending confirmation email）
+            throw Failure(message: "驗證碼暫時無法寄出，請過幾分鐘再試", status: e.status)
+        }
     }
 
     /// Signs in with the emailed code.

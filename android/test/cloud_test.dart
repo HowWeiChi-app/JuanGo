@@ -180,6 +180,16 @@ void main() {
     });
   });
 
+  test('寄驗證碼：伺服器寄不出信時說中文，不露出原文和代碼', () async {
+    final c = cloud(
+      (_) async => http.Response('{"msg":"Error sending confirmation email"}', 500),
+    );
+    await expectLater(
+      c.sendCode('a@example.com'),
+      throwsA(predicate((e) => '$e' == '驗證碼暫時無法寄出，請過幾分鐘再試')),
+    );
+  });
+
   test('輸入 6 位數驗證碼登入', () async {
     final vault = _MemoryVault();
     Map<String, dynamic>? verifyBody;

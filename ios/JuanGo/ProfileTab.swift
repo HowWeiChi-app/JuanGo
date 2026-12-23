@@ -938,7 +938,7 @@ struct AccountView: View {
                         }
                     }
                     if let sentTo {
-                        SectionBox(header: "輸入驗證碼", footer: "已寄至 \(sentTo)。若未收到，請查看垃圾郵件。") {
+                        SectionBox(header: "輸入驗證碼", footer: "已寄至 \(sentTo)。若未收到，請查看垃圾郵件，或確認信箱容量是否已滿。") {
                             VStack(spacing: 0) {
                                 CodeBoxes(code: $code).onChange(of: code) { _, c in if c.count == 6 { Task { await verify() } } }
                                     .padding(.vertical, 8)

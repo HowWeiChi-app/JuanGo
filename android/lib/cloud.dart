@@ -266,12 +266,18 @@ class Cloud extends ChangeNotifier {
   /// 驗證碼在哪台裝置看信都能用，不用像連結一樣跳回 App
   Future<void> sendCode(String email) async {
     if (email.trim().toLowerCase() == reviewEmail) return;
-    await _send(
-      Uri.parse('${CloudConfig.url}/auth/v1/otp'),
-      'POST',
-      json: {'email': email.trim().toLowerCase(), 'create_user': true},
-      auth: false,
-    );
+    try {
+      await _send(
+        Uri.parse('${CloudConfig.url}/auth/v1/otp'),
+        'POST',
+        json: {'email': email.trim().toLowerCase(), 'create_user': true},
+        auth: false,
+      );
+    } on _HttpFailure catch (e) {
+      // 伺服器寄不出信，原文是英文（Error sending confirmation email）
+      if (e.status < 500) rethrow;
+      throw _HttpFailure(e.status, '驗證碼暫時無法寄出，請過幾分鐘再試');
+    }
   }
 
   /// 用信裡的驗證碼登入，登入後同步一次，回傳要顯示的話

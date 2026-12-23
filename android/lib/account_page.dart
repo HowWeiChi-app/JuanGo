@@ -302,7 +302,7 @@ class _AccountPageState extends State<AccountPage> {
       if (sent != null)
         Sec(
           header: '輸入驗證碼',
-          footer: '已寄至 $sent。若未收到，請查看垃圾郵件。',
+          footer: '已寄至 $sent。若未收到，請查看垃圾郵件，或確認信箱容量是否已滿。',
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),

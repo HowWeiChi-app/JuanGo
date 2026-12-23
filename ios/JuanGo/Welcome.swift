@@ -102,7 +102,7 @@ private struct WelcomeLogin: View {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("登入").font(.app(size: 34, .bold))
-                        Text(sentTo.map { "驗證碼已寄至 \($0)。若未收到，請查看垃圾郵件。" } ?? "登入後可使用雲端同步與單字對戰。之後亦可於設定中登入。")
+                        Text(sentTo.map { "驗證碼已寄至 \($0)。若未收到，請查看垃圾郵件，或確認信箱容量是否已滿。" } ?? "登入後可使用雲端同步與單字對戰。之後亦可於設定中登入。")
                             .font(.app(.subheadline)).foregroundStyle(.textSecondary)
                     }
                     if sentTo == nil {
