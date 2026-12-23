@@ -9,6 +9,7 @@ import { body, clientIp, cors, type Env, fail, json, newToken, sha256, turnstile
 import { type AppId, appOf, APPS, BETA_MESSAGES as M, checkSignup, type Signup, TOKEN_MINUTES } from "../_shared/beta-rules.ts";
 import type { Db } from "../_shared/db.ts";
 import type { Mail } from "../_shared/mail-type.ts";
+import { groupUrl } from "../_shared/play-mail.ts";
 import { tell } from "../_shared/tell.ts";
 
 export const LIMIT_PER_HOUR = 10;
@@ -76,7 +77,7 @@ export async function handle(
 
   const to = env("BETA_NOTIFY_EMAIL") || env("GMAIL_USER");
   if (r.data === "new") {
-    later(tell({ db, env, http: fetcher, mail, to }, { title: `${APPS[app].name}：新的測試版申請`, body: a.os === "ios" ? "iPhone" : "Android，要加進 Play 測試名單", open: "apply" },
+    later(tell({ db, env, http: fetcher, mail, to }, { title: `${APPS[app].name}：新的測試版申請`, body: a.os === "ios" ? "iPhone" : groupUrl(env) ? "Android，封測信會自動寄" : "Android，要加進 Play 測試名單", open: "apply" },
       notifyEmail(a, new Date(), app)).catch((e) => console.error("beta-signup 通知信寄不出去", e)));
   }
   return json(req, { ok: true, token, expires_in });

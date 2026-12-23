@@ -227,6 +227,24 @@ begin
   update juango_word_reports set status = p_status where id = p_id;
   return case when found then 'ok' else 'gone' end;
 end $$;
+-- 有測試用的 Google 群組時（secret PLAY_GROUP），Android 申請自動寄 Play 封測信：先標記再寄，重疊呼叫不會重複寄。一天最多 50 封
+create or replace function public.play_invite_take(p_limit int) returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare v_left int; v_out jsonb;
+begin
+  perform pg_advisory_xact_lock(hashtext('play_invite'));
+  select 50 - count(*) into v_left from beta_applicants where play_invited_at >= date_trunc('day', now() at time zone 'Asia/Taipei') at time zone 'Asia/Taipei';
+  with x as (
+    update beta_applicants set play_invited_at = now() where id in (
+      select id from beta_applicants where app = 'juango' and os = 'android' and ignored_at is null and play_invited_at is null
+      order by created_at limit greatest(0, least(p_limit, v_left)))
+    returning id, email, nickname, created_at)
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'email', email, 'nickname', nickname) order by created_at), '[]') into v_out from x;
+  return v_out;
+end $$;
+-- 沒寄出去：下次再寄
+create or replace function public.play_invite_undo(p_id uuid) returns void
+language sql security definer set search_path = public as $$ update beta_applicants set play_invited_at = null where id = p_id $$;
 -- 問題回報、聯絡表單：標成已處理或改回來
 create or replace function public.admin_report_done(p_table text, p_id text, p_done boolean) returns text
 language plpgsql security definer set search_path = public as $$
@@ -259,7 +277,7 @@ begin
   foreach f in array array['auto_notice(text)', 'beta_auto_ready()', 'beta_auto_claim(int)', 'beta_manual_claim(uuid, timestamptz)', 'beta_try_done(uuid)',
     'beta_mail_take(uuid)', 'beta_mail_undo(uuid)', 'book_review_take(int, int)', 'book_review_save(bigint, text, text, text)', 'book_review_unsure()',
     'book_review_notified(jsonb)', 'promo_review_take()', 'promo_review_save(uuid, text)', 'promo_review_waiting()', 'admin_review_list()',
-    'admin_book_decide(bigint, boolean, text)', 'admin_name_decide(text, boolean)', 'admin_report_status(bigint, text)', 'admin_report_done(text, text, boolean)', 'reports_new()', 'admin_promo_decide(uuid, boolean, text)', 'admin_promo_proof(uuid)'] loop
+    'admin_book_decide(bigint, boolean, text)', 'admin_name_decide(text, boolean)', 'admin_report_status(bigint, text)', 'admin_report_done(text, text, boolean)', 'reports_new()', 'play_invite_take(int)', 'play_invite_undo(uuid)', 'admin_promo_decide(uuid, boolean, text)', 'admin_promo_proof(uuid)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;

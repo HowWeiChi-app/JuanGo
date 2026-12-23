@@ -19,9 +19,17 @@ create table if not exists 管理.audit_log (
   changed  text[]                    -- UPDATE 改到的欄位
 );
 alter table 管理.audit_log add column if not exists db_user text;
+alter table 管理.audit_log add column if not exists via text;   -- 'adm'：開發者從捲字 Adm 做的
 create index if not exists audit_log_at on 管理.audit_log (at desc);
 revoke all on 管理.audit_log from public, anon, authenticated;
 revoke all on sequence 管理.audit_log_id_seq from public, anon, authenticated;
+
+-- 分辨「開發者從捲字 Adm 做的」和「有人拿到伺服器金鑰」：admin-data、beta-admin 會多帶一個暗號（x-adm-proof），
+-- 這裡只存它的 SHA-256。拿到伺服器金鑰的人叫同樣的函式也沒有暗號，照樣通知；沒設定就全部照樣通知。
+-- 設定或更換：產生一個亂數，存成 Edge Function 的 secret ADM_AUDIT_KEY，再把雜湊寫進來：
+--   insert into 管理.adm_proof (hash) values ('<sha256>') on conflict (id) do update set hash = excluded.hash;
+create table if not exists 管理.adm_proof (id int primary key default 1 check (id = 1), hash text not null);
+revoke all on 管理.adm_proof from public, anon, authenticated, service_role;
 
 -- 寫入用：security definer，一般角色碰不到 audit_log 也寫得進去
 create or replace function 管理.audit_write(p_tbl text, p_op text, p_db_user text, p_key text, p_cols text[]) returns void
@@ -30,10 +38,12 @@ declare
   claims jsonb := nullif(current_setting('request.jwt.claims', true), '')::jsonb;
   headers jsonb := nullif(current_setting('request.headers', true), '')::jsonb;
 begin
-  insert into 管理.audit_log (tbl, op, user_id, role, db_user, ip, row_key, changed)
+  insert into 管理.audit_log (tbl, op, user_id, role, db_user, ip, row_key, changed, via)
   values (p_tbl, p_op, nullif(claims->>'sub', '')::uuid, coalesce(claims->>'role', p_db_user), p_db_user,
           nullif(split_part(coalesce(headers->>'x-forwarded-for', headers->>'x-real-ip', ''), ',', 1), ''),
-          p_key, p_cols);
+          p_key, p_cols,
+          case when claims->>'role' = 'service_role' and headers ? 'x-adm-proof' and exists (
+            select 1 from 管理.adm_proof where hash = encode(sha256(convert_to(headers->>'x-adm-proof', 'UTF8')), 'hex')) then 'adm' end);
 end $$;
 
 -- 觸發器本身不是 security definer，才看得到實際寫入的角色（current_user）。
@@ -95,8 +105,8 @@ select a.at                       as "時間",
        case a.op when 'INSERT' then '新增' when 'UPDATE' then '修改' else '刪除' end as "動作",
        coalesce(upper(p.pid), case when a.user_id is null then null else '（沒有對戰資料）' end) as "使用者 ID",
        p.name                     as "暱稱",
-       case a.role when 'anon' then '沒登入' when 'authenticated' then '登入的使用者'
-                   when 'service_role' then '伺服器金鑰' else '後台／排程（' || a.role || '）' end as "身分",
+       case when a.via = 'adm' then '捲字 Adm' else case a.role when 'anon' then '沒登入' when 'authenticated' then '登入的使用者'
+                   when 'service_role' then '伺服器金鑰' else '後台／排程（' || a.role || '）' end end as "身分",
        a.ip                       as "IP",
        a.row_key                  as "哪一列",
        array_to_string(a.changed, '、') as "改了哪些欄位"
@@ -108,7 +118,8 @@ order by a.at desc;
 --  · 沒登入的人改了單字回報以外的東西
 --  · 不經過函式、直接寫 Pro、開發帳號、方案、兌換碼、對戰不限場、規則、單字庫（這些只有後台和伺服器函式能改，
 --    出現就表示權限有漏洞）
---  · 用伺服器金鑰（service_role）改東西：App 和網站都沒有這把，出現就表示金鑰外流（AI 用量、商店訂閱、自動審核這些函式的新增和修改除外）
+--  · 用伺服器金鑰（service_role）改東西：App 和網站都沒有這把，出現就表示金鑰外流（AI 用量、商店訂閱、自動審核這些函式的新增和修改，
+--    還有開發者從捲字 Adm 做的除外；一次動到超過 200 列還是會通知）
 --  · 一個帳號或 IP 在 10 分鐘內改超過 200 次
 create or replace function 管理.audit_reason(a 管理.audit_log) returns text
 language sql immutable as $$
@@ -121,6 +132,7 @@ language sql immutable as $$
          'public.battle_unlimited', 'public.battle_rules', 'public.battle_words', 'public.battle_banned_words',
          'public.battle_ratings', 'public.battle_players')
          then '直接改了只有後台和伺服器函式能改的表'
+    when a.role = 'service_role' and a.via = 'adm' then null
     -- AI 函式每次呼叫都記用量，是日常寫入；刪除仍然通知
     when a.role = 'service_role' and a.op in ('INSERT', 'UPDATE')
          and replace(a.tbl, 'public.juango_', 'public.') = 'public.ai_usage' then null

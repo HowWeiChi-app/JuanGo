@@ -14,6 +14,7 @@
 //     開發者要先在 Play Console 把這個 Email 加進捲字的封測名單，再按這個。API 只能管 Google 群組、不能加個人 Email，所以加名單是手動的。
 //     只接受 Android 的捲字申請 → invalid。寄信失敗 → mail，不記錄、可以再按。
 //     已經寄過的再按一次：直接回傳那一列，不會重複寄（play_invited_at 只記第一次）。
+//     設了 PLAY_GROUP（測試用的 Google 群組）就不用加名單：信裡請對方自己加入群組，auto-review 也會自動寄。
 //     collab: true 才會附上「想跟您合作」那一段（每次寄信各自決定，預設不附）。
 // 錯誤：{ error, message }，error 是 unauthorized、not_found、no_account、revenuecat、config、rate、invalid、mail、server。
 // 審核（56_申請自動化.sql）：
@@ -41,55 +42,12 @@ import type { Mail } from "../_shared/mail-type.ts";
 import { addMonths, email, ENTITLEMENT, grantPro, mailGranted, PRO_MONTHS } from "../_shared/beta-grant.ts";
 import { sendApproved } from "../promo-send/handler.ts";
 import { EVENTS, events } from "./events.ts";
-export { addMonths, email, ENTITLEMENT, PRO_MONTHS };
+import { groupUrl, IG_URL, PLAY_LINK, playEmail } from "../_shared/play-mail.ts";
+export { addMonths, email, ENTITLEMENT, IG_URL, PLAY_LINK, playEmail, PRO_MONTHS };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type Row = { id: string; app?: string; email: string; nickname: string; os: string; source: string; created_at: string; pro_granted_at: string | null; play_invited_at?: string | null; ignored_at?: string | null };
 type Lookup = Row & { user_id: string | null };
-
-// Android 封測邀請信。內容照開發者給的範本；collab 那一段是合作邀請，只有勾選才附
-export const PLAY_LINK = "https://play.google.com/apps/testing/me.howweichi.juango";
-export const IG_URL = "https://www.instagram.com/howweichi.co";
-export function playEmail(nickname: string, to: string, collab = false) {
-  const steps = [
-    `用手機打開這個連結：${PLAY_LINK}`,
-    "按「成為測試人員」",
-    "再點頁面上的 Google Play 連結，下載安裝捲字 JuanGo",
-  ];
-  const notes = [
-    `手機上 Play 商店登入的帳號，要是 ${to}，不然會看不到 App`,
-    "如果剛加入時 Play 商店還找不到 App，等幾分鐘再試一次就好",
-  ];
-  const collabText = "另外，我們誠摯希望能與您合作。若您有意願，歡迎回覆這封信告訴我們；我們不會向您收取任何費用，目標只是為學習者打造更完善的英文學習系統。感謝您的支持與協助。";
-  const text = `${nickname} 你好：
-
-謝謝你申請捲字 JuanGo 的 Android 測試版！我們已經把你的 Email（${to}）加進測試名單了，照下面幾步就能開始用：
-
-${steps.join("\n")}
-
-要注意的地方：
-
-${notes.join("\n")}
-${collab ? `${collabText}\n` : ""}
-用起來有任何問題或建議，都可以直接回這封信，或私訊 IG @howweichi.co（${IG_URL}）跟我說。你的回饋對我們很重要！
-
-謝謝你～
-
-捲字 JuanGo 團隊`;
-  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const li = (xs: string[]) => `<ol>${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`;
-  const html = `<div style="font:16px/1.6 -apple-system,'PingFang TC',sans-serif;color:#262421">
-<p>${esc(nickname)} 你好：</p>
-<p>謝謝你申請捲字 JuanGo 的 Android 測試版！我們已經把你的 Email（${esc(to)}）加進測試名單了，照下面幾步就能開始用：</p>
-${li(steps)}
-<p>要注意的地方：</p>
-${li(notes)}
-${collab ? `<p>${esc(collabText)}</p>` : ""}
-<p>用起來有任何問題或建議，都可以直接回這封信，或私訊 IG <a href="${IG_URL}">@howweichi.co</a> 跟我說。你的回饋對我們很重要！</p>
-<p>謝謝你～</p>
-<p>捲字 JuanGo 團隊</p></div>`;
-  return { subject: "捲字 JuanGo Android 測試版：你的 Email 已加入測試名單", text, html };
-}
 
 // 寄 Android 封測邀請信：先寄信，寄成功才記錄 play_invited_at；寄不出去就不記，可以再按
 export async function invite(req: Request, db: Db, env: Env, mail: Mail | null, b: Record<string, unknown>): Promise<Response> {
@@ -108,7 +66,7 @@ export async function invite(req: Request, db: Db, env: Env, mail: Mail | null, 
   // 回覆要回到收信的地方（範本寫「直接回這封信」）。寄件人仍是 no-reply，所以用 replyTo
   const replyTo = env("CONTACT_FROM") || "contact@howweichi.me";
   try {
-    await mail({ to: row.email, ...playEmail(row.nickname, row.email, b.collab === true), replyTo });
+    await mail({ to: row.email, ...playEmail(row.nickname, row.email, b.collab === true, groupUrl(env)), replyTo });
   } catch {
     return fail(req, "mail", "邀請信寄不出去，這次沒有記錄，可以再按一次。");
   }
@@ -247,7 +205,7 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, 
   if (b.action === "list") {
     const r = await db.rpc("beta_list");
     if (r.error) return fail(req, "server", M.server);
-    return json(req, { rows: (r.data as Row[] | null) ?? [] });
+    return json(req, { rows: (r.data as Row[] | null) ?? [], group: !!groupUrl(env) });
   }
   if (b.action === "invite") return invite(req, db, env, mail, b);
   if (b.action === "ignore" || b.action === "mark_sent" || b.action === "sync_pro") return manage(req, db, b);

@@ -3,5 +3,5 @@
 import { serviceDb } from "../_shared/client.ts";
 import { handle } from "./handler.ts";
 
-const db = serviceDb();
+const db = serviceDb(Deno.env.get("ADM_AUDIT_KEY"));
 Deno.serve((req) => handle(req, db, (k) => Deno.env.get(k)));

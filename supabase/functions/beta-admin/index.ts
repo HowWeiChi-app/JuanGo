@@ -4,6 +4,6 @@ import { serviceDb } from "../_shared/client.ts";
 import { brevo } from "../_shared/brevo.ts";
 import { handle } from "./handler.ts";
 
-const db = serviceDb();
+const db = serviceDb(Deno.env.get("ADM_AUDIT_KEY"));
 const mail = brevo((k) => Deno.env.get(k));
 Deno.serve((req) => handle(req, db, (k) => Deno.env.get(k), mail));

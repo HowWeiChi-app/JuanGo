@@ -1,13 +1,15 @@
-// 申請自動處理（supabase/56_申請自動化.sql）。四件事各自獨立，一件失敗不影響其他：
+// 申請自動處理（supabase/56_申請自動化.sql）。五件事各自獨立，一件失敗不影響其他：
 //   1. 測試版申請：資料庫挑出可以開的（用過捲字、每帳號一次、一天 20 個）→ 開 3 個月 Pro → 寄信
 //   2. 課本投稿：AI 看過，沒問題公開、有問題退回、不確定寄信給開發者
 //   3. 社群活動：AI 看截圖寫建議，核准一律由人按
 //   4. 單字、問題、暱稱的新回報：通知一次
+//   5. Android 封測信：設了測試用的 Google 群組（PLAY_GROUP）才自動寄
 // 通知開發者都是推播到捲字 Adm，沒送到才寄信（_shared/tell.ts）
 // 不依賴 Deno，node 也能測。
 import type { Db } from "../_shared/db.ts";
 import type { Env } from "../_shared/http.ts";
 import type { Mail } from "../_shared/mail-type.ts";
+import { groupUrl, playEmail } from "../_shared/play-mail.ts";
 import { type Letter, type Push, tell } from "../_shared/tell.ts";
 import { grantPro, mailGranted } from "../_shared/beta-grant.ts";
 
@@ -194,6 +196,29 @@ async function reports(c: Ctx): Promise<string> {
   return `reports ${total}`;
 }
 
+// ------------------------------------------------------------------ 5. Android 封測信：設了 PLAY_GROUP 才有，請對方自己加入群組
+async function play(c: Ctx): Promise<string> {
+  const group = groupUrl(c.env);
+  if (!group || !c.user) return "";
+  let sent = 0;
+  const failed: string[] = [];
+  for (let i = 0; i < 10; i++) {   // 一次標記一個：中途斷掉最多漏一封
+    const [a] = await c.call<Applicant[]>("play_invite_take", { p_limit: 1 });
+    if (!a) break;
+    // 信是自動寄到對方填的信箱，暱稱像網址就不放進去，免得被拿來寄廣告
+    const name = /[.:/\\@．。：／＠]|www|http/i.test(a.nickname) || a.nickname.length > 20 ? "" : a.nickname;
+    try {
+      await c.user({ to: a.email, ...playEmail(name, a.email, false, group), replyTo: c.env("CONTACT_FROM") || "contact@howweichi.me" });
+      sent++;
+    } catch (e) {
+      console.error("封測信寄不出去", a.id, e instanceof Error ? e.message : e);
+      failed.push(a.id);
+    }
+  }
+  for (const id of failed) await c.call("play_invite_undo", { p_id: id });   // 跑完才放回去，不然這一輪會一直拿到同一個
+  return `play ${sent}`;
+}
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
 const plain = (subject: string, lines: string[]) => ({ subject, text: lines.join("\n"), html: `<div style="font:14px/1.7 -apple-system,sans-serif">${lines.map((l) => `<div>${esc(l)}</div>`).join("")}</div>` });
 
@@ -208,12 +233,12 @@ export async function run(db: Db, env: Env, mails: { user: Mail | null; dev: Mai
   const c: Ctx = { db, call, env, http, user: mails.user, tell: (n, letter) => tell({ db, env, http, mail: mails.dev, to }, n, letter) };
   const done: string[] = [];
   let bad = false;
-  for (const [name, job] of [["beta", beta], ["books", books], ["promo", promo], ["reports", reports]] as const) {
+  for (const [name, job] of [["beta", beta], ["books", books], ["promo", promo], ["reports", reports], ["play", play]] as const) {
     try { done.push(await job(c)); } catch (e) {
       bad = true;
       done.push(`${name} error`);
       console.error("auto-review", name, e instanceof Error ? e.message : e);
     }
   }
-  return new Response(done.join(", "), { status: bad ? 502 : 200 });
+  return new Response(done.filter(Boolean).join(", "), { status: bad ? 502 : 200 });
 }

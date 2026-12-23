@@ -438,6 +438,7 @@ test("beta-admin invite：只寄 Android 捲字；寄信帶 replyTo 和範本內
   r = await inv(droid.id, env(), mail);
   assert.equal((await r.json()).already, true);
   assert.equal(sent.length, 1, "再按不重寄");
+  assert.ok(sent[0].text.includes("加進測試名單了") && !sent[0].text.includes("groups.google.com"), "沒設群組就是原本的信");
 
   await inv(plain.id, env(), mail);
   assert.equal(sent.length, 2);
@@ -481,4 +482,17 @@ test("beta-admin 後台整理：忽略擋寄信和開 Pro、取消忽略恢復�
   assert.ok(pro.pro_granted_at, "同步 Pro");
   assert.equal(sent.length, 0, "同步不寄信");
   assert.equal((await (await act({ action: "ignore", id: "not-a-uuid", ignored: true })).json()).error, "not_found");
+});
+
+test("封測信：設了 PLAY_GROUP 先請對方加入群組、不說已加進名單；格式不對就當沒設", async () => {
+  const { groupUrl, playEmail } = await import("../_shared/play-mail.ts");
+  const url = (v?: string) => groupUrl(() => v);
+  assert.equal(url(" juango-test@googlegroups.com "), "https://groups.google.com/g/juango-test/about");
+  for (const bad of [undefined, "", "juango-test", "a@example.com", "a/b@googlegroups.com", "a@googlegroups.com.evil.tw"]) assert.equal(url(bad), null);
+  const m = playEmail("<小明>", "a@example.com", false, url("juango-test@googlegroups.com"));
+  for (const t of [m.text, m.html]) {
+    assert.ok(t.indexOf("https://groups.google.com/g/juango-test") > 0 && t.indexOf("https://groups.google.com/g/juango-test") < t.indexOf(PLAY_LINK), "群組在前面");
+    assert.ok(!t.includes("加進測試名單"));
+  }
+  assert.ok(!m.subject.includes("已加入測試名單") && m.html.includes("&lt;小明&gt;"));
 });

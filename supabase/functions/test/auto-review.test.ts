@@ -307,3 +307,31 @@ test("缺金鑰就不開始", async () => {
   const none = { rpc: async () => { throw new Error("不該叫到資料庫"); } } as unknown as Db;
   assert.equal((await run(none, () => undefined, box().mails)).status, 500);
 });
+
+test("封測信：沒設群組不寄；設了就寄給還沒寄的 Android，失敗下次再寄，一天最多 50 封", { skip }, async () => {
+  const { rows, db } = await setup();
+  const add = (n: number, os = "android", more = "") => rows(`insert into beta_applicants (app, email, source, nickname, os${more && ", " + more}) values ('juango', $1, 'friend', $2, $3${more && ", now()"})`, [`a${n}@example.com`, `安${n}`, os]);
+  await add(1); await add(2); await add(3, "ios"); await add(4, "android", "ignored_at"); await add(5, "android", "play_invited_at");
+  const sent: { to: string; text: string }[] = [];
+  let down = "";
+  const user = async (m: { to: string; text: string }) => { if (m.to === down) throw new Error("brevo down"); sent.push(m); };
+  const n = net();
+  const goWith = async (group?: string) => { const r = await run(db, (k) => k === "PLAY_GROUP" ? group : env(k), { user, dev: async () => {} }, n.http); return await r.text(); };
+  const play = () => sent.filter((m) => m.text.includes("groups.google.com")).map((m) => m.to);
+  assert.doesNotMatch(await goWith(), /play/);
+  assert.deepEqual(play(), []);
+  down = "a2@example.com";
+  assert.match(await goWith("juango-test@googlegroups.com"), /play 1/);
+  assert.deepEqual(play(), ["a1@example.com"]);
+  down = "";
+  await goWith("juango-test@googlegroups.com"); await goWith("juango-test@googlegroups.com");
+  assert.deepEqual(play(), ["a1@example.com", "a2@example.com"]);
+  await rows("insert into beta_applicants (app, email, source, nickname, os) values ('juango', 'link@example.com', 'friend', '點 evil.com 領獎', 'android')");
+  await goWith("juango-test@googlegroups.com");
+  const link = sent.find((m) => m.to === "link@example.com")!;
+  assert.ok(link.text.startsWith("你好：") && !link.text.includes("evil"), "暱稱像網址就不放");
+  for (let i = 10; i < 70; i++) await add(i);
+  for (let i = 0; i < 8; i++) await goWith("juango-test@googlegroups.com");
+  assert.equal((await rows("select count(*)::int n from beta_applicants where play_invited_at is not null"))[0].n, 50);
+  assert.deepEqual((await rows("select has_function_privilege('anon', 'play_invite_take(int)', 'execute') a, has_function_privilege('authenticated', 'play_invite_undo(uuid)', 'execute') b"))[0], { a: false, b: false });
+});
