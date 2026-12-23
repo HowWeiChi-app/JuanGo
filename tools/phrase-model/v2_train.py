@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """規則 v2 的訓練與考試。  venv-nn/bin/python tools/phrase-model/v2_train.py tag=v2a base=bert-clean-ft epochs=3
-  參數：base= 起點模型資料夾；src=clean5000,round2,app,news 用哪些來源；pos=2 片語字加權；seed=；bs=；lr=；exam=1 才考考卷；eval=1 只考試
+  參數：base= 起點模型資料夾；src=clean5000,round2,app,news 用哪些來源；pos=2 片語字加權；seed=；bs=；lr=；exam=1 才考考卷；eval=1 只考試；miss=1 列開發測試集的漏標、多標
 模型存 dist/phrase-model/bert-<tag>，成績附加到 v2/results.jsonl。解碼規則和 App（PhraseTagger.swift）相同。"""
 import json, random, re, sys, time
 from pathlib import Path
@@ -64,6 +64,12 @@ def report(pred_fn, note=""):
     for t in (0.4, 0.5, 0.6, 0.7):
         pr, rc, f = score(P, [g["y"] for g in gold], [g["o"] for g in gold], t); rec[f"dev{t}"] = [round(pr, 3), round(rc, 3), round(f, 3)]
         print(f"  dev  門檻 {t}：精準 {pr:.0%} 召回 {rc:.0%} F1 {f:.2f}", flush=True)
+    if "miss" in ARG:   # 只列開發測試集的漏標和多標；補資料只看這裡，不看考卷
+        for g, ps in zip(gold, P):
+            ws = WORD.findall(g["s"]); ps = [p for p in ps if p[2] >= 0.6]; name = lambda x: " ".join(ws[x[0]:x[1]])
+            miss = [name(y) for y in g["y"] if not any(iou(p, y) >= 0.5 for p in ps)]
+            extra = [name(p) for p in ps if not any(iou(p, y) >= 0.5 for y in g["y"]) and not any(iou(p, o) >= 0.3 for o in g["o"])]
+            if miss or extra: print("  漏", miss, "多", extra)
     if "exam" in ARG:
         S, G = exam(); P = [decode(x) for x in pred_fn(S)]
         for t in (0.4, 0.5, 0.6, 0.7):
