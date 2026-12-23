@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""規則 v2 的訓練與考試。  venv-nn/bin/python tools/phrase-model/v2_train.py tag=v2a base=bert-clean-ft epochs=3
+  參數：base= 起點模型資料夾；src=clean5000,round2,app,news 用哪些來源；pos=2 片語字加權；seed=；bs=；lr=；exam=1 才考考卷；eval=1 只考試
+模型存 dist/phrase-model/bert-<tag>，成績附加到 v2/results.jsonl。解碼規則和 App（PhraseTagger.swift）相同。"""
+import json, random, re, sys, time
+from pathlib import Path
+import numpy as np, torch
+from transformers import AutoModelForTokenClassification, AutoTokenizer
+DIR = Path(__file__).resolve().parents[2] / "dist/phrase-model"; V2 = DIR / "v2"
+ARG = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
+TAG = ARG["tag"]; OUTM = DIR / f"bert-{TAG}"; SEED = int(ARG.get("seed", 7)); random.seed(SEED); torch.manual_seed(SEED)
+dev = "mps" if torch.backends.mps.is_available() else "cpu"
+WORD = re.compile(r"(?:[^\W\d_]|['’])+|[,;:.!?]")
+low = lambda ws: [w.lower().replace("’", "'") for w in ws]
+def iou(a, b): return max(0, min(a[1], b[1]) - max(a[0], b[0])) / (max(a[1], b[1]) - min(a[0], b[0]))
+def decode(wp):
+    spans, k = [], 0
+    while k < len(wp):
+        if wp[k][1] > max(wp[k][0], wp[k][2]) * 0.5 and wp[k][1] > 0.1:
+            e = k + 1
+            while e < len(wp) and wp[e][2] > wp[e][0]: e += 1
+            if e - k >= 2: spans.append((k, e, float(np.mean([wp[k][1]] + [wp[x][2] for x in range(k + 1, e)]))))
+            k = e
+        else: k += 1
+    return spans
+def probs(model, tok, sents, bs=64):
+    out = []; model.eval()
+    for i in range(0, len(sents), bs):
+        ws_list = [WORD.findall(s) for s in sents[i:i + bs]]
+        enc = tok(ws_list, is_split_into_words=True, truncation=True, max_length=96, padding=True, return_tensors="pt")
+        with torch.no_grad(): p = torch.softmax(model(**{k: v.to(dev) for k, v in enc.items()}).logits.float(), -1).cpu().numpy()
+        for b, ws in enumerate(ws_list):
+            wp = np.zeros((len(ws), 3)); wp[:, 0] = 1; prev = None
+            for j, wid in enumerate(enc.word_ids(b)):
+                if wid is not None and wid != prev and wid < len(ws): wp[wid] = p[b, j]
+                prev = wid
+            out.append(wp)
+    return out
+def score(preds, golds, opt, thr):
+    tp = fp = fn = 0
+    for ps, gs, os_ in zip(preds, golds, opt):
+        used = set()
+        for p in (p for p in ps if p[2] >= thr):
+            m = next((k for k, g in enumerate(gs) if k not in used and iou(p, g) >= 0.5), None)
+            if m is not None: tp += 1; used.add(m)
+            elif not any(iou(p, o) >= 0.3 for o in os_): fp += 1
+        fn += len(gs) - len(used)
+    pr, rc = tp / max(1, tp + fp), tp / max(1, tp + fn)
+    return pr, rc, 2 * pr * rc / max(1e-9, pr + rc)
+def exam():
+    S, G = [], []
+    for path in sorted(DIR.glob("exam-set-*.json")):
+        for x in json.load(open(path))["sentences"]:
+            ws = low(WORD.findall(x["text"])); g = []
+            for sp in x["spans"]:
+                t = low(WORD.findall(sp["surface"]))
+                for a in range(len(ws) - len(t) + 1):
+                    if ws[a:a + len(t)] == t: g.append((a, a + len(t))); break
+            S.append(x["text"]); G.append(g)
+    return S, G
+def report(pred_fn, note=""):
+    gold = json.load(open(V2 / "dev-gold.json")); rec = {"tag": TAG, "args": ARG, "time": time.strftime("%m/%d %H:%M"), "note": note}
+    P = [decode(x) for x in pred_fn([g["s"] for g in gold])]
+    for t in (0.4, 0.5, 0.6, 0.7):
+        pr, rc, f = score(P, [g["y"] for g in gold], [g["o"] for g in gold], t); rec[f"dev{t}"] = [round(pr, 3), round(rc, 3), round(f, 3)]
+        print(f"  dev  門檻 {t}：精準 {pr:.0%} 召回 {rc:.0%} F1 {f:.2f}", flush=True)
+    if "exam" in ARG:
+        S, G = exam(); P = [decode(x) for x in pred_fn(S)]
+        for t in (0.4, 0.5, 0.6, 0.7):
+            pr, rc, f = score(P, G, [[]] * len(G), t); rec[f"exam{t}"] = [round(pr, 3), round(rc, 3), round(f, 3)]
+            print(f"  考卷 門檻 {t}：精準 {pr:.0%} 召回 {rc:.0%} F1 {f:.2f}", flush=True)
+    open(V2 / "results.jsonl", "a").write(json.dumps(rec, ensure_ascii=False) + "\n")
+if __name__ == "__main__":
+    if "eval" in ARG:
+        tok = AutoTokenizer.from_pretrained(OUTM); model = AutoModelForTokenClassification.from_pretrained(OUTM).to(dev)
+        report(lambda s: probs(model, tok, s)); sys.exit()
+    B = DIR / ARG["base"] if (DIR / ARG["base"]).exists() else ARG["base"]
+    tok = AutoTokenizer.from_pretrained(B); model = AutoModelForTokenClassification.from_pretrained(B, num_labels=3).to(dev)
+    srcs = ARG.get("src", "clean5000,round2,app,news").split(","); rows = [r for r in json.load(open(V2 / ARG.get("data", "train-v2.json"))) if r["src"] in srcs]
+    if "tiny" in ARG: rows = rows[:400]
+    def enc_row(r):
+        ws = WORD.findall(r["s"]); e = tok(ws, is_split_into_words=True, truncation=True, max_length=96); lab = [0] * len(ws)
+        for i in r["m"]: lab[i] = -100
+        for a, b in r["y"]: lab[a:b] = [1] + [2] * (b - a - 1)
+        L, prev = [], None
+        for wid in e.word_ids(): L.append(lab[wid] if wid is not None and wid != prev else -100); prev = wid
+        return e["input_ids"], L
+    data = [enc_row(r) for r in rows]; BS, EP = int(ARG.get("bs", 32)), int(ARG.get("epochs", 3))
+    print(f"{TAG}：{len(rows)} 句，片語 {sum(len(r['y']) for r in rows)} 個，起點 {ARG['base']}，{EP} 輪", flush=True)
+    opt = torch.optim.AdamW(model.parameters(), lr=float(ARG.get("lr", 5e-5)), weight_decay=0.01); steps = EP * (len(data) // BS)
+    warm = max(1, steps // 20); sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1, (s + 1) / warm) * max(0.03, 1 - s / steps))
+    w = torch.tensor([1.0, float(ARG.get("pos", 2)), float(ARG.get("pos", 2))]).to(dev); t0 = time.time(); step = 0
+    for ep in range(EP):
+        model.train(); idx = list(range(len(data))); random.shuffle(idx); batches = []
+        for i in range(0, len(idx), BS * 40):   # 長度相近的放一批，少補白、跑得快
+            ch = sorted(idx[i:i + BS * 40], key=lambda j: len(data[j][0])); batches += [ch[k:k + BS] for k in range(0, len(ch) - BS + 1, BS)]
+        random.shuffle(batches); tot = 0
+        for b in batches:
+            n = -(-max(len(data[j][0]) for j in b) // 16) * 16   # 補到 16 的倍數，MPS 不用一直重編
+            ids = torch.tensor([data[j][0] + [0] * (n - len(data[j][0])) for j in b]); lab = torch.tensor([data[j][1] + [-100] * (n - len(data[j][1])) for j in b])
+            logits = model(input_ids=ids.to(dev), attention_mask=(ids != 0).long().to(dev)).logits
+            loss = torch.nn.functional.cross_entropy(logits.view(-1, 3), lab.to(dev).view(-1), weight=w, ignore_index=-100, label_smoothing=float(ARG.get("ls", 0)))
+            loss.backward(); torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step(); sched.step(); opt.zero_grad(); step += 1
+            if step % 200 == 0: print(f"  輪 {ep+1} 步 {step}/{steps} loss {loss.item():.3f} {time.time()-t0:.0f}s", flush=True)
+    model.save_pretrained(OUTM); tok.save_pretrained(OUTM); print(f"訓練 {time.time()-t0:.0f}s")
+    report(lambda s: probs(model, tok, s))
