@@ -14,7 +14,9 @@ test("AI 用量：今日、本週、本月分開算；上限跟著 ai_limits；�
   const quota = file("50_AI額度.sql"), fn = (n: string) => { const i = quota.indexOf(`create or replace function public.${n}(`); assert.ok(i >= 0, n); return quota.slice(i, quota.indexOf("$$;", quota.indexOf("$$", i) + 2) + 3); };
   await pg.exec(`
     create role anon; create role authenticated; create role service_role; create schema auth;
-    create table auth.users (id uuid primary key, email text, created_at timestamptz default now(), last_sign_in_at timestamptz);
+    create table auth.users (id uuid primary key, email text, created_at timestamptz default now(), last_sign_in_at timestamptz, banned_until timestamptz);
+    create table entitlements (user_id uuid, entitlement text, status text, expires_at timestamptz); create table juango_push_tokens (user_id uuid);
+    create table juango_nickname_reports (nickname text, status text);
     create table juango_battle_players (user_id uuid primary key, name text, pid text, placed_level int, games int, wins int, losses int, draws int, ranked_locked boolean default false, ranked_lock_reason text);
     create table juango_battle_name_history (user_id uuid, name text, until timestamptz);
     create table juango_battle_ratings (user_id uuid, season text, rating int, games int, wins int, losses int, draws int);
@@ -22,7 +24,7 @@ test("AI 用量：今日、本週、本月分開算；上限跟著 ai_limits；�
     create table juango_battle_matches (created_at timestamptz, status text, p1_seen timestamptz, p2_seen timestamptz, p2 uuid, bot_name text);
     create table juango_ai_cache (created_at timestamptz);
     create table juango_ai_usage (user_id uuid, month text, calls int, micros int not null default 0, primary key (user_id, month));
-    create table juango_word_reports (status text); create table juango_dev_reports (created_at timestamptz); create table contact_messages (created_at timestamptz);
+    create table juango_word_reports (status text); create table juango_dev_reports (created_at timestamptz, done_at timestamptz); create table contact_messages (created_at timestamptz, done_at timestamptz);
     create table user_subscriptions (status text); create table juango_book_submissions (status text); create table juango_name_checks (text text, verdict text);
     create function name_scan_sources() returns table (kind text, text text) language sql as $$ select '群組', '還在用' $$;
     create table promo_claims (status text); create table beta_applicants (app text, pro_granted_at timestamptz, ignored_at timestamptz);
@@ -53,6 +55,8 @@ test("AI 用量：今日、本週、本月分開算；上限跟著 ai_limits；�
   assert.deepEqual(p.rows[0].old_names, ["舊名"]);   // 現在用的不列、別人的不混進來
   assert.deepEqual([p.total, p.rows[0].ai_calls_month, p.rows[0].ai_day_used, p.rows[0].ai_week_used, p.ai_day_limit], [1, 85, 4782, 4782, 5625]);
   const s = await one("juango_monitor_stats()");
+  assert.deepEqual([s.nicknames_pending, s.dev_reports_pending, s.contact_pending], [0, 0, 0]);
+  assert.deepEqual([p.rows[0].user_id, p.rows[0].banned, p.rows[0].phones, p.rows[0].gift_until], [uid(1), false, 0, null]);
   assert.equal(s.names_unsure, 2);   // 不確定的＋判定不雅但還有人在用的
   assert.deepEqual([s.ai_calls_month, s.ai_calls_today, s.books_pending, s.beta_waiting], [159, 85, 1, 0]);
   await assert.rejects(pg.exec("set role authenticated; select juango_monitor_stats()"), /permission denied/);

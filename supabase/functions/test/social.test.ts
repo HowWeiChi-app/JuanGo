@@ -20,7 +20,7 @@ async function setup() {
     create function cron.unschedule(n text) returns boolean language sql as $$ delete from cron.job where jobname = n; select true $$;
     create function cron.schedule(n text, s text, c text) returns bigint language sql as $$ insert into cron.job values (n); select 1::bigint $$;
     create table juango_battle_players (user_id uuid primary key references auth.users on delete cascade, name text, pid text, rating int);
-    create table juango_battle_locked_names (name text primary key);
+    create table juango_battle_locked_names (name text primary key); create table juango_battle_bot_removed (name text primary key);
     create table juango_nickname_reports (id bigserial, reporter uuid, target uuid, nickname text, reason text, status text default 'pending', created_at timestamptz default now());
     create table juango_battle_blocks (blocker uuid, blocked uuid);
     create function battle_blocked_between(x uuid, y uuid) returns boolean language sql stable as $$ select exists (select 1 from juango_battle_blocks where (blocker, blocked) in ((x, y), (y, x))) $$;
@@ -205,8 +205,8 @@ test("後台擋下名稱：群組、清單、投稿都處理，不能改回來�
 test("後台回報：帶得到那一筆的 key 和當時的內容；處理結果只收三種", { skip }, async () => {
   const { pg } = await setup();
   const cut = (f: string, from: string, to: string) => { const s = file(f), i = s.indexOf(from); assert.ok(i >= 0, from); return s.slice(i, s.indexOf(to, i) + to.length); };
-  await pg.exec("create table juango_dev_reports (id bigserial primary key, user_id uuid, app text, version text, build text, message text, platform text, created_at timestamptz default now())");
-  await pg.exec(cut("23_聯絡表單.sql", "create table if not exists public.contact_messages", ");\n"));
+  await pg.exec("create table juango_dev_reports (id bigserial primary key, user_id uuid, app text, version text, build text, message text, platform text, done_at timestamptz, created_at timestamptz default now())");
+  await pg.exec(cut("23_聯絡表單.sql", "create table if not exists public.contact_messages", ");\n") + "alter table contact_messages add column done_at timestamptz");
   await pg.exec(cut("57_監控後台.sql", "CREATE OR REPLACE FUNCTION public.juango_monitor_reports", "$function$;"));
   await pg.exec(cut("56_申請自動化.sql", "create or replace function public.admin_report_status", "$$;"));
   await pg.exec("create schema storage; create table storage.objects (bucket_id text, name text, id uuid, metadata jsonb)");
@@ -221,6 +221,7 @@ test("後台回報：帶得到那一筆的 key 和當時的內容；處理結果
     const row = await one("admin_data_row($1, $2)", [r.table, r.key]);
     assert.equal(String(row?.v.id), String(r.id), r.table);   // key 對得到同一筆，後台才打得開、刪得掉
   }
+  assert.deepEqual(list.map((r) => r.status), ["pending", "pending", "pending"]);
   const w = list.find((r) => r.kind === "單字回報");
   assert.deepEqual([w.report_kind, w.note, w.snapshot.term, w.status], ["other", "沒翻譯", "surveyor", "pending"]);
   assert.equal(await one("admin_report_status($1, 'fixed')", [w.id]), "ok");

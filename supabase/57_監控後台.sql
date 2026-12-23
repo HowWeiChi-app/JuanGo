@@ -49,6 +49,9 @@ begin
       or (c.verdict = 'bad' and exists (select 1 from name_scan_sources() s where s.text = c.text))),
     'promo_pending', (select count(*) from promo_claims where status = 'pending'),
     'beta_waiting', (select count(*) from beta_applicants where app = 'juango' and pro_granted_at is null and ignored_at is null),
+    'nicknames_pending', (select count(distinct nickname) from juango_nickname_reports where status in ('pending', 'locked')),
+    'dev_reports_pending', (select count(*) from juango_dev_reports where done_at is null),
+    'contact_pending', (select count(*) from contact_messages where done_at is null),
     'dev_reports_7d', (select count(*) from juango_dev_reports where created_at >= now() - interval '7 days'),
     'contact_messages_7d', (select count(*) from contact_messages where created_at >= now() - interval '7 days'),
     'subscriptions_active', (select count(*) from user_subscriptions where status in ('active', 'grace')),
@@ -81,6 +84,9 @@ begin
   from (
     select u.created_at, r.rating,
       jsonb_build_object(
+        'user_id', u.id, 'banned', coalesce(u.banned_until > now(), false),
+        'gift_until', (select e.expires_at from entitlements e where e.user_id = u.id and e.entitlement = 'juango_pro' and e.status = 'active' and e.expires_at > now()),
+        'phones', (select count(*) from juango_push_tokens k where k.user_id = u.id),
         'id', upper(p.pid), 'email', u.email, 'name', p.name,
         'dev', (t.user_id is not null), 'dev_note', t.note,
         'pro', case when public.gos_pro_expires_at(u.id) is not null then 'GOs PRO' when public.juango_pro_expires_at(u.id) is not null then '捲字 Pro' end,
@@ -223,14 +229,14 @@ begin
             jsonb_build_object('kind', '問題回報', 'table', 'juango_dev_reports', 'id', d.id, 'key', md5(jsonb_build_object('id', d.id)::text),
               'created_at', d.created_at, 'name', p.name,
               'title', concat_ws(' ', d.app, d.version, d.build), 'detail', left(d.message, 500),
-              'status', null, 'platform', d.platform, 'version', d.version)
+              'status', case when d.done_at is null then 'pending' else 'fixed' end, 'platform', d.platform, 'version', d.version)
           from juango_dev_reports d left join juango_battle_players p on p.user_id = d.user_id
           union all
           select c.created_at,
             jsonb_build_object('kind', '聯絡表單', 'table', 'contact_messages', 'id', c.id, 'key', md5(jsonb_build_object('id', c.id)::text),
               'created_at', c.created_at, 'name', c.nickname,
               'title', concat_ws(' · ', c.app, c.topic), 'detail', left(c.message, 500),
-              'status', null, 'platform', null, 'version', null)
+              'status', case when c.done_at is null then 'pending' else 'fixed' end, 'platform', null, 'version', null)
           from contact_messages c
         ) all_reports
         order by created_at desc

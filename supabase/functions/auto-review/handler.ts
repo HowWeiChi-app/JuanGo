@@ -1,7 +1,8 @@
-// 申請自動處理（supabase/56_申請自動化.sql）。三件事各自獨立，一件失敗不影響其他：
+// 申請自動處理（supabase/56_申請自動化.sql）。四件事各自獨立，一件失敗不影響其他：
 //   1. 測試版申請：資料庫挑出可以開的（用過捲字、每帳號一次、一天 20 個）→ 開 3 個月 Pro → 寄信
 //   2. 課本投稿：AI 看過，沒問題公開、有問題退回、不確定寄信給開發者
 //   3. 社群活動：AI 看截圖寫建議，核准一律由人按
+//   4. 單字、問題、暱稱的新回報：寄一封提醒
 // 不依賴 Deno，node 也能測。
 import type { Db } from "../_shared/db.ts";
 import type { Env } from "../_shared/http.ts";
@@ -175,6 +176,19 @@ async function promo(c: Ctx): Promise<string> {
   return `promo ${n}`;
 }
 
+// ------------------------------------------------------------------ 4. 玩家的回報：一天最多一封，提醒去看
+async function reports(c: Ctx): Promise<string> {
+  const n = await c.call<{ word: number; dev: number; nickname: number }>("reports_new"), total = n.word + n.dev + n.nickname;
+  if (total && await c.call<boolean>("auto_notice", { p_key: "reports" })) {
+    await c.dev({ to: c.to, ...plain(`捲字：${total} 件新的回報`, [
+      ...(n.nickname ? [`被檢舉的名稱 ${n.nickname} 個（後台 › 待辦 › 審核）`] : []),
+      ...(n.dev ? [`問題回報 ${n.dev} 件（後台 › 待辦 › 回報）`] : []),
+      ...(n.word ? [`單字回報 ${n.word} 件（後台 › 待辦 › 回報）`] : []),
+    ]) });
+  }
+  return `reports ${total}`;
+}
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
 const plain = (subject: string, lines: string[]) => ({ subject, text: lines.join("\n"), html: `<div style="font:14px/1.7 -apple-system,sans-serif">${lines.map((l) => `<div>${esc(l)}</div>`).join("")}</div>` });
 
@@ -189,7 +203,7 @@ export async function run(db: Db, env: Env, mails: { user: Mail | null; dev: Mai
   const c: Ctx = { db, call, env, http, user: mails.user, dev: mails.dev, to };
   const done: string[] = [];
   let bad = false;
-  for (const [name, job] of [["beta", beta], ["books", books], ["promo", promo]] as const) {
+  for (const [name, job] of [["beta", beta], ["books", books], ["promo", promo], ["reports", reports]] as const) {
     try { done.push(await job(c)); } catch (e) {
       bad = true;
       done.push(`${name} error`);

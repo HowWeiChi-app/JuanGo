@@ -10,6 +10,12 @@
 //   { action: 'row', table, key }                      → 一列的完整內容和刪掉會連帶動到什麼
 //   { action: 'update', table, key, rev, patch }       → 改幾個欄位
 //   { action: 'delete', table, key, rev }              → 刪一列（storage.objects 走 Storage API）
+//   { action: 'insert', table, values }                → 新增一列
+//   { action: 'restore', id }                          → 還原 juango_admin_undo 的一筆
+//   { action: 'pro', user, until }                     → 送或延長 Pro 到 until；null 是收回（64_後台帳號操作.sql）
+//   { action: 'ban', user, banned }                    → 停用或恢復帳號
+//   { action: 'notify', user, title, body }            → 只推播給這個人，回 phones
+// 前三個是讀，其他都要用 Face ID 金鑰簽。
 //
 // rev 是看到這一列時的雜湊，之後被動過就回 changed，不會蓋掉。
 // 錯誤：{ error, message }。同一個 IP 每小時最多 600 次（kind 'admin-data'）。
@@ -24,7 +30,16 @@ const RESULTS: Record<string, string> = {
   changed: "這筆資料剛剛被改過，重新整理後再改一次。",
   readonly: "這張表不能這樣改。",
   column: "裡面有不能改的欄位。",
+  toomany: "連帶會刪掉超過 5000 筆，備份不了，所以沒有刪。",
+  exists: "已經有同一筆了，不用還原。",
+  restored: "這筆已經還原過了。",
+  norestore: "帳號、檔案和公告刪掉就救不回來。",
+  none: "這個人本來就沒有送的 Pro。",
+  dev: "開發帳號不能停用，免得把自己鎖在外面。",
 };
+/** 沒列在這裡的都當成寫入，要 Face ID */
+const READS = new Set<unknown>(["tables", "rows", "row"]);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const text = (v: unknown, max: number) => typeof v === "string" ? v.slice(0, max) : "";
 const int = (v: unknown, def: number) => typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : def;
 
@@ -64,7 +79,7 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
   } catch { /* 不是 JSON */ }
   const keys = env("ADMIN_DEVICE_KEYS");
   if (!keys) return fail(req, "config", "後端還沒綁定任何裝置（ADMIN_DEVICE_KEYS）。");
-  if (!await signed(req, raw, keys, b?.action === "update" || b?.action === "delete")) {
+  if (!await signed(req, raw, keys, !READS.has(b?.action))) {
     return fail(req, "device", "這台裝置還沒綁定，或裝置時間不準。綁定碼在「資料」分頁最下面。");
   }
   if (!b) return fail(req, "invalid", M.invalid);
@@ -78,7 +93,33 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
   const table = text(b.table, 80), key = text(b.key, 32), rev = text(b.rev, 32);
   try {
     if (b.action === "tables") return json(req, { ok: true, data: await ask("admin_data_tables") });
+    const said = (out: unknown) => out === "ok" ? json(req, { ok: true }) : fail(req, "invalid", RESULTS[String(out)] ?? M.server);
+    if (b.action === "restore") {
+      return Number.isSafeInteger(b.id) ? said(await ask("admin_data_restore", { p_id: b.id })) : fail(req, "invalid", M.invalid);
+    }
+    if (b.action === "pro" || b.action === "ban" || b.action === "notify") {
+      if (typeof b.user !== "string" || !UUID.test(b.user)) return fail(req, "invalid", M.invalid);
+      if (b.action === "pro") {
+        const at = b.until === null ? null : typeof b.until === "string" ? Date.parse(b.until) : NaN;
+        if (Number.isNaN(at)) return fail(req, "invalid", M.invalid);
+        const out = await ask("admin_pro_set", { p_user: b.user, p_until: at === null ? null : new Date(at).toISOString() });
+        return out === "paid" ? json(req, { ok: true, paid: true }) : said(out);
+      }
+      if (b.action === "ban") {
+        return typeof b.banned === "boolean" ? said(await ask("admin_account_ban", { p_user: b.user, p_ban: b.banned })) : fail(req, "invalid", M.invalid);
+      }
+      const title = text(b.title, 1000).trim(), words = text(b.body, 5000).trim();
+      if (!title || [...title].length > 60) return fail(req, "invalid", "標題要 1 到 60 個字。");
+      if (!words || [...words].length > 500) return fail(req, "invalid", "內容要 1 到 500 個字。");
+      if (/[［］]/.test(title + words)) return fail(req, "invalid", "單獨通知不能用 ［］，一般括號請改用【】。");
+      const phones = await ask("admin_notify", { p_user: b.user, p_title: title, p_body: words });
+      return phones ? json(req, { ok: true, phones }) : fail(req, "invalid", "這個人沒有開通知的手機，沒有送出。");
+    }
     if (!table) return fail(req, "invalid", M.invalid);
+    if (b.action === "insert") {
+      if (!b.values || typeof b.values !== "object" || Array.isArray(b.values)) return fail(req, "invalid", M.invalid);
+      return said(await ask("admin_data_insert", { p_table: table, p_values: b.values }));
+    }
     if (b.action === "rows") {
       return json(req, { ok: true, data: await ask("admin_data_rows", { p_table: table, p_limit: int(b.limit, 25), p_offset: int(b.offset, 0), p_search: text(b.search, 100) }) });
     }
@@ -102,7 +143,7 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
       return json(req, { ok: true });
     }
     const out = await ask("admin_data_apply", { p_table: table, p_key: key, p_rev: rev, p_patch: del ? null : patch, p_delete: del });
-    return out === "ok" ? json(req, { ok: true }) : fail(req, "invalid", RESULTS[String(out)] ?? M.server);
+    return said(out);
   } catch (e) {
     return fail(req, "invalid", `資料庫擋下來了：${e instanceof Error ? e.message.slice(0, 300) : e}`);
   }

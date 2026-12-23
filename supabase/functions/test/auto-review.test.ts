@@ -47,7 +47,9 @@ async function setup() {
     create function cron.schedule(n text, s text, c text) returns bigint language sql as $$ insert into cron.job values (n, s); select 1::bigint $$;
     create table entitlements (user_id uuid references auth.users on delete cascade, entitlement text, source text, product_id text, status text, expires_at timestamptz, updated_at timestamptz default now(), primary key (user_id, entitlement));
     create function has_pro(p_user uuid, p_app text default 'juango_pro') returns boolean language sql stable as $$ select exists (select 1 from entitlements where user_id = p_user and entitlement = p_app and expires_at > now()) $$;
-    create table juango_battle_players (user_id uuid primary key references auth.users on delete cascade, name text, name_locked boolean default false);
+    create table juango_battle_bot_removed (name text primary key);
+    create table juango_word_reports (id bigint, status text, created_at timestamptz default now()); create table juango_dev_reports (id bigint, done_at timestamptz, created_at timestamptz default now()); create table contact_messages (id uuid, done_at timestamptz);
+    create table juango_battle_players (user_id uuid primary key references auth.users on delete cascade, name text, pid text, name_locked boolean default false);
     create table juango_user_backups (user_id uuid primary key);
     create table juango_battle_locked_names (name text primary key);
     create table juango_nickname_reports (id bigserial, reporter uuid, target uuid, nickname text, reason text, status text default 'pending', created_at timestamptz default now());
@@ -97,34 +99,34 @@ test("自動開 Pro：只開用過捲字的，一天 20 個，超過寄一封通
   await person(35); await rows("update beta_applicants set ignored_at = now() where email = 'p35@example.com'");
   await person(36); await rows("insert into entitlements values ($1, 'juango_pro', 'store', 'x', 'active', now() + interval '1 day')", [uid(36)]);
   const b = box(), n = net();
-  assert.deepEqual(await go(db, b, n), [200, "beta 20, books 0, promo 0"]);
+  assert.deepEqual(await go(db, b, n), [200, "beta 20, books 0, promo 0, reports 0"]);
   assert.equal(n.rc().length, 20);
   assert.ok(n.rc()[0].url.includes(uid(1)));   // 先申請的先開
   assert.equal(b.sent.filter((m) => m.subject === "你的捲字 Pro 開好了").length, 20);
   assert.match(b.sent.at(-1)!.text, /還有 2 個申請在排隊/);
   assert.equal(b.sent.at(-1)!.to, "dev@example.com");
   assert.equal((await rows("select count(*)::int n from entitlements where product_id = 'beta_tester' and expires_at > now() + interval '85 days'"))[0].n, 20);
-  assert.deepEqual(await go(db, b, n), [200, "beta 0, books 0, promo 0"]);
+  assert.deepEqual(await go(db, b, n), [200, "beta 0, books 0, promo 0, reports 0"]);
   assert.deepEqual([n.rc().length, b.sent.length], [20, 21]);   // 同一天不再開、不再通知
   await pg.exec("update beta_applicants set auto_claimed_at = auto_claimed_at - interval '1 day'");
-  assert.deepEqual(await go(db, b, n), [200, "beta 2, books 0, promo 0"]);
+  assert.deepEqual(await go(db, b, n), [200, "beta 2, books 0, promo 0, reports 0"]);
   assert.deepEqual((await rows("select email from beta_applicants where pro_granted_at is null order by email")).map((r) => r.email),
     [31, 32, 33, 34, 35, 36].map((x) => `p${x}@example.com`));
   // 後來才用捲字的，下一輪就會開
   await rows("insert into juango_battle_players values ($1, 'x')", [uid(31)]);
-  assert.deepEqual(await go(db, b, n), [200, "beta 1, books 0, promo 0"]);
+  assert.deepEqual(await go(db, b, n), [200, "beta 1, books 0, promo 0, reports 0"]);
 });
 
 test("RevenueCat 或資料庫失敗：用同一個到期日重試，不多佔名額；正在開的不會同時再開", { skip }, async () => {
   const { rows, db, person, later, fail } = await setup();
   await person(1);
   let rc = 500; const b = box(), n = net({ rc: () => rc });
-  assert.deepEqual(await go(db, b, n), [200, "beta 0 failed 1, books 0, promo 0"]);
-  assert.deepEqual(await go(db, b, n), [200, "beta 0, books 0, promo 0"]);   // 5 分鐘內不重試
+  assert.deepEqual(await go(db, b, n), [200, "beta 0 failed 1, books 0, promo 0, reports 0"]);
+  assert.deepEqual(await go(db, b, n), [200, "beta 0, books 0, promo 0, reports 0"]);   // 5 分鐘內不重試
   rc = 200; fail.add("beta_mark_granted"); await later();
-  assert.deepEqual(await go(db, b, n), [200, "beta 0 failed 1, books 0, promo 0"]);
+  assert.deepEqual(await go(db, b, n), [200, "beta 0 failed 1, books 0, promo 0, reports 0"]);
   fail.clear(); await later();
-  assert.deepEqual(await go(db, b, n), [200, "beta 1, books 0, promo 0"]);
+  assert.deepEqual(await go(db, b, n), [200, "beta 1, books 0, promo 0, reports 0"]);
   assert.equal(new Set(n.rc().map((c) => c.body.end_time_ms)).size, 1);
   assert.equal(n.rc().length, 3);
   assert.equal(b.sent.length, 1);
@@ -170,7 +172,7 @@ test("課本投稿：公開、退回、留給人；退回原因用固定句子�
     : s.includes("怪書") ? { verdict: "unsure", reason: "none", words: ["anchor"], detail: "意思怪" }
     : s.includes("矛盾書") ? { verdict: "ok", reason: "inappropriate", words: [], detail: "" } : OK });
   const b = box();
-  assert.deepEqual(await go(db, b, n), [200, "beta 0, books 4, promo 0"]);
+  assert.deepEqual(await go(db, b, n), [200, "beta 0, books 4, promo 0, reports 0"]);
   assert.ok(!JSON.stringify(n.ai()).includes("00000000-"));
   assert.deepEqual(await rows("select id::int, status, note from juango_book_submissions order by id"), [
     { id: ids[0], status: "approved", note: "" }, { id: ids[1], status: "rejected", note: `${REASONS.wrong_words}例如：harbor` },
@@ -217,7 +219,7 @@ test("社群活動：AI 只寫建議不改狀態；後台核准才寄啟用信�
   await rows("insert into promo_claims (campaign, email, post_url, post_platform, likes, views, app, device, proof_image_path) values ('c', 'a@example.com', 'https://x', 'threads', 120, 0, 'juango', 'ios', $1)", [proof]);
   const b = box(), n = net({ ai: () => ({ likes: 120, views: -1, is_post: true, about_app: true, note: "數字清楚。" }) });
   const withFile = { ...db, readFile: async () => new Uint8Array([1, 2, 3]) } as Db;
-  assert.deepEqual(await go(withFile, b, n), [200, "beta 0, books 0, promo 1"]);
+  assert.deepEqual(await go(withFile, b, n), [200, "beta 0, books 0, promo 1, reports 0"]);
   const [c] = await rows("select id, status, ai_note from promo_claims");
   assert.deepEqual([c.status, c.ai_note], ["pending", "建議核准：截圖上讚 120。數字清楚。"]);
   assert.match(b.sent[0].subject, /1 件等你核准/);
@@ -245,7 +247,22 @@ test("後台審核：列表、核准退回、名稱；密碼錯就不給", { ski
   assert.equal((await act({ action: "book", id, approve: true })).message, "已公開");
   assert.match((await act({ action: "name", text: "玩家1", bad: true })).message, /已換掉 1 位/);
   assert.equal((await act({ action: "name", text: "玩家1" })).error, "invalid");
-  await rows("create table juango_word_reports (id bigint, status text)"); await rows("insert into juango_word_reports values (7, 'pending')");
+  await rows("insert into juango_word_reports values (7, 'pending')"); await rows("insert into juango_dev_reports values (3)");
+  await rows("insert into juango_nickname_reports (reporter, target, nickname, reason) select gen_random_uuid(), user_id, '壞壞', x from juango_battle_players, unnest(array['vulgar', 'other']) x");
+  const [r] = (await act({ action: "reviews" })).reported;
+  assert.deepEqual([r.text, r.people, r.reasons.sort(), r.bot], ["壞壞", 2, ["other", "vulgar"], false]);
+  // 一天最多寄一封，處理完就不寄
+  const b = box(), n = net();
+  assert.deepEqual(await go(db, b, n), [200, "beta 1, books 0, promo 0, reports 3"]);
+  const mails = () => b.sent.filter((m) => /件新的回報/.test(m.subject));
+  assert.match(mails()[0].text, /被檢舉的名稱 1 個[^]*問題回報 1 件[^]*單字回報 1 件/);
+  await go(db, b, n); assert.equal(mails().length, 1);
+  assert.equal((await act({ action: "report", table: "juango_dev_reports", id: 3, status: "fixed" })).ok, true);
+  assert.ok((await rows("select done_at from juango_dev_reports"))[0].done_at);
+  assert.equal((await act({ action: "report", table: "juango_dev_reports", id: 3, status: "wontfix" })).error, "invalid");
+  assert.equal((await act({ action: "report", table: "contact_messages", id: "x", status: "fixed" })).error, "not_found");
+  await act({ action: "name", text: "壞壞", bad: false });
+  assert.deepEqual((await act({ action: "reviews" })).reported, []);
   assert.equal((await act({ action: "report", id: 7, status: "fixed" })).ok, true);
   assert.equal((await rows("select status from juango_word_reports"))[0].status, "fixed");
   assert.equal((await act({ action: "report", id: 8, status: "fixed" })).error, "not_found");
@@ -254,7 +271,7 @@ test("後台審核：列表、核准退回、名稱；密碼錯就不給", { ski
 
 test("可疑異動：自動處理和後台按鈕不會誤報；直接拿伺服器金鑰寫表照樣通知", { skip }, async () => {
   const { pg, rows, db, person, book } = await setup();
-  await pg.exec("create role supabase_auth_admin; alter role service_role bypassrls; alter table juango_battle_players add column pid text; create table juango_battle_matches (id int)");
+  await pg.exec("create role supabase_auth_admin; alter role service_role bypassrls; create table juango_battle_matches (id int)");
   const audit = file("14_異動紀錄.sql"); await pg.exec(audit.slice(0, audit.indexOf("create or replace function public.audit_alert_take()")));
   await rows("insert into promo_campaigns values ('c', 9, now() - interval '1 day', now() + interval '1 day', true)");
   await person(1); const id = await book(1); await book(1, "另一本");
@@ -262,7 +279,7 @@ test("可疑異動：自動處理和後台按鈕不會誤報；直接拿伺服�
   await pg.exec(`delete from 管理.audit_log; grant usage on schema public to service_role; grant all on all tables in schema public to service_role;
     set request.jwt.claims = '{"role":"service_role"}'; set role service_role`);
   const b = box(), n = net({ ai: () => OK });
-  assert.deepEqual(await go(db, b, n), [200, "beta 1, books 2, promo 0"]);
+  assert.deepEqual(await go(db, b, n), [200, "beta 1, books 2, promo 0, reports 0"]);
   assert.equal((await db.rpc("promo_apply", { p_email: "a@example.com", p_post_url: "https://x", p_post_platform: "threads", p_likes: 120, p_views: 0, p_app: "juango", p_device: "ios", p_proof: null })).data, "ok");
   await pg.exec("reset role"); const claim = (await rows("select id from promo_claims"))[0].id; await pg.exec("set role service_role");
   const act = async (o: object) => (await admin(post(o), db, env, b.mails.user as never, n.http)).json();

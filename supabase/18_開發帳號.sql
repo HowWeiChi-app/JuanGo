@@ -27,6 +27,7 @@ create table if not exists public.juango_dev_reports (
   log        text not null default '' check (char_length(log) <= 250000),
   created_at timestamptz not null default now()
 );
+alter table public.juango_dev_reports add column if not exists done_at timestamptz;   -- 後台標的「已處理」
 create index if not exists dev_reports_created on public.juango_dev_reports (created_at desc);
 alter table public.juango_dev_reports enable row level security;
 drop policy if exists "send own report" on public.juango_dev_reports;

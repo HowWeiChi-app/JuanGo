@@ -12,6 +12,7 @@ create table if not exists public.contact_messages (
   ip_hash    text,                                  -- 送出時的 IP（加鹽雜湊，不存原本的 IP）
   created_at timestamptz not null default now()
 );
+alter table public.contact_messages add column if not exists done_at timestamptz;   -- 後台標的「已處理」
 create index if not exists contact_messages_created on public.contact_messages (created_at);
 alter table public.contact_messages enable row level security;
 revoke all on public.contact_messages from anon, authenticated;

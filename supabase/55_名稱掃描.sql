@@ -120,6 +120,8 @@ begin
   update juango_battle_players p set name_locked = false where name_locked
     and exists (select 1 from juango_nickname_reports r where r.target = p.user_id and r.nickname = p_text and r.status in ('pending', 'locked'));
   update juango_nickname_reports set status = p_status where nickname = p_text and status in ('pending', 'locked');
+  -- 檢舉電腦玩家會馬上停用那個名稱；看過沒問題就放回來
+  if p_status = 'dismissed' then delete from juango_battle_bot_removed where name = p_text; end if;
 end $$;
 revoke all on function public.name_reports_close(text, text) from public, anon, authenticated;
 

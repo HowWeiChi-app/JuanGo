@@ -201,6 +201,13 @@ language sql stable security definer set search_path = public as $$
       select c.text, c.verdict, c.reason, c.renamed, c.checked_at,
              (select string_agg(kind, '、' order by kind) from name_scan_sources() s where s.text = c.text) as used_in
       from juango_name_checks c where c.verdict <> 'ok' order by c.checked_at desc limit 100) x),
+    -- 玩家檢舉的名稱，還沒看過的。不列是誰檢舉的
+    'reported', (select coalesce(jsonb_agg(x), '[]') from (
+      select r.nickname as text, count(distinct r.reporter) as people, array_agg(distinct r.reason) as reasons, max(r.created_at) as created_at,
+             r.target is null as bot, p.name as now_name, upper(p.pid) as pid, (select email from auth.users u where u.id = r.target) as email,
+             coalesce(p.name_locked, false) as locked
+      from juango_nickname_reports r left join juango_battle_players p on p.user_id = r.target
+      where r.status in ('pending', 'locked') group by r.nickname, r.target, p.name, p.pid, p.name_locked order by max(r.created_at) desc limit 100) x),
     'promo', (select coalesce(jsonb_agg(x), '[]') from (
       select id, email, post_url, post_platform, likes, views, app, device, status, review_note, ai_note, proof_image_path is not null as has_proof, created_at, sent_at
       from promo_claims order by status = 'pending' desc, created_at desc limit 100) x))
@@ -220,6 +227,23 @@ begin
   update juango_word_reports set status = p_status where id = p_id;
   return case when found then 'ok' else 'gone' end;
 end $$;
+-- 問題回報、聯絡表單：標成已處理或改回來
+create or replace function public.admin_report_done(p_table text, p_id text, p_done boolean) returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_table = 'juango_dev_reports' then update juango_dev_reports set done_at = case when p_done then now() end where id::text = p_id;
+  elsif p_table = 'contact_messages' then update contact_messages set done_at = case when p_done then now() end where id::text = p_id;
+  else return 'gone'; end if;
+  return case when found then 'ok' else 'gone' end;
+end $$;
+-- 近一天新來、還沒處理的回報（auto-review 一天最多寄一封；聯絡表單送出時就寄過了）
+create or replace function public.reports_new() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'word', (select count(*) from juango_word_reports where status = 'pending' and created_at > now() - interval '1 day'),
+    'dev', (select count(*) from juango_dev_reports where done_at is null and created_at > now() - interval '1 day'),
+    'nickname', (select count(distinct nickname) from juango_nickname_reports where status in ('pending', 'locked') and created_at > now() - interval '1 day'))
+$$;
 -- 只有待審的能核准或退回，寄過信的不會被改回來
 create or replace function public.admin_promo_decide(p_id uuid, p_ok boolean, p_note text default '') returns text
 language sql security definer set search_path = public as $$
@@ -235,7 +259,7 @@ begin
   foreach f in array array['auto_notice(text)', 'beta_auto_ready()', 'beta_auto_claim(int)', 'beta_manual_claim(uuid, timestamptz)', 'beta_try_done(uuid)',
     'beta_mail_take(uuid)', 'beta_mail_undo(uuid)', 'book_review_take(int, int)', 'book_review_save(bigint, text, text, text)', 'book_review_unsure()',
     'book_review_notified(jsonb)', 'promo_review_take()', 'promo_review_save(uuid, text)', 'promo_review_waiting()', 'admin_review_list()',
-    'admin_book_decide(bigint, boolean, text)', 'admin_name_decide(text, boolean)', 'admin_report_status(bigint, text)', 'admin_promo_decide(uuid, boolean, text)', 'admin_promo_proof(uuid)'] loop
+    'admin_book_decide(bigint, boolean, text)', 'admin_name_decide(text, boolean)', 'admin_report_status(bigint, text)', 'admin_report_done(text, text, boolean)', 'reports_new()', 'admin_promo_decide(uuid, boolean, text)', 'admin_promo_proof(uuid)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
     execute format('grant execute on function public.%s to service_role', f);
   end loop;

@@ -19,7 +19,7 @@
 // 審核（56_申請自動化.sql）：
 //   { action: 'reviews' } → { ok, books, names, promo }：課本投稿、名稱掃描、社群活動，待處理的在前
 //   { action: 'book', id, approve, note? }、{ action: 'name', text, bad } → { ok, message }
-//   { action: 'report', id, status: 'pending' | 'fixed' | 'wontfix' } → { ok }：單字回報
+//   { action: 'report', table?, id, status: 'pending' | 'fixed' | 'wontfix' } → { ok }：單字回報；問題回報和聯絡表單沒有 wontfix
 //   { action: 'promo', id, approve, note? } → { ok, status, mailed }：核准就直接寄啟用信；沒寄出去可以再按一次
 //   { action: 'promo_proof', id } → { ok, url }：截圖，網址 5 分鐘內有效
 // 推播公告（58_後台公告.sql）：
@@ -153,6 +153,12 @@ async function reviews(req: Request, db: Db, mail: Mail | null, b: Record<string
     return r.error ? fail(req, "server", M.server) : json(req, { ok: true, message: r.data });
   }
   if (b.action === "report") {   // 單字回報的處理結果
+    if (b.table === "juango_dev_reports" || b.table === "contact_messages") {   // 這兩種只有「已處理」
+      if (!["string", "number"].includes(typeof b.id) || !["pending", "fixed"].includes(b.status as string)) return fail(req, "invalid", M.invalid);
+      const r = await db.rpc("admin_report_done", { p_table: b.table, p_id: String(b.id), p_done: b.status === "fixed" });
+      if (r.error) return fail(req, "server", M.server);
+      return r.data === "ok" ? json(req, { ok: true }) : fail(req, "not_found", M.not_found);
+    }
     if (!Number.isSafeInteger(b.id) || !["pending", "fixed", "wontfix"].includes(b.status as string)) return fail(req, "invalid", M.invalid);
     const r = await db.rpc("admin_report_status", { p_id: b.id, p_status: b.status });
     if (r.error) return fail(req, "server", M.server);
