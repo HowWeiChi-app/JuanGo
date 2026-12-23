@@ -95,6 +95,7 @@ if ".StoryProvider" not in m:
     m = m.replace("</application>", provider + "\n    </application>", 1)
 
 # 4b. 相機套件（拍照掃描）會帶進錄音和儲存空間權限，App 只拍照、不錄影，拿掉；沒有相機的裝置也能安裝
+#     （相機權限會讓 Play 預設「一定要有後鏡頭和自動對焦」，要三個 uses-feature 都寫 required=false）
 if "xmlns:tools" not in m:
     m = m.replace("<manifest ", '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
 if "RECORD_AUDIO" not in m:
@@ -102,7 +103,9 @@ if "RECORD_AUDIO" not in m:
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
-    <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required"/>"""
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>"""
     i = m.index(">", m.index("<manifest")) + 1
     m = m[:i] + extra + m[i:]
 
