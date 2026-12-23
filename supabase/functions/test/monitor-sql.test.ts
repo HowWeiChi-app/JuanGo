@@ -43,6 +43,10 @@ test("AI 用量：今日、本週、本月分開算；上限跟著 ai_limits；�
   const d = await one("juango_monitor_api_usage(25, 0)");
   assert.deepEqual([d.total, d.total_calls, d.today_calls, d.week_calls, d.day_limit, d.week_limit, d.near_quota_users, d.over_quota_users], [2, 159, 4782, 4782, 5625, 28125, 1, 0]);
   assert.deepEqual(d.rows.map((r: any) => [r.email, r.calls, r.day_used, r.week_used, r.day_percent, r.week_percent]), [["a@x", 85, 4782, 4782, 85, 17], ["b@x", 74, 0, 0, 0, 0]]);
+  // 使用者名單照本季積分排，沒積分的排後面
+  await pg.exec(`insert into juango_battle_ratings (user_id, season, rating) values ('${uid(2)}', 's', 1500), ('${uid(1)}', 's', 1200), ('${uid(3)}', 'old', 9999);`);
+  assert.deepEqual((await one("juango_monitor_players(25, 0, '')")).rows.map((r: any) => [r.email, r.rating]), [["b@x", 1500], ["a@x", 1200], ["c@x", null]]);
+  assert.deepEqual((await one("juango_monitor_players(1, 1, '')")).rows.map((r: any) => r.email), ["a@x"]);   // 分頁照同一個順序
   const p = await one("juango_monitor_players(25, 0, 'a@')");
   assert.deepEqual(p.rows[0].old_names, ["舊名"]);   // 現在用的不列、別人的不混進來
   assert.deepEqual([p.total, p.rows[0].ai_calls_month, p.rows[0].ai_day_used, p.rows[0].ai_week_used, p.ai_day_limit], [1, 85, 4782, 4782, 5625]);

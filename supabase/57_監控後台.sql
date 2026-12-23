@@ -74,9 +74,10 @@ begin
   from auth.users u
   left join juango_battle_players p on p.user_id = u.id
   where coalesce(trim(p_search), '') = '' or u.email ilike v_search escape '\' or coalesce(p.name, '') ilike v_search escape '\' or coalesce(p.pid, '') ilike v_search escape '\';
-  select coalesce(jsonb_agg(row_data order by created_at desc), '[]'::jsonb) into v_rows
+  -- 照本季積分排，沒打過排位的排後面（新註冊的在前）
+  select coalesce(jsonb_agg(row_data order by rating desc nulls last, created_at desc), '[]'::jsonb) into v_rows
   from (
-    select u.created_at,
+    select u.created_at, r.rating,
       jsonb_build_object(
         'id', upper(p.pid), 'email', u.email, 'name', p.name,
         'dev', (t.user_id is not null), 'dev_note', t.note,
@@ -102,7 +103,7 @@ begin
     cross join lateral ai_used(u.id) w
     cross join ai_limits() l
     where coalesce(trim(p_search), '') = '' or u.email ilike v_search escape '\' or coalesce(p.name, '') ilike v_search escape '\' or coalesce(p.pid, '') ilike v_search escape '\'
-    order by u.created_at desc
+    order by r.rating desc nulls last, u.created_at desc
     limit v_limit offset v_offset
   ) s;
   return jsonb_build_object('total', v_total, 'limit', v_limit, 'offset', v_offset, 'month', v_month, 'ai_limit_default', (select week_limit from ai_limits()), 'ai_day_limit', (select day_limit from ai_limits()), 'ai_week_limit', (select week_limit from ai_limits()), 'rows', v_rows);
