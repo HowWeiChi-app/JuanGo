@@ -167,8 +167,12 @@ struct RootView: View {
                     .filter { $0.inMyWords || !$0.lists.isEmpty }.compactMap(\.dueDate)
                 Reminders.sync(settings, studiedToday: n > 0, dueDates: due)
             }
-            if p == .active, cloud.signedIn { Task { try? await cloud.sync(ctx) } }
-            if p == .active, !cloud.signedIn { Task { await EventBadges.shared.refresh() } }   // 登入的人同步完會問
+            if p == .active {
+                Task {
+                    await cloud.recoverSession()   // 平常什麼都不做
+                    if cloud.signedIn { _ = try? await cloud.sync(ctx) } else { await EventBadges.shared.refresh() }   // 登入的人同步完會問
+                }
+            }
             if p == .active { Task { await WordReport.flush() } }
         }
         .appAlert(cloud.notice ?? "", isPresented: Binding(get: { cloud.notice != nil }, set: { if !$0 { cloud.notice = nil } })) {

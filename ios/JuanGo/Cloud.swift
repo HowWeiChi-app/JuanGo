@@ -117,6 +117,8 @@ final class Cloud {
     private var cloudStamp: String?
     private var syncTask: Task<String, Error>?
     private var signingOut = false
+    /// 開 App 時該有登入資料卻沒讀到（`recoverSession`）
+    @ObservationIgnored private var unread = false
     private var refreshing: Task<String, Error>?
     /// set when a sign-in link comes back, so the UI can show what happened
     var notice: String?
@@ -149,9 +151,30 @@ final class Cloud {
         #if DEBUG
         if ProcessInfo.processInfo.environment["JUANGO_SIGNOUT"] != nil { Keychain.delete("session") }   // 清掉模擬器上卡住的登入
         #endif
-        session = Keychain.read("session").flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
+        let (saved, status) = Keychain.lookup("session")
+        session = saved.flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
         lastSync = UserDefaults.standard.object(forKey: "cloud.lastSync") as? Date
         cloudStamp = UserDefaults.standard.string(forKey: "cloud.stamp")
+        // 同步過（自己登出會清掉）卻讀不到登入資料，或鑰匙圈回報別的錯誤：先不當成沒登入，recoverSession 再讀
+        if session == nil, status != errSecItemNotFound || lastSync != nil {
+            unread = true
+            DevLog.add("cloud", "session unread at launch: \(status)")
+        }
+    }
+
+    /// 開 App 時沒讀到登入資料：再讀幾次。更新剛換上去的那一刻，鑰匙圈可能暫時讀不到。
+    func recoverSession() async {
+        for wait in [0, 500, 1000, 2000, 4000] {
+            if wait > 0 { try? await Task.sleep(for: .milliseconds(wait)) }
+            guard unread, session == nil else { return }   // 這段時間自己登入或登出了
+            if let d = Keychain.lookup("session").data, let s = try? JSONDecoder().decode(Session.self, from: d) {
+                DevLog.add("cloud", "session recovered")
+                store(s)
+                return
+            }
+        }
+        unread = false
+        DevLog.add("cloud", "session not found: \(Keychain.lookup("session").status)")
     }
 
     // MARK: Sign in
@@ -293,6 +316,7 @@ final class Cloud {
     }
 
     private func store(_ s: Session?) {
+        unread = false
         if (s == nil) != (session == nil) { DevLog.add("cloud", s == nil ? "signed out" : "signed in") }
         let signingIn = session == nil && s != nil
         // a new sign-in (not a token refresh), even after an expired one, must sync before the background push
@@ -616,16 +640,20 @@ nonisolated enum Keychain {
     private static func query(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "JuanGo.cloud", kSecAttrAccount as String: account]
     }
-    static func read(_ account: String) -> Data? {
+    /// `status` 分得出「沒有這一筆」（errSecItemNotFound）和「暫時讀不到」
+    static func lookup(_ account: String) -> (data: Data?, status: OSStatus) {
         var q = query(account); q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
-        return SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess ? item as? Data : nil
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        return (status == errSecSuccess ? item as? Data : nil, status)
     }
     static func write(_ account: String, _ data: Data) {
         // Update in place, so being killed halfway never leaves the item missing.
         let change = [kSecValueData as String: data]
-        if SecItemUpdate(query(account) as CFDictionary, change as CFDictionary) == errSecSuccess { return }
-        delete(account)
+        let status = SecItemUpdate(query(account) as CFDictionary, change as CFDictionary)
+        if status == errSecSuccess { return }
+        // 暫時寫不進去時不能刪掉舊的，不然連舊的登入資料都沒了
+        guard status == errSecItemNotFound else { return DevLog.add("cloud", "keychain write: \(status)") }
         var q = query(account); q[kSecValueData as String] = data
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         SecItemAdd(q as CFDictionary, nil)
