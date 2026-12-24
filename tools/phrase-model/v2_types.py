@@ -15,6 +15,7 @@ WORD = re.compile(r"(?:[^\W\d_]|['’])+|[,;:.!?]")   # 和 train_bert.py 相同
 def corpus():
     ban = {x["text"] for x in json.load(open(DIR / "level-test.json"))}
     for p in DIR.glob("exam-set-*.json"): ban |= {x["text"] for x in json.load(open(p))["sentences"]}
+    if (V2 / "exam2-gold.json").exists(): ban |= {x["s"] for x in json.load(open(V2 / "exam2-gold.json"))}
     out, seen = [], set()
     def add(s, src):
         s = s.strip()
@@ -47,8 +48,9 @@ def cands(doc, starts):
                 p = doc[j]
                 pas = t.tag_ == "VBN"
                 if p.dep_ == "prt" or (p.pos_ in ("ADV", "ADP") and p.lower_ in PART and p.head == t):
-                    if j + 1 < n and doc[j + 1].dep_ in ("prep", "agent") and doc[j + 1].pos_ in ("ADP", "SCONJ"): add(f"v3|{v} {p.lower_} {doc[j+1].lower_}", t, doc[j + 1])
-                    add(f"vp|{v} {p.lower_}", t, p)
+                    if j + 1 < n and (doc[j + 1].dep_ in ("prep", "agent") and doc[j + 1].pos_ in ("ADP", "SCONJ") or doc[j + 1].tag_ == "TO" and p.lower_ == "on"): add(f"v3|{v} {p.lower_} {doc[j+1].lower_}", t, doc[j + 1])
+                    # on／in／over… 可能是副詞（hold on）也可能是介系詞（held on Monday）：沒有受詞的另列 prt
+                    add(f"{'prt' if p.lower_ in AMB and (p.dep_ == 'prt' or not any(c.dep_ in ('pobj', 'pcomp') for c in p.children)) else 'vp'}|{v} {p.lower_}", t, p)
                 elif p.dep_ in ("prep", "agent") and p.head == t: add(f"{'pas' if pas else 'v'}|{(t.lower_ if pas else v)} {p.lower_}", t, p)
                 elif p.lower_ == "to" and p.dep_ == "aux" and p.head.head == t: add(f"{'pasto' if pas else 'vto'}|{(t.lower_ if pas else v)} to", t, p)
             # 動詞＋名詞（＋介系詞／to）：take part in、make a decision、play a big role in
@@ -70,7 +72,8 @@ def cands(doc, starts):
                     txt = " ".join(x.lower_ for x in doc[t.i:o.i + 1]); add(f"p|{txt}", t, o)
                     if o.i + 1 < n and doc[o.i + 1].pos_ in ("ADP", "SCONJ") and doc[o.i + 1].head == o: add(f"p3|{txt} {doc[o.i+1].lower_}", t, doc[o.i + 1])
     return [[k, a, b] for (k, a, b) in res]
-PART = set("up down out off on in over away back around through along apart ahead aside forward by about across together".split())
+AMB = set("on in over around through along by about across behind".split())
+PART = set("behind".split()) | set("up down out off on in over away back around through along apart ahead aside forward by about across together".split())
 
 if __name__ == "__main__":
     if "shard" in ARG:

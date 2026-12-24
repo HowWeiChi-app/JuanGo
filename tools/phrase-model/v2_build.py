@@ -41,6 +41,23 @@ def idioms(ws, tail_prep):
         if w == "as" and i + 2 < len(ws) and ws[i + 2] == "as" and ws[i + 1] not in ("far", "long", "soon", "well", "much", "many"): out.append((i, i + 3, "m"))
         if w == "too" and i + 2 < len(ws) and ws[i + 2] == "to": out.append((i, i + 3, "m"))
     return out
+BE = S("am,is,are,was,were,be,been,being")
+QN = S("lot,number,series,handful,couple,variety,bit,range,array,collection,host,suite,string,wealth,slew,flurry,fan,majority,fraction,ton,amount")   # a big fan of、a whole suite of：整串一起標
+def edges(ws, a, b):
+    """統一頭尾：去掉開頭的 be（was grateful for → grateful for）；數量詞往前含冠詞、一個形容詞和 quite"""
+    if ws[a] in BE and b - a >= 3 and ws[a + 1] not in ("to", "it", "that"): a += 1
+    if b - a <= 3 and ws[b - 1] == "of" and ws[b - 2] in QN:
+        n = b - 2
+        for k in (n - 1, n - 2):
+            if 0 <= k < a and ws[k] in ("a", "an") and all(w.isalpha() for w in ws[k:n]): a = k; break
+        if a and ws[a] in ("a", "an") and ws[a - 1] == "quite": a -= 1
+    return a, b
+def quants(ws):
+    """a fan of、a suite of 這類規則表沒有的數量詞：前面一定要有 a／an（中間最多一個形容詞）"""
+    for i in range(len(ws) - 2):
+        if ws[i] in ("a", "an"):
+            for n in (i + 1, i + 2):
+                if n + 1 < len(ws) and ws[n] in QN and ws[n + 1] == "of" and all(w.isalpha() for w in ws[i:n]): yield i, n + 2; break
 if __name__ == "__main__":
     types = json.load(open(V2 / "types.json"))
     old = {**json.load(open(DIR / "clean-round2.json")), **json.load(open(DIR / "clean5000.json"))}
@@ -71,6 +88,7 @@ if __name__ == "__main__":
                     else: Y.append((a, b))
             else:
                 M += [(a, b) for a, b in locate(ws, weak.get(r["s"], [])) if (a, b) not in N and 2 <= b - a <= 5 and ws[b - 1] not in ("that", "the", "a", "an") and not (ws[b - 1] == "of" and b - a == 2) and ws[a] not in ("want", "wants", "wanted", "need", "needs", "try", "tries", "tried", "trying", "like", "likes", "have", "has", "had")]   # 弱標註只留 2～5 字、不以 that／冠詞結尾的
+            Y = [edges(ws, a, b) for a, b in Y] + [edges(ws, a, b) for a, b in quants(ws)]
             # 重疊時長的優先；結尾不能是冠詞／代名詞
             Y = [s for s in set(Y) if not any(x in ",;:.!?" for x in ws[s[0]:s[1]]) and ws[s[1] - 1] not in ("a", "an", "the", "his", "her", "their", "its", "my", "your", "our") and s[1] - s[0] <= 7]
             keep = []

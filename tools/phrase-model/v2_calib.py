@@ -22,3 +22,4 @@ for n, m in ms.items():
     P = probs(m.to(dev), tok, [g["s"] for g in gold]); print(n)
     for d in (0, .5, 1, 1.5, 2, 2.5, 3):
         pr, rc, f = score([decode(x) for x in shift(P, d)], [g["y"] for g in gold], [g["o"] for g in gold], 0.6); print(f"  偏移 {d}：精準 {pr:.0%} 召回 {rc:.0%} F1 {f:.2f}")
+        pr, rc, f = score([decode(x) for x in shift(P, d)], [g["y"] for g in gold], [g["o"] for g in gold], 0.75); print(f"            門檻 0.75：精準 {pr:.0%} 召回 {rc:.0%} F1 {f:.2f}")
