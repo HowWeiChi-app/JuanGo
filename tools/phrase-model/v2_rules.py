@@ -212,7 +212,7 @@ IDIOM += [x.strip() for x in """work wonders,do wonders,for the sole purpose of,
 to a great degree,to a great extent,to some extent,to a certain degree,to a certain extent,there is no denying,there's no denying,bear the name of,take sides,have @ mind set on,a large sum of,out of this world,along the way,take @ eyes off,
 in conclusion,gain insight into,gain insights into,in a word,here to stay,have yet to,think it over,set @ sights on,legend has it that,on the payroll,in so doing,in the short term,in the long term,on the bright side,a fine line between,
 before long,from a distance,make inquiries,gain a competitive edge,have an edge over,run counter to,set the stage for,to the naked eye,with the naked eye,capture the imagination of,fire the imagination of,under the guidance of,take the initiative to,
-for generations to come,make a reservation,on the rise,under the threat of,get sick,hold true,take precedence over,take priority over,at @ peak,find @ way,one at a time""".replace("\n", "").split(",")]
+for generations to come,make a reservation,on the rise,under the threat of,get sick,hold true,take precedence over,take priority over,at @ peak,find my way,find your way,find his way,find her way,find its way,find our way,find their way,one at a time""".replace("\n", "").split(",")]
 A_Y |= X("of: mindful\nfor: noted"); PAS_Y |= X("for: noted\nin: trapped"); V_Y |= X("in: originate")
 # 第 4 輪的過濾用舊模型挑，舊模型不認得的固定說法被當成不可靠而丟掉；意思明確的這些一律保留
 KEEP = S("""last minute,on the house,day and night,a sign that,for long,for real,off the coast of,in hot water,above all,over the counter,in this way,in orbit,for certain,if necessary,at a distance,spread the word,year after year,let alone,year round,in debt,by law,
