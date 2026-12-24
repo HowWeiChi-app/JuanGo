@@ -15,7 +15,7 @@ WORD = re.compile(r"(?:[^\W\d_]|['’])+|[,;:.!?]")   # 和 train_bert.py 相同
 def corpus():
     ban = {x["text"] for x in json.load(open(DIR / "level-test.json"))}
     for p in DIR.glob("exam-set-*.json"): ban |= {x["text"] for x in json.load(open(p))["sentences"]}
-    if (V2 / "exam2-gold.json").exists(): ban |= {x["s"] for x in json.load(open(V2 / "exam2-gold.json"))}
+    for p in V2.glob("exam*-gold.json"): ban |= {x["s"] for x in json.load(open(p))}
     out, seen = [], set()
     def add(s, src):
         s = s.strip()
@@ -72,6 +72,7 @@ def cands(doc, starts):
                     txt = " ".join(x.lower_ for x in doc[t.i:o.i + 1]); add(f"p|{txt}", t, o)
                     if o.i + 1 < n and doc[o.i + 1].pos_ in ("ADP", "SCONJ") and doc[o.i + 1].head == o: add(f"p3|{txt} {doc[o.i+1].lower_}", t, doc[o.i + 1])
     return [[k, a, b] for (k, a, b) in res]
+GL = {"met": "meet", "scheduled": "schedule", "used": "use", "served": "serve", "translated": "translate", "transformed": "transform"}   # 造句指定的過去分詞也接受原形變化
 AMB = set("on in over around through along by about across behind".split())
 PART = set("behind".split()) | set("up down out off on in over away back around through along apart ahead aside forward by about across together".split())
 
@@ -84,6 +85,25 @@ if __name__ == "__main__":
             starts = {m.start(): k for k, m in enumerate(WORD.finditer(doc.text))}
             out.append({"s": doc.text, "src": src, "c": cands(doc, starts)})
         (V2 / f"cand-{i}.json").write_text(json.dumps(out, ensure_ascii=False)); print(i, len(out))
+    elif "gen" in ARG:   # Mac 內建模型造的句子（v2/gen/g*.jsonl），p 是指定要用到的片語
+        import spacy
+        nlp = spacy.load("en_core_web_sm", disable=["ner"]); seen, rows, per = set(), [], Counter()
+        ban = {x["s"] for p in V2.glob("exam*-gold.json") for x in json.load(open(p))} | {x["s"] for x in json.load(open(V2 / "dev-gold.json"))}
+        for f in sorted((V2 / "gen").glob("g?.jsonl")):
+            for l in open(f):
+                d = json.loads(l); t = d["s"].strip()
+                if t in seen or t in ban or not 6 <= len(t.split()) <= 30 or not t.isascii() or t[-1] not in ".!?": continue
+                seen.add(t); rows.append((t, d["p"])); per[d["p"]] += 1
+        out = []
+        for doc, p in nlp.pipe(rows, as_tuples=True, batch_size=256):
+            starts = {m.start(): k for k, m in enumerate(WORD.finditer(doc.text))}
+            ws = [w.lower() for w in WORD.findall(doc.text)]; lm = {k: t.lemma_.lower() for t in doc if (k := starts.get(t.idx)) is not None}
+            g = [w for w in p.lower().split() if w not in ("one's",)]; hit = None   # 目標片語：每個字原形或字面相同，one's 可以是任何所有格
+            full = p.lower().split(); first = full[0]; offs = 1 if first == "be" else 0; full = full[offs:]
+            for i in range(len(ws) - len(full) + 1):
+                if all(ws[i + q] == t or lm.get(i + q) == t or (t == "one's" and ws[i + q] in ("my", "your", "his", "her", "its", "our", "their")) or lm.get(i + q) == GL.get(t, t) for q, t in enumerate(full)): hit = [i, i + len(full)]; break
+            if hit: out.append({"s": doc.text, "src": "gen", "c": cands(doc, starts), "t": hit, "p": p})
+        (V2 / "cand-gen.json").write_text(json.dumps(out, ensure_ascii=False)); print("造句", len(rows), "找得到目標片語", len(out), "片語種類", len({o["p"] for o in out}))
     else:
         cnt, ex = Counter(), {}
         for i in range(int(ARG["merge"])):

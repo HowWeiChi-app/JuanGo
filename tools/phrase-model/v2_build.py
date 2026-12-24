@@ -78,7 +78,7 @@ if __name__ == "__main__":
             ws = W(r["s"]); Y, M, N = [], [], []
             for a, b, v in idioms(ws, None): (Y if v == "y" else M).append((a, b))
             for k, a, b in r["c"]:
-                v = judge(k, types[k][0])
+                v = judge(k, types.get(k, [1])[0])
                 if v == "y" and k[:3] in ("vn|", "vnp") and b - a > (5 if k[:3] == "vnp" else 4): v = "n"   # 中間塞太多字就是自由搭配
                 if k.startswith("vto") and k == "vto|use to" and ws[a] != "used": v = "n"
                 {"y": Y, "n": N, "?": M}[v].append((a, b))
@@ -89,6 +89,7 @@ if __name__ == "__main__":
             else:
                 M += [(a, b) for a, b in locate(ws, weak.get(r["s"], [])) if (a, b) not in N and 2 <= b - a <= 5 and ws[b - 1] not in ("that", "the", "a", "an") and not (ws[b - 1] == "of" and b - a == 2) and ws[a] not in ("want", "wants", "wanted", "need", "needs", "try", "tries", "tried", "trying", "like", "likes", "have", "has", "had")]   # 弱標註只留 2～5 字、不以 that／冠詞結尾的
             Y = [edges(ws, a, b) for a, b in Y] + [edges(ws, a, b) for a, b in quants(ws)]
+            if "t" in r: a, b = r["t"]; Y = [x for x in Y if x[1] <= a or x[0] >= b] + [(a, b)]   # 造句：指定的片語一定標
             # 重疊時長的優先；結尾不能是冠詞／代名詞
             Y = [s for s in set(Y) if not any(x in ",;:.!?" for x in ws[s[0]:s[1]]) and ws[s[1] - 1] not in ("a", "an", "the", "his", "her", "their", "its", "my", "your", "our") and s[1] - s[0] <= 7]
             keep = []
@@ -104,8 +105,9 @@ if __name__ == "__main__":
     if not (V2 / "dev-raw.json").exists(): json.dump(dev, open(V2 / "dev-raw.json", "w"), ensure_ascii=False)
     rows = [r for r in rows if r["s"] not in ds]
     json.dump(rows, open(V2 / (sys.argv[1] if len(sys.argv) > 1 else "train-v2.json"), "w"), ensure_ascii=False)
-    for src in ("clean5000", "round2", "app", "news"):
-        q = [r for r in rows if r["src"] == src]; print(src, len(q), "句，有片語", f"{sum(bool(r['y']) for r in q)/len(q):.0%}", "片語", sum(len(r["y"]) for r in q), "不計分字", f"{sum(len(r['m']) for r in q)/sum(len(W(r['s'])) for r in q):.0%}")
+    for src in ("clean5000", "round2", "app", "news", "gen"):
+        q = [r for r in rows if r["src"] == src]
+        if q: print(src, len(q), "句，有片語", f"{sum(bool(r['y']) for r in q)/len(q):.0%}", "片語", sum(len(r["y"]) for r in q), "不計分字", f"{sum(len(r['m']) for r in q)/sum(len(W(r['s'])) for r in q):.0%}")
     for r in rng.sample([r for r in rows if r["src"] in ("news", "app")], 45):
         ws = WORD.findall(r["s"]); st = {a for a, b in r["y"]}; en = {b - 1 for a, b in r["y"]}
         print("·", " ".join(("[" if i in st else "") + ("_" + w if i in r["m"] else w) + ("]" if i in en else "") for i, w in enumerate(ws)))

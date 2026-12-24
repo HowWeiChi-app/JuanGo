@@ -130,6 +130,77 @@ P_Y_EXTRA = S("en masse")
 PHV = S("carry on,hold on,move on,take on,turn on,put on,catch on,come on,get on,go on,keep on,bring on,sign on,switch on,stay on,log on,look on,pass on,drag on,press on,try on,live on,latch on,wear on,cheer on,urge on,lead on,give in,set in,log in,take in,bring in,step in,check in,call in,weigh in,kick in,drop in,fill in,break in,fit in,tune in,hand in,turn in,settle in,cut in,close in,cave in,sink in,plug in,move in,trade in,cash in,pitch in,chip in,barge in,put in,come in,get in,let in,sign in,join in,phone in,zone in,zero in,rope in,usher in,rake in,bring about,come about,go about,set about,leave behind,fall behind,lag behind,stay behind,pull over,boil over,spill over,start over,take over,hand over,turn over,win over,fall over,knock over,talk over,think over,blow over,cross over,carry over,roll over,cut through,follow through,pull through,fall through,get through,go through,come through,push through,see through,break through,stop by,drop by,get by,go by,pass by,stand by,come by,get around,turn around,look around,come around,stick around,mess around,play around,go around,sit around,wait around,shop around,get along,come along,go along,play along,tag along,get across,come across,put across")
 V3_Y = S("go on to,move on to,hold on to,hang on to,catch on to,latch on to,pass on to,close in on,zero in on,weigh in on,cash in on,check in on,look in on,step in for,fill in for,move in with,check in with,fit in with,give in to,cave in to,tune in to,log in to,log on to,turn over to,hand over to,win over to,take over from,take over as,get along with,go along with,play around with,mess around with,get on with,carry on with,go through with,follow through on,follow through with,go on with")
 
+# 第 6 輪（2026-12-24）：以前「沒列進清單、出現 3 次以上」一律當反例，把很多片語教錯；逐一重判後補上。*_Q 是拿不準的，不計分
+V_Y |= X("""
+against: work go rule
+as: resign rank come
+at: scoff
+for: appeal speak pray argue brace clamor live
+from: receive secede detract profit reel
+into: come ram venture cross slam
+of: accuse
+to: accord advance succumb allude defect explain compare adjust propose
+with: clash reunite contend collude engage grapple commiserate charge stick side connive wrestle
+about: gossip rave
+on: eavesdrop collaborate choke blame
+over: feud
+""")
+V_Q = X("""
+at: strike start
+for: mean rush pass declare stop die use travel plan press
+from: work get know pass miss come
+into: smash spill call harden sign climb
+of: come
+to: improve drop deliver confirm decide keep answer
+toward: lean
+with: travel leave react reply join celebrate keep follow perform
+as: appear remain
+on: speak dine continue train fall
+over: settle carve
+through: struggle live
+""")
+PAS_Y |= X("""
+against: ruled
+as: used served billed appointed elected touted quoted labeled classified named designated hired resigned marketed confirmed
+for: set scheduled called asked hoped convicted wanted slated reserved sued designed meant needed shortlisted jailed fined
+from: released removed barred suspended learned heard stolen evacuated prohibited retired recovered eliminated emerged withdrawn rescued suffered drawn
+into: broken transformed translated put inducted integrated evolved crossed developed moved gone
+of: dreamed informed spoken
+to: sent led returned moved added come delivered rushed admitted donated presented transferred invited reported agreed shifted promoted contributed submitted applied lied treated sold appealed elected appointed objected responded lost introduced happened extended addressed assigned
+with: met dealt struggled involved shared tasked treated fitted littered combined partnered reunited worked greeted left
+""")
+PAS_Q = X("""
+as: introduced projected announced
+for: planned issued held named approved recorded paid prepared
+from: syndicated seen formed recalled gone
+into: taken thrown carved poured
+to: brought transported closed opened risen handed charged headed held made put cut dropped posted
+with: tied finished hit done set
+""")
+N_Y |= X("""
+about: detail conversation book argument comment joke talk decision conclusion
+against: charge case lawsuit complaint action threat
+for: application deadline consequence requirement plea nomination bid compensation potential replacement enthusiasm penalty proposal
+from: departure recovery
+on: research discussion sanction tariff spending agreement view opinion crackdown verdict grip update
+over: win lead quarrel outrage fight
+to: ambassador tie link opposition donation transition testament blow path adviser ticket
+with: talk collaboration tie relation battle clash association familiarity negotiation consultation fight discussion tension
+""")
+N_Q = X("""
+about: theory speech thing
+against: strike attack
+for: option budget strategy standard contract base challenge fee criticism
+from: break call
+of: sense layer set wave row possibility example habit understanding idea fear memory combination list group form importance possession
+on: work policy take vote compromise essay statement
+to: call move regard road warning door payment
+with: issue experiment line touch
+""")
+NTO_Y |= S("option,struggle,conspiracy,license,offer,courage,confidence")
+ATO_Y |= S("excited,surprised,happy,glad,delighted,pleased,lucky,careful,qualified")
+PASTO_Y |= S("cleared,hired,sought,thrilled,learned,assigned,guaranteed,opted,trained,preferred,pledged,promised,paid,equipped,attempted")
+
 def judge(key, count=1):
     kind, body = key.split("|", 1); w = body.split(" ")
     if kind == "prt": return "y" if body in PHV or body in V_Y else "n" if body in V_N else "?"   # 副詞用法：沒列到的不計分
@@ -137,13 +208,14 @@ def judge(key, count=1):
     if kind in ("v", "vp"):
         if body in V_N: return "n"
         if w[-1] in PRT: return "y"
-        if body in V_M: return "?"
+        if body in V_M or body in V_Q: return "?"
         if body in V_Y: return "y"
         return "n" if count >= 3 or w[-1] in LOC else "?"
     if kind == "v3" and w[1] not in PRT: return "y" if body in V3_Y else "?"
     if kind == "v3": return "y" if w[1] in PRT and w[2] in V3P else "n"
     if kind == "pas":
         if body in PAS_Y: return "y"
+        if body in PAS_Q: return "?"
         return "n" if count >= 3 or w[-1] in LOC or w[-1] == "by" else "?"
     if kind == "vto": return "y" if w[0] in VTO_Y else "?" if w[0] in VTO_M else "n"
     if kind == "pasto": return "y" if w[0] in PASTO_Y else "?"
@@ -154,7 +226,7 @@ def judge(key, count=1):
         return "n" if body in A_N or w[-1] in LOC else "?"
     if kind == "n":
         if body in N_Y: return "y"
-        if body in N_M: return "?"
+        if body in N_M or body in N_Q: return "?"
         return "n" if count >= 5 or w[-1] in LOC or w[-1] == "of" else "?"
     if kind in ("vn", "va"): return "?" if body in VN_M else "y" if body in VN_Y else "n"
     if kind == "vnp": return "y" if " ".join(w[:2]) in VN_Y and w[2] in ("of", "in", "to", "for", "on", "with", "about", "into", "from") else "n"

@@ -73,12 +73,13 @@ def report(pred_fn, note=""):
     ex = lambda ps, gs, t: (sum(any(tuple(p[:2]) == tuple(g) for p in ps if p[2] >= t) for g in gs), sum(any(iou(p, g) >= 0.5 for p in ps if p[2] >= t) for g in gs))
     def exact(P, G, t): h = [ex(p, g, t) for p, g in zip(P, G)]; return sum(x[0] for x in h), sum(x[1] for x in h)
     rec["dev_exact0.75"] = exact(P, [g["y"] for g in gold], 0.75); print("  dev  門檻 0.75：抓到的裡面頭尾全對 {}/{}".format(*rec["dev_exact0.75"]), flush=True)
-    if "exam2" in ARG:   # 第二份考卷（v2/exam2-gold.json，2026-12-24 在第 5 輪訓練前標好；取自沒進過訓練的新聞）
-        E = json.load(open(V2 / "exam2-gold.json")); Q = [decode(x) for x in pred_fn([g["s"] for g in E])]
-        for part in ("隨機", "動詞介副詞"):
+    for no in ("exam2", "exam3"):   # 第二、三份考卷（v2/exam?-gold.json，訓練前標好；取自沒進過訓練的新聞）。exam2 的錯誤清單看過了，只當參考
+        if no not in ARG: continue
+        E = json.load(open(V2 / f"{no}-gold.json")); Q = [decode(x) for x in pred_fn([g["s"] for g in E])]
+        for part in dict.fromkeys(g["part"] for g in E):
             ix = [i for i, g in enumerate(E) if g["part"] == part]; ps, gs, os_ = [Q[i] for i in ix], [E[i]["y"] for i in ix], [E[i]["o"] for i in ix]
             for t in (0.6, 0.75):
-                pr, rc, f = score(ps, gs, os_, t); h = exact(ps, gs, t); rec[f"exam2-{part}{t}"] = [round(pr, 3), round(rc, 3), round(f, 3), *h]
+                pr, rc, f = score(ps, gs, os_, t); h = exact(ps, gs, t); rec[f"{no}-{part}{t}"] = [round(pr, 3), round(rc, 3), round(f, 3), *h]
                 print(f"  新考卷 {part} 門檻 {t}：精準 {pr:.0%} 召回 {rc:.0%} F1 {f:.2f}，頭尾全對 {h[0]}/{h[1]}", flush=True)
     if "exam" in ARG:
         S, G = exam(); P = [decode(x) for x in pred_fn(S)]
@@ -106,7 +107,7 @@ if __name__ == "__main__":
         report(lambda s: probs(model, tok, s)); sys.exit()
     B = DIR / ARG["base"] if (DIR / ARG["base"]).exists() else ARG["base"]
     tok = AutoTokenizer.from_pretrained(B); model = AutoModelForTokenClassification.from_pretrained(B, num_labels=3).to(dev)
-    srcs = ARG.get("src", "clean5000,round2,app,news").split(","); rows = [r for r in json.load(open(V2 / ARG.get("data", "train-v2.json"))) if r["src"] in srcs]
+    srcs = ARG.get("src", "clean5000,round2,app,news,gen").split(","); rows = [r for r in json.load(open(V2 / ARG.get("data", "train-v2.json"))) if r["src"] in srcs]
     if "tiny" in ARG: rows = rows[:400]
     def enc_row(r):
         ws = WORD.findall(r["s"]); e = tok(ws, is_split_into_words=True, truncation=True, max_length=96); lab = [0] * len(ws)
