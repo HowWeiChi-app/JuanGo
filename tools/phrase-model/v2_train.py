@@ -73,7 +73,7 @@ def report(pred_fn, note=""):
     ex = lambda ps, gs, t: (sum(any(tuple(p[:2]) == tuple(g) for p in ps if p[2] >= t) for g in gs), sum(any(iou(p, g) >= 0.5 for p in ps if p[2] >= t) for g in gs))
     def exact(P, G, t): h = [ex(p, g, t) for p, g in zip(P, G)]; return sum(x[0] for x in h), sum(x[1] for x in h)
     rec["dev_exact0.75"] = exact(P, [g["y"] for g in gold], 0.75); print("  dev  門檻 0.75：抓到的裡面頭尾全對 {}/{}".format(*rec["dev_exact0.75"]), flush=True)
-    for no in ("exam2", "exam3"):   # 第二、三份考卷（v2/exam?-gold.json，訓練前標好；取自沒進過訓練的新聞）。exam2 的錯誤清單看過了，只當參考
+    for no in ("exam2", "exam3", "exam4"):   # 第二、三份考卷（v2/exam?-gold.json，訓練前標好；取自沒進過訓練的新聞）。exam2 的錯誤清單看過了，只當參考
         if no not in ARG: continue
         E = json.load(open(V2 / f"{no}-gold.json")); Q = [decode(x) for x in pred_fn([g["s"] for g in E])]
         for part in dict.fromkeys(g["part"] for g in E):

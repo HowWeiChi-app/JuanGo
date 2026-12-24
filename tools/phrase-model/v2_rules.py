@@ -201,6 +201,12 @@ NTO_Y |= S("option,struggle,conspiracy,license,offer,courage,confidence")
 ATO_Y |= S("excited,surprised,happy,glad,delighted,pleased,lucky,careful,qualified")
 PASTO_Y |= S("cleared,hired,sought,thrilled,learned,assigned,guaranteed,opted,trained,preferred,pledged,promised,paid,equipped,attempted")
 
+# 第 7 輪（2026-12-24）：小修，只補試用時漏抓的
+V_Y |= X("to: transport\nfrom: date")
+PAS_Y |= X("to: transported\nin: reborn\ninto: reborn\nas: reborn"); PAS_Q -= {"transported to"}
+A_Y |= X("in: reborn\ninto: reborn\nas: reborn")
+VN_Y |= S("eliminate need,remove need")   # eliminate the need for 整串標；reduce／stress the need for 仍只標 need for
+
 def judge(key, count=1):
     kind, body = key.split("|", 1); w = body.split(" ")
     if kind == "prt": return "y" if body in PHV or body in V_Y else "n" if body in V_N else "?"   # 副詞用法：沒列到的不計分
