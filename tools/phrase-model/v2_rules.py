@@ -207,6 +207,19 @@ PAS_Y |= X("to: transported\nin: reborn\ninto: reborn\nas: reborn"); PAS_Q -= {"
 A_Y |= X("in: reborn\ninto: reborn\nas: reborn")
 VN_Y |= S("eliminate need,remove need")   # eliminate the need for 整串標；reduce／stress the need for 仍只標 need for
 
+# 第 8 輪（2026-12-24）：學測、模擬考看出來漏掉的固定說法
+IDIOM += [x.strip() for x in """work wonders,do wonders,for the sole purpose of,do well to,a good fit for,take it upon ~ to,have the upper hand,have an upper hand,gain the upper hand,in the near future,only time will tell,time will tell,
+to a great degree,to a great extent,to some extent,to a certain degree,to a certain extent,there is no denying,there's no denying,bear the name of,take sides,have @ mind set on,a large sum of,out of this world,along the way,take @ eyes off,
+in conclusion,gain insight into,gain insights into,in a word,here to stay,have yet to,think it over,set @ sights on,legend has it that,on the payroll,in so doing,in the short term,in the long term,on the bright side,a fine line between,
+before long,from a distance,make inquiries,gain a competitive edge,have an edge over,run counter to,set the stage for,to the naked eye,with the naked eye,capture the imagination of,fire the imagination of,under the guidance of,take the initiative to,
+for generations to come,make a reservation,on the rise,under the threat of,get sick,hold true,take precedence over,take priority over,at @ peak,find @ way,one at a time""".replace("\n", "").split(",")]
+A_Y |= X("of: mindful\nfor: noted"); PAS_Y |= X("for: noted\nin: trapped"); V_Y |= X("in: originate")
+# 第 4 輪的過濾用舊模型挑，舊模型不認得的固定說法被當成不可靠而丟掉；意思明確的這些一律保留
+KEEP = S("""last minute,on the house,day and night,a sign that,for long,for real,off the coast of,in hot water,above all,over the counter,in this way,in orbit,for certain,if necessary,at a distance,spread the word,year after year,let alone,year round,in debt,by law,
+what's more,in many ways,after all,not to mention,every single day,up in the air,for free,set fire to,in the making,the tip of the iceberg,for its part,for his part,for their part,without question,and so on,in style,most importantly,more importantly,for a change,
+in season,as promised,to a certain extent,to some extent,once and for all,lay the groundwork for,on business,at most,by chance,at large,against his will,against their will,against her will,in the end,point of view,would rather,bide their time,set the stage for,
+have a say in,in half,can't wait to,for the better,peace and quiet,here and there,on the horizon,worth it,hit the road,pros and cons,wait and see,for fear of,day after day,call it a day,do without,at the end of the day,in no time,to their credit,the last straw,from then on,had better""")
+
 def judge(key, count=1):
     kind, body = key.split("|", 1); w = body.split(" ")
     if kind == "prt": return "y" if body in PHV or body in V_Y else "n" if body in V_N else "?"   # 副詞用法：沒列到的不計分

@@ -93,16 +93,16 @@ if __name__ == "__main__":
             for l in open(f):
                 d = json.loads(l); t = d["s"].strip()
                 if t in seen or t in ban or not 6 <= len(t.split()) <= 30 or not t.isascii() or t[-1] not in ".!?": continue
-                seen.add(t); rows.append((t, d["p"])); per[d["p"]] += 1
+                seen.add(t); rows.append((t, d)); per[d["p"]] += 1
         out = []
-        for doc, p in nlp.pipe(rows, as_tuples=True, batch_size=256):
-            starts = {m.start(): k for k, m in enumerate(WORD.finditer(doc.text))}
+        for doc, d in nlp.pipe(rows, as_tuples=True, batch_size=256):
+            p = d["p"]; starts = {m.start(): k for k, m in enumerate(WORD.finditer(doc.text))}
             ws = [w.lower() for w in WORD.findall(doc.text)]; lm = {k: t.lemma_.lower() for t in doc if (k := starts.get(t.idx)) is not None}
             g = [w for w in p.lower().split() if w not in ("one's",)]; hit = None   # 目標片語：每個字原形或字面相同，one's 可以是任何所有格
             full = p.lower().split(); first = full[0]; offs = 1 if first == "be" else 0; full = full[offs:]
             for i in range(len(ws) - len(full) + 1):
                 if all(ws[i + q] == t or lm.get(i + q) == t or (t == "one's" and ws[i + q] in ("my", "your", "his", "her", "its", "our", "their")) or lm.get(i + q) == GL.get(t, t) for q, t in enumerate(full)): hit = [i, i + len(full)]; break
-            if hit: out.append({"s": doc.text, "src": "gen", "c": cands(doc, starts), "t": hit, "p": p})
+            if hit: out.append({"s": doc.text, "src": "gen", "c": cands(doc, starts), "t": hit, "p": p, **({"neg": d["neg"]} if "neg" in d else {})})
         (V2 / "cand-gen.json").write_text(json.dumps(out, ensure_ascii=False)); print("造句", len(rows), "找得到目標片語", len(out), "片語種類", len({o["p"] for o in out}))
     else:
         cnt, ex = Counter(), {}
