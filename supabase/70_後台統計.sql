@@ -9,11 +9,9 @@ language sql stable security definer set search_path = public as $$
   ), renewing as (
     select distinct user_id, how from bought where kind = 'renewing' and status in ('active', 'grace', 'canceled') and expires_at > now()
   ), pass as (
-    -- 多張 180 天會接續，和 12 的 juango_pro_expires_at 一樣算
-    select distinct a.user_id, a.how from bought a
-    where a.kind = 'prepaid' and a.status <> 'refunded' and a.days > 0
-      and a.purchased_at + make_interval(days => (select sum(b.days)::int from bought b
-        where b.user_id = a.user_id and b.how = a.how and b.kind = 'prepaid' and b.status <> 'refunded' and b.days > 0 and (b.purchased_at, b.id) >= (a.purchased_at, a.id))) > now()
+    -- 每一包用到什麼時候照 12 算：會接在前一包、訂閱和送的 Pro 後面
+    select distinct a.user_id, a.how from bought a cross join lateral juango_pro_passes(a.user_id) p
+    where a.kind = 'prepaid' and p.id = a.id and p.ends_at > now()
   ), pro as (
     select user_id, how from renewing union select user_id, how from pass
   ), used as (

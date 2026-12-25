@@ -29,8 +29,7 @@ language sql stable security definer set search_path = public as $$
      where s.user_id = p_user and s.kind = 'renewing' and s.status <> 'refunded'
        and (s.product_id like 'juango_pro_%' or s.product_id like 'gos_pro_%')
     union all
-    select s.purchased_at + make_interval(days => s.days) from user_subscriptions s
-     where s.user_id = p_user and s.kind = 'prepaid' and s.status <> 'refunded' and s.days > 0
+    select p.ends_at from juango_pro_passes(p_user) p
   ) t where t.x <= now()
 $$;
 revoke all on function public.quota_pro_ended(uuid) from public, anon, authenticated;

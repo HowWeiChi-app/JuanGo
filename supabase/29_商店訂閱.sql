@@ -6,8 +6,7 @@
 --   訂閱型一個訂閱一列（original_transaction_id），衝刺包和贊助每買一次一列（transaction_id）。
 
 alter table public.user_subscriptions add column if not exists event_at timestamptz;  -- 這一列最後套用的事件時間
--- 分析用，不影響 Pro：sandbox = TestFlight 或 App 審核的測試購買（空的是不知道）；price 是美元；offer_code 是兌換碼
-alter table public.user_subscriptions add column if not exists sandbox boolean;
+-- 分析用，不影響 Pro：price 是美元；offer_code 是兌換碼的優惠名稱。sandbox（12）會影響衝刺包的天數
 alter table public.user_subscriptions add column if not exists price numeric;
 alter table public.user_subscriptions add column if not exists offer_code text;
 -- 開始記之前的 App Store 紀錄：沙盒的交易編號是 2 開頭的 16 位數
@@ -63,7 +62,9 @@ begin
                                          purchased_at, expires_at, days, status, event_at, sandbox, price, offer_code)
     values (v_user, p->>'product_id', p->>'platform', p->>'kind', p->>'transaction_id',
             coalesce((p->>'purchased_at')::timestamptz, v_at), (p->>'expires_at')::timestamptz,
-            (p->>'days')::int, p->>'status', v_at, (p->>'sandbox')::boolean, (p->>'price')::numeric, p->>'offer_code')
+            (p->>'days')::int, p->>'status', v_at,
+            -- 開始記 sandbox 之前存下來、現在才認領的事件（30），一樣用交易編號認
+            coalesce((p->>'sandbox')::boolean, case when p->>'platform' = 'app_store' then p->>'transaction_id' ~ '^2[0-9]{15}$' end), (p->>'price')::numeric, p->>'offer_code')
     on conflict (platform, original_transaction_id) do update set
       user_id    = excluded.user_id,
       product_id = excluded.product_id,

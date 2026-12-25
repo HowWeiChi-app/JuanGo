@@ -69,9 +69,12 @@ test("總覽：付費人數算人不算筆，贊助、過期、退款不算，18
   const { PGlite } = await import(pathToFileURL(path!).href);
   const pg = new PGlite();
   await pg.exec(`create role anon; create role authenticated; create role service_role;
-    create table user_subscriptions (id serial, user_id uuid, kind text, status text, purchased_at timestamptz, expires_at timestamptz, days int, sandbox boolean, price numeric, offer_code text);
+    create table entitlements (user_id uuid, entitlement text, status text, expires_at timestamptz);
+    create table user_subscriptions (id bigserial, user_id uuid, product_id text, kind text, status text, purchased_at timestamptz, expires_at timestamptz, days int, sandbox boolean, price numeric, offer_code text);
     create table juango_online (user_id uuid, seen_at timestamptz); create table juango_user_backups (user_id uuid, updated_at timestamptz); create table juango_push_tokens (user_id uuid, updated_at timestamptz);
     create function juango_monitor_stats() returns jsonb language sql as $$ select '{"users_total": 9}'::jsonb $$;`);
+  const s12 = file("12_訂閱.sql"), at = s12.indexOf("create or replace function public.juango_pro_passes(");
+  await pg.exec(s12.slice(at, s12.indexOf("end $$;", at) + 7));
   await pg.exec(file("70_後台統計.sql")); await pg.exec(file("70_後台統計.sql"));
   const buy = (n: number, kind: string, status: string, ago: number, o: { left?: number; days?: number; sandbox?: boolean; price?: number | null; code?: string } = {}) => pg.query(
     "insert into user_subscriptions (user_id, kind, status, purchased_at, expires_at, days, sandbox, price, offer_code) values ($1, $2, $3, now() - make_interval(days => $4), now() + make_interval(days => $5), $6, $7, $8, $9)",
@@ -83,10 +86,11 @@ test("總覽：付費人數算人不算筆，贊助、過期、退款不算，18
   await buy(8, "prepaid", "active", 1, { days: 180, sandbox: true }); await buy(8, "renewing", "active", 1, { left: 1, sandbox: true });   // TestFlight
   await buy(9, "prepaid", "active", 1, { days: 180, sandbox: false, code: "XMAS" }); await buy(10, "prepaid", "active", 1, { days: 180, price: 0 });   // 兌換碼
   await buy(5, "prepaid", "active", 1, { days: 180, code: "XMAS" });   // 付過錢也兌換過：兩邊都算
+  await buy(13, "prepaid", "active", 200, { days: 180 }); await pg.query("insert into entitlements values ($1, 'juango_pro', 'active', now() - interval '100 days')", [uid(13)]);   // 接在送的後面，還在用
   await buy(11, "renewing", "active", 1, { left: 6, price: 0 }); await buy(12, "prepaid", "active", 1, { days: 180, price: null }); await buy(3, "renewing", "active", 1, { left: 9, code: "HALF" });   // 試用；沒記到；用碼續訂但有付錢
   await pg.exec(`insert into juango_online values ('${uid(1)}', now()), ('${uid(2)}', now() - interval '40 days'); insert into juango_user_backups values ('${uid(1)}', now()), ('${uid(2)}', now() - interval '9 days')`);
   const d = ((await pg.query("select admin_stats() x")).rows[0] as any).x;
-  assert.deepEqual(d, { users_total: 9, paid_people: 3, paid_renewing: 2, paid_pass: 2, code_people: 3, test_people: 1, trial_people: 1, unknown_people: 1, active_7d: 1, active_30d: 2 });
+  assert.deepEqual(d, { users_total: 9, paid_people: 4, paid_renewing: 2, paid_pass: 3, code_people: 3, test_people: 1, trial_people: 1, unknown_people: 1, active_7d: 1, active_30d: 2 });
   await assert.rejects(pg.exec("set role authenticated; select admin_stats()"), /permission denied/);
 });
 

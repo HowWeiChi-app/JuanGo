@@ -231,7 +231,7 @@ App Store／Google Play → RevenueCat → `revenuecat-webhook` → `juango_stor
 | 到期 | `expired` |
 | 退款 | `refunded`，馬上失效 |
 | 轉移帳號（在另一個帳號恢復購買） | 商店紀錄搬到新帳號 |
-| `juango.pass_180` | 每買一次一列、180 天，往後疊加 |
+| `juango.pass_180` | 每買一次一列、180 天，接在訂閱、送的 Pro 和前一包後面。測試購買（TestFlight、App 審核）每次只給 1 天、不累加 |
 | `juango.tip.mars` | 每次一列，不解鎖，只有贊助者徽章 |
 
 同一個事件只處理一次，晚到的舊事件不蓋掉新狀態。紀錄在 `juango_store_events`；`result = 'no_user'` 是事件裡沒有任何 Supabase user id（App 要登入才能買，但在商店 App 裡直接兌換或購買還是可能遇到），**不會自動補上**：

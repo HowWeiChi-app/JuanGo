@@ -194,3 +194,60 @@ test("記下是不是測試購買、金額和兌換碼；退款不清掉；舊�
   await pg.exec(sql("29_商店訂閱.sql"));
   assert.deepEqual([await how("2000001234567890"), await how("460001234567890"), await how("GPA.1")].map((r: any) => r.sandbox), [true, false, null]);
 });
+
+const gift = (pg: any, days: number, status = "active") => pg.query(
+  "insert into entitlements values ($1, 'juango_pro', $2, to_timestamp($3::float8 / 1000))", [U1, status, NOW + days * DAY]);
+
+test("衝刺包接在送的 Pro 後面；送的到期後不縮短；收回送的就不接", { skip }, async () => {
+  const { pg, send, account } = await setup();
+  await gift(pg, 31);
+  near((await account()).end, NOW + 31 * DAY);
+  await send(pass("p1", { price: 0, offer_code: "XMAS" }));
+  near((await account()).end, NOW + 211 * DAY);
+  await send(pass("p2"));
+  near((await account()).end, NOW + 391 * DAY);
+  await pg.query("update entitlements set status = 'expired'");
+  near((await account()).end, NOW + 360 * DAY);
+});
+
+test("買衝刺包時送的已經過期：從購買時間算；買了 100 天後，送的 10 天早就用完也不縮短", { skip }, async () => {
+  const a = await setup();
+  await gift(a.pg, -5);
+  await a.send(pass("p1"));
+  near((await a.account()).end, NOW + 180 * DAY);
+  const b = await setup();
+  await gift(b.pg, -90);
+  await b.send(pass("p1", { purchased_at_ms: NOW - 100 * DAY }));
+  near((await b.account()).end, NOW + 90 * DAY);
+});
+
+test("測試購買每次只給 1 天、不累加，也不影響真的購買", { skip }, async () => {
+  const { pg, send, account } = await setup();
+  for (let i = 0; i < 5; i++) await send(pass("s" + i, { environment: "SANDBOX", price: 9 }));
+  near((await account()).end, NOW + DAY);
+  await gift(pg, 31);
+  near((await account()).end, NOW + 31 * DAY);
+  await send(pass("real"));
+  await send(pass("s9", { environment: "SANDBOX", purchased_at_ms: NOW + 1000 }));
+  near((await account()).end, NOW + 211 * DAY);
+});
+
+test("舊的匿名測試購買（沒記 sandbox）認領後也只給 1 天", { skip }, async () => {
+  const { pg, send, rows, account } = await setup();
+  const anon = "$RCAnonymousID:0123456789abcdef0123456789abcdef", txn = "2000001234567890";
+  await send(pass(txn, { app_user_id: anon, original_app_user_id: anon, aliases: [anon], environment: undefined }));
+  await pg.query("select set_config('test.uid', $1, false)", [U1]);
+  await pg.query("select juango_store_claim($1)", [anon]);
+  assert.equal((await rows()).length, 1);
+  near((await account()).end, NOW + DAY);
+});
+
+test("單字上限的寬限期從真的到期那天算（24）", { skip }, async () => {
+  const { pg, send } = await setup();
+  const s24 = sql("24_單字上限提醒.sql"), at = s24.indexOf("create or replace function public.quota_pro_ended(");
+  await pg.exec(s24.slice(at, s24.indexOf("$$;", at) + 3));
+  await gift(pg, -190);
+  await send(pass("p1", { purchased_at_ms: NOW - 200 * DAY }));
+  const end = async () => ((await pg.query("select quota_pro_ended($1) x", [U1])) as any).rows[0].x.getTime();
+  near(await end(), NOW - 10 * DAY);
+});
