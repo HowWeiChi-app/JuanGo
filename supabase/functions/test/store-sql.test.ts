@@ -180,3 +180,17 @@ test("沒登入的購買：登入後用匿名 ID 認領一次", { skip }, async 
   assert.deepEqual((await rows()).map((r) => r.user_id), [U1]);
   assert.ok((await account(U1)).plan);
 });
+
+test("記下是不是測試購買、金額和兌換碼；退款不清掉；舊紀錄用交易編號補", { skip }, async () => {
+  const { pg, send } = await setup();
+  const how = async (txn: string) => (await pg.query("select sandbox, price::float price, offer_code from user_subscriptions where original_transaction_id = $1", [txn])).rows[0];
+  await send(pass("a", { environment: "SANDBOX", price: 9.99 }));
+  assert.deepEqual(await how("a"), { sandbox: true, price: 9.99, offer_code: null });
+  await send(pass("b", { price: 0, offer_code: "XMAS" }));
+  assert.deepEqual(await how("b"), { sandbox: false, price: 0, offer_code: "XMAS" });
+  await send(pass("b", { type: "CANCELLATION", cancel_reason: "CUSTOMER_SUPPORT", price: -9.99, environment: undefined }));
+  assert.deepEqual(await how("b"), { sandbox: false, price: 0, offer_code: "XMAS" });
+  await pg.query("insert into user_subscriptions (user_id, product_id, platform, kind, original_transaction_id) values ($1, 'x', 'app_store', 'tip', '2000001234567890'), ($1, 'x', 'app_store', 'tip', '460001234567890'), ($1, 'x', 'play_store', 'tip', 'GPA.1')", [U1]);
+  await pg.exec(sql("29_商店訂閱.sql"));
+  assert.deepEqual([await how("2000001234567890"), await how("460001234567890"), await how("GPA.1")].map((r: any) => r.sandbox), [true, false, null]);
+});

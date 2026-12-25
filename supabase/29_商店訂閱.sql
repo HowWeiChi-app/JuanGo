@@ -6,6 +6,12 @@
 --   訂閱型一個訂閱一列（original_transaction_id），衝刺包和贊助每買一次一列（transaction_id）。
 
 alter table public.user_subscriptions add column if not exists event_at timestamptz;  -- 這一列最後套用的事件時間
+-- 分析用，不影響 Pro：sandbox = TestFlight 或 App 審核的測試購買（空的是不知道）；price 是美元；offer_code 是兌換碼
+alter table public.user_subscriptions add column if not exists sandbox boolean;
+alter table public.user_subscriptions add column if not exists price numeric;
+alter table public.user_subscriptions add column if not exists offer_code text;
+-- 開始記之前的 App Store 紀錄：沙盒的交易編號是 2 開頭的 16 位數
+update public.user_subscriptions set sandbox = original_transaction_id ~ '^2[0-9]{15}$' where platform = 'app_store' and sandbox is null;
 
 create table if not exists public.juango_store_events (
   event_id    text primary key,
@@ -54,10 +60,10 @@ begin
     v_result := 'applied';
   else
     insert into user_subscriptions as s (user_id, product_id, platform, kind, original_transaction_id,
-                                         purchased_at, expires_at, days, status, event_at)
+                                         purchased_at, expires_at, days, status, event_at, sandbox, price, offer_code)
     values (v_user, p->>'product_id', p->>'platform', p->>'kind', p->>'transaction_id',
             coalesce((p->>'purchased_at')::timestamptz, v_at), (p->>'expires_at')::timestamptz,
-            (p->>'days')::int, p->>'status', v_at)
+            (p->>'days')::int, p->>'status', v_at, (p->>'sandbox')::boolean, (p->>'price')::numeric, p->>'offer_code')
     on conflict (platform, original_transaction_id) do update set
       user_id    = excluded.user_id,
       product_id = excluded.product_id,
@@ -68,6 +74,9 @@ begin
       status     = case when s.status = 'refunded' and excluded.status in ('canceled', 'expired') then 'refunded'
                         else excluded.status end,
       event_at   = excluded.event_at,
+      sandbox    = coalesce(excluded.sandbox, s.sandbox),
+      price      = coalesce(excluded.price, s.price),   -- 取消、到期、退款的事件不一定有金額，留著原本的
+      offer_code = coalesce(excluded.offer_code, s.offer_code),
       updated_at = now()
     where s.event_at is null or s.event_at <= excluded.event_at;
     get diagnostics v_n = row_count;

@@ -54,7 +54,8 @@ create or replace function public.admin_person_more(p_user uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('email', u.email, 'pro_until', juango_pro_expires_at(u.id),
     'bought', (select coalesce(jsonb_agg(jsonb_build_object('product', product_id, 'platform', platform, 'kind', kind, 'status', status,
-                 'purchased_at', purchased_at, 'expires_at', expires_at) order by purchased_at desc nulls last, id desc), '[]') from user_subscriptions where user_id = u.id))
+                 'purchased_at', purchased_at, 'expires_at', expires_at,
+                 'sandbox', sandbox, 'price', price, 'offer_code', offer_code) order by purchased_at desc nulls last, id desc), '[]') from user_subscriptions where user_id = u.id))
   from auth.users u where u.id = p_user
 $$;
 revoke all on function public.admin_person_more(uuid) from public, anon, authenticated;

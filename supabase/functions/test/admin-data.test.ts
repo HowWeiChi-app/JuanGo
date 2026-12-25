@@ -233,7 +233,7 @@ test("帳號：送、延長、收回 Pro；停用會登出；只通知一個人"
     create table bought (user_id uuid, until timestamptz);
     create function juango_pro_expires_at(u uuid) returns timestamptz language sql stable as $$ select greatest((select until from bought where user_id = u), (select expires_at from entitlements where user_id = u and status = 'active')) $$;
     create table auth.sessions (user_id uuid); insert into auth.sessions values ('${A}'), ('${B}');
-    create table user_subscriptions (id bigint generated always as identity, user_id uuid, product_id text, platform text, kind text, status text, purchased_at timestamptz, expires_at timestamptz);
+    create table user_subscriptions (id bigint generated always as identity, user_id uuid, product_id text, platform text, kind text, status text, purchased_at timestamptz, expires_at timestamptz, sandbox boolean, price numeric, offer_code text);
     insert into user_subscriptions (user_id, product_id, platform, kind, status, purchased_at) values ('${A}', 'juango.pass_180', 'app_store', 'prepaid', 'active', '2026-12-01'), ('${A}', 'juango.tip.mars', 'app_store', 'tip', 'refunded', '2026-12-05'), ('${B}', 'juango.tip.mars', 'app_store', 'tip', 'active', '2026-12-05');
     create table juango_dev_testers (user_id uuid); insert into juango_dev_testers values ('${B}');
     create table juango_battle_queue (user_id uuid); create table juango_push_tokens (user_id uuid); insert into juango_push_tokens values ('${A}'), ('${A}')`);
