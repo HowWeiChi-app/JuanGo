@@ -139,7 +139,8 @@ begin
   update juango_shared_lists set name = '清單' || tail where name = p_text and expires_at > now();
   get diagnostics shared = row_count;
   update juango_book_submissions set status = 'rejected', note = '名稱不適合公開，請修改後再投稿。', reviewed_at = now()
-    where status <> 'rejected' and p_text in (publisher, book, lesson);
+    where status <> 'rejected' and p_text in (publisher, book, lesson)
+      and not (status = 'approved' and replaces is not null);   -- 已經併回去的修訂不用動，原本那一課會處理
   get diagnostics books = row_count;
   total := players + groups_ + lists + shared + books;
   insert into juango_battle_locked_names (name) values (p_text) on conflict do nothing;
@@ -161,9 +162,9 @@ begin
 end $$;
 revoke all on function 管理.換掉玩家名稱(text), 管理.擋下名稱(text), 管理.名稱沒問題(text) from public, anon, authenticated;
 
--- 每天台灣時間 05:07、17:07 各一次（部署時加 --no-verify-jwt）
+-- 每天台灣時間 04:00、16:00 各一次（部署時加 --no-verify-jwt）
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 select cron.unschedule('name-scan') where exists (select 1 from cron.job where jobname = 'name-scan');
-select cron.schedule('name-scan', '7 9,21 * * *',
+select cron.schedule('name-scan', '0 8,20 * * *',
   $$select net.http_post('https://zqvxfundqjegjveifqus.supabase.co/functions/v1/name-scan', '{}'::jsonb)$$);

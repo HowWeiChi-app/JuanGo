@@ -68,9 +68,27 @@ export async function mailTo(env: Env, fetcher: typeof fetch, email: string): Pr
   return r && letters((r.events as Event[] | undefined) ?? []).slice(0, 10);
 }
 
-/** 今天還能寄幾封，和這兩天收不到信的人 */
-export async function mailHealth(env: Env, fetcher: typeof fetch): Promise<{ left: number | null; failed: Letter[] | null }> {
-  const [account, events] = await Promise.all([get(env, fetcher, "account"), get(env, fetcher, "smtp/statistics/events?days=2&limit=2500&sort=desc")]);
-  const plan = ((account?.plan as { type?: string; credits?: number }[] | undefined) ?? []).find((p) => p.type !== "sms");
-  return { left: typeof plan?.credits === "number" ? plan.credits : null, failed: events && unreachable(letters((events.events as Event[] | undefined) ?? [])) };
+/** Brevo 免費方案一天能寄的封數。帳號那支 API 這把金鑰讀不到（403），剩幾封用這個減今天寄的；換方案要改 */
+export const DAILY_LIMIT = 300;
+const DAY = 86_400_000, taipei = (t: number) => new Date(t + 8 * 3_600_000).toISOString().slice(0, 10);
+
+/** 最近 14 天每天寄幾封、幾封沒收到（台灣日期，含沒寄的日子） */
+export function daily(all: Letter[], now = Date.now()): { day: string; n: number; failed: number }[] {
+  return Array.from({ length: 14 }, (_, i) => {
+    const day = taipei(now - (13 - i) * DAY), mine = all.filter((l) => taipei(Date.parse(l.at)) === day);
+    return { day, n: mine.length, failed: mine.filter((l) => l.state === "failed").length };
+  });
+}
+
+/** 今天還能寄幾封、這兩天收不到信的人、每天寄幾封。一次最多讀 2500 筆，讀滿時較早的日子可能不完整，不列 */
+export async function mailHealth(env: Env, fetcher: typeof fetch, now = Date.now()): Promise<{ left: number | null; failed: Letter[] | null; daily: { day: string; n: number; failed: number }[] | null }> {
+  const r = await get(env, fetcher, "smtp/statistics/events?days=14&limit=2500&sort=desc");
+  if (!r) return { left: null, failed: null, daily: null };
+  const events = (r.events as Event[] | undefined) ?? [], all = letters(events), days = daily(all, now);
+  const first = events.length >= 2500 && all.length ? taipei(Math.min(...all.map((l) => Date.parse(l.at)))) : "";
+  return {
+    left: Math.max(0, DAILY_LIMIT - days[13].n),
+    failed: unreachable(all.filter((l) => Date.parse(l.at) > now - 2 * DAY)),
+    daily: days.filter((d) => d.day > first),
+  };
 }

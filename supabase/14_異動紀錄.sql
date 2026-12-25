@@ -81,7 +81,7 @@ begin
   foreach t in array array[
     'juango_ai_usage', 'juango_battle_badges', 'juango_battle_banned_words', 'juango_battle_blocks', 'juango_battle_bot_removed', 'juango_battle_friends',
     'juango_battle_invites', 'juango_battle_locked_names', 'juango_battle_players', 'juango_battle_ratings', 'juango_battle_rules', 'juango_battle_snapshots',
-    'juango_battle_unlimited', 'juango_battle_words', 'juango_book_submissions', 'juango_group_lists', 'juango_group_members', 'juango_groups', 'juango_books', 'juango_dev_reports', 'juango_dev_testers', 'entitlements', 'juango_lessons',
+    'juango_battle_unlimited', 'juango_battle_words', 'juango_book_catalog', 'juango_book_submissions', 'juango_group_lists', 'juango_group_members', 'juango_groups', 'juango_books', 'juango_dev_reports', 'juango_dev_testers', 'entitlements', 'juango_lessons',
     'juango_nickname_reports', 'juango_pages', 'promo_campaigns', 'promo_claims', 'promo_codes', 'promo_hits', 'juango_shared_lists',
     'juango_user_backups', 'user_subscriptions', 'juango_word_reports']
   loop
@@ -169,7 +169,7 @@ revoke all on all tables in schema 管理 from public, anon, authenticated;
 comment on table 管理.audit_log is '資料庫異動紀錄（只記哪一列、改了哪些欄位，不存內容），保留 30 天';
 
 -- ------------------------------------------------------------------ Email 通知
--- 每 8 分鐘（pg_cron → Edge Function audit-alert）檢查一次，有可疑異動才寄信到 ALERT_EMAIL
+-- 每 10 分鐘（pg_cron → Edge Function audit-alert）檢查一次，有可疑異動才寄信到 ALERT_EMAIL
 -- （沒設就寄到 GMAIL_USER）。一般的異動不寄，到「管理 › 異動紀錄」看。
 create table if not exists 管理.audit_alert_state (
   id        int primary key default 1 check (id = 1),
@@ -214,5 +214,5 @@ grant execute on function public.audit_alert_take() to service_role;
 
 create extension if not exists pg_net;
 select cron.unschedule('audit-alert') where exists (select 1 from cron.job where jobname = 'audit-alert');
-select cron.schedule('audit-alert', '*/8 * * * *',
+select cron.schedule('audit-alert', '*/10 * * * *',
   $$select net.http_post('https://zqvxfundqjegjveifqus.supabase.co/functions/v1/audit-alert', '{}'::jsonb)$$);

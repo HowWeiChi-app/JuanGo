@@ -12,7 +12,8 @@ language sql immutable as $$
   values ('auto_pro', 1, 0, 1), ('auto_pro_daily', 20, 0, 200),      -- 測試申請自動贈送 Pro
          ('auto_play', 1, 0, 1), ('auto_play_daily', 50, 0, 200),    -- Android 安裝信自動寄送
          ('ai_books', 1, 0, 1), ('ai_promo', 1, 0, 1), ('name_scan', 1, 0, 1),
-         ('notice_reports', 1, 0, 1),                                -- 新回報每天通知一次
+         ('ai_on', 1, 0, 1),                                         -- 使用者的 AI 功能總開關（50 的 ai_reserve、ai_analysis_reserve）
+         ('notice_reports', 1, 0, 1),                                -- 新回報通知
          ('ai_day', 100, 0, 1000), ('ai_week', 500, 0, 5000)         -- 每位 Pro 使用者的 AI 查詢次數（換算成花費上限）
 $$;
 revoke all on function 管理.adm_setting_list() from public, anon, authenticated;

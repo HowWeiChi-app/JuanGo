@@ -39,7 +39,7 @@ export const BETA_MESSAGES: Record<string, string> = {
   unauthorized: "後台密碼錯誤。",
   not_found: "找不到這筆申請。",
   no_account: "這個 Email 還沒登入過捲字。請對方先用這個 Email 在 App 裡登入一次，再按啟用。",
-  revenuecat: "RevenueCat 沒有回應，Pro 還沒開，請稍後再試。",
+  revenuecat: "RevenueCat 未完成開通，Pro 尚未生效，請稍後再試。",
   config: "後端還沒設定好（缺少 Secrets），請看 supabase/README.md。",
   no_pro: "這是零記的申請。零記目前沒有 Pro，不能開通。",
   server: "伺服器出了一點問題，請稍後再試。",

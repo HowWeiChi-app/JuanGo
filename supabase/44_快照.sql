@@ -61,7 +61,7 @@ begin
     'public.beta_applicants', 'public.beta_tokens',
     'public.juango_badge_events', 'public.juango_badge_awards', 'public.juango_announcements',
     'public.juango_groups', 'public.juango_group_members', 'public.juango_group_lists', 'public.juango_group_words',
-    'public.juango_book_submissions', 'public.juango_book_review_days',
+    'public.juango_book_catalog', 'public.juango_book_submissions', 'public.juango_book_review_days',
     'public.juango_dev_reports', 'public.juango_nickname_reports', 'public.contact_messages',
     'public.juango_battle_season_themes', 'public.juango_battle_exam_dates',
     'public.deleted_accounts']

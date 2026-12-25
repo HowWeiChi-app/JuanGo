@@ -136,7 +136,8 @@ begin
   ), x as (
     select u.*, w.day_used, w.week_used, l.day_limit, l.week_limit,
            greatest(w.day_used * 100.0 / l.day_limit, w.week_used * 100.0 / l.week_limit) as pct
-    from u cross join lateral ai_used(u.user_id) w cross join ai_limits() l
+    -- 額度可以設成 0，除的時候至少當 1
+    from u cross join lateral ai_used(u.user_id) w cross join (select greatest(day_limit, 1) as day_limit, greatest(week_limit, 1) as week_limit from ai_limits()) l
   )
   select jsonb_build_object(
     'month', v_month, 'day_limit', (select day_limit from ai_limits()), 'week_limit', (select week_limit from ai_limits()),

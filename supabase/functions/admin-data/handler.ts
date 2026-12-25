@@ -62,6 +62,8 @@ async function signed(req: Request, raw: string, keys: string, write: boolean): 
   return null;
 }
 
+const LOGGED = new Set(["insert", "update", "delete", "restore", "pro", "ban", "notify"]);
+
 export async function handle(req: Request, db: Db, env: Env): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST") return fail(req, "invalid", M.invalid);
@@ -90,6 +92,18 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
     return r.data;
   };
   const table = text(b.table, 80), key = text(b.key, 32), rev = text(b.rev, 32);
+  const res = await act();
+  // 做了什麼留紀錄（66），和 beta-admin 的在同一份。只寫表名和欄位名，不寫內容；記不進去不影響已經做完的事
+  if (res.ok && LOGGED.has(String(b.action))) {
+    const off = (b.action === "pro" && b.until === null) || (b.action === "ban" && b.banned === false);
+    const what = typeof b.user === "string" ? b.user : b.action === "restore" ? String(b.id) : [table, ...Object.keys((b.patch ?? {}) as object)].join(" ");
+    const r = await db.rpc("adm_log", { p_username: who.name, p_action: "data_" + b.action + (off ? ":no" : ""), p_target: what }).catch(() => null);
+    if (!r || r.error) console.error("後台操作紀錄沒寫進去", b.action);
+  }
+  return res;
+
+  async function act(): Promise<Response> {
+  if (!b) return fail(req, "invalid", M.invalid);
   try {
     if (b.action === "push") {
       if (b.token !== null && !(typeof b.token === "string" && /^[0-9a-f]{64,200}$/.test(b.token))) return fail(req, "invalid", M.invalid);
@@ -150,5 +164,6 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
     return said(out);
   } catch (e) {
     return fail(req, "invalid", `資料庫擋下來了：${e instanceof Error ? e.message.slice(0, 300) : e}`);
+  }
   }
 }

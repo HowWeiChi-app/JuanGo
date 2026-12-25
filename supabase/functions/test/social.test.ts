@@ -147,7 +147,7 @@ test("課本投稿：待審的別人看不到；核准後公開；退回會寫�
   assert.equal((await pg.query(`select "狀態", "單字" from 管理.課本投稿`)).rows[0]["狀態"], "待審");
   await pg.query("select 管理.核准投稿($1)", [id]);
   const [hit] = await as(B, "book_search('龍騰')");
-  assert.deepEqual([hit.book, hit.lesson, hit.word_count], ["高中英文第一冊", "第 3 課", 5]);
+  assert.deepEqual([hit.book, hit.lesson, hit.word_count], ["高中英文 1", "L3", 5]   /* 舊版 App 打的字，對到列表的名稱 */);
   assert.deepEqual(await as(B, "book_search('%')"), []);
   assert.equal((await as("", "book_words($1)", [id])).length, 5);
   await as(A, "book_submission_remove($1)", [id]);   // 公開後不能自己收回

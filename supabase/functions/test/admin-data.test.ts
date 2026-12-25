@@ -273,8 +273,8 @@ test("帳號：送、延長、收回 Pro；停用會登出；只通知一個人"
 });
 
 test("函式：新的動作都要 Face ID 金鑰，內容不對不會叫到資料庫", async () => {
-  const calls: any[] = [];
-  const db = { async rpc(fn: string, a: any) { if (fn === "beta_rate_hit") return { data: true, error: null }; calls.push(fn); return { data: fn === "admin_notify" ? 0 : fn === "admin_pro_set" ? "paid" : "ok", error: null }; } } as unknown as Db;
+  const calls: any[] = [], logs: any[] = [];
+  const db = { async rpc(fn: string, a: any) { if (fn === "beta_rate_hit") return { data: true, error: null }; if (fn === "adm_log") { logs.push([a.p_username, a.p_action, a.p_target]); return { data: null, error: null }; } calls.push(fn); return { data: fn === "admin_notify" ? 0 : fn === "admin_pro_set" ? "paid" : "ok", error: null }; } } as unknown as Db;
   const pair = () => crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const pub = async (k: CryptoKeyPair) => Buffer.from(await crypto.subtle.exportKey("raw", k.publicKey)).toString("base64");
   const dev = await pair(), bio = await pair(), keys = `${await pub(dev)}:${await pub(bio)}`, key = "k".repeat(20);
@@ -288,6 +288,7 @@ test("函式：新的動作都要 Face ID 金鑰，內容不對不會叫到資�
   for (const b of [...good, { action: "notify", user: A, title: "a", body: "b" }, { action: "別的" }]) assert.equal((await go(b, dev)).error, "device", b.action);
   assert.deepEqual(calls, []);
   for (const b of good) assert.equal((await go(b)).ok, true, b.action);
+  assert.deepEqual(logs, [["admin", "data_insert", "t"], ["admin", "data_restore", "1"], ["admin", "data_pro:no", A], ["admin", "data_ban", A]]);   // 做成的才記
   assert.equal((await go(good[2])).paid, true);
   assert.match((await go({ action: "notify", user: A, title: "a", body: "b" })).message, /沒有開啟通知/);
   calls.length = 0;

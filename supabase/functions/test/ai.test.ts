@@ -1,17 +1,19 @@
 // 用 node 測雲端 AI 的 Edge Function：node --test supabase/functions/test/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { costMicros, handle } from "../ai/handler.ts";
+import { handle } from "../ai/handler.ts";
+import { costMicros } from "../_shared/ai-cost.ts";
 import { alike, checkGroups, type Mistake } from "../ai/mistakes.ts";
 import type { Db } from "../_shared/db.ts";
 
 const HAIKU = { input_tokens: 300, output_tokens: 90 };   // 75 微美元
 
-function setup(opts: { pro?: boolean; limit?: number; full?: string; answer?: string; down?: boolean; slow?: boolean; stop?: string; env?: Record<string, string>; data?: Record<string, unknown> } = {}) {
+function setup(opts: { pro?: boolean; limit?: number; full?: string; answer?: string; down?: boolean; slow?: boolean; broke?: boolean; noLedger?: boolean; stop?: string; env?: Record<string, string>; data?: Record<string, unknown> } = {}) {
   const cache: Record<string, unknown> = {};
   const used: Record<string, number> = {};
   const reserved: number[] = [];
   const analyses = { n: 0 };
+  const spent: [string, number][] = [], out = { n: 0 };
   const sent: { url: string; body: any; auth: string; beta?: string }[] = [];
   const db: Db = {
     async rpc(fn, a: any = {}) {
@@ -30,6 +32,8 @@ function setup(opts: { pro?: boolean; limit?: number; full?: string; answer?: st
         return { data: "2026-12-23", error: null };
       }
       if (fn === "ai_analysis_refund") { analyses.n--; return { data: null, error: null }; }
+      if (fn === "ai_spent") { if (opts.noLedger) throw new Error("帳記不了"); spent.push([a.p_source, a.p_micros]); return { data: null, error: null }; }
+      if (fn === "ai_credit_out") { out.n++; return { data: null, error: null }; }
       assert.equal(fn, "ai_reserve");
       if (opts.pro === false) return { data: "not_pro", error: null };
       const n = used[a.p_user] ?? 0;
@@ -46,6 +50,7 @@ function setup(opts: { pro?: boolean; limit?: number; full?: string; answer?: st
   const fetcher = (async (url: string, init: any) => {
     sent.push({ url, body: JSON.parse(init.body), auth: init.headers["x-api-key"], beta: init.headers["anthropic-beta"] });
     if (opts.slow) throw new DOMException("timed out", "TimeoutError");
+    if (opts.broke) return new Response(JSON.stringify({ error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } }), { status: 400 });
     if (opts.down) return new Response("overloaded", { status: 529 });
     return new Response(JSON.stringify({ content: [{ type: "text", text: opts.answer ?? "hi" }], stop_reason: opts.stop ?? "end_turn", usage: HAIKU, ...opts.data }), { status: 200 });
   }) as unknown as typeof fetch;
@@ -55,7 +60,7 @@ function setup(opts: { pro?: boolean; limit?: number; full?: string; answer?: st
       headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(body),
     }), db, env, who, fetcher);
-  return { call, sent, reserved, analyses, used: () => used["user-1"] ?? 0 };
+  return { call, sent, reserved, analyses, spent, out, used: () => used["user-1"] ?? 0 };
 }
 
 test("Pro 帳號轉送到 Claude，模型和上限由伺服器決定", async () => {
@@ -311,4 +316,19 @@ test("AI 太慢（逾時）也全數退回，不會變成 500", async () => {
     assert.equal(s.used(), 0, body.task);
     assert.ok(s.sent.length, body.task);
   }
+});
+
+test("儲值餘額的帳：成功、拒答、退額度的都照實記，連不上的不記；記不了也不影響回答", async () => {
+  const ok = setup(); assert.equal((await ok.call("good")).status, 200);
+  assert.deepEqual(ok.spent, [["words", 75]]);
+  // 拒答：使用者的額度全退，但 Anthropic 照收
+  const no = setup({ stop: "refusal" }); assert.equal((await no.call("good")).status, 502);
+  assert.equal(no.used(), 0); assert.deepEqual(no.spent, [["words", 75]]);
+  const down = setup({ down: true }); await down.call("good"); assert.deepEqual([down.spent, down.out.n], [[], 0]);
+  const broke = setup({ broke: true }); assert.equal((await broke.call("good")).status, 502); assert.deepEqual([broke.spent, broke.out.n], [[], 1]);
+  assert.equal((await setup({ noLedger: true }).call("good")).status, 200);
+  // 錯因分析不算使用者的花費額度，但要記帳
+  const a = setup({ answer: '{"groups":[]}', data: { model: "claude-sonnet-5-6" } });
+  await a.call("good", { task: "analysis", words: ["one", "two", "three", "four", "five"].map((word) => ({ word, pos: "n.", meaning: "意思", count: 2, answers: ["x"] })) });
+  assert.deepEqual(a.spent, [["analysis", 1500]]);
 });

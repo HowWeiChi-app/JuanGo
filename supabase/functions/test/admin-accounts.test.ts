@@ -26,13 +26,14 @@ async function setup() {
         hits.set(k, n + 1);
         return { data: n < (a.p_limit as number), error: null };
       }
-      if (fn.startsWith("adm_")) {
+      if (fn.startsWith("adm_") || fn.startsWith("ai_credit")) {
         const keys = Object.keys(a);
         const r = await pg.query(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")}) x`, keys.map((k) => a[k]));
         return { data: (r.rows[0] as { x: unknown }).x, error: null };
       }
       other.push(fn);
-      if (fn === "admin_review_list") return { data: { books: [], names: [], promo: [{ email: "p@example.com" }], reported: [{ name: "x", email: "r@example.com" }] }, error: null };
+      if (fn === "admin_reports") return { data: { total: 1, rows: [{ id: 1, name: "x", email: "r@example.com", pid: "P1" }] }, error: null };
+      if (fn === "admin_reviews") return { data: { books: [], names: [], promo: [{ email: "p@example.com" }], reported: [{ name: "x", email: "r@example.com" }] }, error: null };
       return { data: fn === "admin_name_decide" ? "完成" : {}, error: null };
     },
   } as unknown as Db;
@@ -142,7 +143,7 @@ test("成員權限逐項開關：開了才能做，關掉馬上不行；改不�
       const r = await call(monitorOnly.has(action) ? monitor : admin, { action }, a.token);
       assert.equal(r.error === "forbidden", !mine.includes(action), `${perm} ${action}`);
     }
-    for (const action of ["accounts", "account_perms", "settings", "setting_save"]) assert.equal((await call(admin, { action, username: "amy", perms: ["users"], key: "ai_day", value: 1 }, a.token)).error, "forbidden");
+    for (const action of ["accounts", "account_perms", "settings", "setting_save", "ai_credit", "ai_credit_set"]) assert.equal((await call(admin, { action, username: "amy", perms: ["users"], key: "ai_day", value: 1 }, a.token)).error, "forbidden");
     assert.equal((await call(monitor, { action: "table", table: "" }, a.token)).error, "forbidden");
     assert.equal((await call(data as any, { action: "tables" }, a.token)).error, "forbidden");
     assert.equal((await call(monitor, { action: "stats" }, a.token)).ok, true);
@@ -151,6 +152,8 @@ test("成員權限逐項開關：開了才能做，關掉馬上不行；改不�
   await set(["promo"]);
   let r = await call(admin, { action: "reviews" }, a.token);
   assert.deepEqual([r.promo.length, r.reported], [1, []]);
+  await set(["reports"]); assert.deepEqual((await call(monitor, { action: "reports" }, a.token)).data.rows, [{ id: 1, name: "x" }]);
+  await set(["reports", "users"]); assert.equal((await call(monitor, { action: "reports" }, a.token)).data.rows[0].email, "r@example.com");
   await set(["names", "users"]);
   r = await call(admin, { action: "reviews" }, a.token);
   assert.deepEqual([r.promo, r.reported], [[], [{ name: "x", email: "r@example.com" }]]);
@@ -182,4 +185,33 @@ test("系統設定：管理員能讀能改，留紀錄；超出範圍擋下", { 
   assert.equal((await call(admin, { action: "setting_save", key: "auto_pro_daily", value: 5 }, KEY)).settings.auto_pro_daily.value, 5);
   for (const bad of [{ key: "auto_pro", value: 2 }, { key: "x", value: 1 }, { key: "ai_day", value: 1.5 }, { key: "ai_day", value: "9" }]) assert.equal((await call(admin, { action: "setting_save", ...bad }, KEY)).error, "invalid");
   assert.deepEqual((await call(admin, { action: "accounts" }, KEY)).log.map((x: any) => [x.action, x.target]), [["setting_save", "auto_pro_daily 5"]]);
+});
+
+test("Claude API 餘額：填餘額、減花費、加儲值；餘額不足的記號；留紀錄", { skip }, async () => {
+  const { pg, call } = await setup();
+  const file = readFileSync(new URL("../../69_AI餘額.sql", import.meta.url), "utf8");
+  await pg.exec(file); await pg.exec(file);   // 可重跑
+  const get = async () => (await call(admin, { action: "ai_credit" }, KEY)).credit;
+  const set = (micros: unknown, add: unknown = false) => call(admin, { action: "ai_credit_set", micros, add }, KEY);
+  const spend = (source: string, n: number) => pg.query("select ai_spent($1, $2)", [source, n]);
+  await spend("words", 900);   // 填餘額之前的不算
+  assert.equal((await get()).left, null);
+  assert.equal((await set(5_000_000, true)).error, "invalid");   // 還沒有餘額，不能加儲值
+  assert.equal((await set(5_000_000)).credit.left, 5_000_000);
+  await spend("words", 75); await spend("words", 75); await spend("analysis", 4212);
+  let c = await get();
+  assert.deepEqual([c.left, c.today, c.week, c.month], [4_995_638, 5262, 5262, 5262]);
+  assert.deepEqual(c.sources, [{ source: "analysis", calls: 1, micros: 4212 }, { source: "words", calls: 3, micros: 1050 }]);
+  assert.equal((await set(20_000_000, true)).credit.left, 24_995_638);
+  await pg.query("select ai_credit_out()"); assert.ok((await get()).out_at);
+  await spend("names", 10); c = await get(); assert.deepEqual([c.out_at, c.left], [null, 24_995_628]);
+  assert.equal((await set(1_000_000)).credit.left, 1_000_000);   // 校正：從現在重新算
+  await spend("review", 1_000_500); assert.equal((await get()).left, -500);
+  await pg.query("update 管理.ai_ledger set day = day - 8 where source = 'review'"); c = await get();
+  assert.deepEqual([c.week, c.month, c.left], [5272, 1_005_772, -500]);
+  for (const bad of [[-1], [1.5], ["5"], [undefined], [10_000_000_001], [0, true], [5, "yes"]]) assert.equal((await set(bad[0], bad.length > 1 ? bad[1] : false)).error, "invalid", String(bad));
+  assert.deepEqual((await call(admin, { action: "accounts" }, KEY)).log.map((x: any) => x.target), ["US$1", "+US$20", "US$5"]);
+  for (const f of ["ai_spent('x', 1)", "ai_credit()", "ai_credit_set(1, false)", "ai_credit_out()"]) {
+    await pg.exec("set role authenticated"); await assert.rejects(pg.query(`select ${f}`), /permission denied/); await pg.exec("reset role");
+  }
 });

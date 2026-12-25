@@ -38,7 +38,7 @@ async function setup() {
     create table juango_nickname_reports (id bigserial, reporter uuid, target uuid, nickname text, reason text, status text default 'pending', created_at timestamptz default now());
     create table juango_shared_lists (name text, expires_at timestamptz);
     create table juango_groups (name text); create table juango_group_lists (name text);
-    create table juango_book_submissions (publisher text, book text, lesson text, status text, note text, reviewed_at timestamptz);
+    create table juango_book_submissions (publisher text, book text, lesson text, status text, note text, reviewed_at timestamptz, replaces bigint);
     insert into juango_battle_players values ('${uid(1)}', '壞名字'), ('${uid(2)}', '壞名字'), ('${uid(3)}', '怪名字'), ('${uid(4)}', '王小明'), ('${uid(5)}', '玩家012345');
     insert into juango_shared_lists values ('壞清單', now() + interval '1 hour'), ('過期清單', now() - interval '1 hour');
     insert into juango_groups values ('王小明');
@@ -85,7 +85,7 @@ test("掃描：不雅的玩家名稱換成玩家＋6 位數，其他只列出來
   await later();
   assert.equal(await (await run(db, env, b.mail, a.http)).text(), "checked 0, found 0");
   assert.deepEqual([a.sent.length, b.mails.length], [1, 1]);
-  assert.deepEqual(await rows("select * from cron.job"), [{ jobname: "name-scan", schedule: "7 9,21 * * *" }]);
+  assert.deepEqual(await rows("select * from cron.job"), [{ jobname: "name-scan", schedule: "0 8,20 * * *" }]);
 });
 
 test("人工處理：換掉不確定的、放行誤判的", { skip }, async () => {

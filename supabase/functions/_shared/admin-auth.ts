@@ -12,8 +12,8 @@ export type Who = { name: string; owner: boolean; must_change: boolean; perms: s
 /** 可以給成員的權限 → 能做的動作。帳號、系統設定、資料表的讀寫（admin-data）只有管理員能用，不放進來 */
 export const PERMS: Record<string, readonly string[]> = {
   reports: ["reports", "report"],
-  reply: [],                                    // 通知回報者：report 帶 notify 時另外檢查
-  books: ["reviews", "book"],
+  reply: [],                                    // 通知對方：回報、投稿、活動和名稱檢舉帶 notify 時另外檢查
+  books: ["reviews", "book", "book_tell"],
   names: ["reviews", "name"],
   promo: ["reviews", "promo", "promo_proof"],   // 看得到 Email
   apply: ["list", "ignore", "mark_sent", "sync_pro"],   // 看得到 Email

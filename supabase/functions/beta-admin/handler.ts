@@ -37,6 +37,8 @@
 // 成員帳號（66_後台帳號.sql，程式在 accounts.ts）；成員能做的動作看他的權限（_shared/admin-auth.ts 的 PERMS）。
 // 系統設定（68_後台設定.sql，只有管理員）：
 //   { action: 'settings' } → { ok, settings: { key: { value, def, min, max } } }；{ action: 'setting_save', key, value } → 同上
+// Claude API 餘額（69_AI餘額.sql，只有管理員）：{ action: 'ai_credit' } → { ok, credit }；
+//   { action: 'ai_credit_set', micros, add } → 同上：add 是加一筆儲值，不然就把餘額改成 micros（微美元）
 // 同一個 IP（成員照帳號算）每小時最多 30 次（擋猜密碼）；審核、公告、活動、帳號和設定另外算，每小時 300 次。
 import { body, cors, type Env, fail, json } from "../_shared/http.ts";
 import { can, type Who, whoIs } from "../_shared/admin-auth.ts";
@@ -48,6 +50,7 @@ import { addMonths, email, ENTITLEMENT, grantPro, mailGranted, PRO_MONTHS } from
 import { sendApproved } from "../promo-send/handler.ts";
 import { EVENTS, events } from "./events.ts";
 import { report } from "./report.ts";
+import { notify, type Words, words } from "./notify.ts";
 import { groupUrl, IG_URL, PLAY_LINK, playEmail } from "../_shared/play-mail.ts";
 export { addMonths, email, ENTITLEMENT, IG_URL, PLAY_LINK, playEmail, PRO_MONTHS };
 
@@ -104,14 +107,15 @@ export async function manage(req: Request, db: Db, b: Record<string, unknown>): 
   return json(req, { ok: true, row: r.data as Row, mailed: false });
 }
 
-const REVIEW = new Set(["reviews", "book", "name", "report", "promo", "promo_proof", "rank_lock"]);
-const SETTINGS = new Set(["settings", "setting_save"]);
+const BOOKS = "juango_book_submissions";
+const REVIEW = new Set(["reviews", "book", "book_tell", "name", "report", "promo", "promo_proof", "rank_lock"]);
+const SETTINGS = new Set(["settings", "setting_save", "ai_credit", "ai_credit_set"]);
 // 只是讀，不寫進操作紀錄
-const QUIET = new Set(["reviews", "promo_proof", "list", "announces", "events", "event_count", "accounts", "logout", "settings"]);
+const QUIET = new Set(["reviews", "promo_proof", "list", "announces", "events", "event_count", "accounts", "logout", "settings", "ai_credit"]);
 
 async function reviews(req: Request, db: Db, env: Env, mail: Mail | null, b: Record<string, unknown>, who: Who): Promise<Response> {
   if (b.action === "reviews") {
-    const r = await db.rpc("admin_review_list");
+    const r = await db.rpc("admin_reviews");
     if (r.error || !r.data) return fail(req, "server", M.server);
     const all = r.data as Record<string, unknown>;
     // 沒有權限的那幾段給空的；檢舉名單的 Email 要能看使用者才給
@@ -120,14 +124,27 @@ async function reviews(req: Request, db: Db, env: Env, mail: Mail | null, b: Rec
     return json(req, { ok: true, books: part("books", "books"), names: part("names", "names"), reported, promo: part("promo", "promo") });
   }
   const note = typeof b.note === "string" ? b.note.trim().slice(0, 200) : "";
+  // notify：{ title, body }，處理完通知對方。權限和內容都先檢查，不行就什麼都不改
+  if (b.notify != null && !can(who, "reply")) return fail(req, "forbidden", "此帳號沒有通知對方的權限。");
+  if (b.action === "report") return report(req, db, env, mail, b);
+  const checked = b.notify == null ? null : words(b.notify);
+  if (typeof checked === "string") return fail(req, "invalid", checked);
+  const w: Words | null = checked;
   if (b.action === "name") {
     if (typeof b.text !== "string" || !b.text || typeof b.bad !== "boolean") return fail(req, "invalid", M.invalid);
+    // 處理完檢舉就結案了，要先記下是誰檢舉的
+    const people = w ? await db.rpc("admin_name_reporters", { p_text: b.text }) : null;
+    if (people?.error) return fail(req, "server", M.server);
     const r = await db.rpc("admin_name_decide", { p_text: b.text, p_bad: b.bad });
-    return r.error ? fail(req, "server", M.server) : json(req, { ok: true, message: r.data });
-  }
-  if (b.action === "report") {
-    if (b.notify != null && !can(who, "reply")) return fail(req, "forbidden", "此帳號沒有通知回報者的權限。");
-    return report(req, db, env, mail, b);
+    if (r.error) return fail(req, "server", M.server);
+    if (!w) return json(req, { ok: true, message: r.data });
+    const ids = (people!.data ?? []) as string[];
+    let told = 0;
+    for (const id of ids) {
+      const s = await notify(db, env, mail, { table: "juango_nickname_reports", id, kind: b.bad ? "fixed" : "wontfix" }, w);
+      if (s === "push" || s === "mail") told++;
+    }
+    return json(req, { ok: true, message: r.data, told, people: ids.length });
   }
   if (b.action === "rank_lock") {   // 封／解封排位賽（62_排位管理.sql）。id 是後台看到的使用者 ID
     if (typeof b.pid !== "string" || !/^[0-9a-z]{1,40}$/i.test(b.pid) || typeof b.locked !== "boolean") return fail(req, "invalid", M.invalid);
@@ -139,7 +156,18 @@ async function reviews(req: Request, db: Db, env: Env, mail: Mail | null, b: Rec
   if (b.action === "book") {
     if (!Number.isSafeInteger(b.id) || typeof b.approve !== "boolean") return fail(req, "invalid", M.invalid);
     const r = await db.rpc("admin_book_decide", { p_id: b.id, p_ok: b.approve, p_note: note });
-    return r.error ? fail(req, "server", M.server) : json(req, { ok: true, message: r.data });
+    if (r.error) return fail(req, "server", M.server);
+    // 投稿的人可能剛好收回了
+    if (r.data === "找不到這份投稿") return fail(req, "not_found", "找不到這份投稿，投稿者可能已收回。");
+    if (r.data !== "已公開" && r.data !== "已退回") return fail(req, "invalid", `${r.data}。`);
+    const sent = w ? await notify(db, env, mail, { table: BOOKS, id: String(b.id), kind: b.approve ? "approved" : "rejected" }, w) : undefined;
+    return json(req, { ok: true, message: r.data, sent });
+  }
+  if (b.action === "book_tell") {   // 已經處理過的（包括 AI 審的）補發通知。kind 要和現在的狀態一樣
+    if (!w || !Number.isSafeInteger(b.id) || (b.kind !== "approved" && b.kind !== "rejected")) return fail(req, "invalid", M.invalid);
+    const sent = await notify(db, env, mail, { table: BOOKS, id: String(b.id), kind: b.kind }, w);
+    if (sent === "gone") return fail(req, "not_found", "投稿已收回或狀態已變更，請重新整理。");
+    return sent === "none" ? fail(req, "invalid", "通知未送出：投稿者未開啟通知，且無法寄送 Email。") : json(req, { ok: true, sent });
   }
   if (typeof b.id !== "string" || !UUID.test(b.id)) return fail(req, "not_found", M.not_found);
   if (b.action === "promo_proof") {
@@ -147,11 +175,13 @@ async function reviews(req: Request, db: Db, env: Env, mail: Mail | null, b: Rec
     const url = typeof r.data === "string" ? await db.signedView?.("promo-proofs", r.data, 300) : null;
     return url ? json(req, { ok: true, url }) : fail(req, "not_found", "沒有截圖，或截圖無法開啟。");
   }
-  if (typeof b.approve !== "boolean") return fail(req, "invalid", M.invalid);
+  // 核准本來就會寄啟用信，不另外通知
+  if (typeof b.approve !== "boolean" || (b.approve && w)) return fail(req, "invalid", M.invalid);
   const r = await db.rpc("admin_promo_decide", { p_id: b.id, p_ok: b.approve, p_note: note });
   if (r.error) return fail(req, "server", M.server);
   if (!r.data) return fail(req, "invalid", "這筆申請已處理，請重新整理。");
-  const sent = b.approve && mail ? await sendApproved(db, mail, [b.id], 1) : null;
+  if (!b.approve) return json(req, { ok: true, status: r.data, mailed: false, sent: w ? await notify(db, env, mail, { table: "promo_claims", id: b.id, kind: "rejected" }, w) : undefined });
+  const sent = mail ? await sendApproved(db, mail, [b.id], 1) : null;
   return json(req, { ok: true, status: sent?.sent.length ? "sent" : r.data, mailed: !!sent?.sent.length });
 }
 
@@ -196,14 +226,14 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null, 
   const b = await body(req);
   if (b?.action === "login") return login(req, db, env, b);
   const action = String(b?.action), often = REVIEW.has(action) || ANNOUNCE.has(action) || EVENTS.has(action) || ACCOUNTS.has(action) || SETTINGS.has(action);
-  const who = await whoIs(req, db, env, often ? { kind: "admin-review", limit: 300 } : { kind: "admin", limit: 30 }, b?.action);
+  const who = await whoIs(req, db, env, often ? { kind: "admin-review", limit: 300 } : { kind: "admin", limit: 300 }, b?.action);
   if (who instanceof Response) return who;
   if (!b) return fail(req, "invalid", M.invalid);
   const res = await act(req, db, env, mail, fetcher, who, b);
   // 誰做了什麼。記不進去不影響已經做完的事
   if (res.ok && !QUIET.has(action)) {
     const r = await db.rpc("adm_log", { p_username: who.name, p_action: action + (b.approve === false || b.bad === false || b.status === "pending" || b.locked === false || b.ignored === false || b.disabled === false ? ":no" : b.status === "working" ? ":working" : ""),
-      p_target: String((typeof b.username === "string" ? b.username.trim().toLowerCase() : null) ?? b.text ?? b.pid ?? b.title ?? b.id ?? (action === "setting_save" ? `${b.key} ${b.value}` : "")) }).catch(() => null);
+      p_target: String((typeof b.username === "string" ? b.username.trim().toLowerCase() : null) ?? b.text ?? b.pid ?? b.title ?? b.id ?? (action === "setting_save" ? `${b.key} ${b.value}` : action === "ai_credit_set" ? `${b.add === true ? "+" : ""}US$${Number(b.micros) / 1e6}` : "")) }).catch(() => null);
     if (!r || r.error) console.error("後台操作紀錄沒寫進去", action);
   }
   return res;
@@ -217,6 +247,16 @@ async function act(req: Request, db: Db, env: Env, mail: Mail | null, fetcher: t
   if (EVENTS.has(action)) return events(req, db, b);
   if (SETTINGS.has(action)) {
     if (!who.owner) return fail(req, "forbidden", "此帳號沒有這項權限。");
+    if (action === "ai_credit" || action === "ai_credit_set") {
+      if (action === "ai_credit_set") {
+        if (!Number.isSafeInteger(b.micros) || typeof b.add !== "boolean") return fail(req, "invalid", M.invalid);
+        const r = await db.rpc("ai_credit_set", { p_micros: b.micros, p_add: b.add });
+        if (r.error) return fail(req, "server", M.server);
+        if (r.data !== true) return fail(req, "invalid", "金額超出允許範圍，或尚未設定餘額。");
+      }
+      const r = await db.rpc("ai_credit");
+      return r.error || !r.data ? fail(req, "server", M.server) : json(req, { ok: true, credit: r.data });
+    }
     if (action === "setting_save") {
       if (typeof b.key !== "string" || !Number.isSafeInteger(b.value)) return fail(req, "invalid", M.invalid);
       const r = await db.rpc("adm_setting_save", { p_key: b.key, p_value: b.value });

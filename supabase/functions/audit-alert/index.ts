@@ -1,4 +1,4 @@
-// 可疑異動 email 通知（supabase/14_異動紀錄.sql）。pg_cron 每 8 分鐘呼叫一次：
+// 可疑異動 email 通知（supabase/14_異動紀錄.sql）。pg_cron 每 10 分鐘呼叫一次：
 // 上次之後有可疑異動才推播到捲字 Adm，並且一定寄信到 ALERT_EMAIL（沒設就寄到 GMAIL_USER）；一般的異動不寄。
 // 不用驗證身分（verify_jwt = false）：誰叫都只會把可疑異動寄給開發者，3 分鐘內重叫不會再寄。
 import { brevo } from "../_shared/brevo.ts";
@@ -36,7 +36,7 @@ Deno.serve(async () => {
   if (!rows.length && !bursts.length) return new Response("nothing suspicious");
 
   const lines = [
-    ...bursts.map((b) => `⚠️ 短時間大量異動｜${b.id ? `${b.name ?? ""}（${b.id}）` : `IP ${b.ip}`} 這 8 分鐘改了 ${b.n} 次`),
+    ...bursts.map((b) => `⚠️ 短時間大量異動｜${b.id ? `${b.name ?? ""}（${b.id}）` : `IP ${b.ip}`} 這 10 分鐘改了 ${b.n} 次`),
     ...rows.map(line),
   ];
   const subject = `⚠️ 捲字資料庫：${lines.length} 筆可疑異動` + (rows.length >= 100 ? "（只列前 100 筆）" : "");

@@ -21,11 +21,13 @@ test("通知回報的人：有手機推播、沒手機寄信、都沒有講清�
   await pg.exec(`
     create role anon; create role authenticated; create role service_role; create schema auth; create schema 管理;
     create table auth.users (id uuid primary key, email text);
-    create table juango_battle_players (user_id uuid, name text);
+    create table juango_battle_players (user_id uuid, name text, pid text);
     create table juango_push_tokens (user_id uuid);
     create table juango_announcements (title text, body text, audience text, target_user uuid);
-    create table juango_word_reports (id bigint, user_id uuid, word text, kind text, note text, snapshot jsonb, app_version text, platform text, status text default 'pending', created_at timestamptz default now());
+    create table juango_word_reports (id bigint, user_id uuid, word text, exam_ref text, kind text, note text, snapshot jsonb, app_version text, platform text, status text default 'pending', created_at timestamptz default now());
     create table juango_dev_reports (id uuid, user_id uuid, app text, platform text, version text, build text, message text, created_at timestamptz default now(), done_at timestamptz);
+    create table juango_nickname_reports (reporter uuid, nickname text, status text);
+    create function admin_review_list() returns jsonb language sql as $$ select '{"books":[],"promo":[]}'::jsonb $$;
     create table contact_messages (id uuid, topic text, app text, message text, nickname text, email text, created_at timestamptz default now(), done_at timestamptz);
     ${cut("57_監控後台.sql", "juango_monitor_reports")} ${cut("64_後台帳號操作.sql", "admin_notify")}
     ${cut("56_申請自動化.sql", "admin_report_status")} ${cut("56_申請自動化.sql", "admin_report_done")}
@@ -49,6 +51,10 @@ test("通知回報的人：有手機推播、沒手機寄信、都沒有講清�
     async (m) => { if (broken) throw new Error("x"); mails.push(m); })).json();
   const notify = { title: "回報處理中", body: "我們正在處理。<b>" };
   const row = async (id: unknown) => (await db.rpc("admin_reports", { p_limit: 25, p_offset: 0 })).data as any && ((await db.rpc("admin_reports", { p_limit: 25, p_offset: 0 })).data as any).rows.find((r: any) => r.id === id);
+
+  // 清單帶得出是誰、全文沒有截短；沒有帳號的聯絡表單帶對方填的 Email
+  await pg.query("update juango_dev_reports set message = repeat('長', 900) where id = $1", [D]);
+  assert.deepEqual([(await row(1)).email, (await row(D)).email, (await row(D)).detail.length, (await row(C)).email, (await row(C)).pid, (await row(3)).email], ["a@x", "b@x", 900, "c@x", undefined, undefined]);
 
   // 有手機：推播，狀態還是待處理
   assert.deepEqual(await act({ id: 1, status: "working", notify }), { ok: true, sent: "push" });
@@ -84,6 +90,13 @@ test("通知回報的人：有手機推播、沒手機寄信、都沒有講清�
   assert.equal((await row(2)).status, "pending");
   assert.equal((await act({ id: 99, status: "working", notify })).error, "not_found");
   assert.ok(logs.includes("report:working") && logs.includes("report:no"));
+
+  // 課本單字的回報：帶哪一課；整課的回報沒有單字，標題用課名
+  await pg.exec(`insert into juango_word_reports (id, user_id, word, exam_ref, kind, snapshot) values
+    (81, '${A}', 'harbor', 'book:12', 'pos', '{"publisher":"龍騰文化","book":"高中英文 3","lesson":"L9"}'),
+    (82, '${A}', null, 'book:12', 'missing', '{"publisher":"龍騰文化","book":"高中英文 3","lesson":"L9"}'), (83, '${A}', 'pig', '113-1', 'exam', '{}')`);
+  const all = ((await db.rpc("admin_reports", { p_limit: 100, p_offset: 0 })).data as any).rows, by = (id: number) => all.find((r: any) => String(r.id) === String(id));
+  assert.deepEqual([by(81).book_id, by(81).title, by(82).book_id, by(82).title, by(83).book_id], [12, "harbor", 12, "龍騰文化 高中英文 3 L9", undefined]);
 
   // 只有後端叫得到
   const open = (await pg.query("select proname from pg_proc where proname in ('admin_report_told', 'admin_report_notify', 'admin_reports') and (has_function_privilege('anon', oid, 'execute') or has_function_privilege('authenticated', oid, 'execute'))")).rows;

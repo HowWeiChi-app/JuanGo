@@ -13,6 +13,7 @@
 // 邏輯不依賴 Deno（env、驗證身分、資料庫、fetch 都由外面傳進來），可以用 node 測。
 import type { Db } from "../_shared/db.ts";
 import type { Env } from "../_shared/http.ts";
+import { aiFailed, aiSpent } from "../_shared/ai-cost.ts";
 import { checkGroups, MISTAKES_SCHEMA, MISTAKES_SYSTEM, mistakesPrompt, parseMistakes } from "./mistakes.ts";
 
 export const DEFAULTS = {
@@ -26,26 +27,10 @@ export const DEFAULTS = {
 /** 查一個字大約花多少微美元，和 50_AI額度.sql 的 ai_word_micros() 一起改 */
 export const WORD_MICROS = 75;
 
-// 每百萬 token 幾美元＝每個 token 幾微美元：[模型開頭, 輸入, 輸出]。認不得的按最貴的算
-const PRICES: [string, number, number][] = [["claude-haiku-5-5", 0.1, 0.5], ["claude-haiku-4-5", 1, 5], ["claude-sonnet-5", 2, 10]];
-
-type Usage = { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number; model?: string; type?: string };
-
-/** 這次回應花了多少微美元。有換手（fallbacks）時每一次嘗試都算，各照自己模型的價錢 */
-export function costMicros(data: { model?: string; usage?: Usage & { iterations?: Usage[] } }, requested: string): number {
-  const tries = data.usage?.iterations?.length ? data.usage.iterations : [data.usage ?? {}];
-  const total = tries.reduce((sum, u) => {
-    const model = u.model ?? (u.type === "message" ? requested : data.model ?? requested);
-    const [, input, output] = PRICES.find(([m]) => model.startsWith(m)) ?? ["", 10, 50];
-    const read = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
-    return sum + read * input + (u.output_tokens ?? 0) * output;
-  }, 0);
-  return Math.max(1, Math.ceil(total));
-}
-
 const MESSAGES: Record<string, string> = {
   unauthorized: "請先登入",
   not_pro: "雲端 AI 是捲字 Pro 的功能",
+  ai_off: "雲端 AI 暫停服務，請稍後再試",
   quota_day: "今日雲端 AI 額度已用完，明天 00:00 重置",
   quota_week: "本週雲端 AI 額度已用完，下週一 00:00 重置",
   quota_analysis: "本週的錯因分析已用完，下週一 00:00 重置",
@@ -53,7 +38,7 @@ const MESSAGES: Record<string, string> = {
   upstream: "AI 服務暫時沒有回應，請稍後再試（錯誤 067）",
   server: "伺服器出了一點問題，請稍後再試",
 };
-const STATUS: Record<string, number> = { unauthorized: 401, not_pro: 403, quota_day: 429, quota_week: 429, quota_analysis: 429, invalid: 400, upstream: 502, server: 500 };
+const STATUS: Record<string, number> = { unauthorized: 401, not_pro: 403, ai_off: 503, quota_day: 429, quota_week: 429, quota_analysis: 429, invalid: 400, upstream: 502, server: 500 };
 
 const HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -107,7 +92,7 @@ export async function handle(req: Request, db: Db, env: Env, who: WhoAmI, fetche
     const t = await db.rpc("ai_reserve", { p_user: user, p_micros: estimate });
     if (t.error) return fail("server");
     const day = String(t.data);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return fail(["not_pro", "quota_day", "quota_week"].includes(day) ? day : "server");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return fail(["not_pro", "ai_off", "quota_day", "quota_week"].includes(day) ? day : "server");
     const settle = async (reserved: number, actual: number) => {
       await db.rpc("ai_settle", { p_user: user, p_day: day, p_reserved: reserved, p_actual: actual });
     };
@@ -123,7 +108,7 @@ export async function handle(req: Request, db: Db, env: Env, who: WhoAmI, fetche
     const t = await db.rpc("ai_analysis_reserve", { p_user: user });
     if (t.error) return fail("server");
     const day = String(t.data);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return fail(["not_pro", "quota_analysis"].includes(day) ? day : "server");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return fail(["not_pro", "ai_off", "quota_analysis"].includes(day) ? day : "server");
     const refund = async () => { await db.rpc("ai_analysis_refund", { p_user: user, p_day: day }); };
     const got = await ask(forward, o);
     if (!got) { await refund(); return fail("upstream"); }
@@ -147,15 +132,17 @@ export async function handle(req: Request, db: Db, env: Env, who: WhoAmI, fetche
         // 只記狀態和 Anthropic 的錯誤說明（不記送出的內容），新的請求寫法出錯才查得到
         const e = (await r.json().catch(() => null))?.error;
         console.log(`ai error model=${body.model} status=${r.status} ${e?.type ?? ""} ${String(e?.message ?? "").slice(0, 200)}`);
+        await aiFailed(db, e?.message);
         return null;
       }
       const data = await r.json();
+      // 不能用的回答也收費，所以先記帳
+      const micros = await aiSpent(db, mistakes ? "analysis" : "words", data, String(body.model));
       // 被拒絕、超過長度（JSON 會斷掉）或格式沒鎖住都當失敗
       if (["refusal", "max_tokens", "schema_enforcement_failed"].includes(data.stop_reason)) return null;
       const out = (data.content ?? []).filter((c: { type: string }) => c.type === "text")
         .map((c: { text: string }) => c.text).join("");
       if (!out) return null;
-      const micros = costMicros(data, String(body.model));
       console.log(`ai cost model=${data.model ?? body.model} in=${data.usage?.input_tokens} out=${data.usage?.output_tokens} micros=${micros}`);
       return { out, micros };
     } catch { return null; }

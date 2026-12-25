@@ -106,10 +106,12 @@ language sql security definer set search_path = public as $$
 $$;
 
 create or replace function public.beta_list() returns jsonb
-language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'app', app, 'email', email, 'nickname', nickname, 'os', os,
-    'source', source, 'created_at', created_at, 'pro_granted_at', pro_granted_at, 'play_invited_at', play_invited_at, 'ignored_at', ignored_at) order by created_at desc), '[]'::jsonb)
-  from beta_applicants
+language sql stable security definer set search_path = public, auth as $$
+  -- account：none 沒有帳號、unverified 要過驗證碼但沒登入成功、active 登入過、pro 登入過而且已經有 Pro
+  select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'app', a.app, 'email', a.email, 'nickname', a.nickname, 'os', a.os,
+    'source', a.source, 'created_at', a.created_at, 'pro_granted_at', a.pro_granted_at, 'play_invited_at', a.play_invited_at, 'ignored_at', a.ignored_at,
+    'account', case when u.id is null then 'none' when has_pro(u.id) then 'pro' when u.last_sign_in_at is null then 'unverified' else 'active' end) order by a.created_at desc), '[]'::jsonb)
+  from beta_applicants a left join lateral (select x.id, x.last_sign_in_at from auth.users x where lower(x.email) = a.email order by x.created_at limit 1) u on true
 $$;
 
 -- 一筆申請和它的帳號（auth.users 裡同一個 Email；沒登入過是 null）

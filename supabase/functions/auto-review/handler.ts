@@ -2,9 +2,10 @@
 //   1. 測試版申請：資料庫挑出可以開的（用過捲字、每帳號一次、每日上限在後台設定）→ 開 3 個月 Pro → 寄信
 //   2. 課本投稿：AI 看過，沒問題公開、有問題退回、不確定寄信給開發者
 //   3. 社群活動：AI 看截圖寫建議，核准一律由人按
-//   4. 單字、問題、暱稱的新回報：通知一次
+//   4. 單字、問題、暱稱的新回報：每件通知一次
 //   5. Android 封測信：設了測試用的 Google 群組（PLAY_GROUP）才自動寄
 // 每件事的開關和每日上限在後台「系統設定」（68_後台設定.sql）；讀不到設定就整輪不做，下一次再試
+// 使用者一送出就會叫一次，另外每 10 分鐘一次（72_即時通知.sql）。每件事只通知一次，沒送出去的下次再送
 // 通知開發者都是推播到捲字 Adm，沒送到才寄信（_shared/tell.ts）
 // 不依賴 Deno，node 也能測。
 import type { Db } from "../_shared/db.ts";
@@ -14,12 +15,16 @@ import { groupUrl, playEmail } from "../_shared/play-mail.ts";
 import { type Letter, type Push, tell } from "../_shared/tell.ts";
 import { grantPro, mailGranted } from "../_shared/beta-grant.ts";
 import { settings } from "../_shared/settings.ts";
+import { aiFailed, aiSpent } from "../_shared/ai-cost.ts";
 
 export const MAX_BOOKS = 5, MAX_PROMO = 5, MAX_INPUT = 40_000, MAX_IMAGE = 3_500_000;
 const MODEL = "claude-haiku-5-5", BASE = "https://api.anthropic.com/v1";
 
 type Rpc = <T>(fn: string, args?: Record<string, unknown>) => Promise<T>;
-type Ctx = { db: Db; call: Rpc; env: Env; http: typeof fetch; user: Mail | null; set: (key: string) => number; tell: (n: Push, letter: Letter) => Promise<void> };
+type Ctx = { db: Db; call: Rpc; env: Env; http: typeof fetch; user: Mail | null; set: (key: string) => number; tell: Tell };
+type New = Record<string, number>;
+/** 有還沒通知過的才通知，回傳有沒有送；build 拿到各種的件數。沒送出去就放回去，下次再送 */
+type Tell = (group: string, build: (n: New) => Promise<[Push, Letter]> | [Push, Letter]) => Promise<boolean>;
 
 /** AI 讀完但沒給能用的結果（拒答、太長、格式不對）：留給人看。連不上、忙線則丟一般錯誤，下一次再試 */
 export class NoAnswer extends Error {}
@@ -34,9 +39,14 @@ async function ask(c: Ctx, system: string, content: unknown, schema: unknown): P
       output_config: { effort: "low", format: { type: "json_schema", schema } },
     }),
   });
-  if (r.status === 400 || r.status === 413) throw new NoAnswer(`AI ${r.status}`);
-  if (!r.ok) throw new Error(`AI ${r.status}`);
+  if (!r.ok) {
+    // 餘額不足也是 400，但不是內容的問題：和連不上一樣再試，試滿次數才留給人看
+    const broke = await aiFailed(c.db, (await r.json().catch(() => null))?.error?.message);
+    if (!broke && (r.status === 400 || r.status === 413)) throw new NoAnswer(`AI ${r.status}`);
+    throw new Error(`AI ${r.status}`);
+  }
   const d = await r.json();
+  await aiSpent(c.db, "review", d, c.env("AI_MODEL") ?? MODEL);
   if (d.stop_reason === "refusal" || d.stop_reason === "max_tokens") throw new NoAnswer(`AI ${d.stop_reason}`);
   try {
     const x = JSON.parse((d.content ?? []).filter((p: { type: string }) => p.type === "text").map((p: { text: string }) => p.text).join(""));
@@ -61,19 +71,19 @@ async function beta(c: Ctx): Promise<string> {
     await mailGranted(c.db, c.user, g);
   }
   for (const a of t.mail) await mailGranted(c.db, c.user, a);   // 上次沒寄出去的
-  if ((t.waiting > 0 || t.stuck > 0) && await c.call<boolean>("auto_notice", { p_key: "beta" })) {
+  await c.tell(on ? "beta" : "beta_stuck", () => {
     const lines = [
       ...(t.waiting ? [`今天已經自動開了 ${daily} 個捲字 Pro，還有 ${t.waiting} 個申請在排隊。`, "不用處理的話，明天會繼續自動開；想現在開就到後台按「一鍵啟用 Pro」，不想開就按「忽略」。"] : []),
       ...(t.stuck ? [`有 ${t.stuck} 個申請超過一天還沒開成功，可能是 RevenueCat 有問題，系統會繼續重試。`] : []),
     ];
-    await c.tell({ title: "測試版申請需要看一下", body: [t.waiting ? `${t.waiting} 個在排隊` : "", t.stuck ? `${t.stuck} 個超過一天還沒開成功` : ""].filter(Boolean).join("、"), open: "apply" },
-      plain("捲字測試版申請：需要看一下", [...lines, "後台 › 測試版申請"]));
-  }
+    return [{ title: "測試版申請需要看一下", body: [t.waiting ? `${t.waiting} 個在排隊` : "", t.stuck ? `${t.stuck} 個超過一天還沒開成功` : ""].filter(Boolean).join("、"), open: "apply" },
+      plain("捲字測試版申請：需要看一下", [...lines, "後台 › 測試版申請"])];
+  });
   return `beta ${granted}${failed ? ` failed ${failed}` : ""}`;
 }
 
 // ------------------------------------------------------------------ 2. 課本投稿
-type Book = { id: number; publisher: string; book: string; lesson: string; words: { w: string; pos: string; zh: string[] }[] };
+type Book = { id: number; rev?: number; publisher: string; book: string; lesson: string; words: { w: string; pos: string; zh: string[] }[] };
 // 退回原因會顯示給投稿的學生，只用固定的句子，不用 AI 寫的
 export const REASONS: Record<string, string> = {
   wrong_words: "有些單字的拼字或中文意思不正確，請檢查後再投稿。",
@@ -117,27 +127,28 @@ export async function judgeBook(c: Pick<Ctx, "env" | "http">, b: Book): Promise<
 }
 
 async function books(c: Ctx): Promise<string> {
-  if (!c.set("ai_books")) return "";
+  const ai = c.set("ai_books");
   let n = 0, problem: unknown;
   try {
-    for (; n < MAX_BOOKS; n++) {
+    for (; ai && n < MAX_BOOKS; n++) {
       const b = await c.call<Book | null>("book_review_take");
       if (!b) break;
       const r = await judgeBook(c, b);
-      await c.call("book_review_save", { p_id: b.id, p_verdict: r.verdict, p_reason: r.reason, p_note: r.note });
+      await c.call("book_review_save", { p_id: b.id, p_verdict: r.verdict, p_reason: r.reason, p_note: r.note, p_rev: b.rev ?? null });
     }
   } catch (e) { problem = e; }
   // 中途失敗，前面留給人看的還是要通知
-  const left = await c.call<{ id: number; publisher: string; book: string; lesson: string; word_count: number; reason: string }[]>("book_review_unsure");
-  if (left.length) {
-    await c.tell({ title: "課本投稿", body: `${left.length} 份要你決定`, open: "review" }, plain(`捲字課本投稿：${left.length} 份要你決定`, [
+  let left: { id: number; publisher: string; book: string; lesson: string; word_count: number; reason: string }[] = [];
+  const told = await c.tell(ai ? "books" : "books_all", async ({ book }) => {
+    left = await c.call<typeof left>("book_review_unsure");
+    return [{ title: "課本投稿", body: `${book} 份要你決定`, open: "review" }, plain(`捲字課本投稿：${book} 份要你決定`, [
       ...left.map((b) => `${[b.publisher, b.book, b.lesson].filter(Boolean).join(" ")}（${b.word_count} 個單字）${b.reason ? `：${b.reason}` : ""}`),
       "後台 › 審核",
-    ]));
-    await c.call("book_review_notified", { p_ids: left.map((b) => b.id) });
-  }
+    ])];
+  });
+  if (told && left.length) await c.call("book_review_notified", { p_ids: left.map((b) => b.id) });
   if (problem) throw problem;
-  return `books ${n}`;
+  return ai ? `books ${n}` : "";
 }
 
 // ------------------------------------------------------------------ 3. 社群活動
@@ -180,26 +191,25 @@ async function promo(c: Ctx): Promise<string> {
     if (!p) break;
     await c.call("promo_review_save", { p_id: p.id, p_note: await judgePromo(c, p) });
   }
-  const waiting = await c.call<number>("promo_review_waiting");
-  if (waiting && await c.call<boolean>("auto_notice", { p_key: "promo" })) {
-    await c.tell({ title: "社群活動", body: `${waiting} 件等你核准`, open: "review" },
-      plain(`捲字社群活動：${waiting} 件等你核准`, [c.set("ai_promo") ? "AI 已經看過截圖、寫好建議，核准後會自動寄啟用信。" : "核准後會自動寄啟用信。", "後台 › 審核"]));
-  }
+  const ai = c.set("ai_promo");
+  await c.tell(ai ? "promo" : "promo_all", ({ promo }) => [{ title: "社群活動", body: `${promo} 件等你核准`, open: "review" },
+    plain(`捲字社群活動：${promo} 件等你核准`, [ai ? "AI 已經看過截圖、寫好建議，核准後會自動寄啟用信。" : "核准後會自動寄啟用信。", "後台 › 審核"])]);
   return `promo ${n}`;
 }
 
-// ------------------------------------------------------------------ 4. 玩家的回報：一天最多通知一次
+// ------------------------------------------------------------------ 4. 玩家的回報
 async function reports(c: Ctx): Promise<string> {
   if (!c.set("notice_reports")) return "";
-  const n = await c.call<{ word: number; dev: number; nickname: number }>("reports_new"), total = n.word + n.dev + n.nickname;
-  if (total && await c.call<boolean>("auto_notice", { p_key: "reports" })) {
-    const body = [n.nickname ? `被檢舉的名稱 ${n.nickname} 個` : "", n.dev ? `問題回報 ${n.dev} 件` : "", n.word ? `單字回報 ${n.word} 件` : ""].filter(Boolean).join("、");
-    await c.tell({ title: `${total} 件新的回報`, body, open: n.nickname ? "review" : "reports" }, plain(`捲字：${total} 件新的回報`, [
-      ...(n.nickname ? [`被檢舉的名稱 ${n.nickname} 個（後台 › 待辦 › 審核）`] : []),
-      ...(n.dev ? [`問題回報 ${n.dev} 件（後台 › 待辦 › 回報）`] : []),
-      ...(n.word ? [`單字回報 ${n.word} 件（後台 › 待辦 › 回報）`] : []),
-    ]));
-  }
+  let total = 0;
+  await c.tell("reports", ({ word = 0, dev = 0, nickname = 0 }) => {
+    total = word + dev + nickname;
+    const body = [nickname ? `被檢舉的名稱 ${nickname} 個` : "", dev ? `問題回報 ${dev} 件` : "", word ? `單字回報 ${word} 件` : ""].filter(Boolean).join("、");
+    return [{ title: `${total} 件新的回報`, body, open: nickname ? "review" : "reports" }, plain(`捲字：${total} 件新的回報`, [
+      ...(nickname ? [`被檢舉的名稱 ${nickname} 個（後台 › 待辦 › 審核）`] : []),
+      ...(dev ? [`問題回報 ${dev} 件（後台 › 待辦 › 回報）`] : []),
+      ...(word ? [`單字回報 ${word} 件（後台 › 待辦 › 回報）`] : []),
+    ])];
+  });
   return `reports ${total}`;
 }
 
@@ -243,7 +253,16 @@ export async function run(db: Db, env: Env, mails: { user: Mail | null; dev: Mai
     console.error("auto-review", e instanceof Error ? e.message : e);
     return new Response("settings error", { status: 502 });
   }
-  const c: Ctx = { db, call, env, http, user: mails.user, set, tell: (n, letter) => tell({ db, env, http, mail: mails.dev, to }, n, letter) };
+  const notice: Tell = async (group, build) => {
+    const got = await call<(New & { at: string }) | null>("notice_take", { p_group: group });
+    if (!got) return false;
+    try { await tell({ db, env, http, mail: mails.dev, to }, ...await build(got)); } catch (e) {
+      await call("notice_undo", { p_at: got.at });
+      throw e;
+    }
+    return true;
+  };
+  const c: Ctx = { db, call, env, http, user: mails.user, set, tell: notice };
   const done: string[] = [];
   let bad = false;
   for (const [name, job] of [["beta", beta], ["books", books], ["promo", promo], ["reports", reports], ["play", play]] as const) {

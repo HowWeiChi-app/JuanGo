@@ -14,7 +14,7 @@ alter table public.beta_applicants add column if not exists pro_expires_at times
 alter table public.beta_applicants add column if not exists pro_try_at timestamptz;        -- 正在開；5 分鐘內別人不能再動
 alter table public.beta_applicants add column if not exists pro_mailed_at timestamptz;     -- 通知信寄出的時間（這一欄加上之前開的是空白）
 
--- 每天只寄一次的通知
+-- 每天只寄一次的通知（72_即時通知.sql 之後改用 notice_take，這裡和 reports_new 不再使用）
 create table if not exists public.juango_auto_notice (
   key text primary key,
   day date not null
@@ -129,19 +129,27 @@ begin
   update juango_book_submissions set ai_try_at = now(), ai_tries = ai_tries + 1 where id = s.id;
   insert into juango_book_review_days values (s.user_id, d, 1)
   on conflict (user_id, day) do update set n = juango_book_review_days.n + 1;
-  return jsonb_build_object('id', s.id, 'publisher', s.publisher, 'book', s.book, 'lesson', s.lesson, 'words', s.words);
+  return jsonb_build_object('id', s.id, 'publisher', s.publisher, 'book', s.book, 'lesson', s.lesson, 'words', s.words, 'rev', s.rev);
 end $$;
 
--- 存結果。人已經處理過的不動；同一課已經公開過就留給人決定。回傳最後的結果
-create or replace function public.book_review_save(p_id bigint, p_verdict text, p_reason text, p_note text) returns text
+-- 存結果。人已經處理過的、看的時候投稿的人又改過的（p_rev 不同）不動。
+-- 書名不在列表、同一課已經有別人公開的，都留給人決定。回傳最後的結果
+drop function if exists public.book_review_save(bigint, text, text, text);
+create or replace function public.book_review_save(p_id bigint, p_verdict text, p_reason text, p_note text, p_rev int default null) returns text
 language plpgsql security definer set search_path = public as $$
 declare s juango_book_submissions; v text := p_verdict; r text := left(coalesce(p_reason, ''), 200);
 begin
   if v not in ('ok', 'bad', 'unsure') then raise exception 'bad verdict'; end if;
-  select * into s from juango_book_submissions where id = p_id and status = 'pending' and ai_verdict is null for update;
+  select * into s from juango_book_submissions where id = p_id and status = 'pending' and ai_verdict is null and rev = coalesce(p_rev, rev) for update;
   if not found then return null; end if;
-  if v = 'ok' and exists (select 1 from juango_book_submissions o where o.status = 'approved' and lower(o.publisher) = lower(s.publisher)
-                          and lower(o.book) = lower(s.book) and lower(o.lesson) = lower(s.lesson)) then
+  if v = 'ok' and s.catalog_id is null then
+    v := 'unsure'; r := '書名不在課本列表';
+  elsif v = 'ok' and s.replaces is not null and not exists (select 1 from juango_book_submissions o where o.id = s.replaces and o.status = 'approved') then
+    v := 'unsure'; r := '原本公開的投稿已下架';
+  elsif v = 'ok' and s.replaces is not null and s.base_rev is distinct from (select o.rev from juango_book_submissions o where o.id = s.replaces) then
+    v := 'unsure'; r := '公開的內容在此修訂之後有更動，請比對差異';
+  elsif v = 'ok' and exists (select 1 from juango_book_submissions o where o.status = 'approved' and o.replaces is null and o.id is distinct from s.replaces
+      and o.catalog_id = s.catalog_id and (o.lesson_no = s.lesson_no or lower(o.lesson) = lower(s.lesson))) then
     v := 'unsure'; r := '同一課已經有公開的單字';
   end if;
   update juango_book_submissions set ai_verdict = v, ai_reason = r,
@@ -194,7 +202,8 @@ create or replace function public.admin_review_list() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
     'books', (select coalesce(jsonb_agg(x), '[]') from (
-      select b.id, b.publisher, b.book, b.lesson, b.word_count, b.status, b.note, b.ai_verdict, b.ai_reason, b.created_at, b.reviewed_at, p.name as player, b.words
+      select b.id, b.publisher, b.book, b.lesson, b.word_count, b.status, b.note, b.ai_verdict, b.ai_reason, b.created_at, b.reviewed_at, p.name as player, b.words, b.replaces, b.catalog_id is not null as listed,
+             (select jsonb_build_object('publisher', o.publisher, 'book', o.book, 'lesson', o.lesson, 'words', o.words) from juango_book_submissions o where o.id = b.replaces and b.status <> 'approved') as old
       from juango_book_submissions b left join juango_battle_players p on p.user_id = b.user_id
       order by b.status = 'pending' desc, b.id desc limit 100) x),
     'names', (select coalesce(jsonb_agg(x), '[]') from (
@@ -276,7 +285,7 @@ do $$
 declare f text;
 begin
   foreach f in array array['auto_notice(text)', 'beta_auto_ready()', 'beta_auto_claim(int)', 'beta_manual_claim(uuid, timestamptz)', 'beta_try_done(uuid)',
-    'beta_mail_take(uuid)', 'beta_mail_undo(uuid)', 'book_review_take(int, int)', 'book_review_save(bigint, text, text, text)', 'book_review_unsure()',
+    'beta_mail_take(uuid)', 'beta_mail_undo(uuid)', 'book_review_take(int, int)', 'book_review_save(bigint, text, text, text, int)', 'book_review_unsure()',
     'book_review_notified(jsonb)', 'promo_review_take()', 'promo_review_save(uuid, text)', 'promo_review_waiting()', 'admin_review_list()',
     'admin_book_decide(bigint, boolean, text)', 'admin_name_decide(text, boolean)', 'admin_report_status(bigint, text)', 'admin_report_done(text, text, boolean)', 'reports_new()', 'play_invite_take(int, int)', 'play_invite_undo(uuid)', 'admin_promo_decide(uuid, boolean, text)', 'admin_promo_proof(uuid)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);

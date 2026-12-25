@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handle, RATE_LIMIT } from "../admin-monitor/handler.ts";
-import { letters, unreachable, why } from "../_shared/brevo-log.ts";
+import { letters, unreachable, why, mailHealth } from "../_shared/brevo-log.ts";
 import type { Db } from "../_shared/db.ts";
 import { PERMS } from "../_shared/admin-auth.ts";
 
@@ -28,7 +28,7 @@ function fakeDb(opts: { missingFn?: boolean } = {}) {
           hits.push(a.p_ip_hash + a.p_kind);
           return ok(true);
         }
-        case "juango_monitor_stats":
+        case "admin_stats":
           return ok({ users_total: 10, battles_playing_human_now: 1, battles_playing_computer_now: 1, battles_playing_stale: 2 });
         case "juango_monitor_players":
           return ok({ total: 1, rows: [{ email: "a@example.com", ai_calls_month: 290, ai_remaining_default: 10 }] });
@@ -105,7 +105,7 @@ test("admin-monitor：監控 SQL 未執行回 config 並講清楚", async () => 
     ...db,
     async rpc(fn, a = {}) {
       if (fn === "beta_rate_hit") return db.rpc(fn, a);
-      return { data: null, error: { message: "Could not find the function public.juango_monitor_stats in the schema cache" } };
+      return { data: null, error: { message: "Could not find the function public.admin_stats in the schema cache" } };
     },
   };
   const r = await handle(post({ action: "stats" }, "1.2.3.4", KEY), db2, env());
@@ -177,7 +177,7 @@ test("person、mail：Brevo 壞了其他照樣回；不收亂給的帳號；沒�
   const http = (async (u: string) => {
     urls.push(String(u));
     if (down) throw new TypeError("offline");
-    return Response.json(String(u).endsWith("/account") ? { plan: [{ type: "sms", credits: 3 }, { type: "free", credits: 275 }] } : { events: [ev("hardBounces", "m", "2026-12-05T10:00:00Z", { reason: full })] });
+    return Response.json({ events: [ev("hardBounces", "m", new Date().toISOString(), { reason: full })] });
   }) as unknown as typeof fetch;
   const e = env({ BREVO_API_KEY: ' "xkeysib-x" ' });
   const ask = async (b: unknown, h: Record<string, string> = KEY) => await (await handle(post(b, "9.9.9.9", h), db, e, http)).json();
@@ -189,8 +189,29 @@ test("person、mail：Brevo 壞了其他照樣回；不收亂給的帳號；沒�
   assert.deepEqual([p.data.email, p.data.bought, p.data.mail[0].why], [undefined, [], "收件人信箱已滿"]);
   assert.ok(urls[0].includes("email=a%2Bb%40example.com"));
   const m = await ask({ action: "mail" });
-  assert.deepEqual([m.data.left, m.data.failed.length], [275, 1]);
+  assert.deepEqual([m.data.left, m.data.failed.length, m.data.daily.length, m.data.daily[13].n], [299, 1, 14, 1]);
   down = true;
-  assert.deepEqual((await ask({ action: "mail" })).data, { left: null, failed: null });
+  assert.deepEqual((await ask({ action: "mail" })).data, { left: null, failed: null, daily: null });
   assert.deepEqual((await ask({ action: "person", user: USER })).data, { pro_until: null, bought: [], mail: null });
+});
+
+test("每天寄幾封照台灣日期算；兩天前的退信不列進收不到信；讀滿 2500 筆時不列可能不完整的日子", async () => {
+  const now = Date.parse("2026-12-24T03:00:00Z");
+  const list = [ev("requests", "a", "2026-12-23T16:30:00Z"), ev("delivered", "b", "2026-12-23T15:30:00Z"), ev("hardBounces", "c", "2026-12-15T10:00:00Z", { reason: full })];
+  const http = ((events: unknown[]) => (async () => Response.json({ events })) as unknown as typeof fetch);
+  const m = await mailHealth(env({ BREVO_API_KEY: "k" }), http(list), now);
+  assert.deepEqual([m.left, m.failed!.length, m.daily!.length, m.daily![0].day], [299, 0, 14, "2026-12-11"]);
+  assert.deepEqual(m.daily!.filter((d) => d.n), [{ day: "2026-12-15", n: 1, failed: 1 }, { day: "2026-12-23", n: 1, failed: 0 }, { day: "2026-12-24", n: 1, failed: 0 }]);
+  const many = Array.from({ length: 2500 }, (_, i) => ev("requests", "m" + i, i < 400 ? "2026-12-24T01:00:00Z" : "2026-12-22T01:00:00Z"));
+  const big = await mailHealth(env({ BREVO_API_KEY: "k" }), http(many), now);
+  assert.deepEqual([big.left, big.daily!.map((d) => d.day)], [0, ["2026-12-23", "2026-12-24"]]);
+});
+
+test("每日趨勢：只有管理員能看，天數限制在 7～90", async () => {
+  const calls: any[] = [];
+  const db = { rpc: (fn: string, a: any) => { calls.push([fn, a]); return Promise.resolve(fn === "beta_rate_hit" ? { data: true, error: null } : fn === "adm_session" ? { data: { username: "m", must_change: false, perms: ["system", "users"] }, error: null } : { data: { days: a?.p_days }, error: null }); } } as any;
+  const ask = async (b: unknown, h: Record<string, string> = KEY) => await (await handle(post(b, "9.9.9.8", h), db, env())).json();
+  assert.equal((await ask({ action: "trends", days: 999 })).data.days, 90);
+  assert.equal((await ask({ action: "trends" })).data.days, 30);
+  assert.equal((await ask({ action: "trends" }, { "x-admin-key": "adms_x" })).error, "forbidden");
 });

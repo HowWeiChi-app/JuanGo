@@ -33,13 +33,14 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.ai_used(uuid) from public, anon, authenticated;
 
--- 先預扣再問 AI。成功回記帳的日期（結算要用），不行回 'not_pro'、'quota_day'、'quota_week'
+-- 先預扣再問 AI。成功回記帳的日期（結算要用），不行回 'not_pro'、'ai_off'、'quota_day'、'quota_week'
 create or replace function public.ai_reserve(p_user uuid, p_micros int) returns text
 language plpgsql security definer set search_path = public as $$
 declare u record; l record; today text := to_char(now() at time zone 'Asia/Taipei', 'YYYY-MM-DD');
 begin
   if p_micros is null or p_micros < 1 then raise exception 'p_micros must be positive'; end if;
   if not has_pro(p_user) then return 'not_pro'; end if;
+  if adm_setting('ai_on') = 0 then return 'ai_off'; end if;   -- 後台關掉了（68）
   -- 同一個人的要求排隊算，同時送很多個也只會超過一次
   perform pg_advisory_xact_lock(hashtextextended('juango_ai:' || p_user, 0));
   select * into u from ai_used(p_user);
@@ -111,12 +112,13 @@ create or replace function public.ai_analysis_limit() returns int
 language sql immutable set search_path = public as $$ select 2 $$;
 revoke all on function public.ai_analysis_limit() from public, anon, authenticated;
 
--- 先佔一次再問 AI。成功回記帳的日期（退回時要用），不行回 'not_pro'、'quota_analysis'
+-- 先佔一次再問 AI。成功回記帳的日期（退回時要用），不行回 'not_pro'、'ai_off'、'quota_analysis'
 create or replace function public.ai_analysis_reserve(p_user uuid) returns text
 language plpgsql security definer set search_path = public as $$
 declare t date := (now() at time zone 'Asia/Taipei')::date; today text := to_char(t, 'YYYY-MM-DD');
 begin
   if not has_pro(p_user) then return 'not_pro'; end if;
+  if adm_setting('ai_on') = 0 then return 'ai_off'; end if;   -- 後台關掉了（68）
   perform pg_advisory_xact_lock(hashtextextended('juango_ai:' || p_user, 0));   -- 同時送兩個也搶不到多的
   if (select coalesce(sum(analyses), 0) from juango_ai_usage
        where user_id = p_user and length(month) = 10

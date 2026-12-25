@@ -4,7 +4,7 @@
 // 瀏覽器不持有任何能查資料的金鑰（publishable key 只用來通過 JWT 檢查）。
 //
 //   { action: 'verify' }                              → { ok: true, name, owner, must_change }（驗身分用，不查資料）
-//   { action: 'stats' }                               → { ok: true, data } 總覽（同 SQL 51 juango_admin_stats 輸出）
+//   { action: 'stats' }                               → { ok: true, data } 總覽（SQL 70 admin_stats，包含 57 的 juango_monitor_stats）
 //   { action: 'players', limit, offset, search }      → 所有玩家（分頁＋搜尋，含 AI 已用／預設剩餘）
 //   { action: 'api_usage', limit, offset }            → AI 本月用量／剩餘（分頁）
 //   { action: 'battles', limit, offset }              → 最近對戰（分頁）
@@ -28,7 +28,7 @@
 // beta-admin 的 30 次是給猜密碼和開 Pro 用的，不能共用，否則自動更新
 // 幾分鐘就把開 Pro 的額度吃光。
 import { body, cors, type Env, fail, json } from "../_shared/http.ts";
-import { whoIs } from "../_shared/admin-auth.ts";
+import { can, whoIs } from "../_shared/admin-auth.ts";
 import { BETA_MESSAGES as M } from "../_shared/beta-rules.ts";
 import type { Db } from "../_shared/db.ts";
 import { mailHealth, mailTo } from "../_shared/brevo-log.ts";
@@ -36,7 +36,7 @@ import { mailHealth, mailTo } from "../_shared/brevo-log.ts";
 export const RATE_LIMIT = 300;
 
 const ACTIONS: Record<string, string> = {
-  stats: "juango_monitor_stats",
+  stats: "admin_stats",
   players: "juango_monitor_players",
   api_usage: "juango_monitor_api_usage",
   battles: "juango_monitor_battles",
@@ -44,6 +44,7 @@ const ACTIONS: Record<string, string> = {
   system: "juango_monitor_system",
   versions: "juango_monitor_versions",
   table: "juango_monitor_table",
+  trends: "admin_trends",   // 不在 PERMS，只有管理員能看
 };
 const PAGED = new Set(["players", "api_usage", "battles", "reports", "table"]);
 
@@ -83,6 +84,7 @@ export async function handle(req: Request, db: Db, env: Env, http: typeof fetch 
   if (b.action === "players") {
     args.p_search = typeof b.search === "string" ? b.search.slice(0, 100) : "";
   }
+  if (b.action === "trends") args.p_days = clampInt(b.days, 30, 7, 90);
   if (b.action === "table") {
     args.p_table = typeof b.table === "string" ? b.table.slice(0, 63) : "";
     args.p_search = typeof b.search === "string" ? b.search.slice(0, 100) : "";
@@ -91,10 +93,15 @@ export async function handle(req: Request, db: Db, env: Env, http: typeof fetch 
   const r = await db.rpc(fn, args);
   if (r.error) {
     if (/could not find the function|does not exist|PGRST202/i.test(r.error.message)) {
-      return fail(req, "config", "監控資料函式尚未建立：請先執行 supabase/57_監控後台.sql 和 60_後台資料瀏覽.sql，再重新整理後台。");
+      return fail(req, "config", "監控資料函式尚未建立：請先執行 supabase/57_監控後台.sql、60_後台資料瀏覽.sql、70_後台統計.sql 和 71_每日趨勢.sql，再重新整理後台。");
     }
     return fail(req, "server", M.server);
   }
   if (r.data === null || r.data === undefined) return fail(req, "server", M.server);
+  // 只能處理回報的成員看不到是誰的帳號
+  if (b.action === "reports" && !can(who, "users")) {
+    const d = r.data as { rows?: Record<string, unknown>[] };
+    return json(req, { ok: true, data: { ...d, rows: (d.rows ?? []).map(({ email: _e, pid: _p, ...x }) => x) } });
+  }
   return json(req, { ok: true, data: r.data });
 }

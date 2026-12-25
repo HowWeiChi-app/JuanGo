@@ -23,7 +23,9 @@ $$;
 
 -- 每個使用者在每種手機上的捲字版本。
 -- iPhone：登入工作階段的 User-Agent 帶 build 號（JuanGo/13 CFNetwork…），換發權杖時會跟著更新。
--- Android：目前只有開通知的人回報版本（推播裝置表）；下一版起 User-Agent 帶 JuanGo-Android/版本。
+-- Android：1.1.0 (13) 以前只有開通知的人回報版本（推播裝置表）；之後 User-Agent 帶 JuanGo-Android/版本。
+-- 1.1.1 起兩邊都多帶完整版本和下載來源（source）：
+--   iPhone「JuanGo/17 CFNetwork JuanGo-iOS/1.1.1 (17) appstore」（或 testflight、sideload），Android「JuanGo-Android/1.1.1 (17) play」（或 apk）。
 create or replace function public.juango_monitor_versions() returns jsonb
 language sql stable security definer set search_path = public as $$
 with cur as (        -- 目前的版號，和它已登記過最大的 build（剛上傳、還沒登記的 build 是最大值＋1）
@@ -35,32 +37,35 @@ with cur as (        -- 目前的版號，和它已登記過最大的 build（�
 ), seen as (
   select ua.user_id, 'ios' platform,
     coalesce(
+      substring(ua.a from 'JuanGo-iOS/([0-9.]+ \([0-9]+\))'),
       case when exists (select 1 from juango_testflight t, cur where t.version = cur.version and t.build = b.n)
              or b.n = (select top + 1 from cur)
            then (select version from cur) end || ' (' || b.n || ')',
       (select t.version || ' (' || b.n || ')' from juango_testflight t where t.build = b.n order by t.created_at desc limit 1),
       'build ' || b.n) version,
-    ua.a ~ '^JuanGo[^/]*Dev' dev, ua.seen
+    ua.a ~ '^JuanGo[^/]*Dev' dev, ua.seen, substring(ua.a from 'JuanGo-iOS/[0-9.]+ \([0-9]+\) ([a-z]+)$') source
   from ua, lateral (select substring(ua.a from '^JuanGo[^/]*/([0-9]{1,6}) CFNetwork')::int n) b
   where b.n is not null
   union all
-  select ua.user_id, 'android', substring(ua.a from '^JuanGo-Android/(.{1,30})$'), false, ua.seen
+  select ua.user_id, 'android', substring(ua.a from '^JuanGo-Android/([0-9.]+ \([0-9]+\))'), false, ua.seen,
+    substring(ua.a from '^JuanGo-Android/[0-9.]+ \([0-9]+\) ([a-z]+)$')
   from ua where ua.a ~ '^JuanGo-Android/'
   union all        -- 舊版 Android 只看得出是 Dart；要有捲字資料才算
-  select ua.user_id, 'android', null, false, ua.seen from ua
+  select ua.user_id, 'android', null, false, ua.seen, null from ua
   where ua.a like 'Dart/%' and (exists (select 1 from juango_user_backups x where x.user_id = ua.user_id)
                              or exists (select 1 from juango_battle_players x where x.user_id = ua.user_id))
   union all
-  select t.user_id, t.platform, nullif(t.version, ''), false, t.updated_at
+  select t.user_id, t.platform, nullif(t.version, ''), false, t.updated_at, null
   from juango_push_tokens t where t.user_id is not null
 ), one as (
   select user_id, platform, max(seen) seen_at, bool_or(dev) dev,
-    (array_agg(version order by seen desc) filter (where version is not null))[1] version
+    (array_agg(version order by seen desc) filter (where version is not null))[1] version,
+    (array_agg(source order by seen desc) filter (where source is not null))[1] source
   from seen group by user_id, platform
 )
 select jsonb_build_object('rows', coalesce(jsonb_agg(jsonb_build_object(
     'user', juango_user_label(o.user_id), 'email', u.email, 'platform', o.platform,
-    'version', o.version, 'dev', o.dev, 'seen_at', o.seen_at) order by o.seen_at desc), '[]'::jsonb))
+    'version', o.version, 'source', o.source, 'dev', o.dev, 'seen_at', o.seen_at) order by o.seen_at desc), '[]'::jsonb))
 from one o join auth.users u on u.id = o.user_id
 $$;
 
@@ -95,6 +100,7 @@ declare
     "juango_groups":{"o":"created_at"},
     "juango_group_members":{"o":"joined_at"},
     "juango_book_submissions":{"o":"created_at"},
+    "juango_book_catalog":{"o":"updated_at"},
     "juango_word_reports":{"o":"created_at","hide":["client_id","snapshot"]},
     "juango_dev_reports":{"o":"created_at","hide":["log"]},
     "contact_messages":{"o":"created_at","hide":["ip_hash"]},

@@ -136,3 +136,13 @@ test("後台改 AI 次數上限：馬上生效；超出範圍或沒有的設定�
   assert.equal(await one("select adm_setting('ai_week') x"), 500);
   for (const role of ["anon", "authenticated"]) assert.equal(await one(`select bool_or(has_function_privilege('${role}', p.oid, 'execute')) x from pg_proc p where proname like 'adm\\_%'`), false);
 });
+
+test("總開關關掉：單字和錯因分析都停，不扣額度", { skip }, async () => {
+  const s = await setup();
+  const one = async (q: string) => (await s.pg.query(`select ${q} as x`)).rows[0].x;
+  await one("adm_setting_save('ai_on', 0)");
+  assert.equal(await s.reserve(75), "ai_off"); assert.equal(await one(`ai_analysis_reserve('${U}')`), "ai_off");
+  assert.equal(await s.reserve(75, FREE), "not_pro");
+  assert.equal((await s.pg.query("select 1 from juango_ai_usage")).rows.length, 0);
+  await one("adm_setting_save('ai_on', 1)"); assert.equal(await s.reserve(75), await s.day());
+});

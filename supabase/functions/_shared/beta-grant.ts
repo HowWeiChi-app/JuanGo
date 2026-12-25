@@ -48,11 +48,11 @@ export async function grantPro(db: Db, env: Env, fetcher: typeof fetch, g: { id:
     return { row: null, at: "revenuecat" };
   }
   try {
-    const res = await fetcher(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(g.user_id)}/entitlements/${ENTITLEMENT}/promotional`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ end_time_ms: Date.parse(g.expires_at) }),
-    });
+    const url = `https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(g.user_id)}`, headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+    const send = () => fetcher(`${url}/entitlements/${ENTITLEMENT}/promotional`, { method: "POST", headers, body: JSON.stringify({ end_time_ms: Date.parse(g.expires_at) }) });
+    let res = await send();
+    // 404：有捲字帳號，但 RevenueCat 還沒有這個人。查詢一次就會建立，再送
+    if (res.status === 404 && (await fetcher(url, { headers })).ok) res = await send();
     if (!res.ok) {
       // 只記代碼和說明，回覆裡沒有 Email；之後看 log 才知道是金鑰、帳號還是對方的問題
       const e = await res.json().catch(() => null) as { code?: unknown; message?: unknown } | null;

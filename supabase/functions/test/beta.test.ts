@@ -219,9 +219,9 @@ test("beta-admin：密碼、列表新的在前", async () => {
   assert.equal((await r.json()).error, "invalid");
 });
 
-test("beta-admin：猜密碼每小時 30 次", async () => {
+test("beta-admin：同一個 IP 每小時 300 次，猜錯的也算", async () => {
   const { db } = fakeDb();
-  for (let i = 0; i < 30; i++) await admin(post("beta-admin", { action: "list" }, "4.4.4.4", { "x-admin-key": "guess" + i }), db, env(), null);
+  for (let i = 0; i < 300; i++) await admin(post("beta-admin", { action: "list" }, "4.4.4.4", { "x-admin-key": "guess" + i }), db, env(), null);
   const r = await admin(post("beta-admin", { action: "list" }, "4.4.4.4", KEY), db, env(), null);
   assert.equal((await r.json()).error, "rate");
 });
@@ -254,6 +254,11 @@ test("beta-admin grant：沒帳號、RevenueCat 失敗不標記、成功送 juan
   assert.equal((await r.json()).error, "revenuecat");
   r = await grant(me.id, env(), (async () => { throw new Error("down"); }) as typeof fetch);
   assert.equal((await r.json()).error, "revenuecat");
+  // RevenueCat 沒有這個人，也建立不了：只試一次，不標記
+  calls.length = 0;
+  r = await grant(me.id, env(), rc(404));
+  assert.equal((await r.json()).error, "revenuecat");
+  assert.equal(calls.length, 2);
   assert.equal(me.pro_granted_at, null);
   assert.equal(s.ents.length, 0);
 
@@ -279,6 +284,24 @@ test("beta-admin grant：沒帳號、RevenueCat 失敗不標記、成功送 juan
   assert.equal((await r.json()).already, true);
   assert.equal(calls.length, 0, "已經開過不會再送 RevenueCat");
   assert.equal(mails.length, 1);
+});
+
+test("beta-admin grant：RevenueCat 還沒有這個人，先建立再送，到期日不變", async () => {
+  const { s, db } = fakeDb({ users: { "student@example.com": "u1" } });
+  await signup(post("beta-signup", good), db, env());
+  const calls: string[] = [], ends: number[] = [];
+  let known = false;
+  const f = (async (url: string, init: any) => {
+    calls.push(`${init.method ?? "GET"} ${url.split("/v1/")[1]}`);
+    if (!init.method) { known = true; return new Response("{}", { status: 201 }); }
+    ends.push(JSON.parse(init.body).end_time_ms);
+    return new Response("{}", { status: known ? 201 : 404 });
+  }) as typeof fetch;
+  const d = await (await admin(post("beta-admin", { action: "grant", id: s.apps[0].id }, "1.1.1.1", KEY), db, env(), async () => {}, f)).json();
+  assert.equal(d.ok, true);
+  assert.deepEqual(calls, ["POST subscribers/u1/entitlements/juango_pro/promotional", "GET subscribers/u1", "POST subscribers/u1/entitlements/juango_pro/promotional"]);
+  assert.equal(ends[0], ends[1]);
+  assert.equal(s.ents.length, 1);
 });
 
 test("beta-admin grant：信寄不出去，Pro 還是開好；三個月怎麼算", async () => {

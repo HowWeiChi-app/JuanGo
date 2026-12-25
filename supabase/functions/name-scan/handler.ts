@@ -5,6 +5,7 @@ import type { Env } from "../_shared/http.ts";
 import type { Mail } from "../_shared/mail-type.ts";
 import { tell } from "../_shared/tell.ts";
 import { settings } from "../_shared/settings.ts";
+import { aiFailed, aiSpent } from "../_shared/ai-cost.ts";
 
 export const BATCH = 40, MAX_BATCHES = 10;
 const MODEL = "claude-haiku-5-5", BASE = "https://api.anthropic.com/v1";
@@ -33,7 +34,7 @@ const SCHEMA = {
 type Verdict = { text: string; verdict: "ok" | "unsure" | "bad"; reason: string };
 export type Found = Verdict & { kind: string; renamed: number };
 
-export async function judge(names: string[], env: Env, fetcher: typeof fetch): Promise<Verdict[]> {
+export async function judge(names: string[], db: Db, env: Env, fetcher: typeof fetch): Promise<Verdict[]> {
   const r = await fetcher(`${env("AI_BASE_URL") ?? BASE}/messages`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-api-key": env("ANTHROPIC_API_KEY")!, "anthropic-version": "2023-06-01" },
@@ -43,8 +44,12 @@ export async function judge(names: string[], env: Env, fetcher: typeof fetch): P
       output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
     }),
   });
-  if (!r.ok) throw new Error(`AI ${r.status}`);
+  if (!r.ok) {
+    await aiFailed(db, (await r.json().catch(() => null))?.error?.message);
+    throw new Error(`AI ${r.status}`);
+  }
   const d = await r.json();
+  await aiSpent(db, "names", d, env("AI_MODEL") ?? MODEL);
   if (d.stop_reason === "refusal" || d.stop_reason === "max_tokens") throw new Error(`AI ${d.stop_reason}`);
   const text = (d.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
   const seen = new Set<number>();
@@ -89,7 +94,7 @@ export async function run(db: Db, env: Env, mail: Mail | null, fetcher: typeof f
     for (let i = 0; i < MAX_BATCHES; i++) {
       const names = await call<string[]>("name_scan_take", { p_limit: BATCH });
       if (!names.length) break;
-      const results = await judge(names, env, fetcher);
+      const results = await judge(names, db, env, fetcher);
       if (!results.length) throw new Error("AI empty");
       found.push(...await call<Found[]>("name_scan_save", { p_results: results }));
       checked += results.length;
