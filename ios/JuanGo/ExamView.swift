@@ -154,7 +154,7 @@ struct ExamView: View {
             }
             .containerBackground(.clear, for: .navigation)
         }
-        .themedBackground(insetsScrollContent: false)
+        .themedBackground(insetsScrollContent: false, scrolls: false)
         .sheet(item: $lookup) { WordConfirmSheet(term: $0.term) }
         .sensoryFeedback(trigger: picks.count) { _, _ in
             guard settings.haptics, let item = current, let p = picks[item.q.n] else { return nil }
@@ -204,6 +204,7 @@ struct ExamView: View {
             }
             .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
         }
+        .blursTopAfterScroll()
     }
 
     private func start(_ s: String?) {
@@ -234,6 +235,7 @@ struct ExamView: View {
             } else {
                 ScrollView { questionBody(item, g).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24) }
                     .scrollIndicators(.hidden)
+                    .blursTopAfterScroll()
                     .id(index)
             }
         }
@@ -338,6 +340,7 @@ struct ExamView: View {
                 .padding(.horizontal, 22).padding(.top, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .blursTopAfterScroll()
             .contentMargins(.bottom, bottom + 16, for: .scrollContent)   // 最後一行能捲到題目卡片上面
             .onAppear { if let here { proxy.scrollTo(here, anchor: .top) } }
             .onChange(of: current) { if let here { withAnimation { proxy.scrollTo(here, anchor: .top) } } }
@@ -503,6 +506,7 @@ struct ExamView: View {
             }
             .padding(.horizontal, 20).padding(.bottom, 30)
         }
+        .blursTopAfterScroll()
     }
 }
 

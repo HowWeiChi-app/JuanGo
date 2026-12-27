@@ -393,21 +393,22 @@ struct ThemedBackground: ViewModifier {
     var title: String?
     /// 五個分頁的首頁：只有它們顯示分頁列，其他頁面一律收起來
     var tabRoot = false
+    /// 套在 NavigationStack 外面、自己不捲的那一層傳 false（見 `TopBlurAfterScroll`）
+    var scrolls = true
     @Environment(AppSettings.self) private var settings
     @State private var width: CGFloat = 0
-    /// 停在最上面：系統的頂部底色和細線不畫，捲動後才出現
-    @State private var atTop = true
     @ViewBuilder private func page(_ content: Content) -> some View {
         if tabRoot { content } else { content.hidesTabBar() }
+    }
+    @ViewBuilder private func topBlur(_ content: some View) -> some View {
+        if scrolls { content.blursTopAfterScroll() } else { content }
     }
     /// nil leaves the system's own margins (every ordinary iPhone width)
     private var margin: CGFloat? {
         insetsScrollContent && width > readableWidth + 40 ? (width - readableWidth) / 2 : nil
     }
     func body(content: Content) -> some View {
-        page(content).scrollContentBackground(.hidden)
-            .scrollEdgeEffectHidden(atTop, for: .top)
-            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 4 } action: { _, top in atTop = top }
+        topBlur(page(content).scrollContentBackground(.hidden))
             .ownBackButton()
             .contentMargins(.horizontal, margin, for: .scrollContent)
             // 取整數：Duo 展開時量到的寬度會在 867 和 867.0000000000001 之間跳，原值拿來排版會無限重排
@@ -432,6 +433,18 @@ struct ThemedBackground: ViewModifier {
             }
     }
 }
+/// 停在最上面時不畫系統的頂部模糊和細線，捲動後才出現。
+/// 只能套在自己會捲的頁面：包在 NavigationStack 外面讀不到裡面的捲動，會一直當成停在最上面，
+/// 而且「藏起來」會傳給裡面每一頁和從那裡打開的 sheet，整串都沒有模糊
+struct TopBlurAfterScroll: ViewModifier {
+    @State private var atTop = true
+    func body(content: Content) -> some View {
+        content
+            .scrollEdgeEffectHidden(atTop, for: .top)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 4 } action: { _, top in atTop = top }
+    }
+}
+
 /// On the iPhone Duo the status column and tab bar take the right side only. Open, the same room is left
 /// on the left so a page is centred on the screen's middle (the hinge); and with no top inset there, the
 /// page is held off the top edge. For screens that aren't one scroll view: a List or ScrollView that runs
@@ -489,9 +502,11 @@ extension View {
     func hingeCentered() -> some View { modifier(HingeCentered()) }
 
     /// 每一頁都要套：底色、返回鈕、收起分頁列都在這裡。分頁的首頁傳 `tabRoot: true`
-    func themedBackground(insetsScrollContent: Bool = true, title: String? = nil, tabRoot: Bool = false) -> some View {
-        modifier(ThemedBackground(insetsScrollContent: insetsScrollContent, title: title, tabRoot: tabRoot))
+    /// 包在 NavigationStack 外面時傳 `scrolls: false`，裡面會捲的頁面各自套 `blursTopAfterScroll()`
+    func themedBackground(insetsScrollContent: Bool = true, title: String? = nil, tabRoot: Bool = false, scrolls: Bool = true) -> some View {
+        modifier(ThemedBackground(insetsScrollContent: insetsScrollContent, title: title, tabRoot: tabRoot, scrolls: scrolls))
     }
+    func blursTopAfterScroll() -> some View { modifier(TopBlurAfterScroll()) }
     /// For screens that aren't one list: the whole screen becomes a centred column on a wide window.
     func readableColumn() -> some View { frame(maxWidth: readableWidth).frame(maxWidth: .infinity) }
 

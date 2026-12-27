@@ -749,7 +749,7 @@ struct BattleView: View {
         }
         // no column around the whole screen: pushes from the battle home slide across the full width,
         // and each page limits its own content (lists by their margins, the others with battlePage())
-        .themedBackground(insetsScrollContent: false)
+        .themedBackground(insetsScrollContent: false, scrolls: false)
         .onAppear {
             Social.battleOpen += 1
             // 沒登入先看到登入限制，登入後才需要測程度
@@ -1746,6 +1746,7 @@ private struct BattleResult: View {
                 }
                 .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
             }
+            .blursTopAfterScroll()
             .font(.app(.body))
             .safeAreaInset(edge: .bottom) { actions(r).padding(.horizontal, 20).padding(.vertical, 8).bottomBarFade() }
             .fullScreenCover(item: $practice) { StudyFlow(request: $0) }
