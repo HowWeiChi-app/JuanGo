@@ -3017,6 +3017,55 @@ class DetailTag extends StatelessWidget {
   }
 }
 
+/// 字卡左上角的標籤（級數、詞性、考過的年份）。字級和高度都一樣，中文和英文字型的行高不同也對得齊
+class CardTag extends StatelessWidget {
+  const CardTag(
+    this.text, {
+    super.key,
+    required this.color,
+    required this.fill,
+  });
+  final String text;
+  final Color color, fill;
+
+  /// 探索字卡的內距。標籤的圓角＋內距＝卡片的圓角，角才會同心
+  static const double cardPadding = 16;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: ShapeDecoration(
+      color: fill,
+      shape: const SquircleBorder(
+        radius: Radii.section - cardPadding,
+        side: BorderSide.none,
+      ),
+    ),
+    child: Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      strutStyle: const StrutStyle(
+        fontSize: F.sub,
+        height: 1.35,
+        leadingDistribution: TextLeadingDistribution.even,
+        forceStrutHeight: true,
+      ),
+      style: ts(F.sub, w: w7, c: color),
+    ),
+  );
+}
+
+/// 詞性（練習、探索）：淡色底配正文的顏色，每個主題、深淺色都看得清楚
+class CardPosTag extends StatelessWidget {
+  const CardPosTag(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return CardTag(text, color: p.ink, fill: p.accent.withValues(alpha: .18));
+  }
+}
+
 /// 例句區塊：淡底加左邊一條主題色
 class QuoteBlock extends StatelessWidget {
   const QuoteBlock({super.key, required this.child, this.color});

@@ -23,7 +23,12 @@ class Tour {
   static const steps = [
     TourStep('today', 0, '今日學習', '每天從這裡開始。捲字依間隔複習安排單字，在快忘記時再次出現，從「初見」練到「精通」。'),
     TourStep('battle', 0, '單字對戰', '和積分相近的玩家即時對戰，一局 10 題，答對越快分數越高。也能用房間代碼邀請朋友。'),
-    TourStep('exams', 0, '學測考古題', '近三年的學測英文選擇題，可以整份作答或依題型練習，答錯的單字能一次加入複習。'),
+    TourStep(
+      'exams',
+      0,
+      '考古題',
+      '111 到 115 年的學測、統測和會考英文選擇題，可以整份作答或依題型練習，答錯的單字能一次加入複習。',
+    ),
     TourStep('explore', 1, '探索新單字', '左右滑動認識新單字，附發音、例句和相似字詞，想學的就點「加入我的單字」。'),
     TourStep('ways', 2, '拍照加入單字', '拍下課本的單字表，選好就能一次加入。也可以匯入檔案或貼上清單。'),
     TourStep(
@@ -236,12 +241,13 @@ class _TourOverlayState extends State<TourOverlay> {
       final r = rect(), pos = scroll.position;
       if (pos.axis == Axis.vertical &&
           (r.top < area.top + 1 || r.bottom > area.bottom)) {
-        pos.jumpTo(
-          (pos.pixels + r.top - top).clamp(
-            pos.minScrollExtent,
-            pos.maxScrollExtent,
-          ),
+        final to = (pos.pixels + r.top - top).clamp(
+          pos.minScrollExtent,
+          pos.maxScrollExtent,
         );
+        // 已經捲到位、卡片還是比畫面高：亮起看得到的部分
+        if ((to - pos.pixels).abs() < 1) return r.intersect(area);
+        pos.jumpTo(to);
         return null; // 下一輪再量
       }
     }

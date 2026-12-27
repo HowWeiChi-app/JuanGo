@@ -939,7 +939,7 @@ class Shelf extends ChangeNotifier {
         syncMessage = '有一本書無法上傳（不屬於此帳號），請刪除後再同步。';
       } else if (t.contains('Could not find the table') ||
           t.contains('relation')) {
-        syncMessage = '課文書架雲端尚未開通，資料暫存於此裝置。';
+        syncMessage = '課文書架暫時無法同步，資料已保留在此裝置。';
       } else {
         syncMessage = t;
       }

@@ -1,0 +1,270 @@
+{
+ "說明": "考古題來源清單（建檔）。只收 108 課綱適用的考試：111 年起。PDF 放在 tools/exams/pdf/，不進 git。",
+ "授權": {
+  "依據": "著作權法第 9 條第 1 項第 5 款：依法令舉行之各類考試試題及其備用試題，不得為著作權之標的。",
+  "函釋": [
+   {
+    "文號": "智慧財產局電子郵件 1111221（111-12-21）",
+    "網址": "https://www.tipo.gov.tw/tw/copyright/692-16847.html",
+    "重點": "依法令舉行的考試試題任何人均得利用；僅限試題本身，解答如具原創性仍受保護。是否屬依法令舉行可洽教育部。"
+   },
+   {
+    "文號": "智慧財產局電子郵件 1090203b（109-02-03）",
+    "網址": "https://www.tipo.gov.tw/tw/copyright/692-16084.html",
+    "重點": "基測和學測是否屬於這一款，智慧局不認定，請洽教育部或辦理考試的主管機關。"
+   }
+  ],
+  "尚未確認": "教育部沒有書面確認學測、統測、會考屬於「依法令舉行」。",
+  "只能用": "試題本文和答案代號（A、B、C、D）。",
+  "不能用": [
+   "官方或出版社的解析、評分原則、試題說明、樣卷",
+   "大考中心的商標和標誌（商標使用管理聲明：未經書面同意不得用於商業活動）",
+   "參考試卷、考試說明（不是考試試題，大考中心標示限非營利）",
+   "模擬考（出版社）、全民英檢、多益、托福、雅思（不是依我國法令舉行的考試，或有出版社版權）"
+  ]
+ },
+ "exams": {
+  "gsat": {
+   "name": "學測",
+   "org": "大學入學考試中心",
+   "index": "https://www.ceec.edu.tw/xmfile?xsmsid=0J052424829869345634"
+  },
+  "tve": {
+   "name": "統測",
+   "org": "技專校院入學測驗中心",
+   "index": "https://www.tcte.edu.tw/index.php?mod=TVETest/down_exam4y"
+  },
+  "cap": {
+   "name": "會考",
+   "org": "國立臺灣師範大學心理與教育測驗研究發展中心",
+   "index": "https://cap.rcpet.edu.tw/examination.html"
+  }
+ },
+ "papers": [
+  {
+   "id": "gsat-115",
+   "exam": "gsat",
+   "year": 115,
+   "paper": {
+    "url": "https://www.ceec.edu.tw/files/file_pool/1/0q054532302653501476/02-115%e5%ad%b8%e6%b8%ac%e8%8b%b1%e6%96%87%e8%a9%a6%e5%8d%b7.pdf",
+    "fetched": "2026-12-27",
+    "sha256": "e5a644f0133482a86f0befb3dfd9aaa2161be2685a00620950581db7ad6bc3f2"
+   },
+   "answers": {
+    "url": "https://www.ceec.edu.tw/files/file_pool/1/0q040594609847120321/02-115%e5%ad%b8%e6%b8%ac%e8%8b%b1%e6%96%87%e7%ad%94%e6%a1%88.pdf",
+    "fetched": "2026-12-27",
+    "sha256": "f8edda8733240b7d26cba9f80f89b4ffb42a58449319121fad9466d008811b11"
+   }
+  },
+  {
+   "id": "gsat-114",
+   "exam": "gsat",
+   "year": 114,
+   "paper": {
+    "url": "https://www.ceec.edu.tw/files/file_pool/1/0p056425554473267580/02-114%e5%ad%b8%e6%b8%ac%e8%8b%b1%e6%96%87%e8%a9%a6%e9%a1%8c.pdf",
+    "fetched": "2026-12-27",
+    "sha256": "51c8d9f7c2715adf74cae808bde4906cfadee19d0ec379df3b33881c35960a78"
+   },
+   "answers": {
+    "url": "https://www.ceec.edu.tw/files/file_pool/1/0p051545433631383724/02-114%e5%ad%b8%e6%b8%ac%e8%8b%b1%e6%96%87%e7%ad%94%e6%a1%88.pdf",
+    "fetched": "2026-12-27",
+    "sha256": "f96658a07c24ef878493e9c40fea26f3497884dd621427ddb7d9cac3c6f0206f"
+   }
+  },
+  {
+   "id": "gsat-113",
+   "exam": "gsat",
+   "year": 113,
+   "paper": {
+    "url": "https://www.ceec.edu.tw/files/file_pool/1/0o051427482769341323/02-113%e5%ad%b8%e6%b8%ac%e8%8b%b1%e6%96%87%e7%a7%91%e5%ae%9a%e7%a8%bf.pdf",
+    "fetched": "2026-12-27",
+    "sha256": "09d35c2ed8561e0845dbbe305e12f5342b27f209fb44d801ff7f9f1f9e519ecf"
+   },
+   "answers": {
+    "url": "https://www.ceec.edu.tw/files/file_pool/1/0o051427843482078305/02-113%e5%ad%b8%e6%b8%ac%e8%8b%b1%e6%96%87%e7%ad%94%e6%a1%88.pdf",
+    "fetched": "2026-12-27",
+    "sha256": "f6389b547afd21b819452dcfadb2382818e561149c67364586a9e931c1a1dd57"
+   }
+  },
+  {
+   "id": "gsat-112",
+   "exam": "gsat",
+   "year": 112,
+   "paper": {
+    "url": "https://www.ceec.edu.tw/files/file_pool/1/0n045359274947649605/02-112%e5%ad%b8%e6%b8%ac%e8%8b%b1%e6%96%87%e8%a9%a6%e5%8d%b7.pdf",
+    "fetched": "2026-12-27",
+    "sha256": "79f8f0a5822b9fbdc424cccbf88fdff124c80b9cf0bd8a56913901cd1bb0f741"
+   },
+   "answers": {
+    "url": "https://www.ceec.edu.tw/files/file_pool/1/0n045359936769376687/02-112%e5%ad%b8%e6%b8%ac%e8%8b%b1%e6%96%87%e9%81%b8%e6%93%87%e9%a1%8c%e7%ad%94%e6%a1%88.pdf",
+    "fetched": "2026-12-27",
+    "sha256": "89b0cc3c35ffa589167d74b62fa427258abba9571331eb75097b46d2e30f45a7"
+   }
+  },
+  {
+   "id": "gsat-111",
+   "exam": "gsat",
+   "year": 111,
+   "paper": {
+    "url": "https://www.ceec.edu.tw/files/file_pool/1/0m053357638065462325/02-111%e5%ad%b8%e6%b8%ac%e8%8b%b1%e6%96%87%e8%a9%a6%e5%8d%b7.pdf",
+    "fetched": "2026-12-27",
+    "sha256": "5877adb44710601bd1e9580e063d00f702acd7229a0fa97425290fe90044c358"
+   },
+   "answers": {
+    "url": "https://www.ceec.edu.tw/files/file_pool/1/0m052625594764853905/02-111%e5%ad%b8%e6%b8%ac%e8%8b%b1%e6%96%87%e9%81%b8%e6%93%87%e9%a1%8c%e7%ad%94%e6%a1%88..pdf",
+    "fetched": "2026-12-27",
+    "sha256": "e3c22802d10fbf5225674eafc480200ad65bcdab46635f323d6e4f9f38808f03"
+   }
+  },
+  {
+   "id": "tve-115",
+   "exam": "tve",
+   "year": 115,
+   "paper": {
+    "url": "https://web1.tcte.edu.tw/EXAM/115_4y/downloader.php?obj=MTE1LTR5LTAwLWUucGRm",
+    "fetched": "2026-12-27",
+    "sha256": "c13e298c3b05b890c410deac4f8f694905f19fcd3a63bb4fcc0662ee6cb2768a"
+   },
+   "answers": {
+    "url": "https://web1.tcte.edu.tw/EXAM/115_4y/downloader.php?obj=MTE1LTR5LTAwLWUtc3RhbmRhcmQucGRm",
+    "fetched": "2026-12-27",
+    "sha256": "185b1c8503898290862cc4ba87d220d9969c882e26d52c4939b72db1d3b1af04"
+   }
+  },
+  {
+   "id": "tve-114",
+   "exam": "tve",
+   "year": 114,
+   "paper": {
+    "url": "https://web1.tcte.edu.tw/EXAM/114_4y/downloader.php?obj=MTE0LTR5LTAwLWUucGRm",
+    "fetched": "2026-12-27",
+    "sha256": "1b1768452e5870d1a746f09e4d5583c7b166a2888ef632532ad4466364ff1dcf"
+   },
+   "answers": {
+    "url": "https://web1.tcte.edu.tw/EXAM/114_4y/downloader.php?obj=MTE0LTR5LTAwLWUtc3RhbmRhcmQucGRm",
+    "fetched": "2026-12-27",
+    "sha256": "ebd3940a54b7059173e1fc7add3df75b59620f7efad93cf822b3ffa72d95b325"
+   }
+  },
+  {
+   "id": "tve-113",
+   "exam": "tve",
+   "year": 113,
+   "paper": {
+    "url": "https://web1.tcte.edu.tw/EXAM/113_4y/downloader.php?obj=MTEzLTR5LTAwLWUucGRm",
+    "fetched": "2026-12-27",
+    "sha256": "f2fb06bb73fbcc7fee21c0a9baf7f668dfa0b43308c59211624ea13377ca3df0"
+   },
+   "answers": {
+    "url": "https://web1.tcte.edu.tw/EXAM/113_4y/downloader.php?obj=MTEzLTR5LTAwLWUtc3RhbmRhcmQucGRm",
+    "fetched": "2026-12-27",
+    "sha256": "02d3f817662cda734a5d39d00108a908e82824dee55832c6a90f72a0890680ff"
+   }
+  },
+  {
+   "id": "tve-112",
+   "exam": "tve",
+   "year": 112,
+   "paper": {
+    "url": "https://web1.tcte.edu.tw/EXAM/112_4y/downloader.php?obj=MTEyLTR5LTAwLWUucGRm",
+    "fetched": "2026-12-27",
+    "sha256": "4c748671ce0a16b6c8ced66e030f55b0f39adeeceb456f64086c2f8cacb590c2"
+   },
+   "answers": {
+    "url": "https://web1.tcte.edu.tw/EXAM/112_4y/downloader.php?obj=MTEyLTR5LTAwLWUtc3RhbmRhcmQucGRm",
+    "fetched": "2026-12-27",
+    "sha256": "6807c8888e52fafd84aa4ab96ca9b70e401fee50029ac08290ca02c514b916b0"
+   }
+  },
+  {
+   "id": "tve-111",
+   "exam": "tve",
+   "year": 111,
+   "paper": {
+    "url": "https://web1.tcte.edu.tw/EXAM/111_4y/downloader.php?obj=MTExLTR5LTAwLWUucGRm",
+    "fetched": "2026-12-27",
+    "sha256": "4fef5462029cfac637fd1f6a1728cbc25b11e5972bccec8740dbed6ba1646296"
+   },
+   "answers": {
+    "url": "https://web1.tcte.edu.tw/EXAM/111_4y/downloader.php?obj=MTExLTR5LTAwLWUtc3RhbmRhcmQucGRm",
+    "fetched": "2026-12-27",
+    "sha256": "d36314ca343b6ff033780e72dee31412cea587e4167921cc481c2ce341b574dc"
+   }
+  },
+  {
+   "id": "cap-115",
+   "exam": "cap",
+   "year": 115,
+   "paper": {
+    "url": "https://drive.usercontent.google.com/download?id=1pzRZpkZEBg4x7GNTAIrdfGJCxNSKgok-&export=download",
+    "fetched": "2026-12-27",
+    "sha256": "ea42dfe799b2838fdb72ed6c3c539bea3ebc9732271ef7fe7df6221d92e6ebc8"
+   },
+   "answers": {
+    "url": "https://drive.usercontent.google.com/download?id=1fxfOLQPMdCEMSuziD1qsQZg3vVOGt8df&export=download",
+    "fetched": "2026-12-27",
+    "sha256": "6dd44a7296eefd6c5cadabe33af6f35561f9e6f10b6ef8085cb36e3d4da40ce7"
+   }
+  },
+  {
+   "id": "cap-114",
+   "exam": "cap",
+   "year": 114,
+   "paper": {
+    "url": "https://drive.usercontent.google.com/download?id=1Or0bC16Jn2hA0uAF2zrryHoY46ywIQjK&export=download",
+    "fetched": "2026-12-27",
+    "sha256": "4a6c3d1d6e3ee6a92e6e720a2b722bbb6d3e53d67e64018dd90df63b2711996f"
+   },
+   "answers": {
+    "url": "https://drive.usercontent.google.com/download?id=175hz0lHG4GTDNxYet9lrRDu0lmC_G08o&export=download",
+    "fetched": "2026-12-27",
+    "sha256": "62dbd6a3156bcb5fe7215b675ed432e1606463b0ea508469eb2b46d67c1c4afc"
+   }
+  },
+  {
+   "id": "cap-113",
+   "exam": "cap",
+   "year": 113,
+   "paper": {
+    "url": "https://drive.usercontent.google.com/download?id=1ZU8SG-4jdV1DGvPzpgzoi_hhRiD4NT3S&export=download",
+    "fetched": "2026-12-27",
+    "sha256": "624781df6ffe7fec5c4cd57f6238e53c65ddedfdadd9b491190074dd0c7fa0cd"
+   },
+   "answers": {
+    "url": "https://drive.usercontent.google.com/download?id=1cWlogP9FBRX1eD5kjgVDP2_6f8VCLSB4&export=download",
+    "fetched": "2026-12-27",
+    "sha256": "cfe0cfdfddc9b56be2dead3f6380e6f9af9c9b8eea04db549a0d42c2d9f0367d"
+   }
+  },
+  {
+   "id": "cap-112",
+   "exam": "cap",
+   "year": 112,
+   "paper": {
+    "url": "https://drive.usercontent.google.com/download?id=1SXbjT6B_F8eQh2GZEvB6KmgR0k2lDK8A&export=download",
+    "fetched": "2026-12-27",
+    "sha256": "73a550eda589821945c27e7643b039f2bf644dc342e236f79dfba4645e9ce32e"
+   },
+   "answers": {
+    "url": "https://drive.usercontent.google.com/download?id=1OT5r0que_0bXSy0kwLEOEJMssce2OnL0&export=download",
+    "fetched": "2026-12-27",
+    "sha256": "afd9c0ec0c727b941422e79ef31d371f4000bfd87e315e97d89f8f4bb154d8e9"
+   }
+  },
+  {
+   "id": "cap-111",
+   "exam": "cap",
+   "year": 111,
+   "paper": {
+    "url": "https://drive.usercontent.google.com/download?id=1IyJBtIjySeyVAisE1YiCclYsSldQpHBf&export=download",
+    "fetched": "2026-12-27",
+    "sha256": "2d1e139a9dbf2405cf5e6282577eb73b359f3090f120d1f0074825e990b11f60"
+   },
+   "answers": {
+    "url": "https://drive.usercontent.google.com/download?id=1IeMHI4BmTpC_2Oc1lQ1Qj6XWHDf9qwGd&export=download",
+    "fetched": "2026-12-27",
+    "sha256": "37cc7270caaa0173522933c36217a24ed59cc389563d7f27bd360dbad0b62bee"
+   }
+  }
+ ]
+}

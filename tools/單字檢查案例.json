@@ -1,0 +1,50 @@
+{
+  "issues": [
+    { "note": "投稿實例：renowned 看成 renownea", "term": "renownea", "pos": "adj.", "zh": ["著名的"], "want": ["spelling", "renowned"] },
+    { "note": "中文對不上，但只有一個字差一個字母", "term": "renownea", "pos": "adj.", "zh": ["享譽盛名"], "want": ["spelling", "renowned"] },
+    { "note": "投稿實例：contemporary 的 adj. 變成 adv.", "term": "contemporary", "pos": "adv.", "zh": ["當代的"], "want": ["pos", "adj."] },
+    { "note": "投稿實例：字典查到的是原形 penetrate v.", "term": "penetrating", "pos": "adv.", "zh": ["有穿透力的"], "want": ["pos", "adj."] },
+    { "note": "投稿實例：字典查到的是原形 compel v.", "term": "compelling", "pos": "adv.", "zh": ["令人信服的"], "want": ["pos", "adj."] },
+    { "note": "投稿實例", "term": "enthusiastic", "pos": "adv.", "zh": ["熱情的"], "want": ["pos", "adj."] },
+    { "note": "中文沒有「的」也看得出來", "term": "enthusiastic", "pos": "adv.", "zh": ["熱情"], "want": ["pos", "adj."] },
+    { "note": "副詞標成形容詞", "term": "quickly", "pos": "adj.", "zh": ["快速地"], "want": ["pos", "adv."] },
+    { "note": "字典沒有的字，「…的」標成副詞", "term": "zyxwvish", "pos": "adv.", "zh": ["古怪的"], "want": ["pos", "adj."] },
+    { "note": "動詞標成名詞：用字典的", "term": "penetrate", "pos": "n.", "zh": ["穿透"], "want": ["pos", "v."] },
+    { "note": "另一種讀法的詞性字典有：優先", "term": "contemporary", "pos": "v.", "zh": ["同時代的人"], "otherPos": ["n."], "want": ["pos", "n."] },
+    { "note": "另一種讀法差兩個字母也算（rn 看成 m）", "term": "govemment", "pos": "n.", "zh": ["當局"], "otherTerms": ["government"], "want": ["spelling", "government"] },
+    { "note": "差兩個字母、沒有別的讀法就不猜", "term": "govemment", "pos": "n.", "zh": ["當局"], "want": null },
+    { "note": "別的讀法字典也沒有：不理它", "term": "zyxwvish", "pos": "adj.", "zh": ["古怪的"], "otherTerms": ["zyxwvlsh"], "want": null },
+    { "note": "別的讀法差太多", "term": "zyxwvish", "pos": "adj.", "zh": ["古怪的"], "otherTerms": ["garden"], "want": null },
+    { "note": "片語裡看錯一個字", "term": "pay the prlce", "pos": "phr.", "zh": ["付出代價"], "want": ["spelling", "pay the price"] },
+    { "note": "正確的單字", "term": "renowned", "pos": "adj.", "zh": ["著名的"], "want": null },
+    { "note": "正確的分詞形容詞", "term": "penetrating", "pos": "adj.", "zh": ["有穿透力的"], "want": null },
+    { "note": "動名詞", "term": "penetrating", "pos": "n.", "zh": ["穿透"], "want": null },
+    { "note": "字典有好幾個詞性，對到一個就好", "term": "contemporary", "pos": "n.", "zh": ["同時代的人"], "want": null },
+    { "note": "頁面多寫一個詞性，有一個對得上", "term": "enthusiastic", "pos": "adj./n.", "zh": ["熱情的"], "want": null },
+    { "note": "頁面沒寫詞性", "term": "contemporary", "pos": "", "zh": ["當代的"], "want": null },
+    { "note": "片語不比詞性", "term": "give up", "pos": "adv.", "zh": ["放棄"], "want": null },
+    { "note": "介系詞那些不比", "term": "enthusiastic", "pos": "prep.", "zh": ["熱情的"], "want": null },
+    { "note": "ly 的形容詞", "term": "costly", "pos": "adj.", "zh": ["昂貴的"], "want": null },
+    { "note": "短字不猜", "term": "zat", "pos": "n.", "zh": ["貓"], "want": null }
+  ],
+  "rows": [
+    { "note": "••• 改回 …", "row": "1. confidence n. 對•••有信心", "want": [["confidence", "n.", "對…有信心"]] },
+    { "note": "括號裡的 ••• 也拿掉", "row": "run out (of•••) phr. 用完", "want": [["run out", "phr.", "用完"]] },
+    { "note": "單獨一個圓點是項目符號", "row": "• garden n. 花園", "want": [["garden", "n.", "花園"]] },
+    { "note": "ad. 是有些課本的副詞縮寫，照樣讀成 adv.，由檢查提醒", "row": "contemporary ad. 當代的", "want": [["contemporary", "adv.", "當代的"]] },
+    { "note": "模糊的 adj. 被讀成 ad）.：實測中文辨識器會這樣", "row": "2. contemporary ad）.當代的", "want": [["contemporary", "adj.", "當代的"]] },
+    { "note": "括號括起來的 ad 是副詞", "row": "quickly (ad) 快速地", "want": [["quickly", "adv.", "快速地"]] },
+    { "note": "合併後的 adj).", "row": "2. contemporary adj).當代的", "want": [["contemporary", "adj.", "當代的"]] }
+  ],
+  "merge": [
+    { "note": "英文換成英文辨識器讀的，中文留著", "line": "2. contemnarary ad）.當代的", "latin": "2. contemporary adj. NCBS", "want": "2. contemporary adj).當代的" },
+    { "note": "英文辨識器把中文讀成的亂碼不拿來用", "line": "7. government n. 政府", "latin": "T. government BH KS", "want": "7. government n. 政府" },
+    { "note": "差太多的不換", "line": "garden n. 花園", "latin": "pressure n.", "want": "garden n. 花園" },
+    { "note": "一行兩個字，照順序對", "line": "renownea adv. 著名的 garden n. 花園", "latin": "renowned adj. #J garden n. 7E", "want": "renowned adj. 著名的 garden n. 花園" }
+  ],
+  "readings": {
+    "rows": ["1. renownea adv. 著名的", "2. garden n. 花園", "3. pressure n. 壓力"],
+    "others": [["1. renowned adj. 著名的", "2. garden n. 花園", "3. pressure n. 壓力 n. 壓迫"], ["1. renownea adj. 著名的", "2. garden n. 花園"]],
+    "want": [["renownea", ["renowned"], ["adj."]], ["garden", [], []], ["pressure", [], []]]
+  }
+}

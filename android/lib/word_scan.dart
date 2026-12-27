@@ -202,19 +202,31 @@ Future<ScanResult?> scanPhoto(String source) async {
       bytes,
       const <List<double>?>[],
     ));
-    final zh = await chinese;
+    final zh = await chinese, english = await latin;
     // 被照片邊緣切到的行、印在圖片上的字不列入
     final lines = PageCleaner.clean(
-      PageCleaner.dropChinese(await latin, zh),
+      PageCleaner.dropChinese(english, zh),
       picture,
       CleanMode.list,
     );
+    final list = PageCleaner.clean(zh, picture, CleanMode.list);
+    List<String> rows(List<OcrLine> l) => [
+      for (final r in VocabPage.rows(l)) r.text,
+    ];
     final glossary = [
       for (final e in GlossaryParser.parse(
-        VocabPage.rows(PageCleaner.clean(zh, picture, CleanMode.list))
-            .map((r) => r.text),
+        rows(list),
+        others: [rows(GlossaryParser.secondReading(list, english))],
       ))
-        GlossaryEntry(GlossaryParser.cleanTerm(e.term), e.pos, e.meanings),
+        GlossaryEntry(
+          GlossaryParser.cleanTerm(e.term),
+          e.pos,
+          e.meanings,
+          otherTerms: [
+            for (final t in e.otherTerms) GlossaryParser.cleanTerm(t),
+          ],
+          otherPos: e.otherPos,
+        ),
     ];
     return ScanResult(
       path: path,

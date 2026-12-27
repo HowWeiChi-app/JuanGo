@@ -274,7 +274,7 @@ class _WordConfirmSheetState extends State<WordConfirmSheet> {
                   if (_aiSource != null && !_translating) ...[
                     const SizedBox(height: 18),
                     Text(
-                      'AI 生成・非內建字庫（$_aiSource），可能有誤',
+                      '由 AI 產生（$_aiSource），可能有誤',
                       textAlign: TextAlign.center,
                       style: ts(F.cap, c: p.ter),
                     ),

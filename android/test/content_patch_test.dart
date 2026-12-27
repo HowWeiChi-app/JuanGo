@@ -92,4 +92,17 @@ void main() {
     ]);
     expect(list.map((e) => e['title']), ['new', 'app']);
   });
+
+  test('考古題：同一年的學測和統測不會互相蓋掉', () {
+    final list = <dynamic>[
+      {'year': 115, 'title': 'gsat'},
+      {'exam': 'tve', 'year': 115, 'title': 'tve'},
+      {'exam': 'cap', 'year': 115, 'title': 'cap'},
+    ];
+    ContentPatch.applyExams(list, [
+      {'year': 115, 'rev': 1, 'title': 'gsat 2'},
+      {'exam': 'cap', 'year': 116, 'title': 'cap 116'},
+    ]);
+    expect(list.map((e) => e['title']), ['gsat 2', 'tve', 'cap 116', 'cap']);
+  });
 }

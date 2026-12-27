@@ -147,7 +147,7 @@ final class ProStore {
     }
 
     struct NotOpen: LocalizedError {
-        var errorDescription: String? { "商店尚未開通，App 上架後即可訂閱。" }
+        var errorDescription: String? { "目前無法取得訂閱方案，請稍後再試。" }
     }
     struct Failure: LocalizedError {
         let message: String
@@ -235,16 +235,24 @@ final class ProStore {
         }
     }
 
-    /// when the 衝刺包s run out: each adds 180 days after the later of its purchase and what was already there
+    /// when the 衝刺包s run out, counted like the server does (supabase/12_訂閱.sql)
     private func passEnd(_ info: CustomerInfo) -> Date? {
         let passes = info.nonSubscriptions.filter { $0.productIdentifier == ProExtra.pass180.productID }
         guard !passes.isEmpty else { return nil }
-        var end = info.allPurchasedProductIdentifiers.filter { $0.contains(".pro_") }
-            .compactMap { info.expirationDate(forProductIdentifier: $0) }.max() ?? .distantPast
-        for p in passes.sorted(by: { $0.purchaseDate < $1.purchaseDate }) {
-            end = max(end, p.purchaseDate).addingTimeInterval(180 * 86400)
+        let subscribed = info.allPurchasedProductIdentifiers.filter { $0.contains(".pro_") }
+            .compactMap { info.expirationDate(forProductIdentifier: $0) }.max()
+        return Self.passEnd(passes.map { ($0.purchaseDate, $0.isSandbox) }, after: subscribed ?? .distantPast)
+    }
+
+    /// Each pass adds 180 days after the later of its purchase and what was already there. TestFlight and App Review
+    /// purchases are free and can be repeated without end, so each gives one day and they never add up.
+    private static func passEnd(_ passes: [(at: Date, sandbox: Bool)], after subscribed: Date) -> Date {
+        var end = subscribed, test = Date.distantPast
+        for p in passes.sorted(by: { $0.at < $1.at }) {
+            if p.sandbox { test = p.at.addingTimeInterval(86400) }
+            else { end = max(end, p.at).addingTimeInterval(180 * 86400) }
         }
-        return end
+        return max(end, test)
     }
 
     private func apply(_ info: CustomerInfo) {
@@ -686,7 +694,7 @@ struct ProSettingsView: View {
                     }
                     .padding(.vertical, 8)
                 }
-                SectionBox(footer: "大考詞彙與學測考古題永久免費。") {
+                SectionBox(footer: "大考詞彙與考古題永久免費。") {
                     VStack(spacing: 0) {
                         // GOs PRO 也要能進付費牆：火星贊助者只在那裡
                         Button { paywall = true } label: {
@@ -729,8 +737,9 @@ struct ProSettingsView: View {
     private var status: String {
         if pro.devUnlocked, pro.devPro { return "開發版：已解鎖所有 Pro 功能" }
         guard let plan = pro.plan else { return "「我的單字」最多 1000 個，大考詞彙不計入" }
-        let renew = pro.expires.map { "・\($0.formatted(.dateTime.year().month().day().locale(.zh))) 續訂" } ?? ""
-        return "\(plan.blurb)\(renew)"
+        // 訂閱、兌換和送的都是同一個日期，不一定會續訂
+        let until = pro.expires.map { "・有效至 \($0.formatted(.dateTime.year().month().day().locale(.zh)))" } ?? ""
+        return "\(plan.blurb)\(until)"
     }
 }
 

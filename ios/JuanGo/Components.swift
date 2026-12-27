@@ -55,7 +55,7 @@ struct TappableSentence: View {
     var body: some View {
         Text(attributed)
             .font(font ?? .app(.title3, .semibold))
-            .lineSpacing(4)
+            .lineHeight(.multiple(factor: 1.35))   // 手寫字型自己的行高約是字級的 1.6 倍，太鬆；Android 也是 1.35
             .fixedSize(horizontal: false, vertical: true)
             .environment(\.openURL, OpenURLAction { url in
                 if let i = Int(url.lastPathComponent), tokens.indices.contains(i) { onTap(tokens[i].word) }
@@ -189,7 +189,7 @@ struct WordConfirmSheet: View {
             }
             meaningPicker
             if let aiSource, !translating {
-                Text("AI 生成・非內建字庫（\(aiSource)），可能有誤").font(.app(.caption)).foregroundStyle(.textTertiary)
+                Text("由 AI 產生（\(aiSource)），可能有誤").font(.app(.caption)).foregroundStyle(.textTertiary)
             }
             if needsLanguages, !translating, noMeaning {
                 Text("下載「英文」與「繁體中文」後即可使用 Apple 翻譯：\n設定 › App › 翻譯 › 已下載的語言")
@@ -1446,11 +1446,13 @@ struct AppChoices<Value: Hashable>: View {
 struct AppMenuPicker<Value: Hashable>: View {
     let title: String
     var icon: String? = nil
+    /// 還沒選的時候顯示的字
+    var placeholder = ""
     @Binding var selection: Value
     let options: [(label: String, value: Value)]
     @State private var open = false
 
-    private var current: String { options.first { $0.value == selection }?.label ?? "" }
+    private var current: String { options.first { $0.value == selection }?.label ?? placeholder }
 
     var body: some View {
         Button { open = true } label: {

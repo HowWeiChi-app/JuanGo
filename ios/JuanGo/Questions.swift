@@ -3,6 +3,30 @@ import SwiftData
 
 // MARK: - Questions (flashcard, choice, spelling)
 
+/// 題目最底下那一列：復原、愛心固定在左邊，右邊放各題型自己的按鈕。三種題目共用，換題時位置才不會跳。
+struct QuestionBar<Trailing: View>: View {
+    let word: Word
+    let canUndo: Bool
+    var onUndo: () -> Void
+    @ViewBuilder var trailing: Trailing
+    @Environment(\.modelContext) private var ctx
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward").frame(minHeight: 46).contentShape(Rectangle()) }
+                .buttonStyle(.press).disabled(!canUndo).foregroundStyle(Color.themeAccent)
+            Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: {
+                LIcon(word.favorite ? "heart.fill" : "heart").font(.app(.title2, .semibold)).frame(width: 46, height: 46).contentShape(Rectangle())
+            }
+            .buttonStyle(.press).foregroundStyle(Color.themeAccent)
+            .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
+            trailing
+        }
+        .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
+        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+    }
+}
+
 struct FlashcardQuestion: View {
     let word: Word
     let canUndo: Bool
@@ -10,7 +34,6 @@ struct FlashcardQuestion: View {
     var onDetail: () -> Void
     var onGrade: (Grade) -> Void
     @Environment(AppSettings.self) private var settings
-    @Environment(\.modelContext) private var ctx
     @State private var flipped = false
     @State private var drag: CGSize = .zero
     @State private var lookup: LookupTerm?
@@ -40,20 +63,13 @@ struct FlashcardQuestion: View {
             .accessibilityAction(named: "翻面") { flipped.toggle() }
             .padding(.top, 20)
             .modifier(StaggerIn(index: -1))
-            HStack(spacing: 20) {
-                Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }.buttonStyle(.press)
-                    .disabled(!canUndo).foregroundStyle(Color.themeAccent)
-                Spacer()
-                Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: { LIcon(word.favorite ? "heart.fill" : "heart") }
-                    .buttonStyle(.press).foregroundStyle(Color.themeAccent)
-                    .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
-                // no speaker here: the one beside the phonetics on the card already says the word
+            // no speaker here: the one beside the phonetics on the card already says the word
+            VStack(spacing: 12) {
+                GradeButtons(onGrade: onGrade)
+                QuestionBar(word: word, canUndo: canUndo, onUndo: onUndo) {}
             }
-            .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
-            .padding(.horizontal, 6)
-            GradeButtons(onGrade: onGrade)
         }
-        .padding(.bottom, 12)
+        .padding(.bottom, 8)
         .onAppear {
             if settings.autoSpeak { Speech.say(word.term) }
             #if DEBUG
@@ -82,11 +98,7 @@ struct FlashcardQuestion: View {
     private func face(back: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                if !word.pos.isEmpty {
-                    Text(word.pos).font(.app(.caption, .bold)).foregroundStyle(.tint)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: Radius.sm).fill(Color.themeAccent.opacity(0.12)))
-                }
+                if !word.pos.isEmpty { CardPosTag(text: word.pos) }
                 Spacer()
                 // says "this turns over" without a line of instructions
                 LIcon("arrow.triangle.2.circlepath").font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
@@ -169,6 +181,8 @@ struct FlashcardQuestion: View {
 struct ChoiceQuestion: View {
     let word: Word
     let type: QType
+    /// 已存單字，當錯誤選項用（SessionEngine 一輪只整理一次）
+    var ownWords: () -> [SessionEngine.OwnWord] = { [] }
     var canUndo = false
     var onUndo: () -> Void = {}
     /// the grade, and the wrong answer if there was one
@@ -227,14 +241,7 @@ struct ChoiceQuestion: View {
                 .modifier(StaggerIn(index: k))
             }
             Spacer(minLength: 10)
-            HStack(spacing: 18) {
-                Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }.buttonStyle(.press)
-                    .disabled(!canUndo).foregroundStyle(Color.themeAccent)
-                Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: {
-                    LIcon(word.favorite ? "heart.fill" : "heart")
-                }
-                .buttonStyle(.press).foregroundStyle(Color.themeAccent)
-                .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
+            QuestionBar(word: word, canUndo: canUndo, onUndo: onUndo) {
                 Spacer()
                 if picked == nil {
                     // rather than guessing: a lucky guess would count as 會 and push the word days away
@@ -246,8 +253,6 @@ struct ChoiceQuestion: View {
                         .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(maxWidth: 120)
                 }
             }
-            .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
-            .frame(minHeight: 46)
         }
         .padding(.top, 12).padding(.bottom, 8)
         .onAppear {
@@ -343,11 +348,7 @@ struct ChoiceQuestion: View {
         if let parts = splitParts { return splitOptions(parts) }
         // Distractors come from same-part-of-speech dictionary words plus the user's own; a small random sample
         // is enough (mapping all 10k dictionary entries on every question made the card transition stutter).
-        // fetched once here rather than kept live with @Query, which re-rendered the question on every save
-        let library = (try? ctx.fetch(FetchDescriptor<Word>())) ?? []
-        // only saved words the dictionary knows: a misread scan ("anfegetaball") makes a give-away option
-        let own: [(term: String, zh: String, pos: String)] = library.filter { Dictionary_.lookup($0.term) != nil }
-            .map { ($0.term, $0.primaryMeaning, $0.pos) }
+        let own = ownWords()
         // like 大考 options: the same part of speech, about the same level, often the same stem or ending
         let dictSame = Dictionary_.examLike(word.term, pos: word.pos).map { ($0.w, $0.zh.first ?? "", $0.pos) }
         let dictAny = (0..<40).compactMap { _ in Dictionary_.all.randomElement() }.map { ($0.w, $0.zh.first ?? "", $0.pos) }
@@ -467,14 +468,7 @@ struct SpellingQuestion: View {
                 }
             }
             Spacer()
-            HStack(spacing: 18) {
-                Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }.buttonStyle(.press)
-                    .disabled(!canUndo).foregroundStyle(Color.themeAccent)
-                Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: {
-                    LIcon(word.favorite ? "heart.fill" : "heart")
-                }
-                .buttonStyle(.press).foregroundStyle(Color.themeAccent)
-                .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
+            QuestionBar(word: word, canUndo: canUndo, onUndo: onUndo) {
                 if checked == nil {
                     Button(action: hint) { Label("提示", pulso: "lightbulb") }.buttonStyle(.press).foregroundStyle(Color.themeAccent)
                         .accessibilityHint("填入下一個字母")
@@ -493,8 +487,6 @@ struct SpellingQuestion: View {
                         .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(maxWidth: 110)
                 }
             }
-            .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
-            .frame(minHeight: 46)
         }
         .padding(.top, 12).padding(.bottom, 8)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { areaWidth = $0 }

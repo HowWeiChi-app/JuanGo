@@ -25,7 +25,7 @@ enum WordReport {
     private static let deviceKey = "wordReports.device"
 
     /// A random id for this install, so people who aren't signed in can't report the same thing all day.
-    private static var device: String {
+    static var device: String {
         if let d = UserDefaults.standard.string(forKey: deviceKey) { return d }
         let d = UUID().uuidString
         UserDefaults.standard.set(d, forKey: deviceKey)

@@ -15,9 +15,9 @@ struct AboutView: View {
         Source(title: "大考詞彙與分級",
                body: "大學入學考試中心《高中英文參考詞彙表》，僅供非營利學習使用。",
                links: [ceec]),
-        Source(title: "學測英文考古題",
-               body: "大學入學考試中心公布的 113 到 115 學年度學科能力測驗英文考科試題與參考答案，僅供學習使用。",
-               links: [ceec]),
+        Source(title: "英文考古題",
+               body: "111 到 115 年的學測（大學入學考試中心）、統測（技專校院入學測驗中心）與國中教育會考（國立臺灣師範大學心理與教育測驗研究發展中心）公布的英文試題與參考答案，僅供學習使用。",
+               links: [ceec, ("技專校院入學測驗中心", "https://www.tcte.edu.tw"), ("國中教育會考", "https://cap.rcpet.edu.tw")]),
         Source(title: "國中小 1200",
                body: "教育部《十二年國民基本教育課程綱要 語文領域－英語文》附錄五表一「基本 1,200 字」。",
                links: []),
@@ -28,6 +28,10 @@ struct AboutView: View {
         Source(title: "雅思、托福、中文解釋與音標",
                body: "整理自 ECDICT（作者 skywind3000），MIT 授權，並轉換為繁體中文（台灣用語）。內容可能有誤，可於單字頁自行修改。",
                links: [("ECDICT", "https://github.com/skywind3000/ECDICT")]),
+        Source(title: "片語模型",
+               body: "HWC Chunker 2.1 起，部分訓練例句取自 Tatoeba，以 CC BY 2.0 授權。",
+               links: [("Tatoeba", "https://tatoeba.org"),
+                       ("CC BY 2.0", "https://creativecommons.org/licenses/by/2.0/")]),
         Source(title: "圖示與插圖",
                body: "分頁圖示、插圖、段位與成就徽章，以及 QR code 樣式由 HowWeiChi 設計。其餘圖示為 Apple SF Symbols。",
                links: []),
@@ -53,7 +57,7 @@ struct AboutView: View {
                     .buttonStyle(.press).foregroundStyle(Color.themeAccent)
                 }
                 SectionBox {
-                    Text("大考詞彙、分級與學測考古題永久免費，不受任何付費限制。捲字 Pro 係針對 App 功能收費，並非針對上述內容收費。")
+                    Text("大考詞彙、分級與考古題永久免費，不受任何付費限制。捲字 Pro 係針對 App 功能收費，並非針對上述內容收費。")
                         .font(.app(.subheadline))
                         .padding(.vertical, 8)
                 }

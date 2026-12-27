@@ -739,8 +739,9 @@ private struct PageView: View {
             for (p, para) in page.content.paragraphs.enumerated() where para.style == nil {
                 for s in para.sentences.indices {
                     let words = para.sentences[s].words.indices.map { page.shown(TBPos(p: p, s: s, w: $0)) }
-                    for span in await DevPhrases.confident(in: page.sentence(p: p, s: s)) {
-                        for w in DevPhrases.positions(of: span.text, in: words) { at.insert(TBPos(p: p, s: s, w: w)) }
+                    let sentence = page.sentence(p: p, s: s)
+                    for span in await DevPhrases.confident(in: sentence) {
+                        for w in DevPhrases.positions(of: span, sentence: sentence, in: words) { at.insert(TBPos(p: p, s: s, w: w)) }
                     }
                     if Task.isCancelled { return }
                 }

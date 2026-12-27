@@ -14,13 +14,17 @@ import 'widgets.dart';
 import 'sf_icons.dart';
 
 /// 和 pubspec.yaml 的 version 一致（test/word_report_test.dart 會檢查）
-const appVersion = '1.1.0';
+const appVersion = '1.1.1';
 
 /// 和 pubspec.yaml 版本號 + 後面的數字一致（同一個測試會檢查），用來比對有沒有新版
-const appBuild = 14;
+const appBuild = 17;
 
 /// Google Play 版（打包 AAB 時帶 --dart-define=PLAY=true）：更新提醒只開 Play 的頁面，不可以自己抓安裝檔
 const fromPlay = bool.fromEnvironment('PLAY');
+
+/// 版本和下載來源：play 是 Google Play，apk 是官網或 GitHub 的安裝檔
+const userAgent =
+    'JuanGo-Android/$appVersion ($appBuild) ${fromPlay ? 'play' : 'apk'}';
 
 class WordReport {
   static const kinds = [
@@ -38,7 +42,7 @@ class WordReport {
   static const _queueKey = 'wordReports.pending';
   static const _deviceKey = 'wordReports.device';
 
-  static String _uuid() {
+  static String uuid() {
     final r = Random.secure();
     final b = List<int>.generate(16, (_) => r.nextInt(256));
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -48,10 +52,11 @@ class WordReport {
   }
 
   /// 這台裝置的隨機 id，沒登入的人才不能整天重複回報同一件事
-  static Future<String> _device(SharedPreferences prefs) async {
+  static Future<String> device() async {
+    final prefs = await SharedPreferences.getInstance();
     final d = prefs.getString(_deviceKey);
     if (d != null) return d;
-    final n = _uuid();
+    final n = uuid();
     await prefs.setString(_deviceKey, n);
     return n;
   }
@@ -87,10 +92,9 @@ class WordReport {
     String note = '',
     required Map<String, dynamic> snapshot,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
     final trimmed = note.trim();
     final args = {
-      'p_client_id': _uuid(),
+      'p_client_id': uuid(),
       'p_word': word,
       'p_exam_ref': null,
       'p_kind': kind,
@@ -100,7 +104,7 @@ class WordReport {
       'p_snapshot': snapshot,
       'p_app_version': appVersion,
       'p_platform': 'android',
-      'p_device': await _device(prefs),
+      'p_device': await device(),
     };
     await _save([...await pending(), args]);
     await flush();

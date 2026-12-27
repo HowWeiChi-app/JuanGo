@@ -15,7 +15,15 @@ class AboutPage extends StatelessWidget {
   static const _ceec = ('大考中心網站', 'https://www.ceec.edu.tw');
   static const _sources = [
     ('大考詞彙與分級', '大學入學考試中心《高中英文參考詞彙表》，僅供非營利學習使用。', [_ceec]),
-    ('學測英文考古題', '大學入學考試中心公布的 113 到 115 學年度學科能力測驗英文考科試題與參考答案，僅供學習使用。', [_ceec]),
+    (
+      '英文考古題',
+      '111 到 115 年的學測（大學入學考試中心）、統測（技專校院入學測驗中心）與國中教育會考（國立臺灣師範大學心理與教育測驗研究發展中心）公布的英文試題與參考答案，僅供學習使用。',
+      [
+        _ceec,
+        ('技專校院入學測驗中心', 'https://www.tcte.edu.tw'),
+        ('國中教育會考', 'https://cap.rcpet.edu.tw'),
+      ],
+    ),
     (
       '國中小 1200',
       '教育部《十二年國民基本教育課程綱要 語文領域－英語文》附錄五表一「基本 1,200 字」。',
@@ -102,7 +110,7 @@ class AboutPage extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                '大考詞彙、分級與學測考古題永久免費，不受任何付費限制。捲字 Pro 係針對 App 功能收費，並非針對上述內容收費。',
+                '大考詞彙、分級與考古題永久免費，不受任何付費限制。捲字 Pro 係針對 App 功能收費，並非針對上述內容收費。',
                 style: ts(F.sub, c: p.ink),
               ),
             ),

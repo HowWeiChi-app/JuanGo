@@ -32,6 +32,7 @@ import 'package:juango/textbook_pages.dart';
 import 'package:juango/theme.dart';
 import 'package:juango/tour.dart';
 import 'package:juango/widgets.dart';
+import 'package:juango/textbook_structure.dart';
 import 'package:juango/word_scan.dart';
 import 'package:juango/word_scan_page.dart';
 import 'package:juango/words_tab.dart' show WordSort;
@@ -306,6 +307,72 @@ void main() {
       await t.settle();
       expect(find.textContaining('→'), findsNothing);
       expect(store.word('decline tdiklaml'), isNotNull);
+      await _close(t);
+    });
+
+    testWidgets('單字統整頁（$label螢幕）：可疑的字先確認再加入', (t) async {
+      await _open(t, size);
+      final (photo, _) = (await t.runAsync(() => _fakePage()))!;
+      addTearDown(() => File(photo.path).deleteSync());
+      int? added;
+      final nav = Navigator.of(t.element(find.byType(MainTabs)));
+      unawaited(
+        nav.push(
+          MaterialPageRoute<void>(
+            builder: (_) => ScanWordsPage(
+              result: ScanResult(
+                path: photo.path,
+                size: photo.size,
+                words: const [],
+                glossary: [
+                  GlossaryEntry('garden', 'n.', ['花園']),
+                  GlossaryEntry('renownea', 'adj.', ['著名的']),
+                  GlossaryEntry('contemporary', 'adv.', ['當代的']),
+                  GlossaryEntry('enthusiastic', 'adv.', ['熱情的']),
+                ],
+              ),
+              onDone: (n) => added = n,
+            ),
+          ),
+        ),
+      );
+      await t.settle();
+      // 清單自己打開，可疑的排在最前面
+      await t.pump(const Duration(seconds: 1));
+      await t.settle();
+      expect(find.text('請確認（3）'), findsOneWidget);
+      expect(find.text('是不是「renowned」？'), findsOneWidget);
+      expect(find.text('詞性是不是 adj.？'), findsNWidgets(2));
+      await t.shot('${tag}_scan_check');
+      // 矮螢幕上按鈕在清單下面，先捲到看得到
+      Future<void> tap(String text) async {
+        await t.ensureVisible(find.text(text).first);
+        await t.settle();
+        await t.tap(find.text(text).first);
+        await t.settle();
+      }
+
+      await tap('改成 renowned');
+      expect(find.text('是不是「renowned」？'), findsNothing);
+      expect(find.text('詞性是不是 adj.？'), findsNWidgets(2));
+      await tap('改成 adj.');
+      expect(find.text('詞性是不是 adj.？'), findsOneWidget);
+
+      // 還有沒確認的：先問一次，要加還是可以加
+      await t.tap(find.text('加入').last);
+      await t.settle();
+      expect(find.text('1 個單字尚未確認'), findsOneWidget);
+      expect(find.text('拼字或詞性可能有誤：enthusiastic'), findsOneWidget);
+      await t.shot('${tag}_scan_check_ask');
+      await t.tap(find.text('仍要加入'));
+      await t.settle();
+      await t.settle();
+      expect(added, 4);
+      final store = AppStore.shared;
+      expect(store.word('renownea'), isNull);
+      expect(store.word('renowned')!.pos, 'adj.');
+      expect(store.word('contemporary')!.pos, 'adj.');
+      expect(store.word('enthusiastic')!.pos, 'adv.');
       await _close(t);
     });
 
@@ -943,8 +1010,9 @@ void main() {
     testWidgets('考古題（$label螢幕）', (t) async {
       await _open(t, size);
       // 上一個尺寸做到一半的進度會保存下來，這裡從頭做
-      for (final section in ExamStore.sections) {
-        await ExamStore.keep(ExamStore.all.first.year, section, 0, const {});
+      final first = ExamStore.all.first;
+      for (final section in first.sections) {
+        await ExamStore.keep(first, section, 0, const {});
       }
       presentFull(
         t.element(find.byType(MainTabs)),
@@ -966,6 +1034,41 @@ void main() {
       await t.tap(find.bySemanticsLabel('展開題目').first, warnIfMissed: false);
       await t.pumpAndSettle();
       await t.shot('${tag}_exam_reading_open');
+      await _close(t);
+    });
+
+    testWidgets('統測和會考考古題（$label螢幕）', (t) async {
+      await _open(t, size);
+      await ExamStore.choose(ExamKind.tve);
+      await t.settle();
+      await t.scrollTo('115 學年度統測英文');
+      await t.ensureVisible(find.text('115 學年度統測英文'));
+      await t.shot('${tag}_exam_home_tve');
+      expect(find.text('115 學年度學測英文'), findsNothing);
+      for (final (kind, section) in [
+        (ExamKind.tve, '對話題'),
+        (ExamKind.tve, '閱讀測驗'),
+        (ExamKind.cap, '單題'),
+        (ExamKind.cap, '克漏字'),
+      ]) {
+        final exam = ExamStore.all.firstWhere((e) => e.kind == kind);
+        await ExamStore.keep(exam, section, 0, const {});
+        presentFull(t.element(find.byType(MainTabs)), ExamView(exam: exam));
+        await t.settle();
+        await t.tapText(section);
+        await t.shot('${tag}_exam_${kind.name}_$section');
+        if (section == '單題') {
+          // 每題各有選項：上一題的答案不能讓這一題的選項變淡
+          await t.tapText('不知道');
+          await t.tapText('下一題');
+          final options = t.widgetList<AnswerOption>(find.byType(AnswerOption));
+          expect(options, isNotEmpty);
+          expect(options.map((o) => o.state).toSet(), {AnswerState.idle});
+        }
+        await t.tapIcon(SFIcons.chevronLeft);
+        await t.tapIcon(SFIcons.xmark);
+      }
+      await ExamStore.choose(ExamKind.gsat);
       await _close(t);
     });
 
@@ -1157,8 +1260,16 @@ void main() {
       await t.tapText(QType.flashcard.label);
       await t.tapText('開始練習');
       final seen = <String>{};
+      final bars = <String, (Offset, Offset)>{};
       Future<void> once(String name) async {
-        if (seen.add(name)) await t.shot('${tag}_study_$name');
+        if (!seen.add(name)) return;
+        await t.shot('${tag}_study_$name');
+        final heart = find.byWidgetPredicate(
+          (w) => w is Tap && (w.label == '喜歡' || w.label == '取消喜歡'),
+        );
+        if (heart.evaluate().isEmpty) return;
+        expect(t.getSize(heart).shortestSide, greaterThanOrEqualTo(46));
+        bars[name] = (t.getTopLeft(find.text('復原')), t.getTopLeft(heart));
       }
 
       var finished = false;
@@ -1187,6 +1298,11 @@ void main() {
         }
       }
       expect(finished, isTrue, reason: '這一輪沒有走到總結頁');
+      // 換題型時復原和愛心不能跳位置（手機只給直向，橫向不管）
+      expect(bars.keys, containsAll(['flashcard', 'spelling']));
+      if (size.height > 500) {
+        expect(bars.values.toSet(), hasLength(1), reason: '$bars');
+      }
       await t.tapText('結束');
       expect(find.text('本輪已完成'), findsNothing);
       await _close(t);

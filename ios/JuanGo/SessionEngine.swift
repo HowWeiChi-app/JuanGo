@@ -29,6 +29,18 @@ import SwiftData
     private let listening: Bool
     private var undoStack: [Snapshot] = []
 
+    typealias OwnWord = (term: String, zh: String, pos: String)
+    /// 選擇題的錯誤選項會用到的已存單字。一輪只整理一次：每題都把整個字庫翻一遍，剛好和換題動畫撞在一起，會卡
+    @ObservationIgnored private var ownCache: [OwnWord]?
+    func ownWords(_ ctx: ModelContext) -> [OwnWord] {
+        if let ownCache { return ownCache }
+        // only saved words the dictionary knows: a misread scan ("anfegetaball") makes a give-away option
+        let own = ((try? ctx.fetch(FetchDescriptor<Word>())) ?? []).filter { Dictionary_.lookup($0.term) != nil }
+            .map { (term: $0.term, zh: $0.primaryMeaning, pos: $0.pos) }
+        ownCache = own
+        return own
+    }
+
     init(words: [Word], types: [QType]?, listening: Bool, endless: Bool = false) {
         pool = words
         self.types = types

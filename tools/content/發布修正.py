@@ -34,11 +34,12 @@ def build(base, now, previous):
 
 def build_exams(base, now, previous):
     """回傳 (要放進修正檔的整年考古題, 有沒有新的修改)；有修改的年份 rev 加一，也寫進 now。"""
-    old = {e["year"]: e for e in base}
+    old = {e["year"]: e for e in base if not e.get("exam")}
     out = {e["year"]: e for e in previous}
     body = lambda e: {k: v for k, v in e.items() if k != "rev"} if e else None
     changed = False
     for e in now:
+        if e.get("exam"): continue   # 1.1.0 以前的 App 只用年份認考卷，統測、會考放進來會蓋掉同一年的學測；跟著 App 更新
         y, p = e["year"], out.get(e["year"])
         if body(e) == body(p) or (p is None and body(e) == body(old.get(y))): continue
         e["rev"] = max(x.get("rev", 0) for x in (e, p or {}, old.get(y, {}))) + 1

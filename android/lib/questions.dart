@@ -34,20 +34,16 @@ class FillScroll extends StatelessWidget {
   );
 }
 
-/// 下方的復原與愛心
+/// 題目最底下的復原與愛心：三種題目都固定在左下角同一個位置，換題時才不會跳（和 iOS 的 QuestionBar 一樣）
 class _UndoHeart extends StatefulWidget {
   const _UndoHeart({
     required this.word,
     required this.canUndo,
     required this.onUndo,
-    this.spread = false,
   });
   final Word word;
   final bool canUndo;
   final VoidCallback onUndo;
-
-  /// 復原在左、愛心在最右（翻卡片）；否則兩個緊貼在一起
-  final bool spread;
   @override
   State<_UndoHeart> createState() => _UndoHeartState();
 }
@@ -58,31 +54,38 @@ class _UndoHeartState extends State<_UndoHeart> {
     final p = Palette.of(context);
     final fav = widget.word.favorite;
     return Row(
-      mainAxisSize: widget.spread ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Tap(
           label: '復原',
           onTap: widget.canUndo ? widget.onUndo : null,
-          child: Row(
-            children: [
-              Icon(SFIcons.arrowUturnLeft, size: 18, color: p.accent),
-              const SizedBox(width: 4),
-              Text(
-                '復原',
-                style: ts(F.sub, w: w6, c: p.accent),
-              ),
-            ],
+          child: SizedBox(
+            height: 46,
+            child: Row(
+              children: [
+                Icon(SFIcons.arrowUturnLeft, size: 18, color: p.accent),
+                const SizedBox(width: 4),
+                Text(
+                  '復原',
+                  style: ts(F.sub, w: w6, c: p.accent),
+                ),
+              ],
+            ),
           ),
         ),
-        if (widget.spread) const Spacer() else const SizedBox(width: 18),
+        const SizedBox(width: 8),
         Tap(
           label: fav ? '取消喜歡' : '喜歡',
           onTap: () =>
               setState(() => AppStore.shared.toggleFavorite(widget.word)),
-          child: Icon(
-            fav ? SFIcons.heartFill : SFIcons.heart,
-            size: 21,
-            color: p.accent,
+          child: SizedBox(
+            width: 46,
+            height: 46,
+            child: Icon(
+              fav ? SFIcons.heartFill : SFIcons.heart,
+              size: 26,
+              color: p.accent,
+            ),
           ),
         ),
       ],
@@ -295,27 +298,7 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
                 children: [
                   Row(
                     children: [
-                      if (w.pos.isNotEmpty)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: ShapeDecoration(
-                            color: Color.alphaBlend(
-                              p.accent.withValues(alpha: .12),
-                              p.card,
-                            ),
-                            shape: SquircleBorder(
-                              radius: Radii.sm,
-                              side: BorderSide.none,
-                            ),
-                          ),
-                          child: Text(
-                            w.pos,
-                            style: ts(F.cap, w: w7, c: p.accent),
-                          ),
-                        ),
+                      if (w.pos.isNotEmpty) CardPosTag(w.pos),
                       const Spacer(),
                       // 只用圖示表示「這張會翻」，不寫說明文字（iOS 版）
                       Icon(SFIcons.arrow2Circlepath, size: 17, color: p.sec),
@@ -324,10 +307,7 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
                   // iOS：只有正面在標題上方留白，背面標題貼上方
                   if (!back) const Spacer(),
                   const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FitText(w.term, style: ts(back ? 36 : 46, w: w7)),
-                  ),
+                  FitText(w.term, style: ts(back ? 36 : 46, w: w7)),
                   const SizedBox(height: 12),
                   Tap(
                     label: w.ipa.isEmpty ? '念出來' : '朗讀，音標 ${w.ipa}',
@@ -464,18 +444,16 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    // iOS：復原在左，愛心在最右邊
-    final undo = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+    final undo = Align(
+      alignment: Alignment.centerLeft,
       child: _UndoHeart(
         word: w,
         canUndo: widget.canUndo,
         onUndo: widget.onUndo,
-        spread: true,
       ),
     );
     return Padding(
-      padding: const EdgeInsets.only(top: 20, bottom: 12),
+      padding: const EdgeInsets.only(top: 20, bottom: 8),
       child: LayoutBuilder(
         builder: (context, c) {
           // 手機橫向：按鈕放卡片右邊，卡片才不會被壓扁
@@ -490,9 +468,9 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      undo,
-                      const SizedBox(height: 16),
                       GradeButtons(onGrade: widget.onGrade),
+                      const SizedBox(height: 12),
+                      undo,
                     ],
                   ),
                 ),
@@ -503,9 +481,9 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
             children: [
               Expanded(child: _card(p)),
               const SizedBox(height: 16),
-              undo,
-              const SizedBox(height: 16),
               GradeButtons(onGrade: widget.onGrade),
+              const SizedBox(height: 12),
+              undo,
             ],
           );
         },
@@ -1430,7 +1408,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                       canUndo: widget.canUndo,
                       onUndo: widget.onUndo,
                     ),
-                    if (checked == null) const SizedBox(width: 18),
+                    if (checked == null) const SizedBox(width: 8),
                     if (checked == null) ...[
                       Tap(
                         label: '提示，填入下一個字母',
@@ -1466,7 +1444,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                             );
                           },
                         ),
-                        const SizedBox(width: 18),
+                        const SizedBox(width: 8),
                       ],
                       PillButton(
                         label: '下一題',

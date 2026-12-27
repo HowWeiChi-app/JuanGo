@@ -328,7 +328,28 @@ struct ExploreTab: View {
     }
 }
 
+/// 字卡左上角的標籤（級數、詞性、考過的年份）。字級和高度都一樣，中文和英文字型的行高不同也對得齊
+struct CardTag: View {
+    let text: String
+    let color: Color
+    let fill: Color
+    @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 28
+    var body: some View {
+        Text(text).font(.app(.subheadline, .bold)).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.6)
+            .padding(.horizontal, 10).frame(height: height)
+            // 和卡片的角同心：標籤的圓角＋卡片內距＝卡片的圓角
+            .background(RoundedRectangle(cornerRadius: Radius.section - ExploreCard.padding, style: .continuous).fill(fill))
+    }
+}
+
+/// 詞性（練習、探索）：淡色底配正文的顏色，每個主題、深淺色都看得清楚
+struct CardPosTag: View {
+    let text: String
+    var body: some View { CardTag(text: text, color: .primary, fill: .themeAccent.opacity(0.18)).fixedSize() }
+}
+
 struct ExploreCard: View {
+    static let padding: CGFloat = 16
     let entry: DictEntry
     let isSaved: Bool
     let canPrev: Bool
@@ -414,10 +435,10 @@ struct ExploreCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                if !entry.lv.isEmpty, entry.lv != "—" { tag(levelLabel(entry.lv), filled: true) }
-                if !entry.pos.isEmpty { tag(entry.pos, filled: false) }
-                ExamYearsTag(term: entry.w)
-                Spacer()
+                if !entry.lv.isEmpty, entry.lv != "—" { CardTag(text: levelLabel(entry.lv), color: .onAccent, fill: .themeAccent).fixedSize() }
+                if !entry.pos.isEmpty { CardPosTag(text: entry.pos) }
+                ExamYearsTag(term: entry.w, onCard: true)
+                Spacer(minLength: 0)
                 if isSaved { Label("已收藏", pulso: "bookmark.fill").font(.app(.caption, .bold)).foregroundStyle(Color.themeAccent) }
                 Button(action: onList) {
                     LIcon("folder.badge.plus")
@@ -459,15 +480,8 @@ struct ExploreCard: View {
                     .accessibilityLabel("下一個單字")
             }
         }
-        .card(padding: 16, radius: Radius.section)
+        .card(padding: Self.padding, radius: Radius.section)
         .sensoryFeedback(.success, trigger: isSaved) { _, new in new && settings.haptics }
         .task(id: entry.w) { examples.request(entry, urgent: true) }
-    }
-
-    private func tag(_ t: String, filled: Bool) -> some View {
-        Text(t).font(.app(.caption, .bold))
-            .foregroundStyle(filled ? Color.onAccent : Color.themeAccent)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: Radius.sm).fill(filled ? Color.themeAccent : Color.themeAccent.opacity(0.1)))
     }
 }

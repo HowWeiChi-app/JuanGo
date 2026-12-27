@@ -200,6 +200,7 @@ struct ProfileTab: View {
 struct SettingsView: View {
     var openAI = false
     @State private var showAI = false
+    @State private var openedAI = false
     @AppStorage("ownBar") private var ownBar = true
     @Environment(AppSettings.self) private var settings
     @Environment(\.modelContext) private var ctx
@@ -213,6 +214,8 @@ struct SettingsView: View {
     @State private var pickBackup = false
     @State private var pendingBackup: BackupFile?
     @State private var message: String?
+    /// 在這個視窗裡改過外觀（見 `AppSettings.sheetScheme`）
+    @State private var schemeChanged = false
 
     var body: some View {
         @Bindable var settings = settings
@@ -322,7 +325,9 @@ struct SettingsView: View {
             .themedBackground(title: "設定")
             .navigationDestination(isPresented: $showAI) { AITranslationSettings() }
             .task {   // 等設定頁滑上來再進去，使用者才看得出這一頁在設定裡
-                guard openAI else { return }
+                // 從 AI 頁返回時設定頁重新出現，這裡會再跑一次：只自動進去一次，否則永遠退不出來
+                guard openAI, !openedAI else { return }
+                openedAI = true
                 try? await Task.sleep(for: .milliseconds(500))
                 if !Task.isCancelled { showAI = true }
             }
@@ -360,6 +365,8 @@ struct SettingsView: View {
                 Button("取消", role: .cancel) {}
             } message: { Text("單字、清單與紀錄將全部刪除，包含雲端及其他裝置，且無法復原。") }
         }
+        .preferredColorScheme(schemeChanged ? settings.sheetScheme : settings.colorScheme)
+        .onChange(of: settings.appearance) { schemeChanged = true }
         // 打開設定、或從系統設定回來時，看一下通知有沒有被關掉
         .task { await NotificationAccess.shared.refresh() }
         .onChange(of: phase) { _, p in
@@ -640,7 +647,7 @@ struct DisplaySettings: View {
     }
 }
 
-/// 設定 › AI 功能: AI 翻譯（字典沒有的字用語言模型翻，預設開）和 Chunker 1.0 (Beta)（開了才下載模型）
+/// 設定 › AI 功能: AI 翻譯（字典沒有的字用語言模型翻，預設開）和 Chunker (Beta)（開了才下載模型）
 struct AITranslationSettings: View {
     @Environment(AppSettings.self) private var settings
     @State private var key = APIKey.value
@@ -732,24 +739,18 @@ struct AITranslationSettings: View {
                     }
                 }
                 if ProStore.shared.has(.cloudAI) { cloudSection }
-                SectionBox(header: "片語辨識", footer: chunker.on && chunker.ready ? "辨識匯入文章中的片語。"
-                           : "辨識匯入文章中的片語。開啟時下載模型（約 \(ChunkerModel.size.formatted(.byteCount(style: .file)))）。") {
+                SectionBox(header: "片語辨識", footer: chunker.on && chunker.ready ? "辨識文章與課文中的片語。"
+                           : "辨識文章與課文中的片語。開啟時下載模型（約 \(ChunkerModel.size.formatted(.byteCount(style: .file)))）。") {
                     VStack(spacing: 0) {
-                        Toggle("HWC Chunker 1.0 (Beta)", isOn: Binding(get: { chunker.on }, set: { chunker.set($0) })).sectionRow()
-                        if let p = chunker.progress {
+                        Toggle("HWC \(chunker.name)", isOn: Binding(get: { chunker.on }, set: { chunker.set($0) })).sectionRow()
+                        if ChunkerStatusRow.visible {
                             Divider()
-                            ProgressView(value: p) { Text("下載中 \(Int(p * 100))%").font(.app(.footnote)) }.sectionRow()
-                        } else if chunker.on, let f = chunker.failure {
-                            Divider()
-                            Button { Task { await chunker.download() } } label: {
-                                HStack { Text(f).foregroundStyle(.textSecondary); Spacer(); Text("重試").foregroundStyle(Color.themeAccent) }
-                                    .font(.app(.footnote)).sectionRow().contentShape(Rectangle())
-                            }
-                            .buttonStyle(.press)
+                            ChunkerStatusRow()
                         }
                     }
                 }
                 .onAppear { chunker.ensure() }
+                .task { await chunker.checkUpdate() }
                 if settings.aiTranslate {
                     SectionBox(header: "進階", footer: "選填。Key 僅儲存於此裝置。") {
                         DisclosureGroup("自訂 API") {

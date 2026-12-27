@@ -156,7 +156,10 @@ void main() {
   });
 
   test('考古題：答案都在選項範圍內，空格都對得到題號', () {
-    expect(ExamStore.all, isNotEmpty);
+    // 學測、統測、會考各五年
+    expect(ExamStore.all.map((e) => e.id).toSet(), hasLength(15));
+    // 1.1.0 記下的學測分數只有年份，更新後要還讀得到
+    expect(ExamStore.all.first.id, '115');
     for (final e in ExamStore.all) {
       for (final g in e.groups) {
         for (final q in g.questions) {

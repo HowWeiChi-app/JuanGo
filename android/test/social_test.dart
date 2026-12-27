@@ -59,8 +59,9 @@ final _me = _side('我自己', 'me1', 1342, {'wins': 12, 'losses': 8, 'draws': 1
 
 /// 每個 rpc 的回覆；沒寫的當作伺服器還沒有這個函式
 Future<List<(String, Map<String, dynamic>)>> _server(
-  Map<String, Object? Function(Map<String, dynamic>)> on,
-) async {
+  Map<String, Object? Function(Map<String, dynamic>)> on, {
+  bool signedIn = true,
+}) async {
   final calls = <(String, Map<String, dynamic>)>[];
   final claims = base64Url
       .encode(utf8.encode(jsonEncode({'sub': 'u1', 'email': 'a@example.com'})))
@@ -92,6 +93,7 @@ Future<List<(String, Map<String, dynamic>)>> _server(
     }),
     _Vault(),
   );
+  if (!signedIn) return calls;
   Cloud.shared.handle(
     Uri.parse(
       'juango://login-callback#access_token=x.$claims.y&refresh_token=r&expires_in=3600',
@@ -356,28 +358,287 @@ void main() {
       await t.close();
     });
 
-    testWidgets('課本單字：搜尋、我的投稿、送出（$tag）', (t) async {
+    testWidgets('課本單字：分組、選課本、送出、改了再送、回報（$tag）', (t) async {
       seedWords();
+      Map<String, dynamic> lesson(
+        int id,
+        int n, [
+        Map<String, dynamic>? more,
+      ]) => {
+        'id': id,
+        'publisher': '龍騰文化',
+        'book': '高中英文 3',
+        'lesson': 'L$n',
+        'word_count': 24,
+        'catalog_id': 13,
+        'lesson_no': n,
+        ...?more,
+      };
       final calls = await _server({
-        'book_search': (_) => [
-          {
-            'id': 1,
-            'publisher': '龍騰',
-            'book': '高中英文 第三冊',
-            'lesson': '第 2 課',
-            'word_count': 24,
-          },
+        'book_search': (a) => a['p_query'] == ''
+            ? [
+                {...lesson(9, 1), 'publisher': '三民書局', 'catalog_id': 3},
+                lesson(1, 9),
+                lesson(4, 10),
+              ]
+            : [lesson(4, 10)],
+        'book_catalog': (_) => [
+          for (final (i, x) in ['三民書局', '龍騰文化'].indexed)
+            for (var n = 1; n <= 5; n++)
+              {
+                'id': i * 10 + n,
+                'publisher': x,
+                'book': '高中英文 $n',
+                'lessons': 10,
+              },
         ],
         'book_submissions_mine': (_) => [
-          {
-            'id': 2,
-            'publisher': '',
-            'book': '高中英文 第三冊',
-            'lesson': '第 4 課',
-            'word_count': 18,
-            'status': 'rejected',
-            'note': '第 3 個字的中文有誤',
-          },
+          lesson(2, 4, {'status': 'rejected', 'note': '第 3 個字的中文有誤'}),
+          lesson(5, 10, {'status': 'pending', 'replaces': 4}),
+          lesson(4, 10, {'status': 'approved'}),
+        ],
+        'book_words': (a) => [
+          for (final w in ['harbor', 'dawn', 'breeze', 'ocean', 'island'])
+            {
+              'w': w,
+              'pos': 'n.',
+              'zh': ['中文${a['p_id']}'],
+            },
+        ],
+        'book_save': (_) => 3,
+        'book_report': (_) => 'ok',
+      });
+      Map<String, dynamic> sent(String name) =>
+          calls.lastWhere((c) => c.$1 == name).$2;
+      final field = find.byType(EditableText);
+      await t.open(const BookWordsPage(), size);
+      expect(find.textContaining('修訂審核中'), findsOneWidget);
+      await t.shot('books_$tag');
+      // 出版社 → 書名 → 課次
+      await t.scrollUntilVisible(
+        find.text('龍騰文化'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.settle();
+      expect(find.text('已公開的課本・三民書局'), findsOneWidget);
+      await t.tap(find.text('高中英文 3').last);
+      await t.settle();
+      expect(
+        t.getTopLeft(find.text('L9')).dy < t.getTopLeft(find.text('L10')).dy,
+        isTrue,
+      );
+      await t.shot('book_lessons_$tag');
+      // 別人的：可以回報單字和整課
+      await t.tapText('L9');
+      expect(find.text('存到我的字庫（5 個）'), findsOneWidget);
+      expect(find.text('編輯並重新送審'), findsNothing);
+      await t.shot('book_$tag');
+      await t.tap(find.bySemanticsLabel('回報「harbor」'));
+      await t.settle();
+      await t.tapText('其他');
+      expect(find.bySemanticsLabel('送出'), findsNothing, reason: '其他要寫說明');
+      await t.tapText('詞性錯誤');
+      await t.shot('book_report_$tag');
+      await t.tap(find.bySemanticsLabel('送出'));
+      await t.settle();
+      final r = sent('book_report');
+      expect([r['p_id'], r['p_word'], r['p_kind']], [1, 'harbor', 'pos']);
+      await t.tapText('好');
+      appNavigator.currentState!.pop();
+      await t.settle();
+      // 自己的、有修訂在審核：從修訂接著改，不能回報
+      await t.tapText('L10');
+      expect(find.text('修訂審核中'), findsOneWidget);
+      expect(find.text('回報這一課'), findsNothing);
+      await t.shot('book_mine_$tag');
+      await t.tapText('編輯並重新送審');
+      expect(sent('book_words')['p_id'], 5);
+      expect(find.text('龍騰文化'), findsOneWidget);
+      expect(find.text('L10'), findsOneWidget);
+      await t.scrollUntilVisible(
+        find.bySemanticsLabel('編輯「dawn」'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.settle();
+      await t.tap(find.bySemanticsLabel('編輯「dawn」'));
+      await t.settle();
+      await t.enterText(field.first, 'harbor');
+      await t.settle();
+      expect(find.text('此單字已在這次投稿中。'), findsOneWidget);
+      expect(find.bySemanticsLabel('完成'), findsNothing);
+      await t.enterText(field.first, 'Dawn');
+      await t.enterText(field.at(1), '黎明；開端');
+      await t.settle();
+      await t.tapText('詞性');
+      await t.tapText('n./v.');
+      await t.shot('book_word_$tag');
+      await t.tap(find.bySemanticsLabel('完成'));
+      await t.settle();
+      await t.shot('book_edit_$tag');
+      await t.tap(find.bySemanticsLabel('送出'));
+      await t.settle();
+      final e = sent('book_save');
+      expect([e['p_id'], e['p_catalog'], e['p_lesson']], [5, 13, 'L10']);
+      expect((e['p_words'] as List)[1], {
+        'w': 'dawn',
+        'pos': 'n./v.',
+        'zh': ['黎明', '開端'],
+      });
+      expect(find.text('審核通過後將取代已公開的內容。'), findsOneWidget);
+      await t.tapText('好');
+      await t.close();
+      // 新的投稿：帶上次選的課本，課次自己選
+      await t.open(const BookWordsPage(), size);
+      await t.tapText('投稿課本單字');
+      await t.tapText('我的單字');
+      expect(find.text('龍騰文化'), findsOneWidget);
+      expect(find.bySemanticsLabel('送出'), findsNothing);
+      await t.tapText('出版社');
+      await t.tapText('三民書局');
+      await t.tapText('書名');
+      await t.shot('book_choose_$tag');
+      await t.tapText('高中英文 2');
+      await t.tapText('課次');
+      await t.tapText('L7');
+      await t.shot('book_submit_$tag');
+      await t.tapText('送出 10 個單字');
+      final n = sent('book_save');
+      expect(
+        [
+          n['p_id'],
+          n['p_catalog'],
+          n['p_publisher'],
+          n['p_book'],
+          n['p_lesson'],
+        ],
+        [null, 2, '三民書局', '高中英文 2', 'L7'],
+      );
+      expect((n['p_words'] as List).length, 10);
+      expect((n['p_words'] as List).first.keys, {'w', 'pos', 'zh'});
+      expect(find.text('已送出投稿'), findsOneWidget);
+      await t.tapText('好');
+      await t.close();
+    });
+
+    testWidgets('課本單字：列表沒有的課本、列表載入失敗都能自己填（$tag）', (t) async {
+      seedWords();
+      for (final down in [false, true]) {
+        final calls = await _server({
+          'book_search': (_) => const [],
+          'book_submissions_mine': (_) => const [],
+          if (!down)
+            'book_catalog': (_) => [
+              {'id': 1, 'publisher': '龍騰文化', 'book': '高中英文 1', 'lessons': 9},
+            ],
+          'book_save': (_) => 3,
+        });
+        await t.open(const BookWordsPage(), size);
+        await t.tapText('投稿課本單字');
+        await t.tapText('我的單字');
+        if (!down) await t.tapText('找不到我的課本');
+        expect(find.text('從列表選擇課本'), down ? findsNothing : findsOneWidget);
+        final field = find.byType(EditableText);
+        await t.enterText(field.at(1), '學校自編 A');
+        await t.enterText(field.at(2), '單元二');
+        await t.pump();
+        await t.shot('book_manual_${down}_$tag');
+        await t.tapText('送出 10 個單字');
+        final a = calls.lastWhere((c) => c.$1 == 'book_save').$2;
+        expect(
+          [a['p_catalog'], a['p_book'], a['p_lesson']],
+          [null, '學校自編 A', '單元二'],
+        );
+        await t.tapText('好');
+        await t.close();
+      }
+    });
+
+    testWidgets('課本單字：投稿前先確認可疑的字（$tag）', (t) async {
+      List<dynamic>? sent;
+      await _server({
+        'book_catalog': (_) => [
+          {'id': 14, 'publisher': '龍騰文化', 'book': '高中英文 3', 'lessons': 9},
+        ],
+        'book_save': (a) {
+          sent = a['p_words'] as List;
+          return 1;
+        },
+      });
+      const words = [
+        SharedWord('garden', 'n.', ['花園']),
+        SharedWord('confidence', 'n.', ['對•••有信心']),
+        SharedWord('harbor', 'n.', ['港口']),
+        SharedWord('renownea', 'adj.', ['著名的']),
+        SharedWord('contemporary', 'adv.', ['當代的']),
+        SharedWord('compelling', 'adv.', ['令人信服的']),
+      ];
+      await t.open(
+        BookSubmitPage(
+          editing: BookSubmission({
+            'id': 5,
+            'publisher': '龍騰文化',
+            'book': '高中英文 3',
+            'lesson': 'L2',
+            'status': 'pending',
+            'catalog_id': 14,
+          }),
+          book: '高中英文 3',
+          lesson: 'L2',
+          words: words,
+          picked: {for (final w in words) w.w},
+        ),
+        size,
+      );
+      expect(find.text('請確認（3）'), findsOneWidget);
+      await t.shot('book_check_$tag');
+      await t.scrollUntilVisible(
+        find.text('改成 renowned'),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.tapText('改成 renowned');
+      // 留第一個（contemporary），剩下的在它下面
+      await t.ensureVisible(find.text('保留').first);
+      await t.pump();
+      await t.tap(find.text('保留').first);
+      await t.settle();
+      await t.scrollUntilVisible(
+        find.text('詞性是不是 adj.？'),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('詞性是不是 adj.？'), findsOneWidget);
+      await t.scrollUntilVisible(
+        find.text('送出 6 個單字'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.settle();
+      await t.tapText('送出 6 個單字');
+      expect(find.text('1 個單字尚未確認'), findsOneWidget);
+      expect(sent, isNull);
+      await t.tapText('仍要送出');
+      final got = {
+        for (final w in jsonDecode(jsonEncode(sent)) as List)
+          (w as Map)['w']: [w['pos'], ...w['zh'] as List],
+      };
+      expect(got, {
+        'garden': ['n.', '花園'],
+        'confidence': ['n.', '對…有信心'],
+        'harbor': ['n.', '港口'],
+        'renowned': ['adj.', '著名的'],
+        'contemporary': ['adv.', '當代的'],
+        'compelling': ['adv.', '令人信服的'],
+      });
+      await t.close();
+    });
+
+    testWidgets('課本單字：沒登入也能瀏覽和回報（$tag）', (t) async {
+      final calls = await _server({
+        'book_search': (_) => [
+          {'id': 1, 'publisher': '龍騰文化', 'book': '高中英文 3', 'lesson': 'L9'},
         ],
         'book_words': (_) => [
           {
@@ -386,30 +647,34 @@ void main() {
             'zh': ['港口'],
           },
         ],
-        'book_submit': (_) => 3,
-      });
+        'book_report': (_) => 'ok',
+      }, signedIn: false);
+      expect(Cloud.shared.signedIn, isFalse);
       await t.open(const BookWordsPage(), size);
-      expect(find.textContaining('未通過'), findsOneWidget);
-      await t.shot('books_$tag');
-      await t.tapText('高中英文 第三冊・第 2 課');
-      expect(find.text('存到我的字庫（1 個）'), findsOneWidget);
-      await t.shot('book_$tag');
-      appNavigator.currentState!.pop();
+      await t.tapText('高中英文 3');
+      await t.tapText('L9');
+      await t.tapText('回報這一課');
+      await t.tapText('書名或課次錯誤');
+      await t.tap(find.bySemanticsLabel('送出'));
       await t.settle();
-      await t.tapText('投稿課本單字');
-      await t.tapText('我的單字');
-      await t.enterText(find.byType(EditableText).first, '高中英文 第三冊');
-      await t.enterText(find.byType(EditableText).at(1), '第 5 課');
-      await t.pump();
-      await t.shot('book_submit_$tag');
-      await t.tapText('送出 10 個單字');
-      final sent = calls.lastWhere((c) => c.$1 == 'book_submit').$2;
-      expect(sent['p_lesson'], '第 5 課');
-      expect((sent['p_words'] as List).length, 10);
-      expect((sent['p_words'] as List).first.keys, {'w', 'pos', 'zh'});
-      expect(find.text('已送出投稿'), findsOneWidget);
+      final a = calls.lastWhere((c) => c.$1 == 'book_report').$2;
+      expect([a['p_word'], a['p_kind']], [null, 'book']);
       await t.tapText('好');
       await t.close();
+    });
+
+    test('第幾課（$tag）', () {
+      for (final (text, n) in [
+        ('L9', 9),
+        ('Lesson 9', 9),
+        ('第 9 課', 9),
+        ('unit 10', 10),
+        ('L5 Fake News', null),
+        ('Review', null),
+        ('', null),
+      ]) {
+        expect(BookWords.lessonNo(text), n, reason: text);
+      }
     });
 
     testWidgets('課本單字：投稿時當場加入單字（$tag）', (t) async {

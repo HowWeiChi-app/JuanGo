@@ -600,6 +600,7 @@ final class Cloud {
         req.setValue(CloudConfig.key, forHTTPHeaderField: "apikey")
         req.setValue("Bearer \(auth ? try await accessToken() : CloudConfig.key)", forHTTPHeaderField: "Authorization")
         req.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        req.setValue(InstallSource.userAgent, forHTTPHeaderField: "User-Agent")   // 後台靠這個看版本和下載來源
         if let prefer { req.setValue(prefer, forHTTPHeaderField: "Prefer") }
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         req.httpBody = body

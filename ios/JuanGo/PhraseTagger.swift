@@ -5,7 +5,8 @@ import QuartzCore
 /// 在句子裡找出片語（不看清單）。模型是 MiniLM 微調的逐字標記器（B/I/O），
 /// 分詞、解碼規則和 tools/phrase-model/train_bert.py 完全一致，用 tools/phrase-model/swift/main.swift 對照 Python 的答案。
 final class PhraseTagger {
-    struct Span: Equatable { let start: Int; let end: Int; let score: Double; let text: String }
+    /// start..<end 是整段範圍，indices 是片語真正的字：隔開的片語（look it up）中間的字不算，text 也只接片語的字（look up）
+    struct Span: Equatable { let start: Int; let end: Int; let indices: [Int]; let score: Double; let text: String }
 
     static let maxLen = 96
     let model: MLModel
@@ -21,8 +22,8 @@ final class PhraseTagger {
     }
 
     // MARK: 切字：和 Python 的 WORD 正規式一樣（字母、撇號，或單一標點）
-    private static let wordRegex = try! NSRegularExpression(pattern: "(?:[\\p{L}\\p{M}]|['\u{2019}])+|[,;:.!?]")
-    static func words(_ s: String) -> [(text: String, range: Range<String.Index>)] {
+    nonisolated private static let wordRegex = try! NSRegularExpression(pattern: "(?:[\\p{L}\\p{M}]|['\u{2019}])+|[,;:.!?]")
+    nonisolated static func words(_ s: String) -> [(text: String, range: Range<String.Index>)] {
         let ns = s as NSString
         return wordRegex.matches(in: s, range: NSRange(location: 0, length: ns.length)).compactMap { m in
             Range(m.range, in: s).map { (String(s[$0]), $0) }
@@ -96,23 +97,39 @@ final class PhraseTagger {
             let m = l.max()!; let e = l.map { exp($0 - m) }; let s = e.reduce(0, +); return e.map { $0 / s }
         }
         let wp: [[Double]] = firstOf.map { $0 < 0 ? [1, 0, 0] : prob($0) }
-        var result: [Span] = [], k = 0
+        return Self.decode(wp, words: ws.map(\.text)).filter { $0.score >= threshold }.map { ix, score in
+            // 相連的字照原文取（保留連字號），隔開的各段用空白接起來
+            var parts: [ClosedRange<Int>] = []
+            for i in ix { if let last = parts.last, last.upperBound + 1 == i { parts[parts.count - 1] = last.lowerBound...i } else { parts.append(i...i) } }
+            let text = parts.map { String(sentence[ws[$0.lowerBound].range.lowerBound..<ws[$0.upperBound].range.upperBound]) }.joined(separator: " ")
+            return Span(start: ix[0], end: ix[ix.count - 1] + 1, indices: ix, score: score, text: text)
+        }
+    }
+
+    /// B 後面連續的 I 是一個片語；B 後面一個 I 都沒有時，往後最多跳過 8 個字找落單的 I（look it up），遇到標點或另一個 B 就停。
+    /// 和 dist/phrase-model/v2/sep_eval.py 的 gapdec=1 相同
+    private static func decode(_ wp: [[Double]], words: [String]) -> [(indices: [Int], score: Double)] {
+        func isB(_ i: Int) -> Bool { wp[i][1] > max(wp[i][0], wp[i][2]) * 0.5 && wp[i][1] > 0.1 }
+        func isI(_ i: Int) -> Bool { wp[i][2] > wp[i][0] }
+        var result: [(indices: [Int], score: Double)] = [], k = 0
         while k < wp.count {
-            if wp[k][1] > max(wp[k][0], wp[k][2]) * 0.5 && wp[k][1] > 0.1 {
-                var e = k + 1
-                while e < wp.count && wp[e][2] > wp[e][0] { e += 1 }
-                if e - k >= 2 {
-                    let score = (wp[k][1] + (k + 1 ..< e).map { wp[$0][2] }.reduce(0, +)) / Double(e - k)
-                    if score >= threshold { result.append(Span(start: k, end: e, score: score, text: String(sentence[ws[k].range.lowerBound..<ws[e - 1].range.upperBound]))) }
-                }
-                k = e
-            } else { k += 1 }
+            guard isB(k) else { k += 1; continue }
+            var e = k + 1
+            while e < wp.count, isI(e) { e += 1 }
+            var ix = Array(k..<e)
+            if ix.count == 1 {
+                var g = e
+                while g < wp.count, g - e <= 8, !",;:.!?".contains(words[g]), !isI(g), !isB(g) { g += 1 }
+                if g < wp.count, g - e <= 8, isI(g), !",;:.!?".contains(words[g]) { while g < wp.count, isI(g) { ix.append(g); g += 1 } }
+            }
+            if ix.count >= 2 { result.append((ix, (wp[k][1] + ix.dropFirst().map { wp[$0][2] }.reduce(0, +)) / Double(ix.count))) }
+            k = e
         }
         return result
     }
 }
 
-// MARK: - Chunker 1.0 (Beta)：用模型找出文章裡的片語（不看清單）。設定 › AI 功能開啟後才下載模型
+// MARK: - Chunker (Beta)：用模型找出文章裡的片語（不看清單）。設定 › AI 功能開啟後才下載模型
 import CloudKit
 import SwiftUI
 
@@ -130,19 +147,27 @@ enum DevPhrases {
 
     private static let preps: Set<String> = ["in", "at", "on", "during", "within", "around", "throughout", "after", "before", "over", "under", "near", "by", "for", "from", "since", "until", "behind", "beside", "along", "across", "inside", "outside", "into", "onto"]
     private static let dets: Set<String> = ["a", "an", "the", "this", "that", "these", "those", "my", "his", "her", "its", "our", "their", "your", "same", "one", "each", "every", "any", "some", "another", "other"]
-    private static let keep: Set<String> = ["at the same time", "in the end", "on the other hand", "in the meantime", "by the way", "in the long run", "for the first time", "in a way", "at the moment", "in the first place", "in the past", "on the whole"]
+    private static let keep = Set(["at the same time", "in the end", "on the other hand", "in the meantime", "by the way", "in the long run", "for the first time", "in a way", "at the moment", "in the first place", "in the past", "on the whole",
+        "in the near future", "in the short term", "in the long term", "in a word", "in other words", "in a sense", "in a row", "in a hurry", "in a rush", "in any case", "in the dark", "in the way", "in the works", "in the making", "in the lead", "in the spotlight", "in the background", "in the same boat", "in this way", "in a nutshell",
+        "on the rise", "on the bright side", "on the contrary", "on the one hand", "on the spot", "on the surface", "on the market", "on the horizon", "on the house", "on the line", "on the lookout", "on the move", "on the go", "on the run", "on the brink", "on the verge", "on the sidelines", "on the payroll", "on a budget", "on a daily basis", "on a regular basis",
+        "at a distance", "at a glance", "at a loss", "at any cost", "at any rate", "at the last minute", "at the latest", "at the crack of dawn",
+        "for a while", "for a change", "for the better", "for the moment", "for the most part", "for the time being",
+        "along the way", "around the clock", "around the corner", "behind the scenes", "by the time", "from a distance", "over the counter", "over the moon", "under the weather", "under the table",
+        "now that", "provided that", "given that", "such that", "in order that", "on condition that", "the fact that", "make sure that", "worth it", "all the same", "each other", "one another", "one after another", "one by one"])
+        .union(["my", "your", "his", "her", "its", "our", "their"].flatMap { ["on \($0) own", "for \($0) part"] })
 
     /// 「介系詞＋限定詞＋名詞」這種普通的時間地點片語（in a statement、around the same time）不算要背的片語；
-    /// 結尾是介系詞的（at the end of、in the face of）和幾個固定連接詞（at the same time）除外。
+    /// 結尾是介系詞的（at the end of、in the face of）和固定說法（keep：at the same time、on the rise）除外。
     static func isPlainAdjunct(_ text: String) -> Bool {
-        let w = text.lowercased().split(whereSeparator: { !$0.isLetter && $0 != "'" }).map(String.init)
+        let w = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'").split(whereSeparator: { !$0.isLetter && $0 != "'" }).map(String.init)
+        if keep.contains(w.joined(separator: " ")) { return false }   // 要最先看：now that、one by one 會被下面幾條擋掉
         // 片語不會停在限定詞或代名詞上（changing my、rejected their）
         if let last = w.last, dets.contains(last) || ["my", "your", "him", "them", "me", "us", "it"].contains(last) { return true }
         // 被動語態「過去分詞＋by」（frustrated by、criticized by）不算要背的片語
         if w.count == 2, w[1] == "by", w[0].hasSuffix("ed") || w[0].hasSuffix("en") { return true }
         guard w.count >= 3, w.count <= 5, preps.contains(w[0]), dets.contains(w[1]) else { return false }
         if preps.contains(w[w.count - 1]) || ["of", "to", "with", "as"].contains(w[w.count - 1]) { return false }
-        return !keep.contains(w.joined(separator: " "))
+        return true
     }
 
     /// 搜尋和課文頁用：信心 0.75 以上（跟文章頁一樣）
@@ -153,6 +178,17 @@ enum DevPhrases {
     /// 小寫、只留字母和撇號，用來把模型找到的片語對回畫面上的字
     nonisolated static func bare(_ w: some StringProtocol) -> String {
         String(w.lowercased().replacingOccurrences(of: "\u{2019}", with: "'").filter { $0.isLetter || $0 == "'" })
+    }
+
+    /// 模型找到的片語是畫面上的哪幾個字。模型的斷字和畫面不同（標點、連字號），用「第幾個字母」對照；
+    /// 字母對不起來才改用文字找
+    nonisolated static func positions(of span: PhraseTagger.Span, sentence: String, in words: [String]) -> [Int] {
+        let tokens = PhraseTagger.words(sentence).map { $0.text.filter(\.isLetter) }, shown = words.map { $0.filter(\.isLetter) }
+        guard tokens.joined() == shown.joined() else { return positions(of: span.text, in: words) }
+        let owner = shown.enumerated().flatMap { i, w in Array(repeating: i, count: w.count) }
+        var starts = [0]
+        for t in tokens { starts.append(starts[starts.count - 1] + t.count) }
+        return Set(span.indices.flatMap { owner[starts[$0]..<starts[$0 + 1]] }).sorted()
     }
 
     /// 片語在這串字裡的位置（連續相同的字）；找不到就是空的
@@ -225,7 +261,7 @@ struct DevPhraseRow: View {
     var body: some View {
         if DevPhrases.isDevBuild, ChunkerModel.shared.ready {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Chunker 1.0 (Beta)（Dev）").font(.app(.caption, .bold)).foregroundStyle(.textSecondary)
+                Text("\(ChunkerModel.shared.name)（Dev）").font(.app(.caption, .bold)).foregroundStyle(.textSecondary)
                 if let spans {
                     if spans.isEmpty { Text("沒有").font(.app(.footnote)).foregroundStyle(.textSecondary) }
                     else {
@@ -258,6 +294,28 @@ struct DevPhraseRow: View {
     /// 下載中（0～1）；nil 是沒有在下載
     private(set) var progress: Double?
     private(set) var failure: String?
+    /// 雲端有比手機上新的模型。只提示，按了「更新」才下載
+    private(set) var hasUpdate = false
+    private(set) var latest = 0
+    /// 手機上模型的版本。1.1.0 (15) 以前沒有記，那時雲端只有第 1 版
+    private var version = UserDefaults.standard.object(forKey: "chunkerVersion") as? Int ?? 1 {
+        didSet { UserDefaults.standard.set(version, forKey: "chunkerVersion") }
+    }
+    /// 顯示名稱跟著手機上的模型走，換模型不用改 App。雲端版本 1、2 是 1.0、2.0；之後用兩位數，21 是 2.1、30 是 3.0。還沒下載不寫版本
+    var name: String {
+        guard ready else { return "Chunker (Beta)" }
+        return "Chunker \(version < 10 ? "\(version).0" : "\(version / 10).\(version % 10)") (Beta)"
+    }
+
+    /// 只讀雲端的版本號，不下載模型；讀不到就下次再看
+    func checkUpdate() async {
+        guard on, Self.installed, progress == nil else { return }
+        let id = CKRecord.ID(recordName: "chunker-manifest")
+        let found = try? await CKContainer(identifier: "iCloud.me.howweichi.juango").publicCloudDatabase.records(for: [id], desiredKeys: ["version"])
+        guard case .success(let r)? = found?[id], let version = r["version"] as? Int else { return }
+        latest = version
+        hasUpdate = on && Self.installed && version > self.version
+    }
 
     func set(_ value: Bool) {
         on = value
@@ -271,16 +329,22 @@ struct DevPhraseRow: View {
     private func remove() {
         try? FileManager.default.removeItem(at: Self.compiledURL)
         ready = false
+        hasUpdate = false
+        failure = nil
         DevPhrases.reset()
     }
 
+    /// 更新時舊模型留到新的編譯好才換掉，失敗照樣能用
     func download() async {
-        guard !Self.installed, progress == nil else { return }
+        guard !Self.installed || hasUpdate, progress == nil else { return }
         progress = 0; failure = nil
         let tmp = FileManager.default.temporaryDirectory.appending(path: "PhraseModel-\(UUID().uuidString).mlpackage")
         defer { try? FileManager.default.removeItem(at: tmp) }
         do {
             let records = try await fetch()
+            // 三個檔案要是同一版；剛好遇到雲端在換就當作失敗，讓使用者重試
+            let versions = Set(records.values.map { $0["version"] as? Int ?? 1 })
+            guard versions.count == 1, let version = versions.first else { throw CocoaError(.fileReadCorruptFile) }
             for (name, path) in Self.files {
                 guard let src = (records[name]?["data"] as? CKAsset)?.fileURL else { throw CocoaError(.fileNoSuchFile) }
                 let dest = tmp.appending(path: path)
@@ -289,15 +353,18 @@ struct DevPhraseRow: View {
             }
             let compiled = try await MLModel.compileModel(at: tmp)
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-            try? FileManager.default.removeItem(at: Self.compiledURL)
-            try FileManager.default.moveItem(at: compiled, to: Self.compiledURL)
+            if Self.installed { _ = try FileManager.default.replaceItemAt(Self.compiledURL, withItemAt: compiled) }
+            else { try FileManager.default.moveItem(at: compiled, to: Self.compiledURL) }
+            self.version = version
+            hasUpdate = false
             ready = true
             progress = nil
             DevPhrases.reset()
             if !on { remove() }   // 下載中被關掉
         } catch {
             progress = nil
-            failure = "下載失敗"
+            failure = Self.installed ? "更新失敗" : "下載失敗"
+            if !on { remove() }
             DevLog.add("app", "chunker download: \(error.localizedDescription)")
         }
     }
@@ -327,4 +394,25 @@ struct DevPhraseRow: View {
             db.add(op)
         }
     }
+}
+
+/// 有新版模型時的一列，用在設定頁；打開 App 時另外會跳提醒（Updates.swift）。下載中顯示進度，失敗可以重試
+struct ChunkerStatusRow: View {
+    private var chunker: ChunkerModel { .shared }
+    var body: some View {
+        if let p = chunker.progress {
+            ProgressView(value: p) { Text("下載中 \(Int(p * 100))%").font(.app(.footnote)) }.sectionRow()
+        } else if chunker.on, chunker.failure != nil || chunker.hasUpdate {
+            Button { Task { await chunker.download() } } label: {
+                HStack {
+                    Text(chunker.failure ?? "有新版模型（約 \(ChunkerModel.size.formatted(.byteCount(style: .file)))）").foregroundStyle(.textSecondary)
+                    Spacer()
+                    Text(chunker.failure == nil ? "更新" : "重試").foregroundStyle(Color.themeAccent)
+                }
+                .font(.app(.footnote)).sectionRow().contentShape(Rectangle())
+            }
+            .buttonStyle(.press)
+        }
+    }
+    static var visible: Bool { let c = ChunkerModel.shared; return c.progress != nil || (c.on && (c.failure != nil || c.hasUpdate)) }
 }

@@ -501,7 +501,7 @@ final class Shelf {
             } else if text.contains("textbook_page_limit") {
                 syncMessage = "已達 1,000 頁上限，請刪除部分頁面後再上傳。"
             } else if text.contains("Could not find the table") || text.contains("relation") {
-                syncMessage = "課文書架雲端尚未開通，資料暫存於此裝置。"
+                syncMessage = "課文書架暫時無法同步，資料已保留在此裝置。"
             } else {
                 syncMessage = text
             }

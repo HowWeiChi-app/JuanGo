@@ -113,6 +113,8 @@ if __name__ == "__main__":
         ws = WORD.findall(r["s"]); e = tok(ws, is_split_into_words=True, truncation=True, max_length=96); lab = [0] * len(ws)
         for i in r["m"]: lab[i] = -100
         for a, b in r["y"]: lab[a:b] = [1] + [2] * (b - a - 1)
+        for d in r.get("d", []):   # 隔開的片語（第 9 輪）：第一個字 B、其餘 I，中間照舊
+            for k, i in enumerate(d): lab[i] = 1 if k == 0 else 2
         L, prev = [], None
         for wid in e.word_ids(): L.append(lab[wid] if wid is not None and wid != prev else -100); prev = wid
         return e["input_ids"], L

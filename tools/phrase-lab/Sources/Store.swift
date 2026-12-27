@@ -3,7 +3,10 @@ import Foundation
 import Observation
 
 /// 一個片語的位置：第幾句、從第幾個字到第幾個字（不含），字的切法和 PhraseTagger.words 相同
-struct Mark: Codable, Hashable { var s: Int; var a: Int; var b: Int; var text: String; var score: Double? }
+struct Mark: Codable, Hashable { var s: Int; var a: Int; var b: Int; var text: String; var score: Double?
+    var ix: [Int]? = nil   // 隔開的片語（look it up）真正的字；相連的是 nil
+    func has(_ i: Int) -> Bool { ix?.contains(i) ?? (a <= i && i < b) }
+}
 
 /// 一篇文章一個 JSON（Documents/articles），之後用 tools/phrase-lab/讀回數據.sh 從電腦讀回
 struct Article: Codable, Identifiable, Hashable {
@@ -25,8 +28,8 @@ struct Article: Codable, Identifiable, Hashable {
 
     /// 圈一個片語：和模型標的重疊＝原本頭尾不準；和自己補過的重疊就換成新的
     mutating func add(s: Int, a: Int, b: Int) {
-        let hit = { (m: Mark) in m.s == s && m.a < b && a < m.b }
-        if let same = shown.first(where: { $0.s == s && $0.a == a && $0.b == b }) { wrong.remove(same); fixed.remove(same); missed.removeAll(where: hit); return }   // 圈回原本的：等於沒標錯
+        let hit = { (m: Mark) in m.s == s && (a..<b).contains(where: m.has) }
+        if let same = shown.first(where: { $0.s == s && $0.a == a && $0.b == b && $0.ix == nil }) { wrong.remove(same); fixed.remove(same); missed.removeAll(where: hit); return }   // 圈回原本的：等於沒標錯
         for o in shown where hit(o) { wrong.remove(o); fixed.insert(o) }
         missed.removeAll(where: hit)
         missed.append(Mark(s: s, a: a, b: b, text: Lab.text(sentences[s], a, b), score: nil))
@@ -34,7 +37,7 @@ struct Article: Codable, Identifiable, Hashable {
     /// 移除自己補的，被它蓋掉的原本標記放回來
     mutating func remove(_ m: Mark) {
         missed.removeAll { $0 == m }
-        fixed = fixed.filter { f in !(f.s == m.s && f.a < m.b && m.a < f.b) || missed.contains { $0.s == f.s && $0.a < f.b && f.a < $0.b } }
+        fixed = fixed.filter { f in !(f.s == m.s && (m.a..<m.b).contains(where: f.has)) || missed.contains { $0.s == f.s && ($0.a..<$0.b).contains(where: f.has) } }
     }
 }
 
@@ -78,14 +81,22 @@ enum Lab {
     // 和捲字 DevPhrases.isPlainAdjunct 相同
     private static let preps: Set<String> = ["in", "at", "on", "during", "within", "around", "throughout", "after", "before", "over", "under", "near", "by", "for", "from", "since", "until", "behind", "beside", "along", "across", "inside", "outside", "into", "onto"]
     private static let dets: Set<String> = ["a", "an", "the", "this", "that", "these", "those", "my", "his", "her", "its", "our", "their", "your", "same", "one", "each", "every", "any", "some", "another", "other"]
-    private static let keep: Set<String> = ["at the same time", "in the end", "on the other hand", "in the meantime", "by the way", "in the long run", "for the first time", "in a way", "at the moment", "in the first place", "in the past", "on the whole"]
+    private static let keep = Set(["at the same time", "in the end", "on the other hand", "in the meantime", "by the way", "in the long run", "for the first time", "in a way", "at the moment", "in the first place", "in the past", "on the whole",
+        "in the near future", "in the short term", "in the long term", "in a word", "in other words", "in a sense", "in a row", "in a hurry", "in a rush", "in any case", "in the dark", "in the way", "in the works", "in the making", "in the lead", "in the spotlight", "in the background", "in the same boat", "in this way", "in a nutshell",
+        "on the rise", "on the bright side", "on the contrary", "on the one hand", "on the spot", "on the surface", "on the market", "on the horizon", "on the house", "on the line", "on the lookout", "on the move", "on the go", "on the run", "on the brink", "on the verge", "on the sidelines", "on the payroll", "on a budget", "on a daily basis", "on a regular basis",
+        "at a distance", "at a glance", "at a loss", "at any cost", "at any rate", "at the last minute", "at the latest", "at the crack of dawn",
+        "for a while", "for a change", "for the better", "for the moment", "for the most part", "for the time being",
+        "along the way", "around the clock", "around the corner", "behind the scenes", "by the time", "from a distance", "over the counter", "over the moon", "under the weather", "under the table",
+        "now that", "provided that", "given that", "such that", "in order that", "on condition that", "the fact that", "make sure that", "worth it", "all the same", "each other", "one another", "one after another", "one by one"])
+        .union(["my", "your", "his", "her", "its", "our", "their"].flatMap { ["on \($0) own", "for \($0) part"] })
     static func isPlainAdjunct(_ text: String) -> Bool {
-        let w = text.lowercased().split(whereSeparator: { !$0.isLetter && $0 != "'" }).map(String.init)
+        let w = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'").split(whereSeparator: { !$0.isLetter && $0 != "'" }).map(String.init)
+        if keep.contains(w.joined(separator: " ")) { return false }   // 要最先看：now that、one by one 會被下面幾條擋掉
         if let last = w.last, dets.contains(last) || ["my", "your", "him", "them", "me", "us", "it"].contains(last) { return true }
         if w.count == 2, w[1] == "by", w[0].hasSuffix("ed") || w[0].hasSuffix("en") { return true }
         guard w.count >= 3, w.count <= 5, preps.contains(w[0]), dets.contains(w[1]) else { return false }
         if preps.contains(w[w.count - 1]) || ["of", "to", "with", "as"].contains(w[w.count - 1]) { return false }
-        return !keep.contains(w.joined(separator: " "))
+        return true
     }
 
     private static let queue = DispatchQueue(label: "phrase-lab", qos: .userInitiated)
@@ -100,7 +111,7 @@ enum Lab {
                 guard let tagger else { cont.resume(returning: nil); return }
                 var out: [Mark] = []
                 for (i, s) in sentences.enumerated() where s.split(separator: " ").count >= 3 {
-                    out += ((try? tagger.spans(in: s)) ?? []).map { Mark(s: i, a: $0.start, b: $0.end, text: $0.text, score: ($0.score * 1000).rounded() / 1000) }
+                    out += ((try? tagger.spans(in: s)) ?? []).map { Mark(s: i, a: $0.start, b: $0.end, text: $0.text, score: ($0.score * 1000).rounded() / 1000, ix: $0.indices.count == $0.end - $0.start ? nil : $0.indices) }
                 }
                 cont.resume(returning: out)
             }

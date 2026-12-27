@@ -1,4 +1,4 @@
-// 大考考古題：學測英文的選擇題。題目和答案在 assets/exams.json，排版照 iOS 版 ExamView。
+// 考古題：學測、統測、會考英文的選擇題。題目和答案在 assets/exams.json，排版照 iOS 版 ExamView。
 
 import 'dart:async';
 import 'dart:convert';
@@ -44,10 +44,10 @@ class ExamGroup {
           .toList();
   final String section;
 
-  /// vocab、cloze、fill、structure、reading
+  /// vocab、dialog、cloze、fill、structure、reading
   final String kind;
 
-  /// 段落以空行分開；有編號的空格寫成 ⟨n⟩
+  /// 段落以空行分開；有編號的空格寫成 ⟨n⟩，劃底線的字寫成 ‹這樣›
   final String? passage;
 
   /// 文意選填和篇章結構：同一組空格共用一份選項
@@ -57,25 +57,53 @@ class ExamGroup {
   List<String> optionsOf(ExamQuestion q) => shared ?? q.options;
 }
 
+/// 收錄的三種考試；出處和授權在 tools/exams/來源.json
+enum ExamKind {
+  gsat('學測', '大考中心'),
+  tve('統測', '技專校院入學測驗中心'),
+  cap('會考', '臺師大心測中心');
+
+  const ExamKind(this.label, this.org);
+  final String label, org;
+
+  /// 沒有寫的是學測：1.1.0 以前只有學測，那時的分數、進度和線上修正檔都只記年份
+  static ExamKind of(Object? name) =>
+      values.firstWhere((k) => k.name == name, orElse: () => gsat);
+}
+
 class Exam {
   Exam.fromJson(Map<String, dynamic> j)
-    : year = j['year'] as int,
+    : kind = ExamKind.of(j['exam']),
+      year = j['year'] as int,
       title = j['title'] as String,
       groups = (j['groups'] as List)
           .map((g) => ExamGroup.fromJson(g as Map<String, dynamic>))
           .toList();
+  final ExamKind kind;
   final int year;
   final String title;
   final List<ExamGroup> groups;
+  String get id => kind == ExamKind.gsat ? '$year' : '${kind.name}-$year';
+
+  /// 這份考卷有的題型，照出現的順序
+  List<String> get sections => {for (final g in groups) g.section}.toList();
   int get questionCount => groups.fold(0, (n, g) => n + g.questions.length);
 }
 
 class ExamStore {
-  static const sections = ['詞彙題', '綜合測驗', '文意選填', '篇章結構', '閱讀測驗'];
   static const _vocabKinds = {'vocab', 'cloze', 'fill'};
   static const _key = 'examScores';
 
   static List<Exam> all = const [];
+
+  /// 主頁上選的考試，下次打開還在
+  static final kind = ValueNotifier(ExamKind.gsat);
+  static const _kindKey = 'examKind';
+  static Future<void> choose(ExamKind k) async {
+    kind.value = k;
+    (await SharedPreferences.getInstance()).setString(_kindKey, k.name);
+  }
+
   static Map<String, String> _scores = {};
   static Map<String, List<int>>? _years;
   static const _progressKey = 'examProgress';
@@ -90,6 +118,7 @@ class ExamStore {
       ),
     );
     final prefs = await SharedPreferences.getInstance();
+    kind.value = ExamKind.of(prefs.getString(_kindKey));
     final saved = prefs.getString(_key);
     if (saved != null) {
       _scores = Map<String, String>.from(jsonDecode(saved) as Map);
@@ -109,11 +138,11 @@ class ExamStore {
     _years = null;
   }
 
-  /// 這個字在哪幾年的詞彙、綜合、文意選項出現過。要等字典載入，所以第一次用到才算
+  /// 這個字在哪幾年學測的詞彙、綜合、文意選項出現過。要等字典載入，所以第一次用到才算
   static List<int> years(String term) {
     final map = _years ??= () {
       final m = <String, Set<int>>{};
-      for (final e in all) {
+      for (final e in all.where((e) => e.kind == ExamKind.gsat)) {
         for (final g in e.groups.where((g) => _vocabKinds.contains(g.kind))) {
           for (final o in [
             ...?g.shared,
@@ -130,14 +159,15 @@ class ExamStore {
     return map[term.toLowerCase()] ?? const [];
   }
 
-  static String? score(int year, String section) => _scores['$year-$section'];
+  static String? score(Exam exam, String section) =>
+      _scores['${exam.id}-$section'];
 
   /// 還沒做完的那次：目前第幾題和已經選的答案
   static ({int index, Map<int, int> picks})? progress(
-    int year,
+    Exam exam,
     String section,
   ) {
-    final a = _progress['$year-$section'];
+    final a = _progress['${exam.id}-$section'];
     if (a == null || a.length.isEven) return null;
     return (
       index: a[0],
@@ -147,15 +177,15 @@ class ExamStore {
 
   /// picks 是空的就清掉
   static Future<void> keep(
-    int year,
+    Exam exam,
     String section,
     int index,
     Map<int, int> picks,
   ) async {
     if (picks.isEmpty) {
-      _progress.remove('$year-$section');
+      _progress.remove('${exam.id}-$section');
     } else {
-      _progress['$year-$section'] = [
+      _progress['${exam.id}-$section'] = [
         index,
         for (final e in picks.entries) ...[e.key, e.value],
       ];
@@ -167,12 +197,12 @@ class ExamStore {
   }
 
   static Future<void> save(
-    int year,
+    Exam exam,
     String section,
     int right,
     int total,
   ) async {
-    _scores['$year-$section'] = '$right/$total';
+    _scores['${exam.id}-$section'] = '$right/$total';
     (await SharedPreferences.getInstance()).setString(
       _key,
       jsonEncode(_scores),
@@ -182,13 +212,20 @@ class ExamStore {
 
 /// 單字考過的年份標籤，例如「考過 115・114 學測」
 class ExamYearsTag extends StatelessWidget {
-  const ExamYearsTag({super.key, required this.term});
+  const ExamYearsTag({super.key, required this.term, this.onCard = false});
   final String term;
+
+  /// 探索字卡上：和旁邊的級數、詞性一樣大
+  final bool onCard;
   @override
   Widget build(BuildContext context) {
     final ys = ExamStore.years(term);
     if (ys.isEmpty) return const SizedBox.shrink();
     final p = Palette.of(context);
+    final text = '考過 ${ys.join('・')} 學測';
+    if (onCard) {
+      return CardTag(text, color: p.hsnuMagenta, fill: p.hsnuMagentaFill);
+    }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: ShapeDecoration(
@@ -196,7 +233,7 @@ class ExamYearsTag extends StatelessWidget {
         shape: SquircleBorder(radius: Radii.section, side: BorderSide.none),
       ),
       child: Text(
-        '考過 ${ys.join('・')} 學測',
+        text,
         style: ts(F.cap, w: w7, c: p.hsnuMagenta),
       ),
     );
@@ -247,7 +284,7 @@ class _ExamViewState extends State<ExamView> {
           if (s == null || g.section == s)
             for (final q in g.questions) _Item(i, q),
       ];
-      final saved = ExamStore.progress(exam.year, _section);
+      final saved = ExamStore.progress(exam, _section);
       _index = (saved?.index ?? 0).clamp(0, _run.length - 1);
       _picks
         ..clear()
@@ -258,7 +295,7 @@ class _ExamViewState extends State<ExamView> {
     if (_current != null && _right(_current!)) _advance();
   }
 
-  void _keep() => ExamStore.keep(exam.year, _section, _index, _picks);
+  void _keep() => ExamStore.keep(exam, _section, _index, _picks);
 
   void _toMenu() {
     _auto?.cancel();
@@ -289,13 +326,13 @@ class _ExamViewState extends State<ExamView> {
   }
 
   void _finish() {
-    ExamStore.keep(exam.year, _section, 0, const {});
-    ExamStore.save(exam.year, _section, _rightIn(_run), _run.length);
+    ExamStore.keep(exam, _section, 0, const {});
+    ExamStore.save(exam, _section, _rightIn(_run), _run.length);
     if (_section == '整份') {
-      for (final s in ExamStore.sections) {
+      for (final s in exam.sections) {
         final part = _part(s).toList();
         if (part.isNotEmpty) {
-          ExamStore.save(exam.year, s, _rightIn(part), part.length);
+          ExamStore.save(exam, s, _rightIn(part), part.length);
         }
       }
     }
@@ -364,7 +401,7 @@ class _ExamViewState extends State<ExamView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PrimaryButton(
-                label: switch (ExamStore.progress(exam.year, '整份')) {
+                label: switch (ExamStore.progress(exam, '整份')) {
                   final saved? =>
                     '繼續整份作答・已答 ${saved.picks.length} / ${exam.questionCount} 題',
                   null => '整份作答・${exam.questionCount} 題',
@@ -375,7 +412,10 @@ class _ExamViewState extends State<ExamView> {
               const SizedBox(height: 8),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text('僅收錄大考中心公布試題的選擇題。', style: ts(F.foot, c: p.sec)),
+                child: Text(
+                  '僅收錄${exam.kind.org}公布試題的選擇題，需要看圖作答的題目未收錄。',
+                  style: ts(F.foot, c: p.sec),
+                ),
               ),
             ],
           ),
@@ -384,17 +424,17 @@ class _ExamViewState extends State<ExamView> {
       Sec(
         header: '依題型練習',
         children: [
-          for (final s in ExamStore.sections)
+          for (final s in exam.sections)
             if (exam.groups
                     .where((g) => g.section == s)
                     .fold<int>(0, (n, g) => n + g.questions.length)
                 case final n when n > 0)
               RowTile(
                 title: s,
-                subtitle: switch (ExamStore.progress(exam.year, s)) {
+                subtitle: switch (ExamStore.progress(exam, s)) {
                   final saved? => '$n 題・作答中，已答 ${saved.picks.length} 題',
                   null =>
-                    '$n 題${ExamStore.score(exam.year, s) == null ? '' : '・上次答對 ${ExamStore.score(exam.year, s)}'}',
+                    '$n 題${ExamStore.score(exam, s) == null ? '' : '・上次答對 ${ExamStore.score(exam, s)}'}',
                 },
                 chevron: true,
                 onTap: () => _start(s),
@@ -464,10 +504,11 @@ class _ExamViewState extends State<ExamView> {
   List<Widget> _options(Palette p, _Item item, ExamGroup g) {
     final opts = g.optionsOf(item.q);
     final picked = _picks[item.q.n];
-    // 文意選填用過的選項變淡，和紙本一樣每個只用一次
+    // 整組共用選項的（文意選填、篇章結構）用過的變淡，和紙本一樣每個只用一次；其他題型各有各的選項，不能變淡
     final used = {
-      for (final q in g.questions)
-        if (q.n != item.q.n && _picks.containsKey(q.n)) q.answer,
+      if (g.shared != null)
+        for (final q in g.questions)
+          if (q.n != item.q.n && _picks.containsKey(q.n)) q.answer,
     };
     final rows = [
       for (final (i, o) in opts.indexed)
@@ -561,7 +602,7 @@ class _ExamViewState extends State<ExamView> {
           ),
         ),
         const SizedBox(height: 18),
-        for (final s in ExamStore.sections)
+        for (final s in exam.sections)
           if (_part(s).isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
@@ -942,7 +983,7 @@ class _PassageQuestionState extends State<_PassageQuestion> {
   }
 }
 
-/// 試題文字：每個字都能點來查，⟨n⟩ 畫成有編號的空格，答完填入答案
+/// 試題文字：每個字都能點來查，⟨n⟩ 畫成有編號的空格，答完填入答案；‹這樣› 的字劃底線
 class PassageText extends StatefulWidget {
   const PassageText({
     super.key,
@@ -963,6 +1004,9 @@ class PassageText extends StatefulWidget {
 
 class _PassageTextState extends State<PassageText> {
   static final _blank = RegExp(r'⟨(\d+)⟩');
+
+  /// 會考的註解是「address 地址」：點字典要查的只有英文那段
+  static final _notWord = RegExp('[‹›\u3000-\u9fff\uff00-\uffef]');
   final _taps = <TapGestureRecognizer>[];
 
   void _clear() {
@@ -984,9 +1028,34 @@ class _PassageTextState extends State<PassageText> {
     _clear();
     final style = widget.style ?? ts(F.body, h: 1.5);
     final spans = <InlineSpan>[];
-    for (final (i, s)
-        in widget.text.split(' ').where((t) => t.isNotEmpty).indexed) {
-      if (i > 0) spans.add(const TextSpan(text: ' '));
+    var underlined = false;
+    void add(String piece, [GestureRecognizer? tap]) {
+      if (piece.isEmpty) return;
+      spans.add(
+        TextSpan(
+          text: piece,
+          recognizer: tap,
+          style: underlined
+              ? const TextStyle(decoration: TextDecoration.underline)
+              : null,
+        ),
+      );
+    }
+
+    // 換行自己算一個，前後才不會跟單字黏在一起
+    final tokens = widget.text
+        .replaceAll('\n', ' \n ')
+        .split(' ')
+        .where((t) => t.isNotEmpty);
+    var lineStart = true;
+    for (final s in tokens) {
+      if (s == '\n') {
+        spans.add(const TextSpan(text: '\n'));
+        lineStart = true;
+        continue;
+      }
+      if (!lineStart) add(' ');
+      lineStart = false;
       final m = _blank.firstMatch(s);
       if (m != null) {
         final n = int.parse(m[1]!);
@@ -995,7 +1064,7 @@ class _PassageTextState extends State<PassageText> {
           ..add(TextSpan(text: s.substring(0, m.start)))
           ..add(
             TextSpan(
-              text: fill != null ? '($n) ${fill.$1}' : ' ($n) ______ ',
+              text: fill != null ? '($n) ${fill.$1}' : ' ($n) ______',
               style: TextStyle(
                 fontWeight: w7,
                 color: fill == null
@@ -1010,24 +1079,33 @@ class _PassageTextState extends State<PassageText> {
           ..add(TextSpan(text: s.substring(m.end)));
         continue;
       }
-      final word = stripPunct(s);
-      if (word.isEmpty || !word.contains(RegExp('[A-Za-z]'))) {
-        spans.add(TextSpan(text: s));
-      } else {
-        final tap = TapGestureRecognizer()..onTap = () => widget.onWord(word);
-        _taps.add(tap);
-        spans.add(TextSpan(text: s, recognizer: tap));
+      final word = stripPunct(s.replaceAll(_notWord, ''));
+      TapGestureRecognizer? tap;
+      if (word.contains(RegExp('[A-Za-z]'))) {
+        _taps.add(
+          tap = TapGestureRecognizer()..onTap = () => widget.onWord(word),
+        );
       }
+      s.splitMapJoin(
+        RegExp('[‹›]'),
+        onMatch: (m) {
+          underlined = m[0] == '‹';
+          return '';
+        },
+        onNonMatch: (piece) {
+          add(piece, tap);
+          return '';
+        },
+      );
     }
     return Text.rich(
       TextSpan(children: spans),
       style: style,
       // 彎引號、破折號會換到備用字體，行高固定才不會忽寬忽窄
       strutStyle: StrutStyle.fromTextStyle(style, forceStrutHeight: true),
-      semanticsLabel: widget.text.replaceAllMapped(
-        _blank,
-        (m) => '第${m[1]}題空格',
-      ),
+      semanticsLabel: widget.text
+          .replaceAll(RegExp('[‹›]'), '')
+          .replaceAllMapped(_blank, (m) => '第${m[1]}題空格'),
     );
   }
 }

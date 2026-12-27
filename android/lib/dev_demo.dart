@@ -97,7 +97,7 @@ Object? devDemo(String rpc) {
     'group_mine' || 'group_list_words' => devOn(DevSwitch.groups),
     'book_search' => devOn(DevSwitch.bookWords),
     'book_submissions_mine' => devOn(DevSwitch.mySubmissions),
-    'book_words' =>
+    'book_words' || 'book_catalog' =>
       devOn(DevSwitch.bookWords) || devOn(DevSwitch.mySubmissions),
     _ => false,
   };
@@ -141,21 +141,30 @@ Object? devDemo(String rpc) {
     'book_search' => [
       {
         'id': 1,
-        'publisher': '龍騰',
-        'book': '高中英文 第三冊',
-        'lesson': '第 2 課',
+        'publisher': '龍騰文化',
+        'book': '高中英文 3',
+        'lesson': 'L2',
         'word_count': 24,
+        'catalog_id': 3,
+        'lesson_no': 2,
       },
     ],
     'book_submissions_mine' => [
       {
         'id': 2,
-        'book': '高中英文 第三冊',
-        'lesson': '第 4 課',
+        'publisher': '龍騰文化',
+        'book': '高中英文 3',
+        'lesson': 'L4',
         'word_count': 18,
+        'catalog_id': 3,
+        'lesson_no': 4,
         'status': 'rejected',
         'note': '第 3 個字的中文有誤',
       },
+    ],
+    'book_catalog' => [
+      for (final n in const [1, 2, 3, 4, 5])
+        {'id': n, 'publisher': '龍騰文化', 'book': '高中英文 $n', 'lessons': 9},
     ],
     'book_words' => [
       {

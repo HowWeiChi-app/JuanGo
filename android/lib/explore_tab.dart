@@ -549,11 +549,12 @@ class _ExploreCardState extends State<ExploreCard> {
           child: Wrap(
             spacing: 8,
             runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (e.lv.isNotEmpty && e.lv != '—')
-                DetailTag(levelLabel(e.lv), filled: true),
-              if (e.pos.isNotEmpty) DetailTag(e.pos),
-              ExamYearsTag(term: e.w),
+                CardTag(levelLabel(e.lv), color: p.onAccent, fill: p.accent),
+              if (e.pos.isNotEmpty) CardPosTag(e.pos),
+              ExamYearsTag(term: e.w, onCard: true),
             ],
           ),
         ),
@@ -685,7 +686,7 @@ class _ExploreCardState extends State<ExploreCard> {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return Container(
-      padding: const EdgeInsets.all(22),
+      padding: const EdgeInsets.all(CardTag.cardPadding),
       decoration: inkDecoration(p, radius: Radii.section),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

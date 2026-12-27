@@ -9,6 +9,9 @@ struct GlossaryEntry: Hashable {
     var pos: String
     /// the Chinese meanings printed on the page
     var meanings: [String]
+    /// 英文辨識器在同一個位置的讀法，只給 ScanCheck 判斷是不是看錯
+    var otherTerms: [String] = []
+    var otherPos: [String] = []
 }
 
 /// Reads a photographed word list: rows of "word  [phonetics]  part-of-speech  中文意思",
@@ -33,13 +36,22 @@ nonisolated enum GlossaryParser {
     /// Parses OCR rows. Returns the entries only when the page really is a word list: at least three
     /// rows read as "word (pos) 中文", and they make up at least half of the bilingual rows (so an
     /// English passage with a Chinese translation underneath is not mistaken for one).
-    static func parse(rows: [String]) -> [GlossaryEntry] {
+    /// `others` are further readings of the same rows (one array per reading, same order): where one splits into
+    /// the same entries, its spelling and part of speech go along with the entry for ScanCheck.
+    static func parse(rows: [String], others: [[String]] = []) -> [GlossaryEntry] {
         var found: [GlossaryEntry] = []
         var seen = Set<String>()
         var bilingualRows = 0
-        for raw in rows {
-            guard let entries = entries(inRow: raw) else { continue }
+        for (i, raw) in rows.enumerated() {
+            guard var entries = entries(inRow: raw) else { continue }
             bilingualRows += 1
+            for other in others where i < other.count && other[i] != raw {
+                guard let again = Self.entries(inRow: other[i]), again.count == entries.count else { continue }
+                for (k, o) in again.enumerated() {
+                    if o.term != entries[k].term, !entries[k].otherTerms.contains(o.term) { entries[k].otherTerms.append(o.term) }
+                    if !o.pos.isEmpty, o.pos != entries[k].pos, !entries[k].otherPos.contains(o.pos) { entries[k].otherPos.append(o.pos) }
+                }
+            }
             for e in entries where seen.insert(e.term).inserted { found.append(e) }
         }
         return found.count >= 3 && found.count * 2 >= bilingualRows ? found : []
@@ -49,7 +61,9 @@ nonisolated enum GlossaryParser {
     static func entries(inRow raw: String) -> [GlossaryEntry]? {
         // Chinese OCR prints ASCII brackets and letters full-width (［ ］ （adj.）)
         // "run out (of…) 用完", "n. [U, C] 文明": what sits between the word and its meaning
-        let row = halfwidth(raw)
+        let row = ellipsis(halfwidth(raw))
+            // 模糊的 "adj." 會讀成 "ad)."，不改回來就會被當成副詞的縮寫 ad.
+            .replacingOccurrences(of: #"(?<=\s)adj?\)\.?(?=\s*\p{Han})"#, with: "adj. ", options: .regularExpression)
             .replacingOccurrences(of: #"\((of|to|for|with|on|in|at)?[.…⋯]*\)|\([a-z]+(?:[…⋯]|\.{2,})[.…⋯]*\)"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"\[[UCS]\s*([,、]\s*[UC7]\s*)?[\]7]?|▶"#, with: " ", options: .regularExpression)
         let hasHan = row.range(of: #"\p{Han}"#, options: .regularExpression) != nil
@@ -81,6 +95,11 @@ nonisolated enum GlossaryParser {
 
     static func halfwidth(_ s: String) -> String { s.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? s }
 
+    /// 「…」常被讀成「•••」：兩個以上連在一起的圓點改回「…」，單獨一個（項目符號）不動
+    static func ellipsis(_ s: String) -> String {
+        s.replacingOccurrences(of: #"[•·‧∙⋅･・](?:\s*[•·‧∙⋅･・…])+"#, with: "…", options: .regularExpression)
+    }
+
     /// "放棄；拋棄 2." → ["放棄", "拋棄"]; "藝術形式 *5" → ["藝術形式"]
     static func meaningList(_ raw: String) -> [String] {
         return unique(raw.components(separatedBy: CharacterSet(charactersIn: "；;，,／/：:、"))
@@ -109,6 +128,56 @@ nonisolated enum GlossaryParser {
         let open = t.filter { $0 == "(" || $0 == "（" }.count, close = t.filter { $0 == ")" || $0 == "）" }.count
         if open > close { t += String(repeating: ")", count: open - close) }
         return t
+    }
+
+    /// 中文辨識器讀中文單字表，英文字母常看錯（"contemnarary ad)."）；英文辨識器讀英文準得多，但中文全是亂碼。
+    /// 每一行保留中文，英文換成英文辨識器在同一個位置讀到的字，當成另一種讀法。
+    static func secondReading(_ lines: [(text: String, box: CGRect)], latin: [(text: String, box: CGRect)]) -> [(text: String, box: CGRect)] {
+        lines.map { l in
+            let same = latin.filter { abs($0.box.midY - l.box.midY) < min($0.box.height, l.box.height) * 0.5 && $0.box.minX < l.box.maxX && l.box.minX < $0.box.maxX }
+                .sorted { $0.box.minX < $1.box.minX }
+            return (merge(l.text, latin: same.map(\.text).joined(separator: " ")), l.box)
+        }
+    }
+
+    /// `line` 裡的英文字，照順序換成 `latin` 裡很像的字；找不到像的就不動
+    static func merge(_ line: String, latin: String) -> String {
+        let row = halfwidth(line) as NSString, other = latin as NSString
+        func words(_ s: NSString) -> [NSRange] {
+            wordRegex.matches(in: s as String, range: NSRange(location: 0, length: s.length)).map(\.range)
+        }
+        let candidates = words(other).map { other.substring(with: $0) }
+        var out = "", end = 0, next = 0
+        for r in words(row) {
+            let word = row.substring(with: r)
+            out += row.substring(with: NSRange(location: end, length: r.location - end))
+            if let i = candidates[next...].firstIndex(where: { alike(word.lowercased(), $0.lowercased()) }) { out += candidates[i]; next = i + 1 } else { out += word }
+            end = r.location + r.length
+        }
+        return out + row.substring(from: end)
+    }
+    private static let wordRegex = try! NSRegularExpression(pattern: "[A-Za-z]+")
+
+    private static func alike(_ a: String, _ b: String) -> Bool {
+        if a == b || (posMap[a] != nil && posMap[b] != nil) { return true }
+        let d = distance(a, b)
+        return d <= 2 && d * 2 < a.count
+    }
+
+    /// 編輯距離
+    static func distance(_ a: String, _ b: String) -> Int {
+        let x = Array(a.utf8), y = Array(b.utf8)
+        var row = Array(0...y.count)
+        for i in 0..<x.count {
+            var corner = row[0]
+            row[0] = i + 1
+            for j in 0..<y.count {
+                let next = min(row[j] + 1, row[j + 1] + 1, corner + (x[i] == y[j] ? 0 : 1))
+                corner = row[j + 1]
+                row[j + 1] = next
+            }
+        }
+        return row[y.count]
     }
 
     /// Joins OCR lines that sit on the same printed row (Vision often splits "pressure" and "壓力"

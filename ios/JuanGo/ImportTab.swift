@@ -139,7 +139,7 @@ struct ImportTab: View {
             let listed = Set(found.map { m in SenseStore.normalize(m.matched) } + (exact == nil ? [] : [SenseStore.normalize(q)]))
             let extra = chunkerHits.query == q ? chunkerHits.terms.filter { !listed.contains($0) && store.phrase(matching: $0) == nil } : []
             if !extra.isEmpty {
-                SectionBox(header: "Chunker 1.0 (Beta)") {
+                SectionBox(header: ChunkerModel.shared.name) {
                     VStack(spacing: 0) {
                         ForEach(Array(extra.enumerated()), id: \.element) { i, t in
                             if i > 0 { Divider() }
@@ -164,7 +164,7 @@ struct ImportTab: View {
             let same = store.senses(for: term)
             if same.count >= 2 {
                 SectionBox(header: "同形異義字",
-                           footer: "各意思的讀音依資料庫朗讀。加入單字時請選擇一個意思；同形異義字僅保留最後選擇的意思。",
+                           footer: "各意思的讀音可能不同。加入單字時請選擇一個意思，僅保留最後選擇的意思。",
                            verticalPadding: 12) {
                     ContrastCard(term: term, senses: same) { s in lookup = LookupTerm(term: term, preset: s.dictEntry(term: term)) }
                 }
@@ -355,7 +355,7 @@ struct OCRPickerView: View {
                     }
                     // 片語放最上面：下面的單字清單很長，錄影／截圖才拍得到
                     if DevPhrases.enabled || ChunkerMode.on, phrasesLoading || !phrases.isEmpty {
-                        SectionBox(header: "Chunker 1.0 (Beta)", footer: phrasesLoading ? "分析文章中⋯" : "不看清單、由模型從文章裡認出的片語；括號是出現次數。") {
+                        SectionBox(header: ChunkerModel.shared.name, footer: phrasesLoading ? "分析文章中⋯" : "由 HWC Chunker 辨識，可能有誤。括號內為出現次數。") {
                             VStack(spacing: 0) {
                                 ForEach(Array(phrases.enumerated()), id: \.element.id) { i, p in
                                     if i > 0 { Divider() }

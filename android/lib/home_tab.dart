@@ -145,6 +145,7 @@ class HomeTab extends StatelessWidget {
               sliver: SliverToBoxAdapter(child: _battleCard(context, p)),
             ),
             Sec(
+              header: '練習',
               children: [
                 _actionRow(
                   p,
@@ -176,19 +177,6 @@ class HomeTab extends StatelessWidget {
                   '查看每日練習的單字',
                   Icon(SFIcons.calendar, size: 20, color: p.accent),
                   () => showHistory(context, _store.logs.reversed.toList()),
-                ),
-              ],
-            ),
-            Sec(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                  child: MasteryLadder(
-                    distribution: Stats(const [], studyable).distribution,
-                  ),
                 ),
               ],
             ),
@@ -229,26 +217,40 @@ class HomeTab extends StatelessWidget {
             ),
             SliverToBoxAdapter(child: _quotaUsage(p)),
             if (ExamStore.all.isNotEmpty)
-              Sec(
-                tour: 'exams',
-                header: '大考考古題',
-                footer: '題目取自大考中心公布試題。',
-                children: [
-                  for (final e in ExamStore.all)
-                    _actionRow(
-                      p,
-                      e.title,
-                      '${e.questionCount} 題・詞彙 綜合 文意 篇章 閱讀',
-                      Text(
-                        '${e.year}',
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.visible,
-                        style: ts(F.sub, w: w7, c: p.hsnuNavy),
+              ValueListenableBuilder(
+                valueListenable: ExamStore.kind,
+                builder: (context, kind, _) => Sec(
+                  tour: 'exams',
+                  header: '考古題',
+                  footer: '題目取自${kind.org}公布試題。',
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
                       ),
-                      () => presentFull(context, ExamView(exam: e)),
+                      child: Segmented<ExamKind>(
+                        items: [for (final k in ExamKind.values) (k, k.label)],
+                        value: kind,
+                        onChanged: ExamStore.choose,
+                      ),
                     ),
-                ],
+                    for (final e in ExamStore.all.where((e) => e.kind == kind))
+                      _actionRow(
+                        p,
+                        e.title,
+                        '${e.questionCount} 題・${e.sections.map((s) => s.endsWith('字') ? s : s.substring(0, 2)).join(' ')}',
+                        Text(
+                          '${e.year}',
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                          style: ts(F.sub, w: w7, c: p.hsnuNavy),
+                        ),
+                        () => presentFull(context, ExamView(exam: e)),
+                      ),
+                  ],
+                ),
               ),
             Sec(
               header: '大考詞彙',

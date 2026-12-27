@@ -158,7 +158,7 @@ void main() {
     expect(LessonScan.markGrammar, isTrue);
     expect(QuotaBanner.showing, isTrue);
     expect((await Social.friends()).length, 4);
-    expect((await BookWords.search('')).single.book, '高中英文 第三冊');
+    expect((await BookWords.search('')).single.book, '高中英文 3');
     expect((await AIQuota.load())!.day.percent, 32);
     final none = Stats([], []);
     expect(

@@ -196,7 +196,7 @@ class ProStore extends ChangeNotifier {
 
   bool get isPro => plan != null;
 
-  static const notOpen = '商店尚未開通，App 上架後即可訂閱。';
+  static const notOpen = '目前無法取得訂閱方案，請稍後再試。';
 
   /// 登入多了什麼；不登入也能買
   static const signInReason =
@@ -1142,9 +1142,10 @@ class ProSettingsPage extends StatelessWidget {
       } else if (plan == null) {
         status = '「我的單字」最多 1000 個，大考詞彙不計入';
       } else {
+        // 訂閱、兌換和送的都是同一個日期，不一定會續訂
         final e = pro.expires;
         status =
-            '${plan.blurb}${e == null ? '' : '・${e.year}年${e.month}月${e.day}日 續訂'}';
+            '${plan.blurb}${e == null ? '' : '・有效至 ${e.year}年${e.month}月${e.day}日'}';
       }
       return NavPage(
         title: '捲字 Pro',
@@ -1169,7 +1170,7 @@ class ProSettingsPage extends StatelessWidget {
             ],
           ),
           Sec(
-            footer: '大考詞彙與學測考古題永久免費。',
+            footer: '大考詞彙與考古題永久免費。',
             children: [
               // GOs PRO 也要能進付費牆：火星贊助者只在那裡
               RowTile(

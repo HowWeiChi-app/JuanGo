@@ -28,13 +28,13 @@ struct ContentPatch: Decodable {
     func apply(to list: [Exam]) -> [Exam] {
         var out = list
         for e in exams ?? [] {
-            if let i = out.firstIndex(where: { $0.year == e.year }) {
+            if let i = out.firstIndex(where: { $0.id == e.id }) {
                 if (e.rev ?? 0) > (out[i].rev ?? 0) { out[i] = e }
             } else {
                 out.append(e)
             }
         }
-        return out.sorted { $0.year > $1.year }
+        return ExamKind.allCases.flatMap { k in out.filter { $0.kind == k }.sorted { $0.year > $1.year } }
     }
 
     func apply(to list: [DictEntry]) -> [DictEntry] {

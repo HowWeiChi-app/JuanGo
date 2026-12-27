@@ -1,0 +1,277 @@
+{
+ "說明": "解析歷屆.py 的校對：略過＝不收的題目和原因；文章＝整篇重排（原卷是表格或版面交錯，內容照原卷）；改＝逐字修正（抽文字時多出的空格或圖說）。鍵是 來源.json 的 id，文章用原卷那一組第一題的題號（不收的也算）。",
+ "略過": {
+  "gsat-111": {
+   "35": "要看圖或圖表才能作答"
+  },
+  "gsat-112": {
+   "44": "要看圖或圖表才能作答"
+  },
+  "tve-111": {
+   "31": "要看圖或圖表才能作答",
+   "32": "要看圖或圖表才能作答",
+   "33": "文章在原卷是圖片，抽不出文字",
+   "34": "文章在原卷是圖片，抽不出文字",
+   "35": "文章在原卷是圖片，抽不出文字",
+   "36": "文章在原卷是圖片，抽不出文字",
+   "37": "文章在原卷是圖片，抽不出文字"
+  },
+  "tve-112": {
+   "31": "要看圖或圖表才能作答",
+   "32": "要看圖或圖表才能作答"
+  },
+  "tve-113": {
+   "29": "大型時刻表，手機上無法對照",
+   "30": "大型時刻表，手機上無法對照",
+   "33": "文章在原卷是圖片，抽不出文字",
+   "34": "文章在原卷是圖片，抽不出文字",
+   "35": "文章在原卷是圖片，抽不出文字"
+  },
+  "tve-114": {
+   "35": "要看圖或圖表才能作答"
+  },
+  "tve-115": {
+   "31": "要看圖或圖表才能作答"
+  },
+  "cap-111": {
+   "1": "要看圖或圖表才能作答",
+   "21": "文章在原卷是圖片，抽不出文字",
+   "22": "文章在原卷是圖片，抽不出文字",
+   "23": "要看圖或圖表才能作答",
+   "24": "要看圖或圖表才能作答",
+   "32": "要看圖或圖表才能作答",
+   "33": "要看圖或圖表才能作答",
+   "39": "要看圖或圖表才能作答"
+  },
+  "cap-112": {
+   "1": "該題官方一律給分",
+   "24": "文章在原卷是圖片，抽不出文字",
+   "25": "文章在原卷是圖片，抽不出文字",
+   "26": "文章在原卷是圖片，抽不出文字",
+   "27": "文章在原卷是圖片，抽不出文字",
+   "28": "要看圖或圖表才能作答",
+   "29": "要看圖或圖表才能作答"
+  },
+  "cap-113": {
+   "1": "要看圖或圖表才能作答",
+   "24": "文章在原卷是圖片，抽不出文字",
+   "25": "文章在原卷是圖片，抽不出文字",
+   "26": "要看圖或圖表才能作答",
+   "27": "要看圖或圖表才能作答",
+   "41": "要看圖或圖表才能作答"
+  },
+  "cap-114": {
+   "1": "要看圖或圖表才能作答",
+   "22": "文章在原卷是圖片，抽不出文字",
+   "23": "文章在原卷是圖片，抽不出文字",
+   "24": "要看圖或圖表才能作答",
+   "25": "要看圖或圖表才能作答",
+   "29": "要看圖或圖表才能作答",
+   "30": "要看圖或圖表才能作答",
+   "31": "要看圖或圖表才能作答"
+  },
+  "cap-115": {
+   "1": "要看圖或圖表才能作答",
+   "20": "文章在原卷是圖片，抽不出文字",
+   "21": "文章在原卷是圖片，抽不出文字",
+   "22": "要看圖或圖表才能作答",
+   "23": "要看圖或圖表才能作答",
+   "26": "要看圖或圖表才能作答"
+  }
+ },
+ "文章": {
+  "tve-112": {
+   "33": "Read the label below and answer the questions that follow.\n\nDrug Facts\n\nUses\nTemporarily relieves these symptoms: sneezing; runny nose; watery, itchy eyes\n\nWarnings\nAsk a doctor before use if you have: glaucoma; breathing problems\nWhen using this product: you may get drowsy; avoid alcoholic drinks; be careful when driving a motor vehicle or operating machinery\nIf pregnant or breastfeeding, ask a doctor before use.\n\nDirections\nAdults and children 12 years and over: Take 2 tablets every 4 to 6 hours; not more than 12 tablets in 24 hours\nChildren under 12 years: Ask a doctor\n\nOther information\nStore in a cool, dry place"
+  },
+  "tve-113": {
+   "31": "After the 2022 Asian Games, Minhua, Yating, and Fuhao are motivated to join the University Student Sports Clubs. Answer the questions based on the poster below.\n\nClub / How to play / Practice time\n\nBadminton: Two or four people hit a shuttlecock over a high net. (Evening on Fridays)\n\nBasketball: Two teams score points by throwing a large ball through an open net. (Evening on Tuesdays and Saturdays)\n\nCycling: An individual rides a bicycle. (Morning on Thursdays)\n\nRugby: Two teams score points by carrying an oval ball across a particular line. (Evening on Saturdays)\n\nSwimming: An individual moves through water by moving the body. (Evening on Mondays)\n\nWeightlifting: An individual lifts heavy objects as a sport. (Evening on Tuesdays and Fridays)"
+  },
+  "tve-115": {
+   "29": "Elsa is telling Pam about her new hobby. Answer the questions based on the conversation and the blog.\n\nElsa: Hey, Pam, I’ve started a blog.\nPam: Really? What kind of things do you post?\nElsa: Anything I feel like posting.\nPam: You have to be careful about your personal information.\nElsa: Of course! I never give out personal information like my address or things like that.\nPam: And will you link to other sites and other blogs?\nElsa: Yes, I’ll link to good podcasting blogs.\n\nElsa’s Blog\nHi, I’m Elsa. Welcome to my blog!\n\nApril 2, 2026\nWatched Barbie this afternoon with Mom and Dad. I think it is a great movie. Mom and I like it very much, but Dad doesn’t seem impressed. I found some very interesting reviews. Will add links to these blogs when I have finished reading them.\n\nApril 6, 2026\nAunt Nancy came to visit today. We haven’t seen her for almost two years. She is my mom’s youngest sister and a successful scientist. She asked what I wanted to be in the future. I said I had no idea at all. But, now I’ll start to think about it.\n\nApril 8, 2026\nWent to Pa Pasta with Mom. The owner is an Italian chef. He and his wife are my uncle’s friends. They met when my uncle studied in Italy. My favorite dish is Beef Risotto (beef stew with rice). Mom ordered Spaghetti Vongole (white wine clam pasta). We both had ice cream for dessert. Happy time!",
+   "31": "Read the following line chart and paragraph about energy. Then answer the questions.\n\n（原卷此處為折線圖，本題不需看圖。）\n\nRenewable energy in Taiwan includes solar energy. Solar energy comes from natural sources, renews quickly, and does not produce large amounts of greenhouse gases. When considering the transition to solar energy, it is important to weigh both the advantages and disadvantages. One major advantage of solar energy is that sunlight is plentiful and does not run out like natural gas or oil. Solar power can also help lower electricity bills. Besides, with owned solar panels, the property value can be increased. However, solar energy has some challenges. Since it depends on sunlight, we need battery storage systems to save the energy for cloudy days and nighttime. Although these systems are quite expensive, they provide limited energy storage. In addition, solar panels also require a lot of space, which can be a problem in crowded urban areas."
+  },
+  "cap-115": {
+   "32": "SEA GLASS: GLASS BOTTLES’ SECOND LIFE\n\nSea glass is made from the magic of the sea. It usually comes from glass bottles that are thrown into the water. Each piece of sea glass looks different, and sea glass is often seen on art pieces. The pictures below explain how sea glass is born.\n\n1. Glass bottles are thrown as garbage into the sea.\n\n2. When these bottles ride the waves of the sea, they hit each other or other garbage in the sea and break into small pieces of glass.\n\n3. Pieces of glass are pushed by sea water and move along the sea floor. The sharp pieces slowly become rounder and rounder.\n\n4. After tens or hundreds of years in the sea, the pieces of glass grow an ice-like white color on the outside and become sea glass.\n\n5. Sea glass is finally pushed up to the beach.\n\n6. Artists collect pieces of sea glass and put them into their works.\n\nHowever, people now seldom use glass to make bottles and bowls—paper bowls and cups have become more popular these days. This means there are fewer glass items in the sea, so less and less sea glass will be found in the future."
+  },
+  "tve-114": {
+   "33": "The table below contains data on typhoons that hit Taiwan in 2021, 2022, and 2023. Answer the questions based on the table below.\n\nYear / Typhoon Name / Warning Period (Dates) / Intensity near Taiwan\n2023 KOINU, 10-02 ~ 10-06, Moderate Intensity\n2023 HAIKUI, 09-01 ~ 09-05, Moderate Intensity\n2023 SAOLA, 08-28 ~ 08-31, Intense Intensity\n2023 KHANUN, 08-01 ~ 08-04, Moderate Intensity\n2023 DOKSURI, 07-24 ~ 07-28, Moderate Intensity\n2023 MAWAR, 05-29 ~ 05-31, Moderate Intensity\n2022 NESAT, 10-15 ~ 10-16, Moderate Intensity\n2022 MUIFA, 09-11 ~ 09-13, Moderate Intensity\n2022 HINNAMNOR, 09-02 ~ 09-04, Intense Intensity\n2021 KOMPASU, 10-10 ~ 10-12, Severe tropical storm\n2021 CHANTHU, 09-10 ~ 09-13, Intense Intensity\n2021 LUPIT, 08-04 ~ 08-05, Severe tropical storm\n2021 IN-FA, 07-21 ~ 07-24, Moderate Intensity\n2021 CHOI-WAN, 06-03 ~ 06-04, Severe tropical storm",
+   "31": "Dave is seeking Betty’s advice on choosing a mobile data plan. Answer the questions based on the conversation and the table below.\n\nDave: Hey Betty, I need your advice on choosing a cell phone plan.\nBetty: Of course. What’s the most important to you in a data plan?\nDave: I need a lot of data since I play online games and watch tons of videos online.\nBetty: Me too. How much data are you thinking of?\nDave: My plan with Horizon offers 10 GB at NT$399. I’m considering upgrading to 20 GB.\nBetty: If you watch videos very often, you might need unlimited data.\nDave: Unlimited? Isn’t that super expensive?\nBetty: Not necessarily. My plan is NT$699 per month with unlimited data, calls and texts.\nDave: Really? I’ll switch to the same plan then. Thanks a lot!\nBetty: You’re welcome!\n\nHorizon Mobile Data Plans\nPlan: Fee per month, Data per month\nA*: NT$399, 10 GB\nB*: NT$599, 20 GB\nC*: NT$699, unlimited\nD*: NT$999, unlimited\n*Special discounts for students only"
+  }
+ },
+ "改": {
+  "cap-111": [
+   [
+    "\n\nFigure 1\n\nFigure 2",
+    ""
+   ],
+   [
+    "http://www.aab.com/news/language-and-power-756315\n\n",
+    ""
+   ],
+   [
+    "Cameroon’s Story By Elisa",
+    "Cameroon’s Story\nBy Elisa"
+   ],
+   [
+    "\n\n‹Read more›",
+    ""
+   ],
+   [
+    "anagrams of these words?\n\n",
+    "anagrams of these words?\n\nearth → heart\nbetween → been wet\na tie → I eat\nmistake → ⟨41⟩\n\n"
+   ]
+  ],
+  "cap-112": [
+   [
+    "Speaking American is a great book! Lucia Leisure ★★★★★ I just",
+    "Speaking American is a great book!\nLucia Leisure ★★★★★\n\nI just"
+   ],
+   [
+    "enjoyed. opera 歌劇 manuscript 手稿",
+    "enjoyed.\n\n註：opera 歌劇 manuscript 手稿"
+   ]
+  ],
+  "cap-113": [
+   [
+    "borrow a lamp. “What",
+    "borrow a lamp.\n\n“What"
+   ],
+   [
+    "asked. “Well, it’s",
+    "asked.\n\n“Well, it’s"
+   ],
+   [
+    "asked. “I’m thinking",
+    "asked.\n\n“I’m thinking"
+   ],
+   [
+    "home without it?” “Well",
+    "home without ‹it›?”\n\n“Well"
+   ],
+   [
+    "Change By Karl",
+    "Change\nBy Karl"
+   ],
+   [
+    "everything he says. Ellen Zimmer",
+    "everything he says."
+   ],
+   [
+    "If you want to learn about bringing",
+    "VOICES OF PEOPLE\nEllen Zimmer\n\nIf you want to learn about bringing"
+   ],
+   [
+    "PANDEMIC 2020.10.29",
+    "PANDEMIC\n2020.10.29"
+   ],
+   [
+    "distancing”— keeping",
+    "distancing”—keeping"
+   ]
+  ],
+  "cap-115": [
+   [
+    "child who is\n\n⟨43⟩",
+    "child who is ⟨43⟩"
+   ],
+   [
+    "Scandinavian News The Future of Icelandic\n\nby Anna Adams Icelandic is",
+    "The Future of Icelandic\nScandinavian News, by Anna Adams\n\nIcelandic is"
+   ],
+   [
+    "Scandinavian News Our Future with Icelandic\n\nby Gunnar Eggertsson Many",
+    "Our Future with Icelandic\nScandinavian News, by Gunnar Eggertsson\n\nMany"
+   ],
+   [
+    "The Marigolds’ Home Opening times: March to October 10:00-17:00 November to February 10:00-16:00 Closed on Mondays",
+    "The Marigolds’ Home\nOpening times:\nMarch to October 10:00-17:00\nNovember to February 10:00-16:00\nClosed on Mondays"
+   ],
+   [
+    "rules below: 1. Pets",
+    "rules below:\n1. Pets"
+   ],
+   [
+    "Home. 2. Eating",
+    "Home.\n2. Eating"
+   ],
+   [
+    "café. 3. Picture",
+    "café.\n3. Picture"
+   ],
+   [
+    "House. 4. Please",
+    "House.\n4. Please"
+   ]
+  ],
+  "tve-114": [
+   [
+    "WorldSki lls",
+    "WorldSkills"
+   ],
+   [
+    "b een providing",
+    "been providing"
+   ],
+   [
+    "flourishe d",
+    "flourished"
+   ],
+   [
+    "hoste d",
+    "hosted"
+   ]
+  ],
+  "tve-115": [
+   [
+    "\n\n‹revenue› 營收\n\nThe Revenue per Store for the US Restaurant Chains\n\n",
+    "\n\nThe Revenue (營收) per Store for the US Restaurant Chains (Million USD)\n"
+   ],
+   [
+    "\n\nThe Cheesecake Factory 12.4\n\n",
+    "\nThe Cheesecake Factory 12.4\n"
+   ],
+   [
+    "\n\nDel Frisco's",
+    "\nDel Frisco’s"
+   ],
+   [
+    "\n\nMastro's",
+    "\nMastro’s"
+   ],
+   [
+    "\n\nDin Tai Fung 27.4\n\n0 10 20 30 Revenue (Million USD)",
+    "\nDin Tai Fung 27.4"
+   ],
+   [
+    "importance o f",
+    "importance of"
+   ],
+   [
+    "Fu ng",
+    "Fung"
+   ],
+   [
+    "childhood t o",
+    "childhood to"
+   ]
+  ],
+  "tve-113": [
+   [
+    "s olid",
+    "solid"
+   ],
+   [
+    "the fi rst",
+    "the first"
+   ],
+   [
+    "of t he sea",
+    "of the sea"
+   ],
+   [
+    "a ccurate",
+    "accurate"
+   ]
+  ]
+ }
+}

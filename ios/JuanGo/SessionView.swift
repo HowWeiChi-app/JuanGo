@@ -74,7 +74,7 @@ struct SessionView: View {
                         SpellingQuestion(word: item.word, listen: item.type == .listenSpell, canUndo: engine.canUndo,
                                          onUndo: { engine.undo(ctx: ctx) }, onGrade: { grade($0, $1) })
                     default:
-                        ChoiceQuestion(word: item.word, type: item.type, canUndo: engine.canUndo,
+                        ChoiceQuestion(word: item.word, type: item.type, ownWords: { engine.ownWords(ctx) }, canUndo: engine.canUndo,
                                        onUndo: { engine.undo(ctx: ctx) }, onGrade: { grade($0, $1) })
                     }
                 }

@@ -558,7 +558,13 @@ class PageCleaner {
 
 /// 單字表上的一列，例如 "3. pressure n. 壓力；壓迫"
 class GlossaryEntry {
-  GlossaryEntry(this.term, this.pos, this.meanings);
+  GlossaryEntry(
+    this.term,
+    this.pos,
+    this.meanings, {
+    this.otherTerms = const [],
+    this.otherPos = const [],
+  });
 
   /// 小寫；可能是片語（"give up"）
   final String term;
@@ -568,6 +574,9 @@ class GlossaryEntry {
 
   /// 頁面上印的中文意思
   final List<String> meanings;
+
+  /// 英文辨識器在同一個位置的讀法，只給 ScanCheck 判斷是不是看錯
+  final List<String> otherTerms, otherPos;
 }
 
 class GlossaryParser {
@@ -611,7 +620,15 @@ class GlossaryParser {
   static List<GlossaryEntry>? entries(String raw) {
     // 中文辨識會把括號和字母印成全形（［ ］（adj.））
     // "run out (of…) 用完"、"n. [U, C] 文明"：夾在英文和中文中間的東西先拿掉
-    final row = halfwidth(raw)
+    final row = ellipsis(halfwidth(raw))
+        // 模糊的 "adj." 會讀成 "ad)."，不改回來就會被當成副詞的縮寫 ad.
+        .replaceAll(
+          RegExp(
+            r'(?<=\s)adj?\)\.?(?=\s*\p{Script=Han})',
+            unicode: true,
+          ),
+          'adj. ',
+        )
         .replaceAll(
           RegExp(
             r'\((of|to|for|with|on|in|at)?[.…⋯]*\)|\([a-z]+(?:[…⋯]|\.{2,})[.…⋯]*\)',
@@ -650,16 +667,41 @@ class GlossaryParser {
   }
 
   /// 整頁的列 → 單字。至少三個、而且占中英對照列的一半以上才算單字表
-  /// （英文課文下面附中文翻譯的頁面不算）；不是單字表回傳空清單
-  static List<GlossaryEntry> parse(Iterable<String> rows) {
+  /// （英文課文下面附中文翻譯的頁面不算）；不是單字表回傳空清單。
+  /// [others] 是同樣這些列的其他讀法（每種讀法一份，順序相同）：拆出來的單字數一樣時，
+  /// 把不同的拼字和詞性一起帶著，給 ScanCheck 用
+  static List<GlossaryEntry> parse(
+    Iterable<String> rows, {
+    List<List<String>> others = const [],
+  }) {
     final found = <GlossaryEntry>[], seen = <String>{};
     var bilingual = 0;
-    for (final raw in rows) {
+    for (final (i, raw) in rows.indexed) {
       final list = entries(raw);
       if (list == null) continue;
       bilingual += 1;
-      for (final e in list) {
-        if (seen.add(e.term)) found.add(e);
+      final again = [
+        for (final o in others)
+          if (i < o.length && o[i] != raw)
+            if (entries(o[i]) case final e? when e.length == list.length) e,
+      ];
+      for (final (k, e) in list.indexed) {
+        if (!seen.add(e.term)) continue;
+        found.add(
+          GlossaryEntry(
+            e.term,
+            e.pos,
+            e.meanings,
+            otherTerms: _unique([
+              for (final a in again)
+                if (a[k].term != e.term) a[k].term,
+            ]),
+            otherPos: _unique([
+              for (final a in again)
+                if (a[k].pos.isNotEmpty && a[k].pos != e.pos) a[k].pos,
+            ]),
+          ),
+        );
       }
     }
     return found.length >= 3 && found.length * 2 >= bilingual ? found : [];
@@ -688,6 +730,76 @@ class GlossaryParser {
       ),
     );
   }
+
+  /// 中文辨識器讀中文單字表，英文字母常看錯（"contemnarary ad)."）；英文辨識器讀英文準得多，但中文全是亂碼。
+  /// 每一行保留中文，英文換成英文辨識器在同一個位置讀到的字，當成另一種讀法。
+  static List<OcrLine> secondReading(
+    List<OcrLine> lines,
+    List<OcrLine> latin,
+  ) => [
+    for (final l in lines)
+      () {
+        final same = [
+          for (final o in latin)
+            if ((o.box.center.dy - l.box.center.dy).abs() <
+                    min(o.box.height, l.box.height) * 0.5 &&
+                o.box.left < l.box.right &&
+                l.box.left < o.box.right)
+              o,
+        ]..sort((a, b) => a.box.left.compareTo(b.box.left));
+        String text(OcrLine l) => l.words.map((w) => w.t).join(' ');
+        return OcrLine([
+          TBWord(merge(text(l), same.map(text).join(' '))),
+        ], l.box);
+      }(),
+  ];
+
+  static final _word = RegExp('[A-Za-z]+');
+
+  /// [line] 裡的英文字，照順序換成 [latin] 裡很像的字；找不到像的就不動
+  static String merge(String line, String latin) {
+    final candidates = [for (final m in _word.allMatches(latin)) m[0]!];
+    var next = 0;
+    return halfwidth(line).replaceAllMapped(_word, (m) {
+      final i = candidates.indexWhere(
+        (c) => _alike(m[0]!.toLowerCase(), c.toLowerCase()),
+        next,
+      );
+      if (i < 0) return m[0]!;
+      next = i + 1;
+      return candidates[i];
+    });
+  }
+
+  static bool _alike(String a, String b) {
+    if (a == b || posMap[a] != null && posMap[b] != null) return true;
+    final d = distance(a, b);
+    return d <= 2 && d * 2 < a.length;
+  }
+
+  /// 編輯距離
+  static int distance(String x, String y) {
+    final row = [for (var j = 0; j <= y.length; j++) j];
+    for (var i = 0; i < x.length; i++) {
+      var corner = row[0];
+      row[0] = i + 1;
+      for (var j = 0; j < y.length; j++) {
+        final next = min(
+          min(row[j] + 1, row[j + 1] + 1),
+          corner + (x[i] == y[j] ? 0 : 1),
+        );
+        corner = row[j + 1];
+        row[j + 1] = next;
+      }
+    }
+    return row[y.length];
+  }
+
+  /// 「…」常被讀成「•••」：兩個以上連在一起的圓點改回「…」，單獨一個（項目符號）不動
+  static String ellipsis(String s) => s.replaceAll(
+    RegExp(r'[•·‧∙⋅･・](?:\s*[•·‧∙⋅･・…])+'),
+    '…',
+  );
 
   /// "放棄；拋棄 2." → ["放棄", "拋棄"]；"藝術形式 *5" → ["藝術形式"]
   static List<String> meaningList(String raw) => _unique(

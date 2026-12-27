@@ -17,6 +17,7 @@ struct StudyTab: View {
     @State private var showBattle = false
     @State private var showFriends = false
     @AppStorage("ownBar") private var ownBar = true
+    @AppStorage("examKind") private var examKind = ExamKind.gsat
 
     /// the home screen only shows today's count and the streak, which come from the logs alone
     private var stats: Stats { Stats(logs: logs, words: []) }
@@ -54,7 +55,7 @@ struct StudyTab: View {
                     sectionBox(header: "單字遊戲", fill: Color.themeAccent, tour: "battle") {
                         gameRow("單字對戰", "即時配對，比較準確度與速度", ["10 回合", "每題 10 秒", "積分配對"], asset: "IllusBattle") { showBattle = true }
                     }
-                    sectionBox {
+                    sectionBox(header: "練習") {
                         VStack(spacing: 0) {
                             actionRow("自由練習", "隨機測驗尚未掌握的單字", icon: { LIcon("infinity", size: 22).fontWeight(.semibold).foregroundStyle(Color.themeAccent) }) {
                                 flow = StudyRequest(title: "自由練習", words: h.studyable.filter { !$0.isMastered }.shuffled())
@@ -71,9 +72,6 @@ struct StudyTab: View {
                                 showHistory = true
                             }
                         }
-                    }
-                    sectionBox(verticalPadding: 14) {
-                        MasteryCard(distribution: Stats(logs: [], words: h.studyable).distribution, boxed: false)
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         sectionBox(header: "我的清單") {
@@ -96,11 +94,13 @@ struct StudyTab: View {
                             .font(.app(.footnote)).foregroundStyle(.textSecondary)
                             .padding(.horizontal, 14)
                     }
-                    sectionBox(header: "大考考古題", footer: "題目取自大考中心公布試題。", tour: "exams") {
+                    sectionBox(header: "考古題", footer: "題目取自\(examKind.org)公布試題。", tour: "exams") {
                         VStack(spacing: 0) {
-                            ForEach(Array(ExamStore.all.enumerated()), id: \.element.id) { i, e in
-                                if i > 0 { Divider().padding(.leading, 42) }
-                                actionRow(e.title, "\(e.questionCount) 題・詞彙 綜合 文意 篇章 閱讀", icon: {
+                            OutlinedSegmentedPicker(selection: $examKind, options: ExamKind.allCases.map { ($0, $0.name) })
+                                .padding(.vertical, 8)
+                            ForEach(ExamStore.all.filter { $0.kind == examKind }) { e in
+                                Divider().padding(.leading, 42)
+                                actionRow(e.title, "\(e.questionCount) 題・" + e.sections.map { $0.hasSuffix("字") ? $0 : String($0.prefix(2)) }.joined(separator: " "), icon: {
                                     Text(String(e.year)).font(.app(.subheadline, .bold)).monospacedDigit().foregroundStyle(Color.hsnuNavy)
                                         .lineLimit(1).fixedSize()
                                 }) { exam = e }
@@ -108,7 +108,7 @@ struct StudyTab: View {
                         }
                     }
                     sectionBox(header: "大考詞彙") {
-                        VStack(spacing: 0) { deckRows }
+                        VStack(spacing: 0) { deckRows(Deck.examDecks) }
                     }
                     sectionBox(header: "國中小・檢定考試", footer: "尚未學習的單字將加入「我的單字」。") {
                         VStack(spacing: 0) { deckRows(Deck.testDecks) }
@@ -384,9 +384,7 @@ struct StudyTab: View {
         .disabled(words.isEmpty)
     }
 
-    @ViewBuilder private var deckRows: some View { deckRows(Deck.examDecks) }
-
-    @ViewBuilder private func deckRows(_ decks: [Deck]) -> some View {
+    private func deckRows(_ decks: [Deck]) -> some View {
         ForEach(Array(decks.enumerated()), id: \.element.id) { i, d in
             if i > 0 { Divider().padding(.leading, 42) }
             let entries = Dictionary_.entries(deck: d)

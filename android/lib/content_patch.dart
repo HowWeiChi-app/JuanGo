@@ -134,15 +134,22 @@ class ContentPatch {
     List<dynamic> list,
     List<Map<String, dynamic>> patch,
   ) {
+    int kind(dynamic e) =>
+        const [null, 'tve', 'cap'].indexOf(e['exam'] as String?); // 沒寫的是學測
     for (final e in patch) {
-      final i = list.indexWhere((o) => o['year'] == e['year']);
+      final i = list.indexWhere(
+        (o) => o['year'] == e['year'] && kind(o) == kind(e),
+      );
       if (i < 0) {
         list.add(e);
       } else if ((e['rev'] ?? 0) > (list[i]['rev'] ?? 0)) {
         list[i] = e;
       }
     }
-    list.sort((a, b) => (b['year'] as int).compareTo(a['year'] as int));
+    list.sort((a, b) {
+      final k = kind(a).compareTo(kind(b));
+      return k != 0 ? k : (b['year'] as int).compareTo(a['year'] as int);
+    });
     return list;
   }
 

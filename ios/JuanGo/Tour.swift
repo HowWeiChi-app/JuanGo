@@ -9,7 +9,7 @@ import SwiftUI
     static let steps = [
         Step(id: "today", tab: .study, title: "今日學習", text: "每天從這裡開始。捲字依間隔複習安排單字，在快忘記時再次出現，從「初見」練到「精通」。"),
         Step(id: "battle", tab: .study, title: "單字對戰", text: "和積分相近的玩家即時對戰，一局 10 題，答對越快分數越高。也能用房間代碼邀請朋友。"),
-        Step(id: "exams", tab: .study, title: "學測考古題", text: "近三年的學測英文選擇題，可以整份作答或依題型練習，答錯的單字能一次加入複習。"),
+        Step(id: "exams", tab: .study, title: "考古題", text: "111 到 115 年的學測、統測和會考英文選擇題，可以整份作答或依題型練習，答錯的單字能一次加入複習。"),
         Step(id: "explore", tab: .explore, title: "探索新單字", text: "左右滑動認識新單字，附發音、例句和相似字詞，想學的就點「加入我的單字」。"),
         Step(id: "ways", tab: .importing, title: "拍照加入單字", text: "拍下課本的單字表，選好就能一次加入。也可以匯入檔案或貼上清單。"),
         Step(id: "shelf", tab: .importing, title: "課本專區", text: "拍下課文，變成點任何一個字都能查意思的電子書；也能直接加入課本每一課的單字。免費版各可試用 1 課。"),

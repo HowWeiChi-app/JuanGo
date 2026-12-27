@@ -110,7 +110,7 @@ struct ArticleView: View {
         var color: Color { switch self { case .model: .brand.opacity(0.2); case .mine: .green.opacity(0.28); default: .clear } }
     }
     private func mark(_ s: Int, _ i: Int) -> Mark? {
-        let hit = { (m: Mark) in m.s == s && m.a <= i && i < m.b }
+        let hit = { (m: Mark) in m.s == s && m.has(i) }
         return article.missed.first(where: hit) ?? article.shown.first { hit($0) && !article.fixed.contains($0) }
     }
     private func kind(_ m: Mark?) -> Kind { guard let m else { return .none }; return m.score == nil ? .mine : article.wrong.contains(m) ? .wrong : .model }

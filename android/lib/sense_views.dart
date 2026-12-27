@@ -572,7 +572,7 @@ List<Widget> senseSlivers(
       out.add(
         Sec(
           header: '同形異義字',
-          footer: '各意思的讀音依資料庫朗讀。加入單字時請選擇一個意思；同形異義字僅保留最後選擇的意思。',
+          footer: '各意思的讀音可能不同。加入單字時請選擇一個意思，僅保留最後選擇的意思。',
           children: [
             ContrastCard(
               term: term,

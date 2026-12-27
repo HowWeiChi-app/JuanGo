@@ -13,6 +13,7 @@ import 'ink.dart';
 import 'models.dart';
 import 'sense_views.dart';
 import 'senses.dart';
+import 'scan_check.dart';
 import 'services.dart';
 import 'settings.dart';
 import 'sf_icons.dart';
@@ -200,6 +201,7 @@ class ScanModel extends ChangeNotifier {
     for (final g in result.glossary) {
       page.putIfAbsent(g.term, () => _repaired(g));
     }
+    page.keys.forEach(_check);
     for (final ph in result.phrases) {
       phrases.putIfAbsent(ph.term, () => ph);
     }
@@ -217,28 +219,83 @@ class ScanModel extends ChangeNotifier {
   /// 照片上的片語，鍵是加入時的寫法
   final phrases = <String, ScanPhrase>{};
 
+  /// 可疑的字（ScanCheck），等使用者確認；確認過就拿掉
+  final issues = <String, ScanIssue>{};
+
+  /// 使用者改過拼字的：照片上讀到的 → 改成的，點照片上的字才對得到
+  final _renamed = <String, String>{};
+  String current(String key) => _renamed[key] ?? key;
+
+  List<String> get unconfirmed => [
+    for (final k in selected)
+      if (issues.containsKey(k)) k,
+  ];
+
+  void _check(String key) {
+    final g = page[key];
+    final issue = g == null ? null : ScanCheck.issue(g);
+    if (issue != null) issues[key] = issue;
+  }
+
+  void keep(String key) => change(() => issues.remove(key));
+
+  /// 照建議改
+  void accept(String key) => change(() {
+    final issue = issues.remove(key), g = page[key];
+    if (issue == null || g == null) return;
+    if (issue.kind == ScanIssueKind.pos) {
+      page[key] = GlossaryEntry(g.term, issue.suggestion, g.meanings);
+      return;
+    }
+    final now = issue.suggestion;
+    page.remove(key);
+    _renamed.updateAll((_, to) => to == key ? now : to);
+    _renamed[key] = now;
+    if (phrases.remove(key) case final ph?) {
+      phrases.putIfAbsent(
+        now,
+        () => ScanPhrase(now, ph.boxes, meaning: ph.meaning),
+      );
+    }
+    // 頁面上本來就有這個字：留原本那筆
+    if (!page.containsKey(now)) {
+      page[now] = _repaired(
+        GlossaryEntry(now, g.pos, g.meanings, otherPos: g.otherPos),
+      );
+      _check(now);
+    }
+    final i = selected.indexOf(key);
+    if (i < 0) return;
+    if (selected.contains(now)) {
+      selected.removeAt(i);
+    } else {
+      selected[i] = now;
+    }
+  });
+
   /// 單字統整頁上選的是頁面印的字，點照片時要對到同一個鍵，才不會同一個字選兩次
   String keyOf(ScanWord w) {
-    final printed = w.text.toLowerCase();
+    final printed = current(w.text.toLowerCase());
     return page.containsKey(printed) ? printed : w.key;
   }
 
   /// 點到片語裡的字：先選片語，再點一次改選那個單字，再點一次取消。回傳要告訴使用者的話
   String? tapPhrase(ScanPhrase ph, ScanWord? w) {
+    final term = current(ph.term);
     final word = w == null ? null : keyOf(w);
-    if (selected.contains(ph.term)) {
+    if (selected.contains(term)) {
       change(() {
-        selected.remove(ph.term);
+        selected.remove(term);
         if (word != null && !selected.contains(word)) selected.add(word);
       });
-      return word == null ? '已取消「${ph.term}」' : '改選單字「$word」';
+      return word == null ? '已取消「$term」' : '改選單字「$word」';
     }
     if (word != null && selected.contains(word)) {
       toggle(word);
       return '已取消「$word」';
     }
-    toggle(ph.term);
-    return word == null ? '已選片語「${ph.term}」' : '已選片語「${ph.term}」，再點一次改選「$word」';
+    toggle(term);
+    return word == null ? '已選片語「$term」' : '已選片語「$term」，再點一次改選「$word」';
   }
 
   /// 字典沒有的字的翻譯；null 是翻譯失敗，沒有這個鍵是還沒翻
@@ -250,7 +307,7 @@ class ScanModel extends ChangeNotifier {
   bool accepts(ScanWord w) => filter.accepts(w, saved);
   Set<String> get matches => {
     for (final w in result.words)
-      if (accepts(w)) w.key,
+      if (accepts(w)) current(w.key),
   };
 
   /// 字典裡拼法完全一樣的字
@@ -280,6 +337,8 @@ class ScanModel extends ChangeNotifier {
       Dict.repairMisread([
         for (final m in g.meanings) e.zh.contains('$m的') ? '$m的' : m,
       ], g.term),
+      otherTerms: g.otherTerms,
+      otherPos: g.otherPos,
     );
   }
 
@@ -401,7 +460,9 @@ class _ScanWordsPageState extends State<ScanWordsPage> {
 
   Set<String> get _freshPhrases => {
     for (final ph in widget.result.phrases)
-      if (!(_m.filter.onlyNew && _m.saved(ph.term))) ph.term,
+      if (_m.current(ph.term) case final term
+          when !(_m.filter.onlyNew && _m.saved(term)))
+        term,
   };
 
   // MARK: 找字條件
@@ -653,7 +714,7 @@ class _ScanWordsPageState extends State<ScanWordsPage> {
         phrases.any((ph) => ph.boxes.any((b) => b.contains(w.box.center)));
     // 圈到整句時只選字典有的字，不選 the、is；整個片語都圈到就選片語，不拆開
     final keys = {
-      for (final ph in phrases) ph.term,
+      for (final ph in phrases) _m.current(ph.term),
       for (final w in inside)
         if (!inPhrase(w) &&
             (inside.length <= 2 ||
@@ -677,6 +738,22 @@ class _ScanWordsPageState extends State<ScanWordsPage> {
   // MARK: 加入
 
   void _add() {
+    final unsure = _m.unconfirmed;
+    if (unsure.isEmpty) return _addAll();
+    unawaited(
+      showAlert(
+        context,
+        '${unsure.length} 個單字尚未確認',
+        message: ScanCheck.summary(unsure),
+        actions: [
+          AlertAction('仍要加入', onTap: _addAll),
+          AlertAction('查看', bold: true, onTap: () => unawaited(_showList())),
+        ],
+      ),
+    );
+  }
+
+  void _addAll() {
     final entries = [
       for (final k in _m.selected)
         ScanModel.exact(k) ??
@@ -900,7 +977,10 @@ class _ScanWordsPageState extends State<ScanWordsPage> {
                               phrases: [
                                 for (final ph in widget.result.phrases)
                                   for (final b in ph.boxes)
-                                    (_onFit(b), _m.selected.contains(ph.term)),
+                                    (
+                                      _onFit(b),
+                                      _m.selected.contains(_m.current(ph.term)),
+                                    ),
                               ],
                               phrase: TBStyle.color(p, 'phrase'),
                               lasso: List.of(_lasso),
@@ -961,7 +1041,7 @@ class _ScanWordsPageState extends State<ScanWordsPage> {
   _Mark _mark(ScanWord w) {
     final on =
         _m.selected.contains(w.key) ||
-        _m.selected.contains(w.text.toLowerCase());
+        _m.selected.contains(_m.current(w.text.toLowerCase()));
     return on
         ? _Mark.picked
         : _m.accepts(w)
@@ -1164,7 +1244,7 @@ class _SelectionList extends StatelessWidget {
   Widget _row(Palette p, String key) {
     final e = m.entry(key);
     final pos = m.page[key]?.pos ?? (m.phrases.containsKey(key) ? '片語' : '');
-    return SwipeRow(
+    final row = SwipeRow(
       actions: [
         SwipeAction('刪除', SFIcons.trash, p.destructive, () => m.toggle(key)),
       ],
@@ -1221,6 +1301,20 @@ class _SelectionList extends StatelessWidget {
         ),
       ),
     );
+    if (m.issues[key] case final issue?) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          row,
+          ScanIssueActions(
+            issue,
+            onAccept: () => m.accept(key),
+            onKeep: () => m.keep(key),
+          ),
+        ],
+      );
+    }
+    return row;
   }
 
   @override
@@ -1228,6 +1322,11 @@ class _SelectionList extends StatelessWidget {
     listenable: m,
     builder: (context, _) {
       final p = Palette.of(context);
+      final unsure = m.unconfirmed;
+      final sure = [
+        for (final k in m.selected)
+          if (!m.issues.containsKey(k)) k,
+      ];
       return NavPage(
         title: '已選 ${m.selected.length} 個',
         actions: [
@@ -1239,19 +1338,82 @@ class _SelectionList extends StatelessWidget {
             ),
         ],
         slivers: [
-          Sec(
-            footer: m.page.isEmpty ? null : '偵測到單字統整頁，詞性與中文意思將依頁面內容加入。',
-            children: [
-              if (m.selected.isEmpty)
-                RowTile(title: '尚未選取任何單字', titleColor: p.sec),
-              for (final key in m.selected)
-                KeyedSubtree(key: ValueKey(key), child: _row(p, key)),
-            ],
-          ),
+          if (unsure.isNotEmpty)
+            Sec(
+              header: '請確認（${unsure.length}）',
+              footer: '可能是照片辨識錯誤，請對照課本。課本確實這樣寫，請選「保留」。',
+              children: [
+                for (final key in unsure)
+                  KeyedSubtree(key: ValueKey(key), child: _row(p, key)),
+              ],
+            ),
+          if (sure.isNotEmpty || unsure.isEmpty)
+            Sec(
+              footer: m.page.isEmpty ? null : '偵測到單字統整頁，詞性與中文意思將依頁面內容加入。',
+              children: [
+                if (m.selected.isEmpty)
+                  RowTile(title: '尚未選取任何單字', titleColor: p.sec),
+                for (final key in sure)
+                  KeyedSubtree(key: ValueKey(key), child: _row(p, key)),
+              ],
+            ),
         ],
       );
     },
   );
+}
+
+/// 可疑的字下面那一塊：建議改成什麼，由使用者決定要改還是保留。掃描的清單和投稿頁共用
+class ScanIssueActions extends StatelessWidget {
+  const ScanIssueActions(
+    this.issue, {
+    super.key,
+    required this.onAccept,
+    required this.onKeep,
+  });
+  final ScanIssue issue;
+  final VoidCallback onAccept, onKeep;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final to = issue.suggestion;
+    Widget button(String label, VoidCallback onTap, {bool main = false}) =>
+        IntrinsicWidth(
+          child: PillButton(
+            height: 44,
+            semantic: label,
+            onTap: onTap,
+            fill: main ? p.accent : null,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ts(F.sub, w: w6, c: main ? p.onAccent : p.accent),
+            ),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            issue.kind == ScanIssueKind.spelling ? '是不是「$to」？' : '詞性是不是 $to？',
+            style: ts(F.sub, c: p.ink),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Flexible(child: button('改成 $to', onAccept, main: true)),
+              const SizedBox(width: 10),
+              button('保留', onKeep),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 只切掉上緣，左右和下面都不切

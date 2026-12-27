@@ -81,9 +81,35 @@ enum PhotoScanner {
         let tokens = words.enumerated().map { i, w in
             ScanToken(id: i, text: w.text, rect: w.rect, entry: w.text.count >= 2 ? Dictionary_.lookup(w.text) : nil, context: used[i])
         }
-        var glossary = GlossaryParser.parse(rows: GlossaryParser.rows(from: lines))
-        for i in glossary.indices { glossary[i].term = GlossaryParser.cleanTerm(glossary[i].term) }
+        let rows = GlossaryParser.rows(from: lines)
+        var glossary = clean(GlossaryParser.parse(rows: rows))
+        // 單字表上有可疑的字，才用英文辨識器再讀一次來比對
+        if glossary.contains(where: { ScanCheck.doubtful($0, isWord: { OCRFixer.spelledRight($0) }) }) {
+            let others = await latinReadings(cg).map { GlossaryParser.rows(from: GlossaryParser.secondReading(lines, latin: $0)) }
+            glossary = clean(GlossaryParser.parse(rows: rows, others: others))
+        }
         return ScanResult(image: image, tokens: tokens, phrases: phrases(in: printed, listed: glossary), glossary: glossary)
+    }
+
+    private static func clean(_ list: [GlossaryEntry]) -> [GlossaryEntry] {
+        list.map { g in
+            var g = g
+            g.term = GlossaryParser.cleanTerm(g.term)
+            g.otherTerms = g.otherTerms.map { GlossaryParser.cleanTerm($0) }
+            return g
+        }
+    }
+
+    /// 只認英文再讀一次，每行最多三種讀法。中文辨識器（recognizeWords）每行只給一種，沒有候選字可以比
+    nonisolated private static func latinReadings(_ cg: CGImage) async -> [[(text: String, box: CGRect)]] {
+        await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let req = TextRecognition.request(languages: ["en-US"])
+                try? VNImageRequestHandler(cgImage: cg, orientation: .up).perform([req])
+                let found = (req.results ?? []).map { (box: $0.boundingBox, texts: $0.topCandidates(3).map(\.string)) }.filter { !$0.texts.isEmpty }
+                cont.resume(returning: found.isEmpty ? [] : (0..<3).map { k in found.map { ($0.texts[min(k, $0.texts.count - 1)], $0.box) } })
+            }
+        }
     }
 
     /// 辨識出的一個英文字：位置、在全文的哪裡、第幾行，後面是不是有標點（片語不能跨過去）
@@ -447,7 +473,7 @@ struct ScanView: View {
     @State private var saved: Set<String> = []
     private func refreshSaved() { saved = Set(library.filter(\.inMyWords).map(\.term)) }
     private var matches: [ScanToken] { result.tokens.filter { filter.accepts($0, saved: saved) } }
-    private var matchKeys: [String] { unique(matches.map(\.key)) }
+    private var matchKeys: [String] { unique(matches.map { renamed[$0.key] ?? $0.key }) }
     /// Word-list photos: what the page itself says about each word, keyed by the word exactly as printed
     /// (so "approximately" stays approximately instead of becoming the dictionary's "approximate").
     @State private var pageEntries: [String: GlossaryEntry] = [:]
@@ -464,10 +490,34 @@ struct ScanView: View {
         g.meanings = Dictionary_.repairMisread(g.meanings.map { m in e.zh.contains(m + "的") ? m + "的" : m }, term: g.term)
         return g
     }
-    private func phrase(_ key: String) -> ScanPhrase? { pageEntries[key] == nil ? result.phrases.first { $0.term == key } : nil }
+    /// 可疑的字（ScanCheck），等使用者確認；確認過就拿掉
+    @State private var issues: [String: ScanIssue] = [:]
+    /// 使用者改過拼字的：照片上讀到的 → 改成的，點照片上的字才對得到
+    @State private var renamed: [String: String] = [:]
+    @State private var askIssues = false
+    private var unconfirmed: [String] { selected.filter { issues[$0] != nil } }
+    private func checkIssue(_ key: String) { issues[key] = pageEntries[key].flatMap { ScanCheck.issue($0, isWord: { OCRFixer.spelledRight($0) }) } }
+    /// 照建議改
+    private func accept(_ key: String) {
+        guard let issue = issues.removeValue(forKey: key), var g = pageEntries[key] else { return }
+        guard issue.kind == .spelling else { g.pos = issue.suggestion; pageEntries[key] = g; return }
+        let new = issue.suggestion
+        pageEntries[key] = nil
+        for (old, now) in renamed where now == key { renamed[old] = new }
+        renamed[key] = new
+        g.term = new
+        g.otherTerms = []
+        // 頁面上本來就有這個字：留原本那筆
+        if pageEntries[new] == nil { pageEntries[new] = repaired(g); checkIssue(new) }
+        if let i = selected.firstIndex(of: key) { if selected.contains(new) { selected.remove(at: i) } else { selected[i] = new } }
+    }
+    private var phrases: [ScanPhrase] {
+        renamed.isEmpty ? result.phrases : result.phrases.map { ph in renamed[ph.term].map { ScanPhrase(term: $0, rects: ph.rects, meaning: ph.meaning) } ?? ph }
+    }
+    private func phrase(_ key: String) -> ScanPhrase? { pageEntries[key] == nil ? phrases.first { $0.term == key } : nil }
     /// 頁面沒有解釋的片語：片語表的意思
     private func phraseEntry(_ key: String) -> DictEntry? { phrase(key).map { exactEntry(key) ?? .custom(key, meaning: $0.meaning) } }
-    private var freshPhrases: [String] { unique(result.phrases.map(\.term).filter { !(filter.onlyNew && saved.contains($0)) }) }
+    private var freshPhrases: [String] { unique(phrases.map(\.term).filter { !(filter.onlyNew && saved.contains($0)) }) }
     private func unique(_ a: [String]) -> [String] { var s = Set<String>(); return a.filter { s.insert($0).inserted } }
 
     var body: some View {
@@ -497,10 +547,15 @@ struct ScanView: View {
                 SenseChoiceSheet(terms: senseTerms) { chosen in finishSenses(chosen) }
             }
             .quotaPartial($partial) { addSelected() }
+            .appAlert("\(unconfirmed.count) 個單字尚未確認", isPresented: $askIssues) {
+                Button("仍要加入") { add() }
+                Button("查看") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showList = true } }
+            } message: { Text(ScanCheck.summary(unconfirmed)) }
             .onChange(of: library.count) { refreshSaved() }
             .onAppear {
                 refreshSaved()
                 pageEntries = readPageEntries()
+                pageEntries.keys.forEach(checkIssue)
                 // level-1 words (have, are, change…) are known by everyone in 高中; start from 2 or the user's level
                 filter.minLevel = max(2, Int(settings.level) ?? 2)
                 #if DEBUG   // simulator testing: SIMCTL_CHILD_JUANGO_SCAN_POS=v. (and JUANGO_SCAN_LIST=1 to open the list)
@@ -528,7 +583,7 @@ struct ScanView: View {
                     let sel = Set(selected), cand = Set(matches.map(\.id))
                     // 片語：沒選的畫底線，和課文書架一樣
                     let magenta = TBStyle.color("phrase")
-                    for ph in result.phrases {
+                    for ph in phrases {
                         for b in ph.rects {
                             let r = rect(b, fit)
                             if sel.contains(ph.term) {
@@ -547,7 +602,7 @@ struct ScanView: View {
                         // With a part-of-speech filter on, only the occurrences used that way are filled;
                         // the same word used another way ("booked" while picking nouns) just gets an outline.
                         let usedThatWay = filter.pos.isEmpty || !filter.pos.isDisjoint(with: t.usedAs)
-                        let picked = sel.contains(t.key) || sel.contains(t.text.lowercased())
+                        let picked = sel.contains(t.key) || sel.contains(t.text.lowercased()) || renamed[t.text.lowercased()].map(sel.contains) == true
                         if picked && usedThatWay {
                             g.fill(shape, with: .color(settings.theme.accent.opacity(0.45)))
                             g.stroke(shape, with: .color(settings.theme.accent), lineWidth: 2 / zoom)
@@ -660,7 +715,7 @@ struct ScanView: View {
 
     private func tap(at p: CGPoint, _ fit: CGSize) {
         let word = result.tokens.map { (token: $0, far: dist(p, rect($0, fit))) }.filter { $0.far < 14 / zoom }.min { $0.far < $1.far }
-        let ph = result.phrases.map { ph in (phrase: ph, far: ph.rects.map { dist(p, rect($0, fit)) }.min() ?? .infinity) }
+        let ph = phrases.map { ph in (phrase: ph, far: ph.rects.map { dist(p, rect($0, fit)) }.min() ?? .infinity) }
             .filter { $0.far < 14 / zoom }.min { $0.far < $1.far }
         // 旁邊的單字比較近就選單字；點在片語上才選片語
         if let ph, ph.far <= word?.far ?? .infinity {
@@ -684,7 +739,7 @@ struct ScanView: View {
     }
     /// 單字統整頁上選的是頁面印的字，點照片時要對到同一個鍵，才不會同一個字選兩次
     private func selectionKey(_ t: ScanToken) -> String {
-        let printed = t.text.lowercased()
+        let read = t.text.lowercased(), printed = renamed[read] ?? read
         return pageEntries[printed] != nil ? printed : t.key
     }
     private func dist(_ p: CGPoint, _ r: CGRect) -> CGFloat {
@@ -697,7 +752,7 @@ struct ScanView: View {
         let inside = result.tokens.filter { t in
             let r = rect(t, fit); return path.contains(CGPoint(x: r.midX, y: r.midY))
         }
-        let phrases = result.phrases.filter { ph in ph.rects.allSatisfy { let r = rect($0, fit); return path.contains(CGPoint(x: r.midX, y: r.midY)) } }
+        let phrases = self.phrases.filter { ph in ph.rects.allSatisfy { let r = rect($0, fit); return path.contains(CGPoint(x: r.midX, y: r.midY)) } }
         func inPhrase(_ t: ScanToken) -> Bool { phrases.contains { $0.rects.contains { $0.contains(CGPoint(x: t.rect.midX, y: t.rect.midY)) } } }
         // Prefer dictionary words when the circle catches whole sentences. 整個片語都圈到就選片語，不拆開
         let keys = unique(phrases.map(\.term) + inside.filter { !inPhrase($0) }.filter { $0.entry != nil && !OCRCandidates.stopwords.contains($0.key) || inside.count <= 2 }.map(selectionKey))
@@ -847,7 +902,7 @@ struct ScanView: View {
             case .phrases:
                 let keys = freshPhrases
                 selected = unique(selected + keys)
-                flash(!keys.isEmpty ? "已選取 \(keys.count) 個片語" : result.phrases.isEmpty ? "照片上沒有找到片語" : "照片上的片語都已加入")
+                flash(!keys.isEmpty ? "已選取 \(keys.count) 個片語" : phrases.isEmpty ? "照片上沒有找到片語" : "照片上的片語都已加入")
             case .keepSelection:
                 let keys = unique(result.tokens.filter { cmd.words.contains($0.text.lowercased()) }.map(\.key))
                 selected = unique(selected + keys); flash("已選取 \(keys.joined(separator: ", "))")
@@ -871,51 +926,29 @@ struct ScanView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    SectionBox(footer: result.glossary.isEmpty ? nil : "偵測到單字統整頁，詞性與中文意思將依頁面內容加入。",
-                               horizontalPadding: 0) {
-                        VStack(spacing: 0) {
-                            if selected.isEmpty {
-                                Text("尚未選取任何單字").foregroundStyle(.textSecondary).sectionRow().padding(.horizontal, 16)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                    let unsure = unconfirmed
+                    if !unsure.isEmpty {
+                        SectionBox(header: "請確認（\(unsure.count)）", footer: "可能是照片辨識錯誤，請對照課本。課本確實這樣寫，請選「保留」。", horizontalPadding: 0) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(unsure.enumerated()), id: \.element) { i, key in
+                                    if i > 0 { Divider().padding(.horizontal, 16) }
+                                    selectionRow(key)
+                                }
                             }
-                            ForEach(Array(selected.enumerated()), id: \.element) { i, key in
-                                if i > 0 { Divider().padding(.horizontal, 16) }
-                                let e = pageEntries[key] != nil ? exactEntry(key) : phraseEntry(key) ?? Dictionary_.lookup(key)
-                                SwipeToDeleteRow(edgeInset: 16, onDelete: { selected.removeAll { $0 == key } }) {
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            HStack(spacing: 6) {
-                                                Text(key).font(.app(.headline))
-                                                if let g = pageEntries[key] {
-                                                    if !g.pos.isEmpty { Text(g.pos).font(.app(.caption, .semibold)).foregroundStyle(.tint) }
-                                                } else {
-                                                    let used = phrase(key) != nil ? "片語" : usage(of: key)
-                                                    if !used.isEmpty {
-                                                        Text(used).font(.app(.caption, .semibold)).foregroundStyle(.tint)
-                                                    }
-                                                }
-                                            }
-                                            if let g = pageEntries[key] {
-                                                Text(g.meanings.joined(separator: "・")).font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
-                                            } else {
-                                                if let e, !e.zh.isEmpty {
-                                                    Text(e.zh.joined(separator: "・")).font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
-                                                } else if let ai = translator.cached(key) {
-                                                    Text((ai.pos.isEmpty ? "" : ai.pos + " ") + ai.meanings.joined(separator: "・") + "（AI）")
-                                                        .font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
-                                                } else if translator.working.contains(key) {
-                                                    Text("AI 翻譯中…").font(.app(.subheadline)).foregroundStyle(.textSecondary)
-                                                } else {
-                                                    Text(translator.provider == .none ? "字典未收錄，加入後可自行填寫意思" : "字典未收錄，加入時以 AI 翻譯")
-                                                        .font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
-                                                }
-                                            }
-                                        }
-                                        Spacer()
-                                        if let e, e.lv != "—" { Text(levelLabel(e.lv)).font(.app(.caption, .bold)).foregroundStyle(.textSecondary) }
-                                        if saved.contains(key) { LIcon("checkmark.circle.fill").foregroundStyle(Color.knowInk).accessibilityLabel("已收藏") }
-                                    }
-                                    .sectionRow()
+                        }
+                    }
+                    let sure = selected.filter { issues[$0] == nil }
+                    if !sure.isEmpty || unsure.isEmpty {
+                        SectionBox(footer: result.glossary.isEmpty ? nil : "偵測到單字統整頁，詞性與中文意思將依頁面內容加入。",
+                                   horizontalPadding: 0) {
+                            VStack(spacing: 0) {
+                                if selected.isEmpty {
+                                    Text("尚未選取任何單字").foregroundStyle(.textSecondary).sectionRow().padding(.horizontal, 16)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                ForEach(Array(sure.enumerated()), id: \.element) { i, key in
+                                    if i > 0 { Divider().padding(.horizontal, 16) }
+                                    selectionRow(key)
                                 }
                             }
                         }
@@ -941,6 +974,51 @@ struct ScanView: View {
         .presentationDetents([.medium, .large]).calmSheet()
     }
 
+    @ViewBuilder private func selectionRow(_ key: String) -> some View {
+        let e = pageEntries[key] != nil ? exactEntry(key) : phraseEntry(key) ?? Dictionary_.lookup(key)
+        SwipeToDeleteRow(edgeInset: 16, onDelete: { selected.removeAll { $0 == key } }) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(key).font(.app(.headline))
+                            if let g = pageEntries[key] {
+                                if !g.pos.isEmpty { Text(g.pos).font(.app(.caption, .semibold)).foregroundStyle(.tint) }
+                            } else {
+                                let used = phrase(key) != nil ? "片語" : usage(of: key)
+                                if !used.isEmpty {
+                                    Text(used).font(.app(.caption, .semibold)).foregroundStyle(.tint)
+                                }
+                            }
+                        }
+                        if let g = pageEntries[key] {
+                            Text(g.meanings.joined(separator: "・")).font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
+                        } else {
+                            if let e, !e.zh.isEmpty {
+                                Text(e.zh.joined(separator: "・")).font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
+                            } else if let ai = translator.cached(key) {
+                                Text((ai.pos.isEmpty ? "" : ai.pos + " ") + ai.meanings.joined(separator: "・") + "（AI）")
+                                    .font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
+                            } else if translator.working.contains(key) {
+                                Text("AI 翻譯中…").font(.app(.subheadline)).foregroundStyle(.textSecondary)
+                            } else {
+                                Text(translator.provider == .none ? "字典未收錄，加入後可自行填寫意思" : "字典未收錄，加入時以 AI 翻譯")
+                                    .font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
+                            }
+                        }
+                    }
+                    Spacer()
+                    if let e, e.lv != "—" { Text(levelLabel(e.lv)).font(.app(.caption, .bold)).foregroundStyle(.textSecondary) }
+                    if saved.contains(key) { LIcon("checkmark.circle.fill").foregroundStyle(Color.knowInk).accessibilityLabel("已收藏") }
+                }
+                if let issue = issues[key] {
+                    ScanIssueActions(issue: issue) { withAnimation { accept(key) } } keep: { withAnimation { issues[key] = nil } }
+                }
+            }
+            .sectionRow()
+        }
+    }
+
     private func addFromList() {
         showList = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { tryAdd() }   // after the list sheet is gone
@@ -950,7 +1028,9 @@ struct ScanView: View {
     /// picked words that neither the page nor the dictionary explains
     private var unknownKeys: [String] { selected.filter { pageEntries[$0] == nil && (phraseEntry($0)?.zh.isEmpty ?? true) && Dictionary_.lookup($0) == nil } }
 
-    private func tryAdd() {
+    private func tryAdd() { if unconfirmed.isEmpty { add() } else { askIssues = true } }
+
+    private func add() {
         let entries = selected.map { exactEntry($0) ?? phraseEntry($0) ?? Dictionary_.lookup($0) ?? .custom($0, meaning: "") }
         partial = WordQuota.batch(entries, list: destination, in: ctx) { addSelected() }
     }
@@ -1005,5 +1085,24 @@ struct ScanView: View {
         senseTerms = []
         onDone(added)
         dismiss()
+    }
+}
+
+/// 可疑的字下面那一列：建議改成什麼，由使用者決定要改還是保留。掃描的清單和投稿頁共用
+struct ScanIssueActions: View {
+    let issue: ScanIssue
+    let accept: () -> Void
+    let keep: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(issue.kind == .spelling ? "是不是「\(issue.suggestion)」？" : "詞性是不是 \(issue.suggestion)？")
+                .font(.app(.subheadline)).foregroundStyle(.primary)
+            HStack(spacing: 10) {
+                Button("改成 \(issue.suggestion)", action: accept).buttonStyle(CompactPillButtonStyle(prominent: true))
+                Button("保留", action: keep).buttonStyle(CompactPillButtonStyle())
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

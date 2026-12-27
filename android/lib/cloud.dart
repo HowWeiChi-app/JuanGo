@@ -17,7 +17,7 @@ import 'models.dart';
 import 'settings.dart';
 import 'store.dart';
 import 'textbook.dart';
-import 'word_report.dart' show appBuild, appVersion;
+import 'word_report.dart' show userAgent;
 
 /// 這把 key 本來就要放在 App 裡，能碰到什麼由 supabase/01_基礎資料表.sql 的資料列權限決定
 class CloudConfig {
@@ -955,8 +955,8 @@ class Cloud extends ChangeNotifier {
         'apikey': CloudConfig.key,
         'Authorization': 'Bearer $bearer',
         'Content-Type': contentType,
-        // 後台靠這個看大家用哪個版本（登入工作階段會記下 User-Agent）
-        'User-Agent': 'JuanGo-Android/$appVersion ($appBuild)',
+        // 後台靠這個看大家用哪個版本、從哪裡下載（登入工作階段會記下 User-Agent）
+        'User-Agent': userAgent,
         if (prefer != null) 'Prefer': prefer,
         ...headers,
       });
