@@ -1063,8 +1063,9 @@ private struct TBWordSheet: View {
             }
             .padding(.horizontal, 22)
             .padding(.bottom, 22)
-            .padding(.top, ownBar ? 58 : 22)
+            .padding(.top, ownBar ? 6 : 22)
         }
+        .ownBarSpace()
         .themedBackground(insetsScrollContent: false)
         .font(.app(.body))
         .presentationDetents([.medium, .large]).calmSheet()
@@ -1209,8 +1210,9 @@ private struct PhraseSheet: View {
                             .buttonStyle(PillButtonStyle())
                     }
                 }
-                .padding(.horizontal, 22).padding(.bottom, 22).padding(.top, ownBar ? 58 : 22)
+                .padding(.horizontal, 22).padding(.bottom, 22).padding(.top, ownBar ? 6 : 22)
             }
+            .ownBarSpace()
             .themedBackground(insetsScrollContent: false)
             .font(.app(.body))
             .navigationBarTitleDisplayMode(.inline)

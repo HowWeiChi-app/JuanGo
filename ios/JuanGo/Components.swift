@@ -132,9 +132,9 @@ struct PosChip: View {
     let text: String
     var body: some View {
         if !text.trimmingCharacters(in: .whitespaces).isEmpty {
-            Text(text).font(.app(.caption2, .bold)).foregroundStyle(Color.themeAccent)
+            Text(text).font(.app(.caption, .bold)).foregroundStyle(.primary)
                 .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.themeAccent.opacity(0.12)))
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.themeAccent.opacity(0.18)))
                 .fixedSize()
         }
     }

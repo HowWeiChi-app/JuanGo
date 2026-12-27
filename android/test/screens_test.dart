@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:juango/explore_tab.dart';
 import 'package:juango/models.dart';
 import 'package:juango/ai_translate.dart';
 import 'package:juango/badges.dart';
@@ -264,6 +265,47 @@ void main() {
       await _loadFonts();
       Directory(_shots).createSync(recursive: true);
     }
+  });
+
+  testWidgets('探索換字：卡片跟著手指走，下一張接著進來，輕撥也換；再點分頁捲回最上方', (t) async {
+    await _open(t, const Size(360, 680), dark: true);
+    await t.tapTab('探索');
+    ExploreCard card() => t.widget(find.byType(ExploreCard));
+    final first = card().entry.w;
+    final x = t.getTopLeft(find.byType(ExploreCard)).dx;
+    // 拖到一半：第一張跟著手指，旁邊看得到第二張
+    final g = await t.startGesture(t.getCenter(find.byType(ExploreCard)));
+    await g.moveBy(const Offset(-30, 0));
+    await g.moveBy(const Offset(-100, 0));
+    await t.pump();
+    expect(find.byType(ExploreCard), findsNWidgets(2));
+    expect(t.getTopLeft(find.byType(ExploreCard).first).dx, lessThan(x - 90));
+    await t.shot('swipe_mid');
+    // 沒過一半就放開：回到原本那張
+    await g.moveBy(const Offset(60, 0));
+    await t.pump(const Duration(milliseconds: 300));
+    await g.up();
+    await t.settle(800);
+    expect(card().entry.w, first);
+    // 輕輕一撥就換一張，箭頭也滑得回來
+    await t.fling(find.byType(ExploreCard), const Offset(-60, 0), 1200);
+    await t.settle(800);
+    expect(card().entry.w, isNot(first));
+    expect(t.getTopLeft(find.byType(ExploreCard)).dx, x);
+    card().onPrev();
+    await t.settle(800);
+    expect(card().entry.w, first);
+
+    await t.tapTab('主頁');
+    final page = find.byType(Scrollable).hitTestable().first;
+    final pos = t.state<ScrollableState>(page).position;
+    pos.jumpTo(pos.maxScrollExtent);
+    await t.pump();
+    expect(pos.pixels, greaterThan(0));
+    await t.tapTab('主頁');
+    await t.settle(700);
+    expect(pos.pixels, 0);
+    await _close(t);
   });
 
   for (final (label, size) in const [

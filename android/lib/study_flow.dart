@@ -77,10 +77,10 @@ class SessionEngine extends ChangeNotifier {
     queue = _draw(words);
   }
 
-  final List<Word> _pool;
+  List<Word> _pool;
   final List<QType>? types;
   final bool listening, endless;
-  final int total;
+  int total;
   final AppStore _store;
 
   late List<QItem> queue;
@@ -180,6 +180,23 @@ class SessionEngine extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 練習中把字刪掉：這一輪不再考它，復原也不能退回有它的那一步
+  void drop(Word word) {
+    final t = word.term;
+    final passed = queue.take(pos).where((q) => q.word.term == t).length;
+    queue = queue.where((q) => q.word.term != t).toList();
+    pos -= passed;
+    if (_pool.any((w) => w.term == t)) total -= 1;
+    _pool = _pool.where((w) => w.term != t).toList();
+    results = results.where((r) => r.word.term != t).toList();
+    done.remove(t);
+    _failed.remove(t);
+    newLearned.remove(t);
+    _undo.clear();
+    _refill();
+    notifyListeners();
+  }
+
   void undo() {
     if (_undo.isEmpty) return;
     final s = _undo.removeLast();
@@ -225,7 +242,20 @@ class _StudyFlowState extends State<StudyFlow> {
   StudyRequest _shuffled(String title, List<Word> words) =>
       StudyRequest(title, List.of(words)..shuffle(rng));
 
+  /// 這一輪之後刪掉的字不再出題
+  List<Word> _saved(List<Word> words) =>
+      words.where((w) => AppStore.shared.word(w.term) != null).toList();
+
   void _close() => Navigator.of(context).pop();
+
+  void _again(String title, List<Word> words) {
+    final left = _saved(words);
+    if (left.isEmpty) return _close(); // 這一輪的字都刪光了
+    setState(() {
+      _order = _shuffled(title, left);
+      _phase = _Phase.setup;
+    });
+  }
 
   void _start(
     List<Word> words,
@@ -294,14 +324,8 @@ class _StudyFlowState extends State<StudyFlow> {
         roundCount: _lastRound,
         results: _lastResults,
         onDone: _close,
-        onAgain: () => setState(() {
-          _order = _shuffled(widget.request.title, widget.request.words);
-          _phase = _Phase.setup;
-        }),
-        onRetry: (w) => setState(() {
-          _order = _shuffled('答錯的字', w);
-          _phase = _Phase.setup;
-        }),
+        onAgain: () => _again(widget.request.title, widget.request.words),
+        onRetry: (w) => _again('答錯的字', w),
       ),
     };
     return AnimatedSwitcher(
@@ -861,7 +885,13 @@ class _SessionViewState extends State<SessionView> {
         word: item.word,
         canUndo: _e.canUndo,
         onUndo: _e.undo,
-        onDetail: () => showWordDetail(context, item.word),
+        onDetail: () async {
+          await showWordDetail(context, item.word);
+          // 在單字頁刪掉了
+          if (mounted && AppStore.shared.word(item.word.term) == null) {
+            _e.drop(item.word);
+          }
+        },
         onGrade: _grade,
       ),
       QType.spelling || QType.listenSpell => SpellingQuestion(

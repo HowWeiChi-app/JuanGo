@@ -109,7 +109,7 @@ Object? devDemo(String rpc) {
       _side('小海', 'p3', 1100, 2, '尊貴鉑金', {'status': 'offline'}),
       _side('阿光', 'p4', 1250, 3, '至尊星耀', {'status': 'online', 'room': 'AB12'}),
     ],
-    'battle_me' => _side('勇敢的水獺08', 'a1b2c3d4e5', 1342, 3, '至尊星耀', {
+    'battle_me' => _side('HowWeiChi', 'a1b2c3d4e5', 1342, 3, '至尊星耀', {
       'wins': 12,
       'losses': 8,
       'draws': 1,
@@ -121,7 +121,7 @@ Object? devDemo(String rpc) {
         'code': 'K7Q3P9XM',
         'owner': true,
         'members': [
-          _side('勇敢的水獺08', 'me', 1342, 3, '至尊星耀', {'owner': true, 'me': true}),
+          _side('HowWeiChi', 'me', 1342, 3, '至尊星耀', {'owner': true, 'me': true}),
           _side('單字狂人', 'p2', 1684, 5, '璀璨卷王'),
           _side('柚子', 'p1', 1342, 3, '至尊星耀'),
         ],

@@ -91,6 +91,17 @@ class Tour {
     if (pos != null && pos.pixels != 0) pos.jumpTo(0);
   }
 
+  /// 再點一次目前的分頁：捲回最上方（照 iOS）
+  static void scrollToTop(int tab) {
+    final pos = _scroll(tab);
+    if (pos == null || pos.pixels <= 0) return;
+    pos.animateTo(
+      0,
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   /// 初始設定剛完成：只自動跑一次
   static Future<void> startOnce(BuildContext? Function() context) async {
     final p = await SharedPreferences.getInstance();

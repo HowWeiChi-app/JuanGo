@@ -988,7 +988,7 @@ class BattleModel extends ChangeNotifier {
     };
     final now = _local;
     me = BattlePlayer({
-      'name': '勇敢的水獺08',
+      'name': 'HowWeiChi',
       'pid': 'demo-me',
       'rating': 1218,
       'tier': 3,
@@ -1024,7 +1024,7 @@ class BattleModel extends ChangeNotifier {
           'round': 0,
           'now': now,
           'you': {
-            'name': '勇敢的水獺08',
+            'name': 'HowWeiChi',
             'pid': 'demo-me',
             'rating': 1218,
             'tier': 3,
@@ -1050,7 +1050,7 @@ class BattleModel extends ChangeNotifier {
         'now': now,
         'boss': '我要把你當掉',
         'you': {
-          'name': '勇敢的水獺08',
+          'name': 'HowWeiChi',
           'pid': 'demo-me',
           'rating': 1218,
           'tier': 3,
@@ -1081,7 +1081,7 @@ class BattleModel extends ChangeNotifier {
       'round': reveal ? 4 : 3,
       'now': now,
       'you': {
-        'name': '勇敢的水獺08',
+        'name': 'HowWeiChi',
         'pid': 'demo-me',
         'rating': 1218,
         'tier': 3,
@@ -1285,7 +1285,7 @@ class BattleModel extends ChangeNotifier {
         },
         {
           'rank': 4,
-          'name': '勇敢的水獺08',
+          'name': 'HowWeiChi',
           'pid': 'demo-me',
           'rating': 1218,
           'tier_name': '至尊星耀',

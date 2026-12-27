@@ -47,6 +47,11 @@ struct WordsTab: View {
                     default: decks
                     }
                     if segment == 0, !selecting, !shelfHits.isEmpty { shelfSection }
+                    // 排在分段下面，不用 overlay 置中：鍵盤開著時空間變矮，圖示會疊到分段上
+                    if segment == 0, !search.isEmpty, filtered.isEmpty, shelfHits.isEmpty, !words.isEmpty {
+                        EmptyState("查無「\(search)」", icon: "magnifyingglass", message: "請至「新增」查詢字典單字。")
+                            .padding(.top, 12)
+                    }
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
@@ -57,11 +62,6 @@ struct WordsTab: View {
             .scrollsToTopOnReselect(.words)
             .task(id: search) { shelfHits = ShelfHit.search(search) }
             .sheet(item: $shelfLookup) { WordConfirmSheet(term: $0.term) }
-            .overlay {
-                if segment == 0, !search.isEmpty, filtered.isEmpty, shelfHits.isEmpty, !words.isEmpty {
-                    EmptyState("查無「\(search)」", icon: "magnifyingglass", message: "請至「新增」查詢字典單字。")
-                }
-            }
             .task(id: "\(words.count)|\(dismissedDuplicates)") { duplicates = scanDuplicates }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("字庫")
@@ -769,8 +769,14 @@ struct ListWordsView: View {
 
 // MARK: - Word detail
 
+extension EnvironmentValues {
+    /// 單字頁要刪字之前先通知打開它的畫面（練習中要先把這個字從題目裡拿掉，不然會讀到已刪除的字而閃退）
+    @Entry var wordWillDelete: (Word) -> Void = { _ in }
+}
+
 struct WordDetailView: View {
     @Bindable var word: Word
+    @Environment(\.wordWillDelete) private var willDelete
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
     @Query private var library: [Word]
@@ -806,8 +812,24 @@ struct WordDetailView: View {
         AppMenuRow(title: "刪除單字", icon: "trash", destructive: true) { confirmDelete = true }
     }
 
-
+    /// 已刪除的字一讀就閃退（別台裝置同步刪掉的也算），所以整頁都不能再讀它
     var body: some View {
+        if word.isLive { page } else { Color.clear.themedBackground() }
+    }
+
+    /// 等這頁收起來再刪：關閉動畫期間畫面還在用這個字
+    private func delete() {
+        let word = word, ctx = ctx, willDelete = willDelete
+        dismiss()
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard word.isLive else { return }
+            willDelete(word)
+            Library.remove(word, in: ctx)
+        }
+    }
+
+    private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 // Dictionary-style header: headword, pronunciation, tags, then numbered meanings.
@@ -881,9 +903,10 @@ struct WordDetailView: View {
                 }
             }
             .padding(.horizontal, 18)
-            .padding(.top, ownBar ? 58 : 6)
+            .padding(.top, 6)
             .padding(.bottom, 30)
         }
+        .ownBarSpace()
         .themedBackground()
         .onAppear { if AppSettings.shared.detailSpeaks { Speech.say(word.term) }; if related.isEmpty { pickRelated() } }
         .ownBarItems([OwnBarButton(title: "加入清單", icon: "folder") { showLists = true },
@@ -919,7 +942,7 @@ struct WordDetailView: View {
             }
         }
         .appAlert("刪除「\(word.term)」？", isPresented: $confirmDelete) {
-            Button("刪除", role: .destructive) { dismiss(); Library.remove(word, in: ctx) }
+            Button("刪除", role: .destructive) { delete() }
             Button("取消", role: .cancel) {}
         } message: { Text("此單字的學習進度將一併刪除；每日練習紀錄會保留。") }
         .appAlert("改用字典的解釋？", isPresented: $confirmDictMeaning) {
@@ -996,9 +1019,9 @@ struct WordDetailView: View {
     }
 
     private func detailTag(_ t: String) -> some View {
-        Text(t).font(.app(.caption, .bold)).foregroundStyle(Color.themeAccent)
+        Text(t).font(.app(.caption, .bold)).foregroundStyle(.primary)
             .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: Radius.section).fill(Color.themeAccent.opacity(0.1)))
+            .background(RoundedRectangle(cornerRadius: Radius.section).fill(Color.themeAccent.opacity(0.18)))
     }
 }
 

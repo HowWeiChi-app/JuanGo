@@ -92,7 +92,7 @@ struct SessionView: View {
         .onAppear { if !settings.studyRulesSeen { showRules = true; settings.studyRulesSeen = true } }
         .sheet(isPresented: $showRules) { RulesSheet() }
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .sheet(item: $detail) { WordDetailSheet(word: $0) }
+        .sheet(item: $detail) { WordDetailSheet(word: $0).environment(\.wordWillDelete) { engine.drop($0) } }
         .appAlert("是否暫停休息？", isPresented: $confirmExit) {
             Button("繼續練") {}
             Button("離開", role: .cancel) { onClose() }

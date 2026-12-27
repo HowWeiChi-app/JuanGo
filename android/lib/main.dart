@@ -474,8 +474,13 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
   void _select(int i) {
     FocusManager.instance.primaryFocus?.unfocus();
     if (i == _tab) {
-      // 再點一次目前的分頁：回到這個分頁的第一層
-      _navs[i].currentState?.popUntil((r) => r.isFirst);
+      // 再點一次目前的分頁：先回到這個分頁的第一層，已經在第一層就捲回最上方
+      final nav = _navs[i].currentState;
+      if (nav != null && nav.canPop()) {
+        nav.popUntil((r) => r.isFirst);
+      } else {
+        Tour.scrollToTop(i);
+      }
       return;
     }
     Feedback2.light();

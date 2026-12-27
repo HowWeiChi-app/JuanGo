@@ -3006,12 +3006,12 @@ class DetailTag extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: ShapeDecoration(
         // 半透明直接疊在頁面底色上（先混成卡片色的話，放在頁面上會看不見）
-        color: filled ? p.accent : p.accent.withValues(alpha: .1),
+        color: filled ? p.accent : p.accent.withValues(alpha: .18),
         shape: SquircleBorder(radius: radius, side: BorderSide.none),
       ),
       child: Text(
         text,
-        style: ts(F.cap, w: w7, c: filled ? p.onAccent : p.accent),
+        style: ts(F.cap, w: w7, c: filled ? p.onAccent : p.ink),
       ),
     );
   }

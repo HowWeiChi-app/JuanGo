@@ -34,6 +34,31 @@ void main() {
     expect(w.reviewCount, 4);
   });
 
+  test('練習中刪字：不再考它、不能復原到它，刪到沒有字就結束', () {
+    final words = [
+      for (final t in ['maintain', 'benefit', 'curious'])
+        AppStore.shared.add(Dict.lookup(t)!)!,
+    ];
+    for (final endless in [false, true]) {
+      final e = SessionEngine(words, endless: endless);
+      final a = e.current!.word;
+      e.grade(Grade.again); // 答錯的字後面還會再出現一次
+      final b = e.current!.word;
+      e.drop(a); // 已經考過的
+      expect(e.current!.word, b);
+      expect(e.canUndo, isFalse);
+      expect(e.results, isEmpty);
+      expect(e.total, 2);
+      e.drop(b); // 正在考的
+      final c = e.current!.word;
+      expect({a, b}.contains(c), isFalse);
+      expect(e.queue.every((q) => q.word == c), isTrue);
+      e.drop(c);
+      expect(e.current, isNull);
+    }
+    expect(words.length, 3);
+  });
+
   test('練習流程：全部答對會結束，撤銷能退回上一題', () {
     final words = [
       for (final t in ['maintain', 'benefit', 'curious'])

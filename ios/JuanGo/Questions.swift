@@ -40,7 +40,10 @@ struct FlashcardQuestion: View {
     /// 減少動態效果: the card cross-fades instead of turning over
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
+    /// 剛刪掉的字淡出時畫面還會重算，不能再讀它
+    var body: some View { if word.isLive { card } }
+
+    private var card: some View {
         VStack(spacing: 16) {
             ZStack {
                 face(back: false).opacity(flipped ? 0 : 1)

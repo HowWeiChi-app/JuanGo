@@ -54,7 +54,7 @@ enum LocalBattle {
     }
     static let botName = envName("JUANGO_BOT_NAME", "電腦")
 
-    static let demoMe = BattlePlayer(name: envName("JUANGO_ME_NAME", "勇敢的水獺08"), rating: 1218, tier: 3, games: 12, wins: 7, losses: 4, draws: 1,
+    static let demoMe = BattlePlayer(name: envName("JUANGO_ME_NAME", "HowWeiChi"), rating: 1218, tier: 3, games: 12, wins: 7, losses: 4, draws: 1,
                                  pid: "demo-me", tierName: "至尊星耀", tierFrom: 1200, tierNext: 1400, nextName: "無雙卷哥",
                                  season: BattleSeasonLabel.current(), open: true)
 

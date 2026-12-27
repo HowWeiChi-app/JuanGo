@@ -194,7 +194,7 @@ final class Groups {
             if account != "demo" {
                 account = "demo"; failed = nil
                 all = [GroupInfo(id: "g1", name: "二年三班", code: "K7Q3P9XM", owner: true, members: [
-                    .init(name: "勇敢的水獺08", rating: 1342, tier: 3, pid: "me", tierName: "至尊星耀", owner: true, me: true),
+                    .init(name: "HowWeiChi", rating: 1342, tier: 3, pid: "me", tierName: "至尊星耀", owner: true, me: true),
                     .init(name: "單字狂人", rating: 1684, tier: 5, pid: "p2", tierName: "璀璨卷王"),
                     .init(name: "柚子", rating: 1342, tier: 3, pid: "p1", tierName: "至尊星耀"),
                 ], lists: [.init(id: 5, name: "第一次段考", count: 2)])]

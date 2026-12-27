@@ -45,8 +45,12 @@ struct StudyFlow: View {
                     .readableColumn().hingeCentered()
             case .summary:
                 SummaryView(stats: endStats ?? currentStats(), roundCount: lastRound, results: lastResults,
-                            onAgain: { order = StudyRequest(title: request.title, words: request.words.shuffled()); phase = .setup }, onDone: { dismiss() },
-                            onRetry: { order = StudyRequest(title: "答錯的字", words: $0.shuffled()); phase = .setup })
+                            onAgain: {
+                                let words = request.words.filter(\.isLive)
+                                guard !words.isEmpty else { dismiss(); return }   // 這一輪的字都刪光了
+                                order = StudyRequest(title: request.title, words: words.shuffled()); phase = .setup
+                            }, onDone: { dismiss() },
+                            onRetry: { order = StudyRequest(title: "答錯的字", words: $0.filter(\.isLive).shuffled()); phase = .setup })
                     .readableColumn().hingeCentered()
             }
             }

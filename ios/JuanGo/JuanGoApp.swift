@@ -445,6 +445,20 @@ struct TopBlurAfterScroll: ViewModifier {
     }
 }
 
+struct OwnBarSpace: ViewModifier {
+    @AppStorage("ownBar") private var ownBar = true
+    func body(content: Content) -> some View {
+        content.safeAreaBar(edge: .top, spacing: 0) {
+            // 要有真的畫出來的東西，系統才會把這一排也模糊：放 Color.clear 只會糊到狀態列（實機比過）
+            if ownBar {
+                Text(verbatim: "JuanGo").opacity(0.011)
+                    .frame(maxWidth: .infinity).frame(height: 52)
+                    .accessibilityHidden(true).allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 /// On the iPhone Duo the status column and tab bar take the right side only. Open, the same room is left
 /// on the left so a page is centred on the screen's middle (the hinge); and with no top inset there, the
 /// page is held off the top edge. For screens that aren't one scroll view: a List or ScrollView that runs
@@ -507,6 +521,8 @@ extension View {
         modifier(ThemedBackground(insetsScrollContent: insetsScrollContent, title: title, tabRoot: tabRoot, scrolls: scrolls))
     }
     func blursTopAfterScroll() -> some View { modifier(TopBlurAfterScroll()) }
+    /// 沒有標題的頁面：讓出自製按鈕那一排。用 safeAreaBar 不用 padding，捲動後的模糊才會蓋到按鈕那一排（只留 padding 的話只模糊到狀態列）
+    func ownBarSpace() -> some View { modifier(OwnBarSpace()) }
     /// For screens that aren't one list: the whole screen becomes a centred column on a wide window.
     func readableColumn() -> some View { frame(maxWidth: readableWidth).frame(maxWidth: .infinity) }
 

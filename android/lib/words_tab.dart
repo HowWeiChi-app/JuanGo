@@ -1639,7 +1639,7 @@ class _WordDetailPageState extends State<WordDetailPage> {
   }
 }
 
-/// 詞性標籤（iOS 的 PosChip）：caption2 粗體、主題色字、主題色 12% 底
+/// 詞性標籤（iOS 的 PosChip）：caption 粗體、正文色字、主題色 18% 底，每個主題都看得清楚
 class PosChip extends StatelessWidget {
   const PosChip({super.key, required this.text});
   final String text;
@@ -1650,12 +1650,12 @@ class PosChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: p.accent.withValues(alpha: .12),
+        color: p.accent.withValues(alpha: .18),
         borderRadius: BorderRadius.circular(5),
       ),
       child: Text(
         text,
-        style: ts(F.cap2, w: w6, c: p.accent),
+        style: ts(F.cap, w: w7, c: p.ink),
       ),
     );
   }

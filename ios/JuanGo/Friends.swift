@@ -102,7 +102,7 @@ enum Social {
         Friend(name: "小海", rating: 1100, tier: 2, pid: "p3", tierName: "尊貴鉑金", status: "offline"),
         Friend(name: "阿光", rating: 1250, tier: 3, pid: "p4", tierName: "至尊星耀", room: "AB12", status: "online"),
     ]
-    static let demoMe = BattlePlayer(name: "勇敢的水獺08", rating: 1342, tier: 3, games: 21, wins: 12, losses: 8, draws: 1, pid: "a1b2c3d4e5", tierName: "至尊星耀")
+    static let demoMe = BattlePlayer(name: "HowWeiChi", rating: 1342, tier: 3, games: 21, wins: 12, losses: 8, draws: 1, pid: "a1b2c3d4e5", tierName: "至尊星耀")
 
     static func add(_ code: String) async throws -> Friend {
         try decoder.decode(Friend.self, from: await Cloud.shared.rpc("battle_add_friend", ["p_code": code], timeout: 10))

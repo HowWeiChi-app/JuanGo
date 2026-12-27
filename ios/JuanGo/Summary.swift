@@ -233,7 +233,7 @@ extension SummaryView {
             }
             // missed words first, then unsure, then known; a row opens the word's page
             let order: [Grade: Int] = [.again: 0, .unsure: 1, .good: 2]
-            let sorted = results.enumerated().sorted { (order[$0.element.grade] ?? 3, $0.offset) < (order[$1.element.grade] ?? 3, $1.offset) }.map(\.element)
+            let sorted = results.filter(\.word.isLive).enumerated().sorted { (order[$0.element.grade] ?? 3, $0.offset) < (order[$1.element.grade] ?? 3, $1.offset) }.map(\.element)
             ForEach(sorted) { r in
                 Button { detail = r.word } label: {
                     HStack {
@@ -256,7 +256,7 @@ extension SummaryView {
                 if r.id != sorted.last?.id { Divider() }
             }
             // practising just the missed words again is the usual next step; 再練一輪 redoes the whole list
-            let missed = results.filter { $0.grade == .again }.map(\.word)
+            let missed = results.filter { $0.grade == .again && $0.word.isLive }.map(\.word)
             if !missed.isEmpty {
                 Button { onRetry(missed) } label: { Label("僅練習答錯的 \(missed.count) 個單字", pulso: "arrow.counterclockwise") }
                     .buttonStyle(PillButtonStyle(height: 44))
@@ -270,7 +270,8 @@ extension SummaryView {
 struct RoundResult: Identifiable {
     let word: Word
     let grade: Grade
-    var id: String { word.term }
+    let id: String   // 存起來：字被刪掉後就不能再讀 word.term
+    init(word: Word, grade: Grade) { self.word = word; self.grade = grade; id = word.term }
 }
 
 extension Grade {

@@ -13,6 +13,10 @@ struct ExploreTab: View {
     @State private var feed: [DictEntry] = []
     @State private var deckSize = DeckSize()
     @State private var current: String?
+    /// 每重排一次加一：字卡整排換新，從第一張開始
+    @State private var shuffles = 0
+    @State private var speaking: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lookup: LookupTerm?
     @State private var listTarget: DictEntry?
     // 自製工具列
@@ -34,26 +38,7 @@ struct ExploreTab: View {
                         .padding(.trailing, deckSize.sideBar > 60 ? 8 : 0)
                 }
                 if let idx = currentIndex, feed.indices.contains(idx) {
-                    let e = feed[idx]
-                    ExploreCard(entry: e, isSaved: mine.contains(e.w),
-                                canPrev: idx > 0, canNext: idx + 1 < feed.count,
-                                onPrev: { step(-1) },
-                                onNext: { step(1) },
-                                onToggle: { toggle(e) },
-                                onList: { listTarget = e },
-                                onLookup: { lookup = LookupTerm(term: $0) })
-                        .tourSpot("explore")
-                        .id(e.w)
-                        .transition(.opacity)
-                        .padding(.horizontal, deckMargin)
-                        .gesture(
-                            DragGesture(minimumDistance: 36)
-                                .onEnded { value in
-                                    guard abs(value.translation.width) > abs(value.translation.height) * 1.4 else { return }
-                                    if value.translation.width < -48 { step(1) }
-                                    else if value.translation.width > 48 { step(-1) }
-                                }
-                        )
+                    pager(mine: mine)
                     Text("\(idx + 1) / \(feed.count)")
                         .font(.app(.caption, .bold).monospacedDigit())
                         .foregroundStyle(.textSecondary)
@@ -94,7 +79,14 @@ struct ExploreTab: View {
             .onChange(of: levels) { rebuild() }
             .onChange(of: posFilter) { rebuild() }
             .onChange(of: current) { _, new in
-                if let new, settings.autoSpeak { Speech.say(new) }
+                // 滑過一半就換選中的字，但停下來才唸：滑到一半又滑回來不會唸錯字
+                speaking?.cancel()
+                if let new, settings.autoSpeak {
+                    speaking = Task {
+                        try? await Task.sleep(for: .milliseconds(250))
+                        if !Task.isCancelled { Speech.say(new) }
+                    }
+                }
                 if let i = feed.firstIndex(where: { $0.w == new }) {
                     for e in feed.dropFirst(i + 1).prefix(3) { ExampleStore.shared.request(e, priority: .soon) }
                 }
@@ -120,7 +112,42 @@ struct ExploreTab: View {
         guard let i = currentIndex else { return }
         let next = i + delta
         guard feed.indices.contains(next) else { return }
-        withAnimation(.snappy(duration: 0.22)) { current = feed[next].w }
+        show(feed[next].w)
+    }
+
+    /// 隔壁的字滑過去；從索引帶跳到遠的字直接換，不一路捲過去
+    private func show(_ w: String) {
+        guard w != current, let from = currentIndex, let to = feed.firstIndex(where: { $0.w == w }) else { return }
+        withAnimation(abs(to - from) == 1 && !reduceMotion ? .snappy(duration: 0.28) : nil) { current = w }
+    }
+
+    /// 字卡一頁一張，用系統的分頁捲動：跟著手指走，下一張從旁邊接著進來，輕撥也順著滑過去
+    private func pager(mine: Set<String>) -> some View {
+        ScrollView(.horizontal) {
+            // 間距是側欄的寬度（一般手機是 0）：Duo 上隔壁那張才不會露在時間那一欄底下
+            LazyHStack(spacing: max(0, deckSize.sideBar)) {
+                ForEach(feed) { e in
+                    ExploreCard(entry: e, isSaved: mine.contains(e.w),
+                                canPrev: e.w != feed.first?.w, canNext: e.w != feed.last?.w,
+                                onPrev: { step(-1) },
+                                onNext: { step(1) },
+                                onToggle: { toggle(e) },
+                                onList: { listTarget = e },
+                                onLookup: { lookup = LookupTerm(term: $0) })
+                        .padding(.horizontal, deckMargin)
+                        .padding(.vertical, 4)   // 陰影的位置，不然會被捲動範圍切掉
+                        .containerRelativeFrame([.horizontal, .vertical])
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+        .scrollPosition(id: Binding(get: { current }, set: { if let new = $0 { current = new } }))
+        .scrollIndicators(.hidden)
+        .id(shuffles)
+        .padding(.vertical, -4)
+        // 導覽亮起的位置：放在外面，不然滑動時會有兩張卡搶同一個
+        .background { Color.clear.tourSpot("explore").padding(.horizontal, deckMargin) }
     }
 
     /// 頂部單字索引帶：可預覽並直接點選跳字，取代盲抽式左右露邊滑卡
@@ -132,7 +159,7 @@ struct ExploreTab: View {
                         let selected = e.w == (current ?? feed.first?.w)
                         let saved = mine.contains(e.w)
                         Button {
-                            withAnimation(.snappy(duration: 0.22)) { current = e.w }
+                            show(e.w)
                         } label: {
                             HStack(spacing: 4) {
                                 Text(e.w)
@@ -325,6 +352,7 @@ struct ExploreTab: View {
         #endif
         feed = pool
         current = pool.first?.w
+        shuffles += 1
     }
 }
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // 探索：一次一張字卡，左右滑換字，點兩下收藏。排版照 iOS 版 ExploreTab。
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
@@ -37,8 +39,18 @@ class _ExploreTabState extends State<ExploreTab> {
   final _ribbon = ScrollController();
   // 索引帶每顆字一個 key，好讓選中的字捲到中間（照 iOS scrollTo(anchor: .center)）
   List<GlobalKey> _chipKeys = const [];
-  // 水平拖曳的累計位移（iOS 用 translation，超過 48 才換字）
-  double _dragX = 0;
+
+  /// 字卡一頁一張：跟著手指走，放開就滑到定位。換字庫或篩選時整個換新，從第一張開始
+  PageController _pages = PageController();
+  Timer? _speakLater;
+
+  @override
+  void dispose() {
+    _speakLater?.cancel();
+    _pages.dispose();
+    _ribbon.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -81,6 +93,9 @@ class _ExploreTabState extends State<ExploreTab> {
       if (i > 0) _feed.insert(0, _feed.removeAt(i));
     }
     _index = 0;
+    final old = _pages;
+    _pages = PageController();
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     _chipKeys = [for (var i = 0; i < _feed.length; i++) GlobalKey()];
     if (_ribbon.hasClients) _ribbon.jumpTo(0);
     if (_feed.isNotEmpty) _speak(_feed.first);
@@ -152,9 +167,28 @@ class _ExploreTabState extends State<ExploreTab> {
 
   void _go(int next) {
     if (next < 0 || next >= _feed.length) return;
+    final near = (next - _index).abs() == 1;
+    _select(next);
+    if (near && !MediaQuery.disableAnimationsOf(context)) {
+      _pages.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      _pages.jumpToPage(next);
+    }
+  }
+
+  void _select(int next) {
+    if (next == _index) return;
     setState(() => _index = next);
     _centerRibbon(next);
-    _speak(_feed[next]);
+    // 滑過一半就換選中的字，但停下來才唸：滑到一半又滑回來不會唸錯字
+    _speakLater?.cancel();
+    _speakLater = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) _speak(_feed[_index]);
+    });
   }
 
   /// 索引帶把選中的字捲到中間（照 iOS）。還沒建出來的字先大致捲到附近（字寬不一，只是近似），再精準置中。
@@ -183,47 +217,50 @@ class _ExploreTabState extends State<ExploreTab> {
     return m > 20 ? m : 20;
   }
 
-  /// 單字標本：一次一張，左右滑或按箭頭換字，換字時淡入淡出（照 iOS 的 opacity transition）
-  Widget _specimen(Palette p, double margin) {
-    final i = _index.clamp(0, _feed.length - 1);
-    final e = _feed[i];
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onHorizontalDragStart: (_) => _dragX = 0,
-      onHorizontalDragUpdate: (d) => _dragX += d.delta.dx,
-      onHorizontalDragEnd: (_) {
-        if (_dragX < -48) _go(i + 1);
-        if (_dragX > 48) _go(i - 1);
-      },
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 220),
-        switchInCurve: Curves.easeOut,
-        switchOutCurve: Curves.easeOut,
+  /// 單字標本：一頁一張，左右滑跟著手指走，下一張從旁邊接著進來；按箭頭也是滑過去（照 iOS）
+  Widget _specimen(Palette p, double margin) => Stack(
+    children: [
+      // 導覽亮起的位置：放在外面，不然滑動時會有兩張卡搶同一個
+      Positioned.fill(
         child: Padding(
-          key: ValueKey(e.w),
           padding: EdgeInsets.symmetric(horizontal: margin),
-          child: TourSpot(
-            'explore',
-            child: ExploreCard(
-              entry: e,
-              isSaved: _store.word(e.w)?.inMyWords ?? false,
-              canPrev: i > 0,
-              canNext: i + 1 < _feed.length,
-              onPrev: () => _go(i - 1),
-              onNext: () => _go(i + 1),
-              onToggle: () => _toggle(e),
-              onList: () => showAddToList(context, (list) {
-                final was = _store.word(e.w)?.inMyWords ?? false;
-                _store.add(e, list: list, myWords: list == null || was);
-                // 收進我的單字才震動（照 iOS sensoryFeedback 的 isSaved 變化）
-                if (!was && (_store.word(e.w)?.inMyWords ?? false)) {
-                  Feedback2.success();
-                }
-              }),
-              onLookup: (t) => showWordConfirm(context, t),
-            ),
-          ),
+          child: const TourSpot('explore', child: SizedBox.expand()),
         ),
+      ),
+      PageView.builder(
+        key: ObjectKey(_pages),
+        controller: _pages,
+        // 卡片的陰影不要被切掉
+        clipBehavior: Clip.none,
+        itemCount: _feed.length,
+        onPageChanged: _select,
+        itemBuilder: (_, i) => _page(i, margin),
+      ),
+    ],
+  );
+
+  Widget _page(int i, double margin) {
+    final e = _feed[i];
+    return Padding(
+      key: ValueKey(e.w),
+      padding: EdgeInsets.symmetric(horizontal: margin),
+      child: ExploreCard(
+        entry: e,
+        isSaved: _store.word(e.w)?.inMyWords ?? false,
+        canPrev: i > 0,
+        canNext: i + 1 < _feed.length,
+        onPrev: () => _go(i - 1),
+        onNext: () => _go(i + 1),
+        onToggle: () => _toggle(e),
+        onList: () => showAddToList(context, (list) {
+          final was = _store.word(e.w)?.inMyWords ?? false;
+          _store.add(e, list: list, myWords: list == null || was);
+          // 收進我的單字才震動（照 iOS sensoryFeedback 的 isSaved 變化）
+          if (!was && (_store.word(e.w)?.inMyWords ?? false)) {
+            Feedback2.success();
+          }
+        }),
+        onLookup: (t) => showWordConfirm(context, t),
       ),
     );
   }
@@ -458,7 +495,7 @@ class _ExploreCardState extends State<ExploreCard> {
             TappableSentence(
               sentence: e.ex,
               highlight: e.w,
-              style: ts(F.body, w: w5),
+              style: ts(F.title3, w: w5),
               onTap: widget.onLookup,
             ),
             if (s.showTranslation && e.exZh.isNotEmpty) ...[

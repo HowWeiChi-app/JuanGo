@@ -19,12 +19,12 @@ import SwiftData
     private var failed = Set<String>()
     /// Each word's first answer this round, in the order answered (shown on the summary).
     private(set) var results: [RoundResult] = []
-    let total: Int
+    private(set) var total: Int
     /// 無盡模式: the words are reshuffled and drawn again every time the queue runs out, until the user ends the round.
     let endless: Bool
     /// Questions answered 會/不確定 this session, repeats included (the endless header counts these).
     private(set) var answered = 0
-    private let pool: [Word]
+    private var pool: [Word]
     private let types: [QType]?
     private let listening: Bool
     private var undoStack: [Snapshot] = []
@@ -97,6 +97,21 @@ import SwiftData
         }
         refillIfNeeded()
         pos += 1
+    }
+
+    /// 練習中把字刪掉：題目、紀錄都不能再碰它（讀已刪除的字會閃退），復原也不能退回有它的那一步
+    func drop(_ word: Word) {
+        let t = word.term
+        let passed = queue.prefix(pos).filter { $0.word.term == t }.count
+        queue.removeAll { $0.word.term == t }
+        pos -= passed
+        if pool.contains(where: { $0.term == t }) { total -= 1 }
+        pool.removeAll { $0.term == t }
+        results.removeAll { $0.word.term == t }
+        done.remove(t); failed.remove(t); newLearned.remove(t)
+        undoStack = []
+        ownCache = nil
+        refillIfNeeded()
     }
 
     func undo(ctx: ModelContext) {

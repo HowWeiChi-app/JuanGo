@@ -673,7 +673,7 @@ final class BattleModel {
     func demo(_ step: String) {
         isDemo = true
         let opp = BattleState.Side(name: "柚子", rating: 1236, tier: 3, score: step == "result" ? 612 : 170, pid: "demo-opp", tierName: "至尊星耀")
-        let you = BattleState.Side(name: Cloud.demoAccount ? "HowWeiChi" : "勇敢的水獺08", rating: 1218, tier: 3, score: step == "result" ? 705 : 188, pid: "demo-me", tierName: "至尊星耀")
+        let you = BattleState.Side(name: "HowWeiChi", rating: 1218, tier: 3, score: step == "result" ? 705 : 188, pid: "demo-me", tierName: "至尊星耀")
         let q = BattleState.Question(n: 3, toZh: true, prompt: "persuade", options: ["說服", "猶豫", "承認", "避免"], pos: "v.")
         let now = Date.now.timeIntervalSince1970 * 1000
         me = BattlePlayer(name: you.name, rating: you.rating, tier: you.tier, games: 12, wins: 7, losses: 4, draws: 1,
@@ -2195,7 +2195,7 @@ struct BattleBoard: Decodable {
             Row(rank: 1, name: "單字狂人", pid: "d1", rating: 1684, tierName: "璀璨卷王", winRate: 0.71),
             Row(rank: 2, name: "柚子", pid: "d2", rating: 1522, tierName: "無雙卷哥", winRate: 0.66),
             Row(rank: 3, name: "匿名玩家", rating: 1407, tierName: "無雙卷哥", winRate: 0.63),
-            Row(rank: 4, name: "勇敢的水獺08", pid: "demo-me", rating: 1218, tierName: "至尊星耀", winRate: 0.58, me: true),
+            Row(rank: 4, name: "HowWeiChi", pid: "demo-me", rating: 1218, tierName: "至尊星耀", winRate: 0.58, me: true),
         ], me: Row(rank: 4, rating: 1218, tierName: "至尊星耀", winRate: 0.58, games: 12)),
         last: Season(top: [
             Row(rank: 1, name: "單字狂人", pid: "d1", rating: 2214, tierName: "傳奇卷神", winRate: 0.71),
