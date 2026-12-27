@@ -18,6 +18,7 @@
 //   { action: 'push', token, sandbox }                 → 這台手機收後台通知；token 是 null 就取消（65_後台推播.sql）
 // 讀和 push 用裝置金鑰簽，其他都要用 Face ID 金鑰簽。
 //
+// 成員有 data 權限時只能用 tables、rows、row，手機一樣要先登記。
 // rev 是看到這一列時的雜湊，之後被動過就回 changed，不會蓋掉。
 // 錯誤：{ error, message }。同一個 IP 每小時最多 600 次（kind 'admin-data'）。
 import { cors, type Env, fail, json } from "../_shared/http.ts";
@@ -41,6 +42,8 @@ const RESULTS: Record<string, string> = {
 };
 /** 沒列在這裡的都當成寫入，要 Face ID */
 const READS = new Set<unknown>(["tables", "rows", "row", "push"]);
+/** 有 data 權限的成員能做的；其他（改、刪、新增、推播登記…）只有管理員 */
+const VIEWS = new Set<unknown>(["tables", "rows", "row"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const text = (v: unknown, max: number) => typeof v === "string" ? v.slice(0, max) : "";
 const int = (v: unknown, def: number) => typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : def;
@@ -66,7 +69,7 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== "POST") return fail(req, "invalid", M.invalid);
 
-  const who = await whoIs(req, db, env, { kind: "admin-data", limit: RATE_LIMIT }, "data");   // 只有管理員
+  const who = await whoIs(req, db, env, { kind: "admin-data", limit: RATE_LIMIT }, "data");   // 管理員，或有 data 權限的成員（只能看）
   if (who instanceof Response) return who;
   // 共用的 body() 只收 1 萬字，長欄位（最多 2 萬字可改）會存不進去；這裡已經驗過密碼，放寬
   const raw = await req.text();
@@ -75,6 +78,7 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
     const v = raw.length <= 200_000 ? JSON.parse(raw) : null;
     b = v && typeof v === "object" && !Array.isArray(v) ? v : null;
   } catch { /* 不是 JSON */ }
+  if (!who.owner && !VIEWS.has(b?.action)) return fail(req, "forbidden", "此帳號只能查看資料。");
   const keys = env("ADMIN_DEVICE_KEYS");
   if (!keys) return fail(req, "config", "伺服器尚未登記任何裝置（ADMIN_DEVICE_KEYS）。");
   const device = await signed(req, raw, keys, !READS.has(b?.action));

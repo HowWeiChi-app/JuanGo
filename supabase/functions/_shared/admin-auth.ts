@@ -9,7 +9,7 @@ import type { Db } from "./db.ts";
 export const OWNER = "admin";
 export type Who = { name: string; owner: boolean; must_change: boolean; perms: string[]; token?: string };
 
-/** 可以給成員的權限 → 能做的動作。帳號、系統設定、資料表的讀寫（admin-data）只有管理員能用，不放進來 */
+/** 可以給成員的權限 → 能做的動作。帳號、系統設定、改資料表只有管理員能用，不放進來 */
 export const PERMS: Record<string, readonly string[]> = {
   reports: ["reports", "report"],
   reply: [],                                    // 通知回報者：report 帶 notify 時另外檢查
@@ -26,6 +26,7 @@ export const PERMS: Record<string, readonly string[]> = {
   events: ["events", "event_save", "event_test", "event_count", "event_delete"],
   event_release: ["event_release", "event_stop", "event_resume"],
   system: ["mail", "battles", "system"],        // 看得到收不到信的 Email
+  data: ["data"],                               // 資料表只能看（admin-data 的 VIEWS），看得到 Email；手機一樣要登記
 };
 /** 每個成員都能做的：統計數字（沒有個人資料） */
 const ANYONE = new Set(["stats"]);
