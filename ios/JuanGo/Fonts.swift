@@ -2,8 +2,18 @@ import SwiftUI
 import UIKit
 import CoreText
 
+/// Stored font indices (AppSettings, backups, the cloud copy) are positions in `AppFont.options`. The order was
+/// 系統、圓體、襯線、等寬、翩翩體 and is now 系統、手札、襯線、等寬、圓體, so an index saved before the change maps
+/// through `fromOld` (the map is its own inverse). Backups carry `version` as "fontStyleOrder"; one without it is old.
+enum FontOrder {
+    static let version = 2
+    /// UserDefaults flag: the one-time conversion of the stored index has run
+    static let migratedKey = "fontOrderV2"
+    static func fromOld(_ old: Int) -> Int { [0, 4, 2, 3, 1].indices.contains(old) ? [0, 4, 2, 3, 1][old] : 0 }
+}
+
 /// The 字體 setting changes Chinese too, not only English: SF Rounded is paired with 圓體 (Yuanti TC), New York
-/// with 宋體 (Songti TC) and Chalkboard SE with 翩翩體 (HanziPen TC). The Chinese faces are Apple system fonts that
+/// with 宋體 (Songti TC) and Chalkboard SE with 手札 (HanziPen TC, formerly 翩翩體). The Chinese faces are Apple system fonts that
 /// iOS downloads on demand, so nothing is bundled; until a download finishes (or with no network) the Chinese falls
 /// back to 蘋方 and nothing breaks.
 @MainActor @Observable
@@ -22,17 +32,18 @@ final class AppFont {
     }
     static let options: [Option] = [
         .init(name: "系統", design: .default, swiftDesign: .default, cjk: nil, cjkName: "蘋方"),
-        .init(name: "圓體", design: .rounded, swiftDesign: .rounded,
-              cjk: ["STYuanti-TC-Light", "STYuanti-TC-Regular", "STYuanti-TC-Bold"], cjkName: "圓體"),
+        // 手札（HanziPen TC，舊名翩翩體）has no light weight
+        .init(name: "手札", design: .default, swiftDesign: .default,
+              cjk: ["HanziPenTC-W3", "HanziPenTC-W3", "HanziPenTC-W5"], cjkName: "手札",
+              latin: ["ChalkboardSE-Light", "ChalkboardSE-Regular", "ChalkboardSE-Bold"]),
         .init(name: "襯線", design: .serif, swiftDesign: .serif,
               cjk: ["STSongti-TC-Light", "STSongti-TC-Regular", "STSongti-TC-Bold"], cjkName: "宋體"),
         // there is no monospaced Chinese face; CJK glyphs are already fixed-width, so 蘋方 stays
         .init(name: "等寬", design: .monospaced, swiftDesign: .monospaced, cjk: nil, cjkName: "蘋方"),
-        // 翩翩體 has no light weight
-        .init(name: "翩翩體", design: .default, swiftDesign: .default,
-              cjk: ["HanziPenTC-W3", "HanziPenTC-W3", "HanziPenTC-W5"], cjkName: "翩翩體",
-              latin: ["ChalkboardSE-Light", "ChalkboardSE-Regular", "ChalkboardSE-Bold"]),
+        .init(name: "圓體", design: .rounded, swiftDesign: .rounded,
+              cjk: ["STYuanti-TC-Light", "STYuanti-TC-Regular", "STYuanti-TC-Bold"], cjkName: "圓體"),
     ]
+
 
     /// bumped when a Chinese face finishes downloading, so every `Font.app` is rebuilt
     private(set) var version = 0
@@ -55,19 +66,14 @@ final class AppFont {
 
     var option: Option { Self.options[min(Self.options.count - 1, max(0, AppSettings.shared.fontStyle))] }
 
-    static func installed(_ name: String) -> Bool { UIFont(name: name, size: 12) != nil }
-
-    /// A sample of option `i` (for the font choices themselves), with its Chinese face when it's on the device.
-    static func preview(_ i: Int, size: CGFloat) -> Font {
-        let o = options[i]
-        if let latin = o.latin {
-            var font = UIFont(name: latin[1], size: size) ?? .systemFont(ofSize: size)
-            if let names = o.cjk, installed(names[1]) { font = cascade(font, names[1]) }
-            return Font(font as CTFont)
-        }
-        if let names = o.cjk, installed(names[1]) { return .custom(names[1], fixedSize: size) }
-        return .system(size: size, design: o.swiftDesign)
+    /// 系統字級最大用到這一級（內文 23 pt，約 1.35 倍）；輔助使用的更大字級也停在這裡
+    static let largestSize = DynamicTypeSize.xxxLarge
+    private static var sizeTraits: UITraitCollection {
+        let now = UIApplication.shared.preferredContentSizeCategory
+        return UITraitCollection(preferredContentSizeCategory: now > .extraExtraExtraLarge ? .extraExtraExtraLarge : now)
     }
+
+    static func installed(_ name: String) -> Bool { UIFont(name: name, size: 12) != nil }
 
     /// Downloads the current option's Chinese faces if iOS doesn't have them yet.
     func prepare() {
@@ -138,6 +144,16 @@ final class AppFont {
             } else if let n = v as? UINavigationBar {
                 n.largeTitleTextAttributes = [.font: a.large]
                 n.titleTextAttributes = [.font: a.inline]
+                let std = n.standardAppearance
+                std.largeTitleTextAttributes[.font] = a.large
+                std.titleTextAttributes[.font] = a.inline
+                n.standardAppearance = std
+                if let edge = n.scrollEdgeAppearance {
+                    edge.largeTitleTextAttributes[.font] = a.large
+                    edge.titleTextAttributes[.font] = a.inline
+                    n.scrollEdgeAppearance = edge
+                }
+                n.setNeedsLayout()
             }
             v.subviews.forEach(visit)
         }
@@ -180,7 +196,7 @@ final class AppFont {
 
     func uiFont(style: UIFont.TextStyle?, size: CGFloat?, weight: UIFont.Weight) -> UIFont {
         let opt = option
-        let pointSize = size ?? UIFont.preferredFont(forTextStyle: style ?? .body).pointSize
+        let pointSize = size ?? UIFont.preferredFont(forTextStyle: style ?? .body, compatibleWith: Self.sizeTraits).pointSize
         var base = UIFont.systemFont(ofSize: pointSize, weight: weight)
         if let d = base.fontDescriptor.withDesign(opt.design) { base = UIFont(descriptor: d, size: pointSize) }
         let i = weight >= .semibold ? 2 : weight <= .light ? 0 : 1
@@ -251,79 +267,139 @@ extension Font {
 
 // MARK: search field
 
-/// The app's one search field: a glass capsule in the app font, as the first row of a List, so it scrolls
+/// 搜尋框右側的常駐按鈕設定（未搜尋時顯示，搜尋時原地過渡成關閉鈕）
+struct SearchAccessory {
+    let icon: String
+    var color: Color? = nil
+    let label: String
+    let action: () -> Void
+}
+
+/// The app's one search field: an outlined hard-shadow capsule in the app font, as the first row of a List, so it scrolls
 /// with the page and never covers the title or the rows. It keeps its own focus, so every page animates it the same.
-struct SearchRow: View {
+struct SearchRow<AccessoryMenu: View>: View {
     @Binding var text: String
     let prompt: String
+    var inList: Bool = true
+    var accessory: SearchAccessory? = nil
     var onSubmit: () -> Void = {}
+    @ViewBuilder var accessoryMenu: () -> AccessoryMenu
     @FocusState private var focused: Bool
+    @State private var active = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if DEBUG && targetEnvironment(simulator)
+    @Environment(\.injectionTick) private var injectionTick
+    #endif
 
     private var isActive: Bool { focused || !text.isEmpty }
 
-    var body: some View {
-        Section {
-            HStack(spacing: 10) {
-                field
-                if isActive { closeButton }
+    private var row: some View {
+        HStack(spacing: 10) {
+            field
+            if accessory != nil || active {
+                SearchCircleButton(
+                    icon: active ? "xmark" : (accessory?.icon ?? "xmark"),
+                    color: active ? nil : accessory?.color,
+                    label: active ? "關閉搜尋" : (accessory?.label ?? "關閉搜尋")
+                ) {
+                    if active {
+                        text = ""
+                        focused = false
+                    } else {
+                        accessory?.action()
+                    }
+                }
+                .overlay { accessoryMenu().allowsHitTesting(false) }
+                .transition(.scale(scale: 0.72).combined(with: .opacity))
             }
-            .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0), value: isActive)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-            .listRowSeparator(.hidden)
-            #if DEBUG
-            .task {   // JUANGO_SEARCHDEMO=1 focuses the field, for screenshots
-                guard ProcessInfo.processInfo.environment["JUANGO_SEARCHDEMO"] != nil else { return }
-                try? await Task.sleep(for: .seconds(1))
-                focused = true
-            }
-            #endif
         }
-        .listSectionSpacing(12)
+        .onChange(of: isActive, initial: true) { _, newValue in
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.14)) {
+                active = newValue
+            }
+        }
+        #if DEBUG
+        .task {   // JUANGO_SEARCHDEMO=1 focuses the field, for screenshots
+            guard ProcessInfo.processInfo.environment["JUANGO_SEARCHDEMO"] != nil else { return }
+            try? await Task.sleep(for: .seconds(1))
+            focused = true
+        }
+        #endif
+    }
+
+    var body: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        let _ = injectionTick
+        #endif
+        if inList {
+            Section {
+                row
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listRowSeparator(.hidden)
+            }
+            .listSectionSpacing(12)
+        } else {
+            row
+        }
     }
 
     private var field: some View {
         HStack(spacing: 8) {
-            LIcon("magnifyingglass").foregroundStyle(.secondary)
+            LIcon("magnifyingglass").foregroundStyle(.textSecondary)
             TextField(prompt, text: $text)
                 .focused($focused)
                 .submitLabel(.search)
                 .onSubmit(onSubmit)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-            if !text.isEmpty {
-                Button { text = "" } label: {
-                    LIcon("xmark.circle.fill").foregroundStyle(.tertiary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("清除")
-            }
+            // 框裡不放清除鈕：有字時右邊一定有關閉鈕，它就會清字
         }
         .font(.app(.body))
         .padding(.horizontal, 16)
-        .frame(minHeight: 44)
+        .frame(maxWidth: .infinity, minHeight: 48)
         .contentShape(.capsule)
         .onTapGesture { focused = true }   // the text field is shorter than the capsule
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .outlinedHardShadow(radius: 24)
     }
+}
 
-    private var closeButton: some View {
-        Button {
-            text = ""
-            focused = false
-        } label: {
-            LIcon("xmark")
-                .font(.app(.body, .medium))
-                .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
-                .contentShape(.circle)
+/// 搜尋列旁與關閉鈕共用的 48×48 圓形墨線圖示按鈕（按下時下沉壓進硬陰影）
+struct SearchCircleButton: View {
+    let icon: String
+    var color: Color? = nil
+    let label: String
+    /// 放在一列裡的小顆（每日新字的加減）用 36
+    var size: CGFloat = 48
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            LIcon(icon)
+                .font(.app(size < 48 ? .subheadline : .body, .medium))
+                .foregroundStyle(color ?? Color.themeAccent)   // 按鈕的圖示一律主題色
+                .contentTransition(.symbolEffect(.replace))
+                .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.14), value: icon)
+                .frame(width: size, height: size)
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel("關閉搜尋")
-        // comes in once the field has made room, and is gone before the field takes it back
-        .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15).delay(0.15)),
-                                removal: .opacity.animation(.easeOut(duration: 0.08))))
+        .buttonStyle(CirclePressStyle(corner: size / 2))
+        .accessibilityLabel(label)
+    }
+}
+
+private struct CirclePressStyle: ButtonStyle {
+    var corner: CGFloat = 24
+    func makeBody(configuration: Configuration) -> some View {
+        OutlinedPressBox(isPressed: configuration.isPressed, fill: Color.cardFill, corner: corner) {
+            configuration.label
+        }
+        .dimWhenDisabled()
+    }
+}
+
+extension SearchRow where AccessoryMenu == EmptyView {
+    init(text: Binding<String>, prompt: String, inList: Bool = true, onSubmit: @escaping () -> Void = {}) {
+        self.init(text: text, prompt: prompt, inList: inList, accessory: nil, onSubmit: onSubmit) { EmptyView() }
     }
 }

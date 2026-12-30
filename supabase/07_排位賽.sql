@@ -1,4 +1,5 @@
--- ⚠️ 重跑這個檔之後，一定要依序再跑：08_對戰社交.sql → 09_房間等候室.sql → 12_訂閱.sql → 16_對戰權限.sql。
+-- ⚠️ 重跑這個檔之後，一定要依序再跑：08_對戰社交.sql → 09_房間等候室.sql → 12_訂閱.sql → 34_電腦擴充.sql → 41_對戰配對時間.sql →
+--    47_好友上線與邀請.sql → 16_對戰權限.sql。正式資料庫（2026-12-22）跑的是這些檔的新版，沒有必要就不要重跑這個檔。
 --    這個檔裡的 battle_board／battle_board_season（排行不含電腦）、battle_bot_name、battle_bot_target、battle_bot_ms、
 --    battle_join、has_pro 是舊版，後面幾個檔會換成新版；只重跑這個檔，電腦會從排行消失、房間和 Pro 判斷也會變回舊的。
 -- JuanGo ranked battles (run after 05_對戰基礎.sql and 06_對戰題庫.sql): 10 questions, tiers, seasons, the computer
@@ -32,7 +33,7 @@ insert into public.juango_battle_rules (id, rules) values (1, $rules${
   "streak": { "from": 3, "first": 2, "step": 1, "max": 5 },
   "floor": { "win": 5, "loss": 5 },
   "rookie": { "games": 10, "factor": 1.5, "cap": 300, "until": 1200, "bot_bonus": 0.05, "bot_max": 0.90 },
-  "match": { "start": 10, "grow": 10, "grow_s": 10, "wide": 200, "wide_s": 6, "bot_s": [4, 7] },
+  "match": { "start": 10, "grow": 20, "grow_s": 10, "wide": 200, "wide_s": 6, "bot_base": 5, "bot_s": [3, 6] },
   "bot": {
     "base_penalty": 3,
     "rating_spread": 30,
@@ -50,7 +51,7 @@ insert into public.juango_battle_rules (id, rules) values (1, $rules${
   "free_daily": 10,
   "leave": { "winner_factor": 0.5 },
   "season": { "close": "23:30", "settle": "23:45" },
-  "leaderboard": { "top": 20, "min_games": 60, "live_min_games": 10 }
+  "leaderboard": { "top": 20, "min_games": 10, "live_min_games": 10 }
 }$rules$::jsonb)
 on conflict (id) do update set rules = excluded.rules;
 alter table public.juango_battle_rules enable row level security;
@@ -566,7 +567,7 @@ begin
 
   perform battle_check_open();
   if exists (select 1 from juango_battle_players where user_id = me.user_id and ranked_locked) then
-    raise exception '排位賽暫停中：系統偵測到疑似外掛。如果是誤判，請聯絡開發者';
+    raise exception '排位賽暫停中：%', (select battle_lock_text(ranked_lock_reason) from juango_battle_players where user_id = me.user_id);
   end if;
   mine := battle_rating(me.user_id);
   my_tier := battle_tier(mine.rating);
@@ -605,8 +606,8 @@ begin
   limit 1 for update skip locked;
 
   if not found then
-    -- after the wide search the computer comes bot_s seconds later, a different amount each search
-    full_s := (mr->>'grow_s')::int + (mr->>'wide_s')::int + (mr->'bot_s'->>0)::int;
+    -- the computer comes bot_base + a random bot_s seconds after joining (8–11 s), a different amount each search
+    full_s := (mr->>'bot_base')::int + (mr->'bot_s'->>0)::int;
     if waited < full_s + abs(hashtext(me.user_id::text || q.joined_at::text))
                          % ((mr->'bot_s'->>1)::int - (mr->'bot_s'->>0)::int + 1) then
       return jsonb_build_object('match', null, 'waited', waited);
@@ -1158,6 +1159,7 @@ begin
     'streak', coalesce(r.win_streak, 0),
     'season', battle_season_label(s), 'season_notice', notice, 'open', battle_phase() = 'open',
     'free_left', battle_free_left(p.user_id), 'hidden', p.hide_board, 'name_locked', p.name_locked, 'retest', p.retest,
+    'ranked_lock', case when p.ranked_locked then battle_lock_text(p.ranked_lock_reason) end, 'ranked_locked_at', p.ranked_locked_at,
     'badges', coalesce((select jsonb_agg(jsonb_build_object('season', battle_season_label(b.season), 'name', b.name) order by b.season desc)
                         from juango_battle_badges b where b.user_id = p.user_id), '[]'::jsonb));
 end $$;
@@ -1167,6 +1169,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   me    public.juango_battle_players := battle_player(p_level);
   clean text := btrim(regexp_replace(coalesce(p_name, ''), '[[:space:]　]+', ' ', 'g'));
+  week  date := date_trunc('week', now() at time zone 'Asia/Taipei')::date;
 begin
   if me.name_locked then raise exception '你的名稱被檢舉，審核完成前不能修改'; end if;
   if char_length(clean) not between 2 and 12 then raise exception '名稱要 2 到 12 個字'; end if;
@@ -1176,10 +1179,16 @@ begin
   if battle_name_problem(clean) is not null then raise exception '%', battle_name_problem(clean); end if;
   if exists (select 1 from unnest(battle_bot_names() || battle_boss_name()) n where lower(n) = lower(clean)) then raise exception '這個名稱已經有人使用'; end if;
   perform pg_advisory_xact_lock(hashtext('battle_set_name'));
+  select * into me from juango_battle_players where user_id = me.user_id;   -- 拿到鎖之後重讀，同時送兩次也只算得到一次
+  if me.name = clean then return battle_me(p_level); end if;               -- 沒改到不算次數
+  -- 一週最多改 3 次（週一重算，和 AI 額度一樣看台北時間）；只算改成功的
+  if me.name_week = week and me.name_changes >= 3 then raise exception '一週最多改名 3 次，下週一可以再改'; end if;
   if exists (select 1 from juango_battle_players where lower(name) = lower(clean) and user_id <> me.user_id) then
     raise exception '這個名稱已經有人使用';
   end if;
-  update juango_battle_players set name = clean where user_id = me.user_id;
+  update juango_battle_players
+     set name = clean, name_week = week, name_changes = case when name_week = week then name_changes + 1 else 1 end
+   where user_id = me.user_id;
   return battle_me(p_level);
 end $$;
 
@@ -1255,7 +1264,7 @@ begin
   if who is null and bot is null then raise exception '找不到這位玩家'; end if;
 end $$;
 
--- Three different players reporting the same name hides it as 玩家 + 4 digits until someone checks it;
+-- Three different players reporting the same name hides it as 玩家 + 6 digits until someone checks it;
 -- a reported computer name is taken out of use.
 create or replace function public.battle_report(p_pid text, p_reason text) returns void
 language plpgsql security definer set search_path = public as $$
@@ -1277,7 +1286,7 @@ begin
   select count(distinct reporter) into n from juango_nickname_reports where target = f.who and nickname = f.name and status = 'pending';
   if n >= 3 then
     insert into juango_battle_locked_names (name) values (f.name) on conflict do nothing;
-    update juango_battle_players set name = '玩家' || lpad(floor(random() * 10000)::int::text, 4, '0'), name_locked = true
+    update juango_battle_players set name = battle_new_name(), name_locked = true
     where user_id = f.who;
     update juango_nickname_reports set status = 'locked' where target = f.who and nickname = f.name;
   end if;
@@ -1349,7 +1358,9 @@ begin
              'battle_room_add_bot', 'battle_room_set_public', 'battle_public_rooms', 'battle_join_public',
              'battle_add_friend', 'battle_remove_friend', 'battle_friend_list', 'battle_tier_detail',
              'battle_room_state', 'battle_room_ready', 'battle_room_start', 'battle_room_kick',
-             'battle_room_invite', 'battle_my_invites', 'battle_invite_dismiss', 'battle_room_invited'])
+             'battle_room_invite', 'battle_my_invites', 'battle_invite_dismiss', 'battle_room_invited',
+             -- 47_好友上線與邀請.sql
+             'battle_invite_answer', 'battle_room_invites'])
   loop
     execute format('revoke all on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated', f);

@@ -26,6 +26,7 @@ struct StudyFlow: View {
     var body: some View {
         ZStack {
             settings.theme.background.ignoresSafeArea()
+            PaperGrainView().ignoresSafeArea()   // 和其他頁一樣的紙紋
             Group {
             switch phase {
             case .setup:
@@ -44,15 +45,21 @@ struct StudyFlow: View {
                     .readableColumn().hingeCentered()
             case .summary:
                 SummaryView(stats: endStats ?? currentStats(), roundCount: lastRound, results: lastResults,
-                            onAgain: { order = StudyRequest(title: request.title, words: request.words.shuffled()); phase = .setup }, onDone: { dismiss() },
-                            onRetry: { order = StudyRequest(title: "答錯的字", words: $0.shuffled()); phase = .setup })
+                            onAgain: {
+                                let words = request.words.filter(\.isLive)
+                                guard !words.isEmpty else { dismiss(); return }   // 這一輪的字都刪光了
+                                order = StudyRequest(title: request.title, words: words.shuffled()); phase = .setup
+                            }, onDone: { dismiss() },
+                            onRetry: { order = StudyRequest(title: "答錯的字", words: $0.filter(\.isLive).shuffled()); phase = .setup })
                     .readableColumn().hingeCentered()
             }
             }
         }
         .animation(.easeInOut, value: phase)
         // background example sentences wait until the round closes, so the screens behind it don't redraw
-        .onAppear { ExampleStore.shared.holdBackground = true }
+        .onAppear {
+            ExampleStore.shared.holdBackground = true
+        }
         .onDisappear { ExampleStore.shared.holdBackground = false }
 
         #if DEBUG
@@ -95,9 +102,10 @@ struct SessionSetupView: View {
     let request: StudyRequest
     var onClose: () -> Void
     var onStart: ([Word], [QType]?, Bool, Bool) -> Void
-    @State private var smart = true
-    @State private var types: Set<QType> = [.flashcard]
-    @State private var listening = false
+    @AppStorage("ownBar") private var ownBar = true
+    @State private var smart = !UserDefaults.standard.bool(forKey: "practiceManual")
+    @State private var types = Set((UserDefaults.standard.stringArray(forKey: "practiceTypes") ?? [QType.flashcard.rawValue]).compactMap(QType.init))
+    @State private var listening = UserDefaults.standard.bool(forKey: "practiceListening")
     /// 題數: 0 = all words, -1 = 無盡模式, otherwise draw this many (words due for review first).
     @State private var limit = 0
     /// The count picked last time, so a big list doesn't default to an 80-minute round every time.
@@ -114,14 +122,15 @@ struct SessionSetupView: View {
             page
                 .columnTitle("本輪設定", subtitle: request.title)
                 .readableColumn().hingeCentered()
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close, action: onClose) } }
+                .ownLeadingButton(icon: "xmark", label: "關閉", action: onClose)
+                .toolbar { if !ownBar { ToolbarItem(placement: .cancellationAction) { Button(role: .close, action: onClose) } } }
                 .containerBackground(.clear, for: .navigation)
         }
     }
 
     private var page: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Picker("", selection: $smart) { Text("自動安排").tag(true); Text("手動挑選").tag(false) }.pickerStyle(.segmented)
+            OutlinedSegmentedPicker(selection: $smart, options: [(true, "自動安排"), (false, "手動挑選")])
             ScrollView {
                 if smart { smartPanel } else { typeSection }
             }
@@ -133,16 +142,16 @@ struct SessionSetupView: View {
                 } label: {
                     HStack(spacing: 10) {
                         LIcon(endless ? "infinity" : "list.number", size: 20, play: endless).fontWeight(.semibold).foregroundStyle(Color.themeAccent)
-                        Text("題數").foregroundStyle(.secondary)
+                        Text("題數").foregroundStyle(.textSecondary)
                         Spacer()
                         Text(drawLabel).fontWeight(.bold)
-                        LIcon("chevron.up.chevron.down").font(.app(.caption)).foregroundStyle(.secondary)
+                        LIcon("chevron.up.chevron.down").font(.app(.caption)).foregroundStyle(.textSecondary)
                     }
                     .font(.app(.subheadline)).foregroundStyle(.primary)
                     .card(padding: 14)
                 }
-                .buttonStyle(.plain)
-                Button { onStart(endless ? request.words : words, smart ? nil : Array(types), listening, endless) } label: {
+                .buttonStyle(.pressCard)
+                Button { start() } label: {
                     Label("開始練習", pulso: "play.fill")
                 }
                 .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 54, glass: true))
@@ -172,9 +181,18 @@ struct SessionSetupView: View {
         .task {   // device testing: JUANGO_AUTOSTART=1 presses 開始練習 after a moment, like a tap
             guard ProcessInfo.processInfo.environment["JUANGO_AUTOSTART"] != nil else { return }
             try? await Task.sleep(for: .seconds(2))
-            onStart(endless ? request.words : words, smart ? nil : Array(types), listening, endless)
+            start()
         }
         #endif
+    }
+
+    /// 記住這次的練習方式，下次打開就是一樣的（只記在這支手機）
+    private func start() {
+        let d = UserDefaults.standard
+        d.set(!smart, forKey: "practiceManual")
+        d.set(listening, forKey: "practiceListening")
+        d.set(types.map(\.rawValue), forKey: "practiceTypes")
+        onStart(endless ? request.words : words, smart ? nil : Array(types), listening, endless)
     }
 
     private var drawLabel: String {
@@ -192,8 +210,8 @@ struct SessionSetupView: View {
                 LIcon("infinity", size: 34, play: true).fontWeight(.semibold).foregroundStyle(Color.themeAccent)
                 Text("無盡模式").font(.app(size: 34, .semibold))
             }
-            Text("從 \(request.words.count) 個字裡隨機抽考，一輪考完會重新洗牌再抽，隨時按左上角結束。")
-                .font(.app(.subheadline)).foregroundStyle(.secondary)
+            Text("從 \(request.words.count) 個單字中隨機抽考，一輪結束後重新抽選，可隨時按左上角結束。")
+                .font(.app(.subheadline)).foregroundStyle(.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
@@ -207,7 +225,7 @@ struct SessionSetupView: View {
             if endless { endlessCard } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(words.count) 個字").font(.app(size: 34, .semibold))
-                Text("複習 \(review)・新字 \(fresh)・約 \(max(1, words.count / 2)) 分鐘").foregroundStyle(.secondary)
+                Text("複習 \(review)・新字 \(fresh)・約 \(max(1, words.count / 2)) 分鐘").foregroundStyle(.textSecondary)
                 Divider().padding(.vertical, 6)
                 ForEach(QType.allCases.filter { breakdown[$0] != nil }) { t in
                     let n = breakdown[t]!.count
@@ -221,16 +239,16 @@ struct SessionSetupView: View {
                 }
             }.card()
             }
-            Toggle(isOn: $listening) { Label("包含聽力題", pulso: "headphones").font(.app(.headline)) }.card()
+            Toggle(isOn: $listening) { Label { Text("包含聽力題") } icon: { LIcon("headphones").foregroundStyle(Color.themeAccent) }.font(.app(.headline)) }.card()
             Text("自動安排會依熟練階梯出題：初見單字以翻卡片練習，熟練度越高則改考中翻英、克漏字與拼字。僅練習部分單字時，優先安排待複習者。")
-                .font(.app(.caption)).foregroundStyle(.secondary)
+                .font(.app(.caption)).foregroundStyle(.textSecondary)
         }
     }
 
     private func heading(_ title: String, _ subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.app(.title3, .bold))
-            Text(subtitle).font(.app(.footnote)).foregroundStyle(.secondary)
+            Text(subtitle).font(.app(.footnote)).foregroundStyle(.textSecondary)
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -253,7 +271,8 @@ struct SessionSetupView: View {
                     let on = !types.isDisjoint(with: kind.types)
                     let all = types.isSuperset(of: kind.types)
                     Button {
-                        if on { types.subtract(kind.types) } else { types.formUnion(kind.types) }
+                        // 全選這一區；已經全選才是全部取消
+                        if all { types.subtract(kind.types) } else { types.formUnion(kind.types) }
                     } label: {
                         VStack(spacing: 10) {
                             LIcon(kind.icon, size: 30).foregroundStyle(Color.themeAccent)
@@ -263,17 +282,16 @@ struct SessionSetupView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14).padding(.horizontal, 4)
-                        .background(Color.cardFill, in: .rect(cornerRadius: Radius.section))
-                        .overlay { RoundedRectangle(cornerRadius: Radius.section).strokeBorder(Color.themeAccent, lineWidth: on ? 2.5 : 0) }
+                        .outlinedHardShadow(border: on ? Color.themeAccent : nil, lineWidth: on ? 2.5 : 1.5)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressCard)
                     .accessibilityAddTraits(on ? .isSelected : [])
                     .accessibilityValue(on && !all ? "部分選取" : "")
                 }
             }
-            // a kind that is on lists its modes: all ticked to begin with, any of them can be left out
-            ForEach(Self.kinds.filter { $0.types.count > 1 && !types.isDisjoint(with: $0.types) }, id: \.name) { kind in
+            // 一開始就列出所有題型，可以單獨開關；上面的方塊一次選整區
+            ForEach(Self.kinds.filter { $0.types.count > 1 }, id: \.name) { kind in
                 detail(kind.name, kind.types)
             }
         }
@@ -281,7 +299,7 @@ struct SessionSetupView: View {
 
     private func detail(_ name: String, _ modes: [QType]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(name).font(.app(.footnote, .bold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            Text(name).font(.app(.footnote, .bold)).foregroundStyle(.textSecondary).accessibilityAddTraits(.isHeader)
             ForEach(modes) { t in
                 let on = types.contains(t)
                 if t != modes.first { Divider() }
@@ -295,7 +313,7 @@ struct SessionSetupView: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }

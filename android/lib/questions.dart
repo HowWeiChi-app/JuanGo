@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'ink.dart';
 import 'dictionary.dart';
 import 'models.dart';
 import 'services.dart';
@@ -12,8 +13,11 @@ import 'settings.dart';
 import 'sheets.dart';
 import 'store.dart';
 import 'study_flow.dart';
+import 'textbook_structure.dart' show GlossaryParser;
 import 'theme.dart';
 import 'widgets.dart';
+import 'squircle.dart';
+import 'sf_icons.dart';
 
 /// 內容不夠高時撐滿，太高時可以捲動（鍵盤跳出來的時候）
 class FillScroll extends StatelessWidget {
@@ -30,18 +34,14 @@ class FillScroll extends StatelessWidget {
   );
 }
 
-Widget _fillIf(bool on, Widget w) => on ? Expanded(child: w) : w;
-
-/// 下方的復原與愛心
+/// 題目最底下的復原與愛心：三種題目都固定在左下角同一個位置，換題時才不會跳（和 iOS 的 QuestionBar 一樣）
 class _UndoHeart extends StatefulWidget {
   const _UndoHeart({
     required this.word,
     required this.canUndo,
     required this.onUndo,
-    this.showUndo = true,
   });
   final Word word;
-  final bool showUndo;
   final bool canUndo;
   final VoidCallback onUndo;
   @override
@@ -56,31 +56,36 @@ class _UndoHeartState extends State<_UndoHeart> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.showUndo) ...[
-          Tap(
-            label: '復原',
-            onTap: widget.canUndo ? widget.onUndo : null,
+        Tap(
+          label: '復原',
+          onTap: widget.canUndo ? widget.onUndo : null,
+          child: SizedBox(
+            height: 46,
             child: Row(
               children: [
-                Icon(Icons.undo_rounded, size: 18, color: p.sec),
+                Icon(SFIcons.arrowUturnLeft, size: 18, color: p.accent),
                 const SizedBox(width: 4),
                 Text(
                   '復原',
-                  style: ts(F.sub, w: w6, c: p.sec),
+                  style: ts(F.sub, w: w6, c: p.accent),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 18),
-        ],
+        ),
+        const SizedBox(width: 8),
         Tap(
           label: fav ? '取消喜歡' : '喜歡',
           onTap: () =>
               setState(() => AppStore.shared.toggleFavorite(widget.word)),
-          child: Icon(
-            fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-            size: 21,
-            color: fav ? p.accent : p.sec,
+          child: SizedBox(
+            width: 46,
+            height: 46,
+            child: Icon(
+              fav ? SFIcons.heartFill : SFIcons.heart,
+              size: 26,
+              color: p.accent,
+            ),
           ),
         ),
       ],
@@ -101,7 +106,7 @@ class _SlowReplay extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.slow_motion_video_rounded, size: 18, color: p.accent),
+            Icon(SFIcons.tortoise, size: 18, color: p.accent),
             const SizedBox(width: 5),
             Text(
               '慢速再聽',
@@ -114,24 +119,29 @@ class _SlowReplay extends StatelessWidget {
   }
 }
 
+/// 聽力題的大按鈕：卡片底色、墨線外框，中間是主題色的 speaker.wave.3
 class _ListenButton extends StatelessWidget {
-  const _ListenButton(this.term, {this.size = 110});
+  const _ListenButton(this.term, {this.size = 110, this.iconSize = 44});
   final String term;
-  final double size;
+  final double size, iconSize;
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return Tap(
+    return InkPress(
       label: '再聽一次',
       onTap: () => Speech.say(term),
-      child: Container(
+      fill: p.card,
+      radius: Radii.section,
+      child: SizedBox(
         width: size,
         height: size,
-        decoration: BoxDecoration(
-          color: p.accent.withValues(alpha: .12),
-          borderRadius: BorderRadius.circular(Radii.lg),
+        child: Center(
+          child: Icon(
+            SFIcons.speakerWave3Fill,
+            size: iconSize,
+            color: p.accent,
+          ),
         ),
-        child: Icon(Icons.volume_up_rounded, size: size * .42, color: p.accent),
       ),
     );
   }
@@ -241,7 +251,7 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
                     label: '念例句',
                     onTap: () => Speech.say(w.example),
                     child: Icon(
-                      Icons.volume_up_rounded,
+                      SFIcons.speakerWave2Fill,
                       size: 18,
                       color: p.accent,
                     ),
@@ -264,102 +274,109 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
     return const SizedBox.shrink();
   }
 
-  Widget _face(Palette p, bool back) => Container(
-    decoration: BoxDecoration(
-      color: p.card,
-      borderRadius: BorderRadius.circular(Radii.lg),
-    ),
-    padding: const EdgeInsets.all(22),
-    child: FillScroll(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _face(Palette p, bool back) => InkBox(
+    child: ClipPath(
+      clipper: ShapeBorderClipper(
+        shape: SquircleBorder(radius: Radii.section, side: BorderSide.none),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          Row(
-            children: [
-              if (w.pos.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.accent.withValues(alpha: .12),
-                    borderRadius: BorderRadius.circular(Radii.sm),
-                  ),
-                  child: Text(
-                    w.pos,
-                    style: ts(F.cap, w: w7, c: p.accent),
-                  ),
-                ),
-              const Spacer(),
-              Text(
-                back ? '解釋' : '點一下翻面',
-                style: ts(F.cap, w: w6, c: p.sec),
-              ),
-            ],
+          // 書脊：卡片左邊 8 pt 的主題色條（iOS 版 FlashcardQuestion 的 spine）
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 8,
+            child: ColoredBox(color: p.accent),
           ),
-          const Spacer(),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FitText(w.term, style: ts(back ? 36 : 46, w: w7)),
-          ),
-          const SizedBox(height: 12),
-          Tap(
-            label: w.ipa.isEmpty ? '念出來' : '念出來，音標 ${w.ipa}',
-            onTap: () => Speech.say(w.term),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.volume_up_rounded, size: 18, color: p.accent),
-                const SizedBox(width: 6),
-                if (w.ipa.isNotEmpty)
-                  Flexible(
-                    child: Text('/${w.ipa}/', style: ts(F.sub, c: p.sec)),
-                  ),
-              ],
-            ),
-          ),
-          if (back) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Container(height: .5, color: p.separator),
-            ),
-            Text(w.primaryMeaning, style: ts(28, w: w7)),
-            if (w.meanings.length > 1) ...[
-              const SizedBox(height: 10),
-              Text(
-                '也有：${w.meanings.skip(1).take(3).join('、')}',
-                style: ts(F.sub, c: p.sec),
-              ),
-            ],
-          ],
-          const SizedBox(height: 12),
-          // 正面留好例句的高度，翻到不同字時單字的位置才不會跳動
-          ConstrainedBox(
-            constraints: BoxConstraints(minHeight: back ? 0 : 118),
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: _exampleBlock(p, back),
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Spacer(),
-          if (back)
-            Tap(
-              onTap: widget.onDetail,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(30, 22, 22, 22),
+            child: FillScroll(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.north_east_rounded, size: 16, color: p.accent),
-                  const SizedBox(width: 5),
-                  Text(
-                    '完整單字頁',
-                    style: ts(F.sub, w: w7, c: p.accent),
+                  Row(
+                    children: [
+                      if (w.pos.isNotEmpty) CardPosTag(w.pos),
+                      const Spacer(),
+                      // 只用圖示表示「這張會翻」，不寫說明文字（iOS 版）
+                      Icon(SFIcons.arrow2Circlepath, size: 17, color: p.sec),
+                    ],
                   ),
+                  // iOS：只有正面在標題上方留白，背面標題貼上方
+                  if (!back) const Spacer(),
+                  const SizedBox(height: 12),
+                  FitText(w.term, style: ts(back ? 36 : 46, w: w7)),
+                  const SizedBox(height: 12),
+                  Tap(
+                    label: w.ipa.isEmpty ? '念出來' : '朗讀，音標 ${w.ipa}',
+                    onTap: () => Speech.say(w.term),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          SFIcons.speakerWave2Fill,
+                          size: 18,
+                          color: p.accent,
+                        ),
+                        const SizedBox(width: 6),
+                        if (w.ipa.isNotEmpty)
+                          Flexible(
+                            child: Text(
+                              '/${w.ipa}/',
+                              style: ts(F.sub, c: p.sec),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (back) ...[
+                    const SizedBox(height: 12),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Container(height: .5, color: p.separator),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(w.primaryMeaning, style: ts(28, w: w7)),
+                    if (w.meanings.length > 1) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        '也有：${w.meanings.skip(1).take(3).join('、')}',
+                        style: ts(F.sub, c: p.sec),
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 12),
+                  // 正面留好例句的高度，翻到不同字時單字的位置才不會跳動
+                  ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: back ? 0 : 118),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: _exampleBlock(p, back),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Spacer(),
+                  if (back)
+                    Tap(
+                      onTap: widget.onDetail,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(SFIcons.arrowUpRight, size: 16, color: p.accent),
+                          const SizedBox(width: 5),
+                          Text(
+                            '完整單字頁',
+                            style: ts(F.sub, w: w7, c: p.accent),
+                          ),
+                        ],
+                      ),
+                    ),
                 ],
               ),
             ),
+          ),
         ],
       ),
     ),
@@ -372,9 +389,10 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
       child: Container(
         margin: const EdgeInsets.only(top: 20),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        decoration: BoxDecoration(
-          color: x > 0 ? p.knowGreen : p.againPink,
-          borderRadius: BorderRadius.circular(24),
+        decoration: inkDecoration(
+          p,
+          fill: Color.alphaBlend(x > 0 ? p.knowGreen : p.againPink, p.card),
+          radius: 24,
         ),
         child: Text(x > 0 ? '會' : '不會', style: ts(F.title2, w: w6)),
       ),
@@ -426,19 +444,16 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final undo = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: _UndoHeart(
-          word: w,
-          canUndo: widget.canUndo,
-          onUndo: widget.onUndo,
-        ),
+    final undo = Align(
+      alignment: Alignment.centerLeft,
+      child: _UndoHeart(
+        word: w,
+        canUndo: widget.canUndo,
+        onUndo: widget.onUndo,
       ),
     );
     return Padding(
-      padding: const EdgeInsets.only(top: 20, bottom: 12),
+      padding: const EdgeInsets.only(top: 20, bottom: 8),
       child: LayoutBuilder(
         builder: (context, c) {
           // 手機橫向：按鈕放卡片右邊，卡片才不會被壓扁
@@ -453,9 +468,9 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      undo,
-                      const SizedBox(height: 16),
                       GradeButtons(onGrade: widget.onGrade),
+                      const SizedBox(height: 12),
+                      undo,
                     ],
                   ),
                 ),
@@ -466,9 +481,9 @@ class _FlashcardQuestionState extends State<FlashcardQuestion>
             children: [
               Expanded(child: _card(p)),
               const SizedBox(height: 16),
-              undo,
-              const SizedBox(height: 16),
               GradeButtons(onGrade: widget.onGrade),
+              const SizedBox(height: 12),
+              undo,
             ],
           );
         },
@@ -487,25 +502,13 @@ class ChoiceQuestion extends StatefulWidget {
     required this.canUndo,
     required this.onUndo,
     required this.onGrade,
-    this.team = const [],
-    this.maxMeanings = 1 << 30,
-    this.quietWhenRight = false,
-    this.hideUndo = false,
   });
   final Word word;
   final QType type;
-  /// 字庫戰爭：已有的角色，會混進選項讓人認不出是哪個字
-  final List<String> team;
-  /// 題目最多顯示幾個中文意思（字庫戰爭用 2）
-  final int maxMeanings;
-  /// 字庫戰爭：答了就算數，不給復原；按鈕佔滿寬度
-  final bool hideUndo;
 
-  /// 答對不唸出單字（字庫戰爭）
-  final bool quietWhenRight;
   final bool canUndo;
   final VoidCallback onUndo;
-  final ValueChanged<Grade> onGrade;
+  final void Function(Grade, [String? answer]) onGrade;
   @override
   State<ChoiceQuestion> createState() => _ChoiceQuestionState();
 }
@@ -553,7 +556,10 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
               ...Dict.phrases.map((e) => e.w),
             }
             .where(
-              (t) => t != w.term && t.contains(' ') && Dict.lookup(t) != null,
+              (t) =>
+                  t != w.term &&
+                  t.contains(' ') &&
+                  GlossaryParser.cleanTerm(t) == t,
             )
             .toList()
           ..shuffle(rng);
@@ -561,8 +567,9 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
     for (final t in phrases) {
       final ps = WordMatch.blankParts(t);
       final v = ps.join(' / ');
-      if (ps.length == parts.length && v != correct && !picks.contains(v))
+      if (ps.length == parts.length && v != correct && !picks.contains(v)) {
         picks.add(v);
+      }
       if (picks.length == 3) break;
     }
     String lookalike(String part) => part
@@ -636,46 +643,32 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
         .toList(); // 保留 examLike 的順序，最像的在前
     final isPhrase = w.term.contains(' ');
     final phrases = !_answersInZh && isPhrase
-        ? ([
-              ...others,
-              ...Dict.phrases.map(cand),
-            ].where((c) => c.term.contains(' ') && c.term != w.term).toList()
+        ? ([...others, ...Dict.phrases.map(cand)]
+              .where(
+                (c) =>
+                    c.term.contains(' ') &&
+                    c.term != w.term &&
+                    GlossaryParser.cleanTerm(c.term) == c.term,
+              )
+              .toList()
             ..shuffle(rng))
         : <_Cand>[];
-    // 場上的角色：同詞性優先，選 1～2 個混進選項（句子填空不混，沒有線索排除它）
-    final mates = (type == QType.cloze ? <String>[] : widget.team)
-        .map(Dict.lookup)
-        .whereType<DictEntry>()
-        .map((e) => (term: e.w, zh: e.zh.isEmpty ? '' : e.zh.first, pos: e.pos))
-        .where((c) =>
-            c.term != w.term &&
-            c.zh.isNotEmpty &&
-            c.zh != w.primaryMeaning &&
-            !mine.contains(c.zh) &&
-            !spellingVariants(c.term.toLowerCase(), w.term.toLowerCase()))
-        .toList()
-      ..shuffle(rng);
-    mates.sort((a, b) => (a.pos == w.pos ? 0 : 1).compareTo(b.pos == w.pos ? 0 : 1));
-    var teamLeft = mates.isEmpty ? 0 : 1 + rng.nextInt(2);
     final picks = <String>[];
     for (final c in [
-      ...mates,
       ...phrases,
       ...samePos,
       ...(List.of(others)..shuffle(rng)),
     ]) {
-      final isMate = mates.any((m) => m.term == c.term);
-      if (teamLeft == 0 && isMate) continue;
       if (!_answersInZh && !isPhrase && c.term.contains(' ')) continue;
       // 英文選項如果也有被問的意思，就等於第二個正確答案
       if (!_answersInZh &&
-          (Dict.lookup(c.term)?.zh.any(mine.contains) ?? false))
+          (Dict.lookup(c.term)?.zh.any(mine.contains) ?? false)) {
         continue;
+      }
       final v = _answersInZh ? c.zh : c.term;
       if (!picks.contains(v) && v != correct) {
         picks.add(v);
         _otherSide[v] = _answersInZh ? c.term : c.zh;
-        if (isMate) teamLeft -= 1;
       }
       if (picks.length == 3) break;
     }
@@ -685,9 +678,9 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
   void _choose(String o) {
     if (_picked != null) return;
     setState(() => _picked = o);
+    // 答完不念，對錯都一樣；想聽按喇叭
     if (o == _correct) {
       Feedback2.success();
-      if (!widget.quietWhenRight) Speech.say(w.term);
       Future.delayed(const Duration(milliseconds: 700), () {
         if (mounted) widget.onGrade(Grade.good);
       });
@@ -729,7 +722,7 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
-              w.meanings.take(widget.maxMeanings).join(' · '),
+              w.meanings.join(' · '),
               textAlign: TextAlign.center,
               style: ts(32, w: w7),
             ),
@@ -748,7 +741,7 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
-              '選出填入空格的字',
+              '選出填入空格的單字',
               style: ts(F.cap, w: w6, c: p.sec),
             ),
             const SizedBox(height: 10),
@@ -764,7 +757,9 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             _ListenButton(w.term),
+            const SizedBox(height: 10),
             _SlowReplay(w.term),
+            const SizedBox(height: 10),
             Text(
               type == QType.listenZh ? '聽發音，選出中文意思' : '聽發音，選出正確的英文',
               style: ts(F.cap, c: p.sec),
@@ -786,18 +781,16 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
         : p.card;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: Tap(
-        dim: false,
+      // 和其他墨線按鈕一樣的按下回饋（.72 ＋ 下沉收陰影），答完後不變淡
+      child: InkPress(
         label: o,
+        dimWhenOff: false,
         onTap: picked == null ? () => _choose(o) : null,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
+        fill: Color.alphaBlend(fill, p.card),
+        radius: Radii.section,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 58),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(Radii.lg),
-          ),
           child: Row(
             children: [
               // 深藍色的答案卡圓圈
@@ -847,13 +840,13 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
               ),
               if (picked != null && o == correct)
                 Icon(
-                  Icons.check_circle_rounded,
+                  SFIcons.checkmarkCircleFill,
                   size: 23,
                   color: p.hsnuSky,
                   semanticLabel: '正確答案',
                 )
               else if (picked == o)
-                Icon(Icons.cancel_rounded, size: 23, color: p.hsnuMagenta),
+                Icon(SFIcons.xmarkCircleFill, size: 23, color: p.hsnuMagenta),
             ],
           ),
         ),
@@ -880,40 +873,43 @@ class _ChoiceQuestionState extends State<ChoiceQuestion> {
             ),
             for (final (k, o) in _options.indexed)
               StaggerIn(index: k + 1, child: _option(p, k, o)),
-            const SizedBox(height: 10),
+            // iOS：選項和底列之間是 12 ＋ 至少 10 的彈性空間 ＋ 12
+            const SizedBox(height: 22),
             const Spacer(),
+            const SizedBox(height: 12),
             SizedBox(
               height: 46,
               child: Row(
                 children: [
-                  if (!widget.hideUndo) ...[
-                    _UndoHeart(
-                      word: w,
-                      canUndo: widget.canUndo,
-                      onUndo: widget.onUndo,
-                    ),
-                    const Spacer(),
-                  ],
+                  _UndoHeart(
+                    word: w,
+                    canUndo: widget.canUndo,
+                    onUndo: widget.onUndo,
+                  ),
+                  const Spacer(),
                   if (picked == null)
                     // 不知道就直接看答案：猜對會被當成「會」，字就要好幾天後才出現
-                    _fillIf(widget.hideUndo, PillButton(
+                    PillButton(
                       label: '不知道',
                       height: 46,
-                      width: widget.hideUndo ? double.infinity : 110,
+                      width: 96,
                       onTap: () {
                         setState(() => _picked = '');
-                        Speech.say(w.term);
                       },
-                    ))
+                    )
                   else if (picked != _correct)
-                    _fillIf(widget.hideUndo, PillButton(
+                    PillButton(
                       label: '下一題',
                       height: 46,
-                      width: widget.hideUndo ? double.infinity : 120,
+                      width: 120,
                       fill: p.accent,
                       fg: p.onAccent,
-                      onTap: () => widget.onGrade(Grade.again),
-                    )),
+                      // 中文選項記它的英文，看得出和哪個字搞混
+                      onTap: () => widget.onGrade(
+                        Grade.again,
+                        _answersInZh ? _otherSide[picked] : picked,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1026,8 +1022,9 @@ int editDistance(String s, String t) {
         d[i][j - 1] + 1,
         d[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1),
       ].reduce(min);
-      if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
+      if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
         d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1);
+      }
     }
   }
   return d[a.length][b.length];
@@ -1041,19 +1038,11 @@ class SpellingQuestion extends StatefulWidget {
     required this.canUndo,
     required this.onUndo,
     required this.onGrade,
-    this.maxMeanings = 1 << 30,
-    this.quietWhenRight = false,
-    this.hideUndo = false,
   });
   final Word word;
-  final int maxMeanings;
-  final bool hideUndo;
-
-  /// 答對不唸出單字（字庫戰爭）
-  final bool quietWhenRight;
   final bool listen, canUndo;
   final VoidCallback onUndo;
-  final ValueChanged<Grade> onGrade;
+  final void Function(Grade, [String? answer]) onGrade;
   @override
   State<SpellingQuestion> createState() => _SpellingQuestionState();
 }
@@ -1062,7 +1051,10 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
   final _text = TextEditingController();
   final _focus = FocusNode();
   bool? _checked;
-  bool _gaveUp = false, _nearMiss = false;
+  bool _nearMiss = false;
+
+  /// 第一次拼錯的樣子；按「再打一次」後也留著
+  String? _wrong;
   Grade? _retype;
   int _hints = 0;
 
@@ -1114,12 +1106,12 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
     setState(() {
       _nearMiss = !ok && answer.length >= 4 && editDistance(typed, answer) == 1;
       _checked = ok;
+      if (!ok) _wrong ??= typed;
     });
     _focus.unfocus();
     ok
         ? Feedback2.success()
         : (_nearMiss ? Feedback2.light() : Feedback2.error());
-    if (!(ok && widget.quietWhenRight)) Speech.say(w.term);
     final letters = _letter.allMatches(w.term).length;
     final grade =
         _retype ??
@@ -1128,7 +1120,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
             : (_hints * 2 > letters ? Grade.again : Grade.unsure));
     if (ok) {
       Future.delayed(const Duration(milliseconds: 800), () {
-        if (mounted) widget.onGrade(grade);
+        if (mounted) widget.onGrade(grade, _wrong);
       });
     }
   }
@@ -1165,12 +1157,14 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
       width: side,
       height: side * 1.2,
       alignment: Alignment.center,
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: p.fill,
-        borderRadius: BorderRadius.circular(Radii.sm),
-        border: Border.all(
-          color: active ? p.accent : Colors.transparent,
-          width: 2,
+        shape: SquircleBorder(
+          radius: Radii.sm,
+          side: BorderSide(
+            color: active ? p.accent : Colors.transparent,
+            width: 2,
+          ),
         ),
       ),
       child: Text(
@@ -1253,13 +1247,15 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
     final typed = _text.text.toLowerCase(), term = w.term.toLowerCase();
     final text = checked
         ? (_hints > 0
-              ? '拼對了，用了 $_hints 次提示'
-              : (sameWord(typed, term) ? '拼對了！另一種拼法是 ${w.term}' : '拼對了！'))
-        : (_nearMiss ? '差一點！答案是 ${w.term}' : '答案是 ${w.term}');
+              ? '拼寫正確，使用 $_hints 次提示'
+              : (sameWord(typed, term) ? '拼寫正確。另一種拼法為 ${w.term}' : '拼寫正確'))
+        : (_nearMiss ? '接近正確。答案為 ${w.term}' : '答案是 ${w.term}');
     final color = checked ? p.knowInk : (_nearMiss ? p.unsureInk : p.accent);
     final icon = checked
-        ? Icons.check_circle_rounded
-        : (_nearMiss ? Icons.error_rounded : Icons.cancel_rounded);
+        ? SFIcons.checkmarkCircleFill
+        : (_nearMiss
+              ? SFIcons.exclamationmarkCircleFill
+              : SFIcons.xmarkCircleFill);
     return Row(
       children: [
         Icon(icon, size: 20, color: color),
@@ -1293,11 +1289,12 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       if (widget.listen) ...[
-                        _ListenButton(w.term, size: 100),
+                        _ListenButton(w.term, size: 100, iconSize: 40),
+                        const SizedBox(height: 10),
                         _SlowReplay(w.term),
                       ] else ...[
                         Text(
-                          w.meanings.take(widget.maxMeanings).join(' · '),
+                          w.meanings.join(' · '),
                           textAlign: TextAlign.center,
                           style: ts(F.title, w: w7),
                         ),
@@ -1363,31 +1360,29 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 16),
               if (checked != null)
                 _status(p)
               else ...[
                 if (_retype != null) ...[
                   Text(
-                    '照著拼一次：${w.term}',
+                    '請依正確拼法輸入一次：${w.term}',
                     style: ts(F.headline, w: w6, c: p.sec),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 16),
                 ],
                 Row(
                   children: [
                     Expanded(
                       child: PillButton(
                         label: '想不起來',
-                        icon: Icons.question_mark_rounded,
+                        icon: SFIcons.question,
                         fg: p.accent,
                         onTap: () {
                           setState(() {
-                            _gaveUp = true;
                             _checked = false;
                           });
                           _focus.unfocus();
-                          Speech.say(w.term);
                         },
                       ),
                     ),
@@ -1395,7 +1390,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                     Expanded(
                       child: PrimaryButton(
                         label: '檢查',
-                        icon: Icons.check_rounded,
+                        icon: SFIcons.checkmark,
                         onTap: _text.text.isEmpty ? null : _check,
                       ),
                     ),
@@ -1410,26 +1405,21 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                   children: [
                     _UndoHeart(
                       word: w,
-                      showUndo: !widget.hideUndo,
                       canUndo: widget.canUndo,
                       onUndo: widget.onUndo,
                     ),
+                    if (checked == null) const SizedBox(width: 8),
                     if (checked == null) ...[
-                      const SizedBox(width: 18),
                       Tap(
                         label: '提示，填入下一個字母',
                         onTap: _hint,
                         child: Row(
                           children: [
-                            Icon(
-                              Icons.lightbulb_outline_rounded,
-                              size: 19,
-                              color: p.sec,
-                            ),
+                            Icon(SFIcons.lightbulb, size: 19, color: p.accent),
                             const SizedBox(width: 3),
                             Text(
                               '提示',
-                              style: ts(F.sub, w: w6, c: p.sec),
+                              style: ts(F.sub, w: w6, c: p.accent),
                             ),
                           ],
                         ),
@@ -1441,7 +1431,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                         PillButton(
                           label: '再打一次',
                           height: 46,
-                          width: 104,
+                          width: 96,
                           onTap: () {
                             setState(() {
                               _retype = _nearMiss ? Grade.unsure : Grade.again;
@@ -1464,6 +1454,7 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
                         fg: p.onAccent,
                         onTap: () => widget.onGrade(
                           _retype ?? (_nearMiss ? Grade.unsure : Grade.again),
+                          _wrong,
                         ),
                       ),
                     ],
@@ -1476,8 +1467,4 @@ class _SpellingQuestionState extends State<SpellingQuestion> {
       ),
     );
   }
-
-  /// 目前只用來區分放棄和拼錯；留著讓測試能確認狀態
-  @visibleForTesting
-  bool get gaveUp => _gaveUp;
 }

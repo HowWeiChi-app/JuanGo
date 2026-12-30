@@ -25,6 +25,8 @@ begin
   if to_regclass('管理.audit_log') is not null then
     execute 'delete from 管理.audit_log where at < now() - interval ''30 days''';
   end if;
+  -- 排程執行紀錄留 7 天（每分鐘的排程一天就幾千列，不清會一直長）
+  delete from cron.job_run_details where start_time < now() - interval '7 days';
 end $$;
 revoke all on function public.cloud_cleanup() from public, anon, authenticated;
 select cron.unschedule('cloud-cleanup') where exists (select 1 from cron.job where jobname = 'cloud-cleanup');

@@ -7,13 +7,12 @@ struct StreakView: View {
     let stats: Stats
     var onContinue: () -> Void
     @State private var appear = false
-    @State private var showShare = false
+    @State private var story: StoryRequest?
 
     var body: some View {
         let streak = stats.streak
         VStack(spacing: 24) {
-            HStack { Spacer(); ShareLink(item: "我在 JuanGo 已經連續學習 \(streak) 天了！") { GlassCircleIcon(systemName: "square.and.arrow.up") }
-                .buttonStyle(.glass).buttonBorderShape(.circle) }
+            HStack { Spacer(); SearchCircleButton(icon: "square.and.arrow.up", label: "分享到 Instagram 限時動態") { story = StoryRequest(achievement: stats) } }
             Spacer()
             calendarPage(streak)
             weekStrip
@@ -25,6 +24,7 @@ struct StreakView: View {
         .padding(24)
         .themedBackground()
         .onAppear { withAnimation(.spring(duration: 0.9, bounce: 0.35)) { appear = true } }
+        .storySharing($story)
     }
 
     /// JuanGo's own streak mark: a tear-off desk-calendar page that drops into place.
@@ -43,15 +43,14 @@ struct StreakView: View {
             VStack(spacing: 0) {
                 Text("\(streak)").font(.app(size: 96, .bold)).monospacedDigit()
                     .minimumScaleFactor(0.5).lineLimit(1).contentTransition(.numericText())
-                Text("天").font(.app(.title3, .semibold)).foregroundStyle(.secondary)
+                Text("天").font(.app(.title3, .semibold)).foregroundStyle(.textSecondary)
             }
             .padding(.vertical, 18).padding(.horizontal, 16)
             .frame(maxWidth: .infinity)
             .background(Color.cardFill)
         }
         .frame(width: 200)
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 18, y: 10)
+        .outlinedHardShadow(radius: 26)
         .rotation3DEffect(.degrees(appear ? 0 : -80), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.6)
         .opacity(appear ? 1 : 0)
         .accessibilityElement(children: .ignore)
@@ -64,11 +63,11 @@ struct StreakView: View {
         let today = cal.startOfDay(for: .now)
         let days = (0..<7).reversed().map { cal.date(byAdding: .day, value: -$0, to: today)! }
         let fmt = Date.FormatStyle().weekday(.narrow).locale(.zh)
-        return HStack(spacing: 8) {
+        return HStack(spacing: 0) {
             ForEach(days, id: \.self) { d in
                 let done = stats.activeDays.contains(d)
                 VStack(spacing: 6) {
-                    Text(d.formatted(fmt)).font(.app(.caption2, .bold)).foregroundStyle(.secondary)
+                    Text(d.formatted(fmt)).font(.app(.caption2, .bold)).foregroundStyle(.textSecondary)
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(done ? Color.themeAccent : Color.secondary.opacity(0.12))
                         .overlay {
@@ -81,6 +80,7 @@ struct StreakView: View {
                         }
                         .frame(width: 34, height: 40)
                 }
+                .frame(maxWidth: .infinity)   // 七格平均分，左右留白一樣
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(d.formatted(.dateTime.weekday(.wide).locale(.zh)))\(done ? "，有學習" : "")")
             }
@@ -97,9 +97,9 @@ struct StreakView: View {
         let previous = tier == 0 ? 0 : kind.tiers[tier - 1]
         let progress = all ? 1 : Double(streak - previous) / Double(max(1, next - previous))
         return HStack(spacing: 14) {
-            MedalCoin(tier: all ? tier : tier + 1, symbol: kind.symbol, size: 44).opacity(all ? 1 : 0.55)
+            MedalCoin(kind: kind, tier: all ? tier : tier + 1, size: 48).compositingGroup().opacity(all ? 1 : 0.55)
             VStack(alignment: .leading, spacing: 8) {
-                Text(all ? "已拿到所有連續勳章" : "再 \(next - streak) 天拿到第 \(tier + 1) 級連續勳章")
+                Text(all ? "已取得所有連續勳章" : "再 \(next - streak) 天可取得第 \(tier + 1) 級連續勳章")
                     .font(.app(.subheadline, .semibold))
                 ProgressView(value: progress).tint(Color.themeAccent)
             }
@@ -124,26 +124,50 @@ struct SummaryView: View {
         let count = { (g: Grade) in results.filter { $0.grade == g }.count }
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("本輪已完成").font(.app(.largeTitle, .bold)).padding(.top, 30)
-                Text("共 \(roundCount) 個字・今天新學 \(stats.newToday) 個・連續 \(stats.streak) 天")
-                    .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
-                HStack(spacing: 22) {
-                    ScoreRing(good: count(.good), unsure: count(.unsure), again: count(.again)).frame(width: 140, height: 140)
-                    VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("本輪已完成").font(.app(.largeTitle, .bold))
+                        Text("共 \(roundCount) 個字・今天新學 \(stats.newToday) 個・連續 \(stats.streak) 天")
+                            .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
+                    }
+                    Spacer(minLength: 0)
+                    IllusStamp(name: "IllusCelebrate", size: 48, filled: true)
+                }
+                .padding(.top, 26)
+                HStack(spacing: 18) {
+                    ScoreRing(good: count(.good), unsure: count(.unsure), again: count(.again)).frame(width: 136, height: 136)
+                    VStack(spacing: 8) {
                         ForEach([Grade.good, .unsure, .again], id: \.self) { g in
+                            let n = count(g)
                             HStack(spacing: 8) {
-                                RoundedRectangle(cornerRadius: 3).fill(g.ring).frame(width: 12, height: 12)
-                                Text(g.label).font(.app(.subheadline)).foregroundStyle(.secondary)
-                                Text("\(count(g))").font(.app(.subheadline, .bold)).monospacedDigit()
+                                Circle()
+                                    .fill(g.ring)
+                                    .overlay(Circle().strokeBorder(Color.inkOutline, lineWidth: 1))
+                                    .frame(width: 10, height: 10)
+                                Text(g.label)
+                                    .font(.app(.subheadline, .semibold))
+                                    .foregroundStyle(n > 0 ? g.ink : .secondary)
+                                Spacer(minLength: 4)
+                                Text("\(n)")
+                                    .font(.app(.subheadline, .bold))
+                                    .foregroundStyle(n > 0 ? g.ink : .secondary)
+                                    .monospacedDigit()
                             }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(
+                                Capsule()
+                                    .fill(n > 0 ? g.tint : Color.secondary.opacity(0.08))
+                                    .overlay(Capsule().strokeBorder(Color.inkOutline.opacity(n > 0 ? 0.9 : 0.25), lineWidth: 1.2))
+                            )
                         }
                     }
                 }
-                .card(padding: 20)
+                .card(padding: 18)
                 if !settings.reminderAsked && !settings.reminderOn {
                     VStack(alignment: .leading, spacing: 10) {
-                        Label("每天提醒你回來練習？", pulso: "bell.badge.fill").font(.app(.headline))
-                        Text("每天 \(settings.reminderText) 通知你，複習才不會中斷。").font(.app(.subheadline)).foregroundStyle(.secondary)
+                        Label("是否開啟每日練習提醒？", pulso: "bell.badge.fill").font(.app(.headline))
+                        Text("每天 \(settings.reminderText) 通知您，以維持複習不中斷。").font(.app(.subheadline)).foregroundStyle(.textSecondary)
                         HStack {
                             Button("暫不") { settings.reminderAsked = true }.buttonStyle(PillButtonStyle(height: 44))
                             Button("開啟提醒") { settings.reminderAsked = true; settings.reminderOn = true }
@@ -155,10 +179,10 @@ struct SummaryView: View {
                 if !results.isEmpty { resultsCard }
                 Text("成就").font(.app(.title3, .bold))
                 HStack(alignment: .top) {
-                    ForEach(BadgeKind.all) { k in BadgeMedal(kind: k, value: BadgeKind.value(k.id, stats: stats), size: 52).frame(maxWidth: .infinity) }
+                    ForEach(BadgeKind.all.prefix(4)) { k in BadgeMedal(kind: k, value: BadgeKind.value(k.id, stats: stats), size: 68).frame(maxWidth: .infinity) }
                 }
             }
-            .padding(.horizontal, 20).padding(.bottom, 20)
+            .padding(.horizontal, 20).padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
         .sheet(item: $detail) { WordDetailSheet(word: $0) }
@@ -172,9 +196,27 @@ struct SummaryView: View {
                     .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 54, glass: true))
             }
             .padding(.horizontal, 20).padding(.vertical, 10)
-            .background(.bar)
+            .bottomBarFade()
         }
     }
+}
+
+/// 固定在底部的按鈕：底下鋪頁面底色的漸層，捲到後面的內容淡掉，不會和按鈕疊在一起
+private struct BottomBarFade: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+    func body(content: Content) -> some View {
+        let bg = settings.theme.background
+        content.background {
+            LinearGradient(stops: [.init(color: bg.opacity(0), location: 0), .init(color: bg.opacity(0.94), location: 0.22), .init(color: bg, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .padding(.top, -20)
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
+}
+
+extension View {
+    func bottomBarFade() -> some View { modifier(BottomBarFade()) }
 }
 
 extension SummaryView {
@@ -185,35 +227,38 @@ extension SummaryView {
                 Spacer()
                 ForEach([Grade.good, .unsure, .again], id: \.self) { g in
                     let n = results.filter { $0.grade == g }.count
-                    if n > 0 { Text("\(g.label) \(n)").font(.app(.caption, .bold)).padding(.horizontal, 8).padding(.vertical, 4)
+                    if n > 0 { Text("\(g.label) \(n)").font(.app(.caption, .bold)).foregroundStyle(g.ink).padding(.horizontal, 8).padding(.vertical, 4)
                         .background(Capsule().fill(g.tint)) }
                 }
             }
             // missed words first, then unsure, then known; a row opens the word's page
             let order: [Grade: Int] = [.again: 0, .unsure: 1, .good: 2]
-            let sorted = results.enumerated().sorted { (order[$0.element.grade] ?? 3, $0.offset) < (order[$1.element.grade] ?? 3, $1.offset) }.map(\.element)
+            let sorted = results.filter(\.word.isLive).enumerated().sorted { (order[$0.element.grade] ?? 3, $0.offset) < (order[$1.element.grade] ?? 3, $1.offset) }.map(\.element)
             ForEach(sorted) { r in
                 Button { detail = r.word } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(r.word.term).font(.app(.headline)).foregroundStyle(.primary)
-                            Text(r.word.primaryMeaning).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+                            Text(r.word.primaryMeaning).font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(1)
                         }
                         Spacer()
                         Text(levelNames[max(0, min(5, r.word.srsLevel))]).font(.app(.caption, .bold)).foregroundStyle(.tint)
-                        RoundedRectangle(cornerRadius: 3).fill(r.grade.ring).frame(width: 12, height: 12)
+                        Circle()
+                            .fill(r.grade.ring)
+                            .overlay(Circle().strokeBorder(Color.inkOutline, lineWidth: 1))
+                            .frame(width: 11, height: 11)
                             .accessibilityLabel(r.grade.label)
-                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                        LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 if r.id != sorted.last?.id { Divider() }
             }
             // practising just the missed words again is the usual next step; 再練一輪 redoes the whole list
-            let missed = results.filter { $0.grade == .again }.map(\.word)
+            let missed = results.filter { $0.grade == .again && $0.word.isLive }.map(\.word)
             if !missed.isEmpty {
-                Button { onRetry(missed) } label: { Label("只練答錯的 \(missed.count) 個字", pulso: "arrow.counterclockwise") }
+                Button { onRetry(missed) } label: { Label("僅練習答錯的 \(missed.count) 個單字", pulso: "arrow.counterclockwise") }
                     .buttonStyle(PillButtonStyle(height: 44))
                     .padding(.top, 4)
             }
@@ -225,14 +270,15 @@ extension SummaryView {
 struct RoundResult: Identifiable {
     let word: Word
     let grade: Grade
-    var id: String { word.term }
+    let id: String   // 存起來：字被刪掉後就不能再讀 word.term
+    init(word: Word, grade: Grade) { self.word = word; self.grade = grade; id = word.term }
 }
 
 extension Grade {
     var label: String { switch self { case .good: "會"; case .unsure: "不確定"; case .again: "不會" } }
     var tint: Color { switch self { case .good: .knowGreen; case .unsure: .unsureYellow; case .again: .againPink } }
     /// Strong version used in the score ring and legends.
-    var ring: Color { switch self { case .good: .green.opacity(0.75); case .unsure: .orange; case .again: .themeAccent } }
+    var ring: Color { switch self { case .good: .knowInk; case .unsure: .unsureInk; case .again: .themeAccent } }
     /// Readable text colour for the grade (the same inks as the grade buttons).
     var ink: Color { switch self { case .good: .knowInk; case .unsure: .unsureInk; case .again: .againInk } }
 }
@@ -241,38 +287,56 @@ struct HistoryView: View {
     let logs: [ReviewLog]
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var ctx
+    @AppStorage("ownBar") private var ownBar = true
     var body: some View {
         // one fetch for every row, not one per row (up to 500)
         let byTerm = Swift.Dictionary(((try? ctx.fetch(FetchDescriptor<Word>())) ?? []).map { ($0.term, $0) }, uniquingKeysWith: { a, _ in a })
         NavigationStack {
-            List { Group {
-                if logs.isEmpty { EmptyState("尚無學習紀錄", icon: "clock") }
-                let groups = Swift.Dictionary(grouping: logs.prefix(500)) { Calendar.current.startOfDay(for: $0.date) }
-                ForEach(groups.keys.sorted(by: >), id: \.self) { day in
-                    Section(day.formatted(.dateTime.month().day().weekday().locale(.zh))) {
-                        ForEach(groups[day]!) { l in
-                            // a row opens the word's page (a word deleted since then just shows the row)
-                            let w = byTerm[l.term]
-                            NavigationLink(value: w) {
-                            HStack {
-                                Text(l.term).font(.app(.headline))
-                                if l.wasNew { Text("新字").font(.app(.caption2, .bold)).foregroundStyle(.tint) }
-                                Spacer()
-                                // a result out of range (synced from a newer version, say) shows nothing rather than crashing
-                                if let g = Grade(rawValue: l.result) {
-                                    Text(g.label).font(.app(.subheadline, .semibold)).foregroundStyle(g.ink)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if logs.isEmpty {
+                        EmptyState("尚無學習紀錄", icon: "clock").frame(maxWidth: .infinity).padding(.top, 40)
+                    } else {
+                        let groups = Swift.Dictionary(grouping: logs.prefix(500)) { Calendar.current.startOfDay(for: $0.date) }
+                        ForEach(groups.keys.sorted(by: >), id: \.self) { day in
+                            let dayLogs = groups[day]!
+                            SectionBox(header: day.formatted(.dateTime.month().day().weekday().locale(.zh))) {
+                                VStack(spacing: 0) {
+                                    ForEach(Array(dayLogs.enumerated()), id: \.element.id) { i, l in
+                                        if i > 0 { Divider() }
+                                        // a row opens the word's page (a word deleted since then just shows the row)
+                                        let w = byTerm[l.term]
+                                        NavigationLink(value: w) {
+                                            HStack {
+                                                Text(l.term).font(.app(.headline)).foregroundStyle(.primary)
+                                                if l.wasNew { Text("新字").font(.app(.caption2, .bold)).foregroundStyle(Color.themeAccent) }
+                                                Spacer()
+                                                // a result out of range (synced from a newer version, say) shows nothing rather than crashing
+                                                if let g = Grade(rawValue: l.result) {
+                                                    Text(g.label).font(.app(.subheadline, .semibold)).foregroundStyle(g.ink)
+                                                }
+                                                Text(l.date.formatted(.dateTime.hour().minute().locale(.zh))).font(.app(.caption)).foregroundStyle(.textSecondary)
+                                                if w != nil {
+                                                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
+                                                }
+                                            }
+                                            .sectionRow().contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.press)
+                                        .disabled(w == nil)
+                                    }
                                 }
-                                Text(l.date.formatted(.dateTime.hour().minute().locale(.zh))).font(.app(.caption)).foregroundStyle(.secondary)
                             }
-                            }
-                            .disabled(w == nil)
                         }
                     }
                 }
-            }.listRowBackground(Color.cardFill) }.themedBackground(title: "學習紀錄")
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
+            .themedBackground(title: "學習紀錄")
             .navigationTitle("學習紀錄")
             .navigationDestination(for: Word.self) { WordDetailView(word: $0) }
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } }
+            .ownBarItems([OwnBarButton(title: "完成", icon: "checkmark") { dismiss() }], back: false)
+            .toolbar { if !ownBar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } } }
         }
     }
 }

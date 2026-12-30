@@ -53,7 +53,7 @@ private struct IntroView: View {
             }
             Capsule().fill(Color.themeAccent).frame(width: shown ? 120 : 0, height: 5)
                 .animation(.easeOut(duration: 0.5).delay(0.55), value: shown)
-            Text("JuanGo").font(.app(.headline)).foregroundStyle(.secondary)
+            Text("JuanGo").font(.app(.headline)).foregroundStyle(.textSecondary)
                 .opacity(shown ? 1 : 0)
                 .animation(.easeOut(duration: 0.4).delay(0.8), value: shown)
         }
@@ -104,18 +104,18 @@ private struct WelcomeLogin: View {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("登入").font(.app(size: 34, .bold))
-                        Text(sentTo.map { "驗證碼已寄到 \($0)。若未收到，請查看垃圾郵件。" } ?? "登入後可雲端同步和單字對戰。之後也能在設定裡登入。")
-                            .font(.app(.subheadline)).foregroundStyle(.secondary)
+                        Text(sentTo.map { "驗證碼已寄至 \($0)。若未收到，請查看垃圾郵件，或確認信箱容量是否已滿。" } ?? "登入後可使用雲端同步與單字對戰。之後亦可於設定中登入。")
+                            .font(.app(.subheadline)).foregroundStyle(.textSecondary)
                     }
                     if sentTo == nil {
                         TextField("Email", text: $email)
                             .keyboardType(.emailAddress).textContentType(.emailAddress)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .padding(.horizontal, 16).frame(minHeight: 54)
-                            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
+                            .outlinedHardShadow()
                     } else {
                         CodeBoxes(code: $code).onChange(of: code) { _, c in if c.count == 6 { Task { await verify() } } }
-                        Button("換一個 Email") { sentTo = nil; code = "" }.font(.app(.subheadline, .semibold))
+                        Button("使用其他 Email") { sentTo = nil; code = "" }.buttonStyle(.press).foregroundStyle(Color.themeAccent).font(.app(.subheadline, .semibold))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -132,7 +132,7 @@ private struct WelcomeLogin: View {
                         .disabled(busy)
                 }
                 Button("暫不登入") { settings.welcomed = true }
-                    .buttonStyle(PillButtonStyle(foreground: .secondary))
+                    .buttonStyle(PillButtonStyle())
                     .disabled(busy)
             }
             .padding(.horizontal, 20).padding(.bottom, 14)
@@ -175,7 +175,7 @@ private struct WelcomeLogin: View {
         let result = (try? await cloud.sync(ctx)) ?? ""
         settings.welcomed = true
         if result.hasPrefix("已同步") {
-            cloud.notice = "已登入 \(cloud.session?.email ?? "")，\(result)"
+            cloud.notice = "已登入 \(cloud.session?.email ?? "")，已完成同步"
             settings.onboarded = true
         }
     }

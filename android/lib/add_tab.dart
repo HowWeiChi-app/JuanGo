@@ -1,21 +1,24 @@
-// 新增：查字、匯入檔案、貼上單字清單。排版照 iOS 版 ImportTab。
-// iOS 的拍照抓單字靠 Apple 的文字辨識，這一版先不放，不留按不了的按鈕。
+// 新增：查字、拍照掃描、從相簿選照片、匯入檔案、貼上單字清單、分享代碼。排版照 iOS 版 ImportTab。
+// 拍照掃描用 App 裡的相機（camera_page.dart）加文字辨識（word_scan.dart）。
 // 課文書架（拍課文變電子書）用 ML Kit，入口在這頁。
 
-import 'dart:async';
-
-import 'package:flutter/services.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:material_ui/material_ui.dart';
 
-import 'cloud.dart';
+import 'add_ways.dart';
+import 'book_words.dart';
 import 'dictionary.dart';
 import 'models.dart';
+import 'pro.dart' show ProFeature;
+import 'sense_views.dart';
 import 'services.dart';
 import 'sheets.dart';
 import 'store.dart';
 import 'textbook_pages.dart';
 import 'theme.dart';
+import 'ink.dart';
 import 'widgets.dart';
+import 'sf_icons.dart';
 
 class AddTab extends StatefulWidget {
   const AddTab({super.key});
@@ -23,7 +26,10 @@ class AddTab extends StatefulWidget {
   State<AddTab> createState() => _AddTabState();
 }
 
-class _AddTabState extends State<AddTab> {
+class _AddTabState extends State<AddTab> with AddWays {
+  @override
+  WordList? get addTo => _destination;
+
   AppStore get _store => AppStore.shared;
   final _search = TextEditingController();
   final _focus = FocusNode();
@@ -32,28 +38,31 @@ class _AddTabState extends State<AddTab> {
   String get _query => _search.text.trim();
 
   @override
+  void initState() {
+    super.initState();
+    // 搜尋框有焦點時，右邊的收件匣圓鈕換成 ×（和 iOS 一樣）
+    _focus.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
   void dispose() {
     _search.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  /// 加入結果、錯誤一律用 alert（以前是畫面下方自己跳出來、3 秒後消失的提示）
-  void _notice(String text) {
-    if (mounted) unawaited(showAlert(context, text));
-  }
-
-  void _lookup(String term) {
+  void _lookup(String term, {DictEntry? preset}) {
     showWordConfirm(
       context,
       term,
+      preset: preset,
       destination: _destination,
       onAdded: (_) {
         _search.clear();
         _focus.unfocus();
-        _notice(
-          _destination != null ? '已加入「${_destination!.name}」' : '已加入我的單字',
-        );
+        notice(_destination != null ? '已加入「${_destination!.name}」' : '已加入我的單字');
       },
     );
   }
@@ -67,61 +76,15 @@ class _AddTabState extends State<AddTab> {
     );
   }
 
-  /// 用朋友給的 8 碼代碼拿清單，確認後加入
-  void _askCode() => promptText(
-    context,
-    '輸入分享代碼',
-    hint: '例如 K7Q3-P9XM',
-    confirm: '查詢',
-    valid: (t) => Cloud.pretty(t).length == 9,
-    onDone: (t) async {
-      try {
-        final f = await Cloud.shared.fetch(t);
-        if (mounted) await confirmImport(context, f, _notice);
-      } on CloudFailure catch (e) {
-        _notice(e.message);
-      }
-    },
-  );
-
-  Future<void> _importFile() async {
-    try {
-      final file = await pickTextFile();
-      if (file == null || !mounted) return;
-      final (name, text) = file;
-      if (name.toLowerCase().endsWith('.json')) {
-        await confirmImport(context, AppStore.parseFile(text), _notice);
-      } else {
-        _openCandidates(text);
-      }
-    } on FormatException catch (e) {
-      _notice(e.message);
-    } catch (_) {
-      _notice('這個檔案讀不出來，請確認是 UTF-8 文字檔');
-    }
-  }
-
-  Future<void> _paste() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text ?? '';
-    if (!mounted) return;
-    if (text.trim().isEmpty) {
-      _notice('剪貼簿裡沒有文字');
-    } else {
-      _openCandidates(text);
-    }
-  }
-
-  void _openCandidates(String text) => showCandidates(
-    context,
-    Candidates(text, fromFile: true),
-    destination: _destination,
-    onDone: (n) => _notice('已加入 $n 個單字'),
-  );
-
   List<Widget> _suggestionSlivers(Palette p) {
     final list = Dict.suggestions(_query);
     return [
+      // 對照字、片語的結果排在字典結果前面（iOS：senseSections）
+      ...senseSlivers(
+        context,
+        _query,
+        onPickEntry: (e) => _lookup(e.w, preset: e),
+      ),
       Sec(
         children: [
           for (final e in list)
@@ -141,15 +104,19 @@ class _AddTabState extends State<AddTab> {
                 ],
               ),
               trailing: _store.word(e.w) != null
-                  ? Icon(Icons.check_circle_rounded, size: 21, color: p.knowInk)
+                  ? Icon(
+                      SFIcons.checkmarkCircleFill,
+                      size: 21,
+                      color: p.knowInk,
+                    )
                   : null,
               onTap: () => _lookup(e.w),
             ),
           if (list.isEmpty || list.first.w != _query.toLowerCase())
+            // iOS：Label 在 plain 按鈕裡沒指定顏色，所以是一般文字色
             RowTile(
-              leading: Icon(Icons.search_rounded, size: 21, color: p.accent),
+              leading: Icon(SFIcons.search, size: 21, color: p.ink),
               title: '查詢「$_query」',
-              titleColor: p.accent,
               onTap: _submit,
             ),
         ],
@@ -159,12 +126,7 @@ class _AddTabState extends State<AddTab> {
 
   Widget _recentRow(Palette p, Word w) => SwipeRow(
     actions: [
-      SwipeAction(
-        '刪除',
-        Icons.delete_rounded,
-        p.destructive,
-        () => _store.remove(w),
-      ),
+      SwipeAction('刪除', SFIcons.trash, p.destructive, () => _store.remove(w)),
     ],
     child: Builder(
       builder: (c) => Tap(
@@ -173,12 +135,12 @@ class _AddTabState extends State<AddTab> {
         onLongPress: () => showAppMenu(c, [
           MenuEntry(
             '念出來',
-            icon: Icons.volume_up_rounded,
+            icon: SFIcons.speakerWave2Fill,
             onTap: () => Speech.say(w.term),
           ),
           MenuEntry(
             '刪除',
-            icon: Icons.delete_rounded,
+            icon: SFIcons.trash,
             destructive: true,
             onTap: () => _store.remove(w),
           ),
@@ -188,80 +150,82 @@ class _AddTabState extends State<AddTab> {
     ),
   );
 
+  String get _destinationLabel => '存到：${_destination?.name ?? '我的單字'}';
+
+  /// 選單停在哪一層資料夾；打開時從目前選的清單那一層開始
+  String _menuFolder = '';
+
+  /// 存到哪個清單（搜尋列旁邊的圓形按鈕）：資料夾一層一層點進去，選到清單才關
+  List<MenuEntry> _destinationEntries() {
+    final path = _menuFolder;
+    final folders = _store.foldersIn(path), lists = _store.listsInFolder(path);
+    return [
+      if (path.isEmpty)
+        MenuEntry(
+          '我的單字',
+          checked: _destination == null,
+          onTap: () => setState(() => _destination = null),
+        )
+      else
+        MenuEntry(
+          FolderPath.name(path),
+          subtitle: '返回上一層',
+          icon: SFIcons.chevronLeft,
+          keepOpen: true,
+          onTap: () => _menuFolder = FolderPath.parent(path),
+        ),
+      for (final f in folders)
+        MenuEntry(
+          FolderPath.name(f),
+          icon: SFIcons.folder,
+          keepOpen: true,
+          more: true,
+          onTap: () => _menuFolder = f,
+        ),
+      for (final l in lists)
+        MenuEntry(
+          l.name,
+          checked: _destination?.id == l.id,
+          onTap: () => setState(() => _destination = l),
+        ),
+      if (path.isNotEmpty && folders.isEmpty && lists.isEmpty)
+        const MenuEntry('此資料夾沒有清單', header: true),
+    ];
+  }
+
   List<Widget> _mainSlivers(Palette p) {
     final recent = _store.words.where((w) => w.inMyWords).toList()
       ..sort((a, b) => b.addedAt.compareTo(a.addedAt));
     final shown = recent.take(60).toList();
     return [
+      Sec(header: '其他加入方式', tour: 'ways', children: addWays(p)),
+      // 兩個都是 Pro 功能，免費版各可試用 1 課
       Sec(
-        footer: '查過的字會存在這裡。',
-        children: [
-          MenuBtn(
-            label: '存到',
-            entries: () => [
-              MenuEntry(
-                '我的單字',
-                checked: _destination == null,
-                onTap: () => setState(() => _destination = null),
-              ),
-              for (final l in _store.lists)
-                MenuEntry(
-                  l.name,
-                  checked: _destination?.id == l.id,
-                  onTap: () => setState(() => _destination = l),
-                ),
-            ],
-            child: RowTile(
-              leading: Icon(Icons.folder_outlined, size: 22, color: p.accent),
-              title: '存到',
-              value: _destination?.name ?? '我的單字',
-              trailing: Icon(Icons.unfold_more_rounded, size: 17, color: p.sec),
-            ),
-          ),
-        ],
-      ),
-      const Sec(children: [BookshelfRow()]),
-      Sec(
-        header: '其他加入方式',
-        footer: '分享代碼 8 碼，72 小時內有效。',
+        header: '課本專區 (Beta)',
+        tour: 'shelf',
         children: [
           RowTile(
-            leading: Icon(
-              Icons.description_outlined,
-              size: 22,
-              color: p.accent,
-            ),
-            title: '匯入檔案',
-            onTap: _importFile,
+            leading: Icon(SFIcons.booksVertical, size: 22, color: p.accent),
+            title: '課文書架',
+            subtitle: '拍下課文，點任何一個字都能查意思',
+            trailing: proLock(p, ProFeature.textbook),
+            chevron: true,
+            onTap: () => pushOverTabs(context, const BookshelfPage()),
           ),
           RowTile(
-            leading: Icon(
-              Icons.content_paste_rounded,
-              size: 21,
-              color: p.accent,
-            ),
-            title: '貼上單字清單',
-            trailing: PillButton(label: '貼上', height: 32, onTap: _paste),
-          ),
-          RowTile(
-            leading: Icon(Icons.download_rounded, size: 22, color: p.accent),
-            title: '輸入分享代碼',
-            onTap: _askCode,
+            leading: Icon(SFIcons.book, size: 22, color: p.accent),
+            title: '課本單字',
+            subtitle: '搜尋或投稿課本每一課的單字',
+            trailing: proLock(p, ProFeature.bookWords),
+            chevron: true,
+            onTap: () => pushOverTabs(context, const BookWordsPage()),
           ),
         ],
       ),
       if (shown.isEmpty)
         Sec(
           header: '最近新增',
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                '還沒有新增任何字。在上方搜尋，或匯入檔案、貼上單字清單。',
-                style: ts(F.sub, c: p.sec),
-              ),
-            ),
-          ],
+          children: [NoteRow('尚未新增任何單字。請於上方搜尋，或拍攝課本、講義、螢幕截圖。', font: F.sub)],
         )
       else
         Sec(
@@ -280,9 +244,10 @@ class _AddTabState extends State<AddTab> {
       builder: (context, _) {
         // 清單被刪掉時，「存到」回到我的單字
         if (_destination != null &&
-            !_store.lists.any((l) => l.id == _destination!.id))
+            !_store.lists.any((l) => l.id == _destination!.id)) {
           _destination = null;
-        return LargePage(
+        }
+        final page = LargePage(
           title: '新增',
           search: SearchBox(
             controller: _search,
@@ -290,8 +255,35 @@ class _AddTabState extends State<AddTab> {
             hint: '輸入英文單字或中文意思',
             onChanged: (_) => setState(() {}),
             onSubmit: _submit,
+            // 墨線圓鈕走 InkPress：按下時只淡內容、外框和底色不動（和 iOS 的 OutlinedPressBox 一樣）
+            accessory: MenuBtn(
+              expand: false,
+              label: _destinationLabel,
+              entries: _destinationEntries,
+              // iOS：圖示 tray.and.arrow.down；無障礙標籤是「存到：<清單名>」
+              button: (open) => InkPress(
+                onTap: () {
+                  _menuFolder = _destination?.folder ?? '';
+                  open();
+                },
+                label: _destinationLabel,
+                radius: searchHeight / 2,
+                child: SizedBox(
+                  width: searchHeight,
+                  height: searchHeight,
+                  child: Icon(
+                    CupertinoIcons.tray_arrow_down,
+                    size: 22,
+                    color: p.accent,
+                  ),
+                ),
+              ),
+            ),
           ),
           slivers: _query.isEmpty ? _mainSlivers(p) : _suggestionSlivers(p),
+        );
+        return Stack(
+          children: [page, if (reading) const BusyOverlay('正在辨識文字…')],
         );
       },
     );

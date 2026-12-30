@@ -12,9 +12,10 @@ import 'models.dart';
 List<DictEntry> _parse(
   String json, [
   List<Map<String, dynamic>> patch = const [],
-]) => ContentPatch.apply(jsonDecode(json) as List, patch)
-    .map((e) => DictEntry.fromJson(e as Map<String, dynamic>))
-    .toList();
+]) => ContentPatch.apply(
+  jsonDecode(json) as List,
+  patch,
+).map((e) => DictEntry.fromJson(e as Map<String, dynamic>)).toList();
 
 List<DictEntry> _parsePatched((String, List<Map<String, dynamic>>) a) =>
     _parse(a.$1, a.$2);
@@ -67,6 +68,43 @@ class Dict {
 
   static final _edges = RegExp(r"^[\s\p{P}]+|[\s\p{P}]+$", unicode: true);
 
+  static String? _allMeanings;
+
+  /// 掃描單字表時讀錯一個字的意思，用字典裡同一個字的意思修回來（和 iOS 的 repairMisread 一樣）
+  static List<String> repairMisread(List<String> meanings, String term) {
+    final e = lookup(term);
+    if (e == null || e.w != term.toLowerCase()) return meanings;
+    final all = _allMeanings ??= [for (final d in _index.values) ...d.zh]
+        .join('|');
+    final out = <String>[];
+    for (final raw in meanings) {
+      for (final part in e.zh.contains(raw) ? [raw] : raw.split('、')) {
+        var m = part.trim();
+        if (m.isEmpty) continue;
+        // 開頭的註記（例如「(明令)」）留著，只比後面的字
+        final note = RegExp(r'^[(（][^)）]*[)）]\s*').stringMatch(m) ?? '';
+        m = m.substring(note.length);
+        final core = m.runes.toList();
+        if (core.length >= 2 && !e.zh.contains(m) && !all.contains(m)) {
+          for (final z in e.zh) {
+            final a = z.runes.toList();
+            if (a.length != core.length) continue;
+            var diff = 0;
+            for (var k = 0; k < a.length; k++) {
+              if (a[k] != core[k]) diff++;
+            }
+            if (diff == 1) {
+              m = z;
+              break;
+            }
+          }
+        }
+        if (!out.contains('$note$m')) out.add('$note$m');
+      }
+    }
+    return out;
+  }
+
   static DictEntry? lookup(String term) {
     final t = term.toLowerCase().replaceAll("'", '’').replaceAll(_edges, '');
     final hit = _index[t] ?? _index[t.replaceAll('’', "'")];
@@ -97,10 +135,57 @@ class Dict {
         if (doubled != null) return doubled;
       }
     }
+    // heavily、gently、automatically、easier、busiest：只接受原形是形容詞的，supplier、skier 才不會變成 supply、sky
+    for (final base in [
+      if (t.endsWith('ly')) '${t.substring(0, t.length - 1)}e',
+      if (t.endsWith('ily')) '${t.substring(0, t.length - 3)}y',
+      if (t.endsWith('ally')) t.substring(0, t.length - 4),
+      if (t.endsWith('ier')) '${t.substring(0, t.length - 3)}y',
+      if (t.endsWith('iest')) '${t.substring(0, t.length - 4)}y',
+    ]) {
+      final e = _index[base];
+      if (e != null && e.pos.contains('adj')) return e;
+    }
     return null;
   }
 
   static bool hasChinese(String s) => s.runes.any((r) => r > 0x2E80);
+
+  /// 查不到的字：內建字裡拼字只差一個字母的那個（給「你是不是要找」用）
+  static String? nearSpelling(String term) {
+    final t = term.toLowerCase();
+    if (t.length < 3 || !RegExp(r'^[a-z]+$').hasMatch(t)) return null;
+    for (final e in all) {
+      final w = e.w.toLowerCase();
+      if (w != t && (w.length - t.length).abs() <= 1 && _withinOneEdit(w, t)) {
+        return e.w;
+      }
+    }
+    return null;
+  }
+
+  static bool _withinOneEdit(String a, String b) {
+    var i = 0, j = 0, edits = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] == b[j]) {
+        i++;
+        j++;
+        continue;
+      }
+      edits++;
+      if (edits > 1) return false;
+      if (a.length > b.length) {
+        i++;
+      } else if (a.length < b.length) {
+        j++;
+      } else {
+        i++;
+        j++;
+      }
+    }
+    edits += (a.length - i) + (b.length - j);
+    return edits <= 1;
+  }
 
   static List<DictEntry> suggestions(String query, {int limit = 8}) {
     final q = query.toLowerCase().trim();
@@ -231,6 +316,87 @@ class Dict {
             : listed)
         .take(limit)
         .toList();
+  }
+
+  static const _meaningStop = {
+    '的',
+    '地',
+    '得',
+    '之',
+    '一',
+    '不',
+    '人',
+    '事',
+    '物',
+    '者',
+    '使',
+    '於',
+    '為',
+    '在',
+    '了',
+    '有',
+    '與',
+    '和',
+    '或',
+    '到',
+    '著',
+    '…',
+    '(',
+    ')',
+    '（',
+    '）',
+    ' ',
+    '、',
+    '，',
+    '；',
+  };
+
+  /// 同義字的中文要對到「這個字」的意思，不能一律拿第一個（calibre 的 ability 要顯示「才幹」不是「口徑」）
+  static String matchingMeaning(DictEntry candidate, List<String> meanings) {
+    if (candidate.zh.isEmpty) return '';
+    final first = candidate.zh.first;
+    if (meanings.isEmpty) return first;
+    String strip(String s) =>
+        s.replaceAll(RegExp(r'[（(][^）)]*[）)]'), '').trim();
+    final targets = [
+      for (final m in meanings)
+        if (strip(m).isNotEmpty) strip(m),
+    ];
+    final cands = [for (final z in candidate.zh) (raw: z, clean: strip(z))];
+    // 1. 完全相同（先看被查字的第一個意思）
+    for (final t in targets) {
+      for (final c in cands) {
+        if (c.clean == t) return c.raw;
+      }
+    }
+    // 2. 互相包含，或有共同的中文字
+    var bestScore = 0;
+    var bestText = first;
+    for (final c in cands) {
+      if (c.clean.isEmpty) continue;
+      final cChars = c.clean.split('').toSet().difference(_meaningStop);
+      var score = 0;
+      for (var ti = 0; ti < targets.length; ti++) {
+        final t = targets[ti];
+        int s;
+        if (c.clean.length >= 2 &&
+            t.length >= 2 &&
+            (c.clean.contains(t) || t.contains(c.clean))) {
+          s = 100 - ti;
+        } else {
+          final shared = cChars
+              .intersection(t.split('').toSet().difference(_meaningStop))
+              .length;
+          s = shared > 0 ? shared * 10 - ti : 0;
+        }
+        if (s > score) score = s;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestText = c.raw;
+      }
+    }
+    return bestText;
   }
 
   static const _irregular = {
@@ -393,5 +559,94 @@ class Dict {
     'overcame': 'overcome',
     'withdrew': 'withdraw',
     'withdrawn': 'withdraw',
+    'became': 'become',
+    'goes': 'go',
+    'lying': 'lie',
+    'drawn': 'draw',
+    'aging': 'age',
+    'ageing': 'age',
+    'using': 'use',
+    'rang': 'ring',
+    'rung': 'ring',
+    'sank': 'sink',
+    'sunk': 'sink',
+    'rebuilt': 'rebuild',
+    'swollen': 'swell',
+    'blew': 'blow',
+    'blown': 'blow',
+    'woven': 'weave',
+    'shown': 'show',
+    'crept': 'creep',
+    'risen': 'rise',
+    'going': 'go',
+    'doing': 'do',
+    'clung': 'cling',
+    'misled': 'mislead',
+    'forbidden': 'forbid',
+    'forbade': 'forbid',
+    'beaten': 'beat',
+    'bitten': 'bite',
+    'dying': 'die',
+    'burnt': 'burn',
+    'knelt': 'kneel',
+    'oxen': 'ox',
+    'fishermen': 'fisherman',
+    'shone': 'shine',
+    'flung': 'fling',
+    'fully': 'full',
+    'tying': 'tie',
+    'overthrew': 'overthrow',
+    'overthrown': 'overthrow',
+    'undertook': 'undertake',
+    'undertaken': 'undertake',
+    'underwent': 'undergo',
+    'undergone': 'undergo',
+    'foresaw': 'foresee',
+    'outgrew': 'outgrow',
+    'stank': 'stink',
+    'shrank': 'shrink',
+    'shrunk': 'shrink',
+    'sprang': 'spring',
+    'sprung': 'spring',
+    'strode': 'stride',
+    'trodden': 'tread',
+    'trod': 'tread',
+    'wrung': 'wring',
+    'spilt': 'spill',
+    'spelt': 'spell',
+    'learnt': 'learn',
+    'leapt': 'leap',
+    'leant': 'lean',
+    'dreamt': 'dream',
+    'flown': 'fly',
+    'sung': 'sing',
+    'swum': 'swim',
+    'begot': 'beget',
+    'scarves': 'scarf',
+    'wharves': 'wharf',
+    'selves': 'self',
+    'hypotheses': 'hypothesis',
+    'diagnoses': 'diagnosis',
+    'theses': 'thesis',
+    'oases': 'oasis',
+    'fungi': 'fungus',
+    'cacti': 'cactus',
+    'nuclei': 'nucleus',
+    'stimuli': 'stimulus',
+    'firemen': 'fireman',
+    'policemen': 'policeman',
+    'businessmen': 'businessman',
+    'salesmen': 'salesman',
+    'worshipped': 'worship',
+    'travelled': 'travel',
+    'travelling': 'travel',
+    'picnicking': 'picnic',
+    'panicked': 'panic',
+    'mimicked': 'mimic',
+    'craftsmen': 'craftsman',
+    'grandchildren': 'grandchild',
+    'bookshelves': 'bookshelf',
+    'passersby': 'passerby',
+    'hooves': 'hoof',
   };
 }

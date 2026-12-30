@@ -47,6 +47,27 @@ HowWeiChi`;
   return { subject: `你的${name} Pro 免費一年`, text, html };
 }
 
+type Claim = { id: string; email: string; app: string };
+async function sendClaims(db: Db, mail: Mail, claims: Claim[]) {
+  const sent: string[] = [], skipped: string[] = [], failed: { id: string; error: string }[] = [];
+  for (const c of claims) {
+    const token = newToken();
+    const mark = await db.rpc("promo_mark_sent", { p_claim_id: c.id, p_token_hash: await sha256(token) });
+    if (mark.error || !mark.data) { skipped.push(c.id); continue; }   // 已經不是 approved（例如同時跑了兩次）
+    const m = email(c.app, `${SITE}/redeem/?t=${token}`);
+    let ok = false, why = "";
+    try { await mail({ to: c.email, ...m }); ok = true; } catch (e) { why = String(e instanceof Error ? e.message : e); }
+    if (ok) sent.push(c.id);
+    else { failed.push({ id: c.id, error: why }); await db.rpc("promo_unsend", { p_claim_id: c.id }); }
+  }
+  return { sent, failed, skipped };
+}
+// 後台按「核准」後直接寄（beta-admin 用）
+export async function sendApproved(db: Db, mail: Mail, ids: string[], limit: number) {
+  const list = await db.rpc("promo_approved", { p_ids: ids, p_limit: limit });
+  return sendClaims(db, mail, list.error ? [] : (list.data as Claim[] | null) ?? []);
+}
+
 export async function handle(req: Request, db: Db, env: Env, mail: Mail | null): Promise<Response> {
   const secret = env("PROMO_ADMIN_SECRET");
   if (!secret || secret.length < 24 || !same(req.headers.get("x-admin-secret") ?? "", secret)) return out({ error: "forbidden" }, 403);
@@ -66,20 +87,9 @@ export async function handle(req: Request, db: Db, env: Env, mail: Mail | null):
   const limit = Number.isInteger(b.limit) ? Math.min(Math.max(b.limit as number, 1), 200) : 50;
   const list = await db.rpc("promo_approved", { p_ids: ids, p_limit: limit });
   if (list.error) return out({ error: list.error.message }, 500);
-  const claims = (list.data as { id: string; email: string; app: string }[] | null) ?? [];
+  const claims = (list.data as Claim[] | null) ?? [];
   if (b.dry_run === true) return out({ would_send: claims.map((c) => ({ id: c.id, app: c.app })) });
 
   if (!mail) return out({ error: "缺少 BREVO_API_KEY" }, 500);
-  const sent: string[] = [], skipped: string[] = [], failed: { id: string; error: string }[] = [];
-  for (const c of claims) {
-    const token = newToken();
-    const mark = await db.rpc("promo_mark_sent", { p_claim_id: c.id, p_token_hash: await sha256(token) });
-    if (mark.error || !mark.data) { skipped.push(c.id); continue; }   // 已經不是 approved（例如同時跑了兩次）
-    const m = email(c.app, `${SITE}/redeem/?t=${token}`);
-    let ok = false, why = "";
-    try { await mail({ to: c.email, ...m }); ok = true; } catch (e) { why = String(e instanceof Error ? e.message : e); }
-    if (ok) sent.push(c.id);
-    else { failed.push({ id: c.id, error: why }); await db.rpc("promo_unsend", { p_claim_id: c.id }); }
-  }
-  return out({ sent, failed, skipped });
+  return out(await sendClaims(db, mail, claims));
 }

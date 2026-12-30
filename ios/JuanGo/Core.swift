@@ -24,6 +24,8 @@ import UserNotifications
     var reviewCount: Int
     /// added from an exam's missed words, so it doesn't count toward the free 1,000
     var fromExam: Bool = false
+    /// 對照字選的那個意思（juango_senses.sense_id，例如 record_v）；一般字是 nil
+    var senseID: String? = nil
     var lists: [WordList] = []
 
     init(entry: DictEntry, meanings: [String]? = nil) {
@@ -40,10 +42,13 @@ import UserNotifications
         favorite = false
         inMyWords = true
         reviewCount = 0
+        senseID = entry.sense
     }
 
     var primaryMeaning: String { meanings.first ?? "—" }
     var meaningLine: String { meanings.joined(separator: " · ") }
+    /// 還讀得到。同步或登出把字刪掉後，列表可能比 @Query 早一拍重畫；讀已刪除的字會直接崩潰，列要先問這個
+    var isLive: Bool { modelContext != nil && !isDeleted }
     var isNew: Bool { srsLevel == 0 }
     var isDue: Bool { !isNew && (dueDate ?? .distantPast) <= .now }
     var isMastered: Bool { srsLevel >= 5 }
@@ -68,8 +73,10 @@ import UserNotifications
     /// 0 again, 1 unsure, 2 good
     var result: Int
     var wasNew: Bool
-    init(term: String, result: Int, wasNew: Bool) {
-        self.term = term; self.result = result; self.wasNew = wasNew; date = .now
+    /// 答錯時選了或拼成哪個英文字，給 AI 錯因分析用。只留在這支手機，不進備份和同步
+    var answer: String?
+    init(term: String, result: Int, wasNew: Bool, answer: String? = nil) {
+        self.term = term; self.result = result; self.wasNew = wasNew; self.answer = answer; date = .now
     }
 }
 
@@ -83,7 +90,7 @@ struct DictEntry: Codable, Hashable, Identifiable {
     var def: String
     var ex: String
     var exZh: String
-    /// 另一句例句（tools/examples/claude另一句.py）：字庫戰爭挖空題輪流用，換一句優先換成它
+    /// 另一句例句（tools/examples/claude另一句.py）：換一句優先換成它
     var ex2: String? = nil
     var ex2Zh: String? = nil
     /// 大考中心 level "1"..."6"
@@ -94,6 +101,8 @@ struct DictEntry: Codable, Hashable, Identifiable {
     var tags: [String]? = nil
     /// up to 3 similar words (tools/similar): shared meanings first, then near neighbours in meaning
     var sim: [String]? = nil
+    /// 對照字的意思（juango_senses.sense_id）；nil 表示一般字
+    var sense: String? = nil
     var id: String { w }
     /// "v./(n.)" -> ["v.", "n."]
     var posTags: [String] { pos.split(separator: "/").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "() ")) } }
@@ -105,12 +114,12 @@ struct DictEntry: Codable, Hashable, Identifiable {
 }
 
 enum Deck: String, CaseIterable, Identifiable {
-    case recommended = "為你精選", basic = "基礎 2000", middle = "進階 4000", advanced = "學測 6000+"
+    case recommended = "為您精選", basic = "基礎 2000", middle = "進階 4000", advanced = "學測 6000+"
     case elementary = "國中小 1200", toeic = "多益 TOEIC", ielts = "雅思 IELTS", toefl = "托福 TOEFL"
     var id: String { rawValue }
     var subtitle: String {
         switch self {
-        case .recommended: "依你的程度推薦"
+        case .recommended: "依您的程度推薦"
         case .basic: "大考詞彙第 1–2 級"
         case .middle: "大考詞彙第 3–4 級"
         case .advanced: "大考詞彙第 5–6 級"
@@ -146,7 +155,6 @@ enum Deck: String, CaseIterable, Identifiable {
     /// 大考 decks, then the school / test-prep word lists
     static var examDecks: [Deck] { [.basic, .middle, .advanced] }
     static var testDecks: [Deck] { [.elementary, .toeic, .ielts, .toefl] }
-    static var studyDecks: [Deck] { examDecks + testDecks }
 }
 
 /// 大考中心《高中英文參考詞彙表》levels.
@@ -190,7 +198,20 @@ enum Dictionary_ {
         "lent": "lend", "lit": "light", "sought": "seek", "shot": "shoot", "slid": "slide", "spun": "spin", "stuck": "stick",
         "stung": "sting", "swept": "sweep", "swung": "swing", "wept": "weep", "wound": "wind", "arose": "arise", "arisen": "arise",
         "forgot": "forget", "forgotten": "forget", "forgave": "forgive", "forgiven": "forgive", "froze": "freeze", "frozen": "freeze",
-        "mistook": "mistake", "mistaken": "mistake", "overcame": "overcome", "withdrew": "withdraw", "withdrawn": "withdraw"]
+        "mistook": "mistake", "mistaken": "mistake", "overcame": "overcome", "withdrew": "withdraw", "withdrawn": "withdraw",
+        "became": "become", "goes": "go", "lying": "lie", "drawn": "draw", "aging": "age", "ageing": "age", "using": "use",
+        "rang": "ring", "rung": "ring", "sank": "sink", "sunk": "sink", "rebuilt": "rebuild", "swollen": "swell", "blew": "blow",
+        "blown": "blow", "woven": "weave", "shown": "show", "crept": "creep", "risen": "rise", "going": "go", "doing": "do",
+        "clung": "cling", "misled": "mislead", "forbidden": "forbid", "forbade": "forbid", "beaten": "beat", "bitten": "bite", "dying": "die",
+        "burnt": "burn", "knelt": "kneel", "oxen": "ox", "fishermen": "fisherman", "shone": "shine", "flung": "fling", "fully": "full",
+        "tying": "tie", "overthrew": "overthrow", "overthrown": "overthrow", "undertook": "undertake", "undertaken": "undertake", "underwent": "undergo", "undergone": "undergo",
+        "foresaw": "foresee", "outgrew": "outgrow", "stank": "stink", "shrank": "shrink", "shrunk": "shrink", "sprang": "spring", "sprung": "spring",
+        "strode": "stride", "trodden": "tread", "trod": "tread", "wrung": "wring", "spilt": "spill", "spelt": "spell", "learnt": "learn",
+        "leapt": "leap", "leant": "lean", "dreamt": "dream", "flown": "fly", "sung": "sing", "swum": "swim", "begot": "beget",
+        "scarves": "scarf", "wharves": "wharf", "selves": "self", "hypotheses": "hypothesis", "diagnoses": "diagnosis", "theses": "thesis",
+        "oases": "oasis", "fungi": "fungus", "cacti": "cactus", "nuclei": "nucleus", "stimuli": "stimulus", "firemen": "fireman", "policemen": "policeman",
+        "businessmen": "businessman", "salesmen": "salesman", "worshipped": "worship", "travelled": "travel", "travelling": "travel", "picnicking": "picnic", "panicked": "panic",
+        "mimicked": "mimic", "craftsmen": "craftsman", "grandchildren": "grandchild", "bookshelves": "bookshelf", "passersby": "passerby", "hooves": "hoof"]
 
     private static let byMeaning: [String: [DictEntry]] = {
         var m: [String: [DictEntry]] = [:]
@@ -213,6 +234,47 @@ enum Dictionary_ {
     static func similar(to term: String, meanings: [String], pos: String, limit: Int = 3) -> [DictEntry] {
         let listed = (lookup(term)?.sim ?? []).compactMap(lookup).filter { $0.w.lowercased() != term.lowercased() }
         return Array((listed.isEmpty ? synonyms(of: term, meanings: meanings, pos: pos, limit: limit) : listed).prefix(limit))
+    }
+
+    private static let meaningStopChars: Set<Character> = Set("的地得之一不人事物者使於為在了有與和或到著…()（） 、，；")
+
+    /// Picks the Chinese meaning of `candidate` that best matches `meanings` (for synonym/similar chips),
+    /// instead of blindly showing `candidate.zh.first` (e.g. `calibre` -> `才幹` for `ability`, not `口徑`).
+    static func matchingMeaning(of candidate: DictEntry, for meanings: [String]) -> String {
+        guard let first = candidate.zh.first else { return "" }
+        guard !meanings.isEmpty else { return first }
+        let strip: (String) -> String = {
+            $0.replacingOccurrences(of: #"[（(][^）)]*[）)]"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+        }
+        let targets = meanings.map(strip).filter { !$0.isEmpty }
+        let candidates = candidate.zh.map { (raw: $0, clean: strip($0)) }
+        // 1. Exact match (prefer earliest meaning of the viewed word)
+        for t in targets {
+            if let hit = candidates.first(where: { $0.clean == t }) { return hit.raw }
+        }
+        // 2. Containment or shared CJK characters
+        var bestScore = 0
+        var bestText = first
+        for c in candidates where !c.clean.isEmpty {
+            let cChars = Set(c.clean).subtracting(meaningStopChars)
+            var score = 0
+            for (ti, t) in targets.enumerated() {
+                let s: Int
+                if c.clean.count >= 2, t.count >= 2, c.clean.contains(t) || t.contains(c.clean) {
+                    s = 100 - ti
+                } else {
+                    let shared = cChars.intersection(Set(t).subtracting(meaningStopChars)).count
+                    s = shared > 0 ? shared * 10 - ti : 0
+                }
+                if s > score { score = s }
+            }
+            if score > bestScore {
+                bestScore = score
+                bestText = c.raw
+            }
+        }
+        return bestText
     }
 
     /// Every Chinese meaning in the dictionary, to tell a real word from an OCR slip.
@@ -260,21 +322,39 @@ enum Dictionary_ {
             if let e = index[stem] ?? index[stem + "e"] { return e }
             if let last = stem.last, stem.dropLast().last == last, let e = index[String(stem.dropLast())] { return e } // stopped, running
         }
+        // heavily、gently、automatically、easier、busiest：只接受原形是形容詞的，supplier、skier 才不會變成 supply、sky
+        for (suffix, cut, end) in [("ly", 1, "e"), ("ily", 3, "y"), ("ally", 4, ""), ("ier", 3, "y"), ("iest", 4, "y")] where t.hasSuffix(suffix) {
+            if let e = index[String(t.dropLast(cut)) + end], e.pos.contains("adj") { return e }
+        }
         return nil
     }
-    static func contains(_ term: String) -> Bool { lookup(term) != nil }
 
+
+    /// 每個條目的小寫字頭，建一次：搜尋每打一個字都要比對，不要每次對一萬多個字做 lowercased()
+    private static let lowered: [String] = all.map { $0.w.lowercased() }
 
     static func suggestions(for query: String, limit: Int = 8) -> [DictEntry] {
         let q = query.lowercased().trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return [] }
         if q.unicodeScalars.contains(where: { $0.value > 0x2E80 }) {
-            let exact = all.filter { $0.zh.contains { $0 == q || $0 == q + "的" } }
-            let partial = all.filter { e in !exact.contains(e) && e.zh.contains { $0.contains(q) } }
+            // 整個字等於的排前面，其次是意思裡含有的；夠 limit 個完全相符就不用再掃
+            var exact: [DictEntry] = [], partial: [DictEntry] = []
+            for e in all {
+                if e.zh.contains(where: { $0 == q || $0 == q + "的" }) {
+                    exact.append(e)
+                    if exact.count >= limit { break }
+                } else if partial.count < limit, e.zh.contains(where: { $0.contains(q) }) {
+                    partial.append(e)
+                }
+            }
             return Array((exact + partial).prefix(limit))
         }
-        let prefix = all.filter { $0.w.lowercased().hasPrefix(q) }.sorted { $0.w.count < $1.w.count }
-        let inner = all.filter { !$0.w.lowercased().hasPrefix(q) && $0.w.lowercased().contains(q) }
+        var prefix: [DictEntry] = [], inner: [DictEntry] = []
+        for (i, w) in lowered.enumerated() {
+            if w.hasPrefix(q) { prefix.append(all[i]) }
+            else if inner.count < limit, w.contains(q) { inner.append(all[i]) }
+        }
+        prefix.sort { $0.w.count < $1.w.count }
         return Array((prefix + inner).prefix(limit))
     }
 
@@ -338,6 +418,24 @@ enum SRS {
     var welcomed: Bool { didSet { d.set(welcomed, forKey: "welcomed") } }
     var language: String { didSet { d.set(language, forKey: "language") } }
     var level: String { didSet { d.set(level, forKey: "level") } }
+    /// 單字程度已經算到哪個學年（8 月 1 日換學年，記西元年）；0＝還沒記過。跟著備份走，兩支手機才不會各升一次
+    var levelYear: Int { didSet { d.set(levelYear, forKey: "levelYear") } }
+
+    static func schoolYear(_ now: Date) -> Int {
+        // 不用 Calendar.current：手機設成民國曆時年份會不同
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: now)
+        return c.month! >= 8 ? c.year! : c.year! - 1
+    }
+
+    /// 每年 8 月初單字程度自動提高一級，最高第 6 級。真的有提高才回傳新的程度。Android 的在 settings.dart，兩邊要一起改
+    func raiseLevelForNewYear(now: Date = .now) -> String? {
+        let year = Self.schoolYear(now), last = levelYear
+        guard onboarded, year > last else { return nil }
+        levelYear = year
+        guard last > 0, let i = examLevels.firstIndex(of: level), i < examLevels.count - 1 else { return nil }
+        level = examLevels[min(examLevels.count - 1, i + year - last)]
+        return level
+    }
     /// Set once all 18 questions of the level test are answered; online battles need it.
     var levelTested: Bool { didSet { d.set(levelTested, forKey: "levelTested") } }
     /// The server asked for the level test again (ranked battles); cleared once the new level is sent.
@@ -352,6 +450,8 @@ enum SRS {
     var muted: Bool { didSet { d.set(muted, forKey: "muted") } }
     /// 自動唸單字: the one switch Settings and the Explore toolbar both flip (stored as `muted`, inverted)
     var autoSpeak: Bool { get { !muted } set { muted = !newValue } }
+    /// 單字詳情也跟著靜音：探索頁關掉喇叭後，打開詳情不會又念出來
+    var detailSpeaks: Bool { autoSpeak && detailAutoSpeak }
     var showTranslation: Bool { didSet { d.set(showTranslation, forKey: "showTranslation") } }
     var haptics: Bool { didSet { d.set(haptics, forKey: "haptics") } }
     var speechRate: Double { didSet { d.set(speechRate, forKey: "speechRate") } }
@@ -364,6 +464,8 @@ enum SRS {
     var aiTranslate: Bool { didSet { d.set(aiTranslate, forKey: "aiTranslate") } }
     /// 同意把單字和例句要求送到第三方 AI（雲端 AI）；預設沒有同意
     var cloudAI: Bool { didSet { d.set(cloudAI, forKey: "cloudAI") } }
+    /// 翻譯和例句優先用哪個 AI（WordTranslator.Provider 的名稱；空的＝自訂 API → Apple Intelligence → 雲端 AI）。只記在這支手機
+    var aiFirst: String { didSet { d.set(aiFirst, forKey: "aiFirst") } }
     /// any OpenAI-compatible chat API; the key lives in the Keychain (APIKey)
     var apiBaseURL: String { didSet { d.set(apiBaseURL, forKey: "apiBaseURL") } }
     var apiModel: String { didSet { d.set(apiModel, forKey: "apiModel") } }
@@ -379,6 +481,18 @@ enum SRS {
     var goal: Int { examGoal ?? dailyGoal }
 
     init() {
+        // 捲字 Dev 裝到別人手機測閃退（tools/手機閃退測試.sh 以 -crashTest YES 開啟）：跳過初始設定、導覽和更新說明
+        if DevPhrases.isDevBuild, d.bool(forKey: "crashTest") {
+            for key in ["onboarded", "welcomed", "tourSeen"] { d.set(true, forKey: key) }
+            if (d.string(forKey: "whatsNewSeen") ?? "").isEmpty { d.set(WhatsNew.stamp, forKey: "whatsNewSeen") }
+        }
+        // 字體順序改過一次（FontOrder）：只在第一次啟動時轉換已存的索引；新安裝沒有舊值，不轉換。
+        // 讀取的是 App 自己的 plist 網域，不含 -fontStyle 這類啟動參數，截圖參數不會被轉換。
+        if !d.bool(forKey: FontOrder.migratedKey) {
+            let stored = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?["fontStyle"] as? Int
+            if let old = stored { d.set(FontOrder.fromOld(old), forKey: "fontStyle") }
+            d.set(true, forKey: FontOrder.migratedKey)
+        }
         d.register(defaults: ["language": "zh-Hant", "level": "3", "dailyGoal": 10, "reminderMinutes": 20 * 60,
                               "themeID": "phoenix", "fontStyle": 0, "aiTranslate": true, "showTranslation": true, "haptics": true,
                               "speechRate": 0.45, "listShowMeaning": true, "exploreShowIPA": true,
@@ -389,10 +503,12 @@ enum SRS {
         language = d.string(forKey: "language")!
         let storedLevel = d.string(forKey: "level")!
         level = cefrToExam[storedLevel] ?? storedLevel
+        levelYear = d.integer(forKey: "levelYear")
         levelTested = d.bool(forKey: "levelTested")
         levelRetest = d.bool(forKey: "levelRetest")
         dailyGoal = d.integer(forKey: "dailyGoal")
-        reminderOn = d.bool(forKey: "reminderOn")
+        // 通知預設開啟（新安裝）。已經用過、沒設定過的人維持關，另外問一次（JuanGoApp 的 askReminders）
+        reminderOn = d.object(forKey: "reminderOn") == nil ? !d.bool(forKey: "onboarded") : d.bool(forKey: "reminderOn")
         reminderMinutes = d.integer(forKey: "reminderMinutes")
         reminderAsked = d.bool(forKey: "reminderAsked")
         appearance = d.integer(forKey: "appearance")
@@ -409,6 +525,7 @@ enum SRS {
         exploreShowIPA = d.bool(forKey: "exploreShowIPA")
         aiTranslate = d.bool(forKey: "aiTranslate")
         cloudAI = d.bool(forKey: "cloudAI")
+        aiFirst = d.string(forKey: "aiFirst") ?? ""
         // the old preset, written by a restored backup: gone unless the user saved a key to use it
         let preset = d.string(forKey: "apiBaseURL")!.contains("agnes-ai.com") && APIKey.value.isEmpty
         apiBaseURL = preset ? "" : d.string(forKey: "apiBaseURL")!
@@ -428,8 +545,13 @@ enum SRS {
     }
     @ObservationIgnored private var cachedTheme: AppTheme?
     var colorScheme: ColorScheme? { appearance == 1 ? .light : appearance == 2 ? .dark : nil }
-    /// nil for 翩翩體: any design here would swap its English face back to the system font
-    var fontDesign: Font.Design? { [.default, .rounded, .serif, .monospaced, nil][min(4, max(0, fontStyle))] }
+    /// 給可以切換外觀的視窗（設定）用：開著時改回「跟隨系統」，SwiftUI 不會清掉視窗上原本的深淺色，要直接指定系統目前的。
+    /// 看螢幕的：切換的當下，場景回報的還是舊的
+    var sheetScheme: ColorScheme {
+        colorScheme ?? ((UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen.traitCollection.userInterfaceStyle == .dark ? .dark : .light)
+    }
+    /// nil for 手札: any design here would swap its English face back to the system font (order = AppFont.options)
+    var fontDesign: Font.Design? { [.default, nil, .serif, .monospaced, .rounded][min(4, max(0, fontStyle))] }
     var reminderDate: Date {
         get { Calendar.current.date(bySettingHour: reminderMinutes / 60, minute: reminderMinutes % 60, second: 0, of: .now)! }
         set { let c = Calendar.current.dateComponents([.hour, .minute], from: newValue); reminderMinutes = c.hour! * 60 + c.minute! }
@@ -455,15 +577,16 @@ struct ExamPlan {
     var reviewOnly: Bool { daysLeft <= Self.reviewDays }
 
     /// nil when the countdown is off or the exam day has passed
-    @MainActor init?(settings: AppSettings, words: [Word], newToday: Int) {
+    /// `goal`: 改算第 1 至幾級，不給就用設定裡的
+    @MainActor init?(settings: AppSettings, words: [Word], newToday: Int, goal: Int? = nil) {
         guard settings.examOn else { return nil }
         let cal = Calendar.current
         let days = cal.dateComponents([.day], from: cal.startOfDay(for: .now), to: cal.startOfDay(for: settings.examDate)).day ?? -1
         guard days >= 0 else { return nil }
-        let targets = Self.targets(top: settings.examTop)
+        let targets = Self.targets(top: goal ?? settings.examTop)
         let learned = words.count { !$0.isNew && targets.contains($0.term) }
         name = settings.examName
-        top = settings.examTop
+        top = goal ?? settings.examTop
         daysLeft = days
         remaining = max(0, targets.count - learned)
         // today's new words are added back, so the number doesn't drop as the day's words are learned
@@ -515,11 +638,11 @@ enum Reminders {
     static func sync(_ s: AppSettings, studiedToday: Bool = false, dueDates: [Date] = []) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: ["daily"] + (0..<14).map { "day\($0)" })
-        guard s.reminderOn else { return }
+        guard s.reminderOn, s.onboarded else { return }   // 導覽做完才問系統的通知權限
         let minutes = s.reminderMinutes
         Task {
             let ok = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-            await NotificationAccess.shared.refresh()
+            await Push.shared.refresh()   // 剛允許的話，公告也要登記
             guard ok else { return }
             let cal = Calendar.current, today = cal.startOfDay(for: .now)
             for d in 0..<14 {
@@ -549,11 +672,14 @@ struct AppTheme: Identifiable, Hashable {
     let accentHex: UInt32
     let bgHex: UInt32
 
+    /// 深色模式把強調色往白色提亮的比例：全部主題在頁底與卡面上都要有 4.5:1 的對比
+    /// （琥珀本來就夠亮；石墨本色最暗，要提得更多）。
+    private var darkLift: CGFloat { id == "amber" ? 0.38 : (id == "graphite" ? 0.55 : 0.46) }
     /// In dark mode the accent is lifted towards white so it stays readable on the dark paper.
     var accent: Color {
         Color(UIColor { t in
             let base = UIColor(Color(hex: accentHex))
-            return t.userInterfaceStyle == .dark ? base.mix(with: .white, by: 0.38) : base
+            return t.userInterfaceStyle == .dark ? base.mix(with: .white, by: darkLift) : base
         })
     }
     /// Swatch paper colour, only used to preview the theme in the theme picker.
@@ -586,15 +712,34 @@ struct AppTheme: Identifiable, Hashable {
         })
     }
 
+    /// 課文句子標記（螢光筆）：色相取主題色的對面，淺色用淡粉彩、深色用壓暗的同色，7 個主題 × 淺深各一組。
+    /// 灰階主題（石墨）沒有色相可轉，固定用暖黃。標記色半透明蓋在紙上，字色（主題色、天藍、紫紅）照樣讀得出來。
+    private func markColor(_ t: UITraitCollection, alpha: CGFloat) -> UIColor {
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(Color(hex: accentHex)).getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        let hue = s < 0.2 ? 0.12 : (h + 0.5).truncatingRemainder(dividingBy: 1)
+        return t.userInterfaceStyle == .dark
+            ? UIColor(hue: hue, saturation: 0.50, brightness: 0.70, alpha: alpha)
+            : UIColor(hue: hue, saturation: 0.30, brightness: 1.00, alpha: alpha)
+    }
+    var markFill: Color { Color(UIColor { self.markColor($0, alpha: $0.userInterfaceStyle == .dark ? 0.30 : 0.55) }) }
+    /// 文法卡片的底：一定要不透明（半透明會讓墨線硬陰影從底下透出來，整張卡變黑），
+    /// 取這個主題的卡片面，再混入一成多的標記色
+    var markCard: Color {
+        Color(UIColor { t in
+            UIColor(self.section).resolvedColor(with: t).mix(with: self.markColor(t, alpha: 1), by: t.userInterfaceStyle == .dark ? 0.16 : 0.22)
+        })
+    }
+
     /// JuanGo's own palette, built around the phoenix-red logo.
     static let all: [AppTheme] = [
         .init(id: "phoenix", name: "鳳凰紅", accentHex: 0xA3162E, bgHex: 0xF8F2EA),
-        .init(id: "amber", name: "琥珀", accentHex: 0xB0661A, bgHex: 0xF9F1E3),
+        .init(id: "amber", name: "琥珀", accentHex: 0x8E5010, bgHex: 0xF9F1E3),
         .init(id: "pine", name: "松針", accentHex: 0x2F6B4F, bgHex: 0xF1F3EA),
         .init(id: "ink", name: "墨藍", accentHex: 0x24407A, bgHex: 0xF1F1F0),
         .init(id: "plum", name: "梅子", accentHex: 0x7A2C5C, bgHex: 0xF7EFF0),
         .init(id: "graphite", name: "石墨", accentHex: 0x3B3A38, bgHex: 0xF4F2EE),
-        .init(id: "action", name: "天空藍", accentHex: 0x0066CC, bgHex: 0xF5F5F7),
+        .init(id: "action", name: "天空藍", accentHex: 0x0059B3, bgHex: 0xF5F5F7),
     ]
 }
 
@@ -613,6 +758,27 @@ extension Color {
     }
     /// Section / card surface of the current theme (one step deeper than the page background).
     static var cardFill: Color { AppSettings.shared.theme.section }
+    /// 鳳凰紅色系專屬的同款暖黃跳色點綴（其他色系先維持原色）
+    static var phoenixPop: Color? {
+        AppSettings.shared.theme.id == "phoenix" ? Color(red: 1.0, green: 0.92, blue: 0.55) : nil
+    }
+    /// 例句文字後方淡淡錯位的字影，7 個主題 × 淺深各一色。
+    /// 淺色要跟 section 底色（主題色相的粉彩）錯開色相，同色相疊上去會看不見；深色用比底色亮一階的主題色。
+    static var sentenceEcho: Color {
+        let pair: (light: UInt32, dark: UInt32) = switch AppSettings.shared.theme.id {
+        case "amber": (0x8CC8EE, 0x543010)
+        case "pine": (0xFFE27A, 0x1F5A3E)
+        case "ink": (0xFFE07A, 0x16264A)
+        case "plum": (0xFFE07A, 0x451834)
+        case "graphite": (0xFFE07A, 0x504E4A)
+        case "action": (0xFFE07A, 0x0A3057)
+        default: (0xFFEB8C, 0x5A1420)
+        }
+        return Color(UIColor { t in
+            let dark = t.userInterfaceStyle == .dark
+            return UIColor(Color(hex: dark ? pair.dark : pair.light)).withAlphaComponent(dark ? 0.75 : 0.5)
+        })
+    }
     static let knowGreen = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.17, green: 0.33, blue: 0.25, alpha: 1) : UIColor(red: 0.84, green: 0.92, blue: 0.86, alpha: 1) })
     static let unsureYellow = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.38, green: 0.29, blue: 0.13, alpha: 1) : UIColor(red: 0.98, green: 0.90, blue: 0.74, alpha: 1) })
     /// Label colours for the three grade buttons: dark on the light pastels, light on the dark ones (4.5:1 or better).
@@ -628,8 +794,9 @@ extension Color {
     static let hsnuSky = dyn(light: 0x0D659F, dark: 0x9DD4F7)
     static let hsnuSkyFill = dyn(light: 0xDDEFFB, dark: 0x173F5B)
     static let hsnuNavy = dyn(light: 0x1E3460, dark: 0xC9D6EE)
-    /// 金幣：淺色模式用深一點的琥珀色才看得到，深色模式用亮金
-    static let coinGold = dyn(light: 0xB86E00, dark: 0xFFC94D)
+    /// 墨線描邊與硬邊位移陰影（淺色為深墨黑、深色模式改為柔和微亮外框＋深黑陰影，不刺眼）
+    static let inkOutline = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor.white.withAlphaComponent(0.24) : UIColor.black.withAlphaComponent(0.82) })
+    static let inkShadow = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor.black.withAlphaComponent(0.72) : UIColor.black.withAlphaComponent(0.82) })
     private static func dyn(light: UInt32, dark: UInt32) -> Color {
         func ui(_ h: UInt32) -> UIColor { UIColor(red: CGFloat((h >> 16) & 0xFF) / 255, green: CGFloat((h >> 8) & 0xFF) / 255, blue: CGFloat(h & 0xFF) / 255, alpha: 1) }
         return Color(UIColor { $0.userInterfaceStyle == .dark ? ui(dark) : ui(light) })
@@ -647,48 +814,574 @@ enum Radius {
 struct CardBackground: ViewModifier {
     var padding: CGFloat = 18
     var radius: CGFloat = Radius.section
+    var fill: Color? = nil
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.cardFill, in: shape)
+            .outlinedHardShadow(radius: radius, fill: fill ?? Color.cardFill)
+    }
+}
+
+private struct HardShadowBox: ViewModifier {
+    let radius: CGFloat, fill: Color, border: Color?, lineWidth: CGFloat
+    @Environment(\.cardPressed) private var pressed
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .environment(\.cardPressed, false)   // 只壓最外層這張，裡面的小卡不跟著動
+            .opacity(pressed ? 0.72 : 1)
+            .background(fill)
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(border ?? .inkOutline, lineWidth: lineWidth)
+                    .allowsHitTesting(false)
+            }
+            .offset(x: pressed ? 1.5 : 0, y: pressed ? 2 : 0)
+            .background {
+                shape.fill(Color.inkShadow).offset(x: 1.5, y: 2)
+            }
+            .padding(.trailing, 1.5)
+            .padding(.bottom, 2)
             .containerShape(shape)   // nested ConcentricRectangle shapes follow this card's corners
     }
 }
 
 extension View {
-    func card(padding: CGFloat = 18, radius: CGFloat = Radius.section) -> some View { modifier(CardBackground(padding: padding, radius: radius)) }
+    /// 套用墨線外框＋實心硬邊位移陰影到任意圓角卡片（依圓角邊緣裁切內容，不額外加內容 padding）
+    func outlinedHardShadow(radius: CGFloat = Radius.section, fill: Color = .cardFill,
+                            border: Color? = nil, lineWidth: CGFloat = 1.5) -> some View {
+        modifier(HardShadowBox(radius: radius, fill: fill, border: border, lineWidth: lineWidth))
+    }
+
+    /// 同 outlinedHardShadow，但形狀自訂（例如 ConcentricRectangle：貼著螢幕底部的卡片，下方圓角跟螢幕同心）。
+    /// ConcentricRectangle 不是 InsettableShape，外框用「描兩倍寬再裁回形狀內」代替 strokeBorder。
+    func outlinedHardShadow<S: Shape>(_ shape: S, fill: Color = .cardFill,
+                                      border: Color? = nil, lineWidth: CGFloat = 1.5) -> some View {
+        self
+            .background(fill)
+            .clipShape(shape)
+            .overlay {
+                shape.stroke(border ?? .inkOutline, lineWidth: lineWidth * 2)
+                    .clipShape(shape)
+                    .allowsHitTesting(false)
+            }
+            .background {
+                shape.fill(Color.inkShadow).offset(x: 1.5, y: 2)
+            }
+            .padding(.trailing, 1.5)
+            .padding(.bottom, 2)
+    }
+
+    func card(padding: CGFloat = 18, radius: CGFloat = Radius.section, fill: Color? = nil) -> some View {
+        modifier(CardBackground(padding: padding, radius: radius, fill: fill))
+    }
+
+    /// 區塊卡片內的標準列高（對齊「貼上單字清單」含膠囊按鈕的列高）
+    func sectionRow() -> some View {
+        padding(.vertical, 8)
+            .frame(minHeight: 48)
+            .labelStyle(SectionLabelStyle())
+    }
+}
+
+/// 區塊列裡的 icon＋文字：icon 一律佔同樣寬度，各列的文字才會從同一條線開始（SF Symbol 本身寬度不一）
+struct SectionLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 14) {
+            configuration.icon.frame(width: 24)
+            configuration.title
+        }
+    }
+}
+
+/// 統一的區塊卡片（可帶標題與腳註），供主頁、新增、我的、字庫共用
+struct SectionBox<Content: View>: View {
+    var header: String? = nil
+    var footer: String? = nil
+    var fill: Color? = nil
+    var verticalPadding: CGFloat = 4
+    var horizontalPadding: CGFloat = 16
+    /// 新手導覽介紹到的卡片（Tour.swift）
+    var tour: String? = nil
+    @ViewBuilder let content: () -> Content
+
+    /// 標題與腳註的左右縮排：和卡片內文（預設 16）對齊，不再各差 2pt
+    private var labelInset: CGFloat { max(horizontalPadding, 16) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let header {
+                Text(header)
+                    .font(.app(.subheadline, .semibold))
+                    .foregroundStyle(.textSecondary)
+                    .padding(.horizontal, labelInset)
+            }
+            content()
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, verticalPadding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .outlinedHardShadow(radius: Radius.section, fill: fill ?? Color.cardFill)
+                .tourSpot(tour)
+            if let footer {
+                Text(footer)
+                    .font(.app(.footnote))
+                    .foregroundStyle(.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)   // 說明長就換行，不要被擠成一行加「…」
+                    .padding(.horizontal, labelInset)
+            }
+        }
+    }
+}
+
+/// 一次只開一列：開始拖某一列就把其他已展開的收起來（和系統清單的滑動操作一樣）
+@MainActor @Observable final class SwipeRowHub {
+    static let shared = SwipeRowHub()
+    var openID: UUID?
+}
+
+/// 左滑刪除列的手勢。用 UIKit 的：往右滑（沒展開時）和上下滑一開始就放手，系統的右滑返回和捲動才接得到。
+/// SwiftUI 的 DragGesture 不能只收單一方向，往右滑也會先搶下來，從頁面中間右滑返回就沒反應。
+private struct RowSwipe: UIGestureRecognizerRepresentable {
+    var enabled: Bool
+    var revealed: Bool
+    /// 狀態、左右移動的距離、放開時的速度（往左是負的）
+    let onChange: (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void
+
+    final class Gate: NSObject, UIGestureRecognizerDelegate {
+        var enabled = true, revealed = false
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard enabled, let v = (g as? UIPanGestureRecognizer)?.velocity(in: g.view?.window) else { return false }
+            return abs(v.x) > abs(v.y) * 1.3 && (revealed || v.x < 0)
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Gate { Gate() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let g = UIPanGestureRecognizer()
+        g.maximumNumberOfTouches = 1
+        g.delegate = context.coordinator
+        updateUIGestureRecognizer(g, context: context)
+        return g
+    }
+
+    func updateUIGestureRecognizer(_ g: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.enabled = enabled
+        context.coordinator.revealed = revealed
+    }
+
+    func handleUIGestureRecognizerAction(_ g: UIPanGestureRecognizer, context: Context) {
+        onChange(g.state, g.translation(in: g.view?.window).x, g.velocity(in: g.view?.window).x)
+    }
+}
+
+extension View {
+    /// ScrollView 裡有 `SwipeToDeleteRow` 就要掛這個，iOS 27 的系統左滑才會有作用
+    @ViewBuilder func systemSwipeContainer() -> some View {
+        if #available(iOS 27, *) { swipeActionsContainer() } else { self }
+    }
+}
+
+/// ScrollView 清單裡的左滑刪除列。iOS 27 起用系統的滑動動作（滑到底直接刪）；
+/// iOS 26 的系統滑動只在 List 裡有效，沿用自己畫的那一套。
+struct SwipeToDeleteRow<Content: View>: View {
+    var enabled: Bool = true
+    var edgeInset: CGFloat = 0
+    var onTap: (() -> Void)? = nil
+    var onDelete: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var offsetX: CGFloat = 0
+    @State private var revealed = false
+    @State private var dragging = false
+    @State private var tapped = false
+    @State private var rowID = UUID()
+
+    private let revealWidth: CGFloat = 72
+
+    var body: some View {
+        if #available(iOS 27, *) { system } else { drawn }
+    }
+
+    private var label: some View {
+        PressHold(isPressed: tapped) { lit in content().opacity(lit ? 0.72 : 1) }
+            .padding(.horizontal, edgeInset)
+            .background(Color.cardFill)
+            .contentShape(Rectangle())
+    }
+
+    private func tap() {
+        guard let onTap else { return }
+        tapped = true
+        Task { @MainActor in try? await Task.sleep(for: .milliseconds(50)); tapped = false }
+        onTap()
+    }
+
+    @available(iOS 27, *)
+    private var system: some View {
+        label
+            .onTapGesture { tap() }
+            .swipeActions {
+                if enabled {
+                    // 不用 role: .destructive：有些頁面會先問過才刪，那樣列會先消失又跑回來
+                    Button { onDelete() } label: { Label("刪除", systemImage: "trash") }.tint(Color.themeAccent)
+                }
+            }
+    }
+
+    private var drawn: some View {
+        ZStack(alignment: .trailing) {
+            if offsetX < -4 {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        offsetX = 0
+                        revealed = false
+                    }
+                    onDelete()
+                } label: {
+                    LIcon("trash")
+                        .font(.app(.subheadline, .bold))
+                        .foregroundStyle(Color.onAccent)
+                        .frame(width: 58)
+                        .frame(maxHeight: .infinity)
+                        .outlinedHardShadow(radius: 18, fill: .themeAccent)
+                }
+                .buttonStyle(.pressCard)
+                .padding(.vertical, 4)
+                .padding(.trailing, 8)
+                .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                .accessibilityLabel("刪除")
+            }
+
+            label
+                // 手勢要在位移之前：放在位移之後，點擊範圍還是原位整列的寬度，會蓋住露出來的垃圾桶
+                .gesture(RowSwipe(enabled: enabled, revealed: revealed) { state, dx, speed in
+                    switch state {
+                    case .began, .changed:
+                        if !dragging { dragging = true; SwipeRowHub.shared.openID = rowID }
+                        offsetX = min(0, max(-revealWidth - 14, (revealed ? -revealWidth : 0) + dx))
+                    case .ended, .cancelled, .failed:
+                        guard dragging else { return }
+                        let shouldOpen = state == .ended && speed < 300 && (offsetX < -revealWidth * 0.45 || speed < -500)
+                        withAnimation(.snappy(duration: 0.22)) {
+                            revealed = shouldOpen
+                            offsetX = shouldOpen ? -revealWidth : 0
+                        }
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(160))
+                            dragging = false
+                        }
+                    default: break
+                    }
+                })
+                .onTapGesture {
+                    guard !dragging else { return }
+                    if revealed {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            revealed = false
+                            offsetX = 0
+                        }
+                    } else {
+                        tap()
+                    }
+                }
+                .offset(x: offsetX)
+        }
+        .clipped()
+        .onChange(of: SwipeRowHub.shared.openID) { _, now in
+            if now != rowID, offsetX != 0 {
+                withAnimation(.snappy(duration: 0.22)) { offsetX = 0; revealed = false }
+            }
+        }
+        .onChange(of: enabled) { _, now in
+            if !now, offsetX != 0 {
+                withAnimation(.snappy(duration: 0.2)) { offsetX = 0; revealed = false }
+            }
+        }
+    }
+}
+
+/// 所有按下反饋共用的手感：系統的 isPressed 一到就亮（0.05 秒），放開後至少停留 0.12 秒再回復，按下時輕震。
+/// 不加任何手勢（加了會讓按鈕要長按才動作），只看系統的 isPressed。
+struct PressHold<Content: View>: View {
+    let isPressed: Bool
+    @ViewBuilder let content: (_ lit: Bool) -> Content
+
+    @State private var held = false
+    @State private var since = Date.distantPast
+
+    var body: some View {
+        let lit = isPressed || held
+        content(lit)
+            .animation(.snappy(duration: isPressed ? 0.05 : 0.12), value: lit)
+            // 按下的瞬間輕震一下（設定裡關掉「震動回饋」就不震）
+            .sensoryFeedback(trigger: isPressed) { _, now in
+                now && AppSettings.shared.haptics ? .impact(weight: .light) : nil
+            }
+            .onChange(of: isPressed) { _, now in
+                if now {
+                    since = .now
+                    held = true
+                } else if held {
+                    let began = since
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(max(0, 0.12 - Date.now.timeIntervalSince(began))))
+                        if since == began { held = false }
+                    }
+                }
+            }
+    }
+}
+
+/// 沒有自己外框的按鈕（清單列、圖示、文字）按下時變淡；`card` 給標籤本身是墨線卡片的按鈕，整張壓進硬陰影。
+/// 全 App 用這個代替 `.plain`、`.borderless`：系統的樣式輕點時幾乎看不出來。
+struct PressStyle: ButtonStyle {
+    var card = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        PressHold(isPressed: configuration.isPressed) { lit in
+            configuration.label
+                .environment(\.cardPressed, card && lit)
+                .opacity(!enabled ? 0.4 : lit && !card ? 0.72 : 1)
+        }
+    }
+}
+
+/// 停用的墨線按鈕整顆變淡（含陰影），和 Android 的 InkPress 同值
+private struct DimWhenDisabled: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+    func body(content: Content) -> some View { content.opacity(enabled ? 1 : 0.4) }
+}
+
+extension View {
+    func dimWhenDisabled() -> some View { modifier(DimWhenDisabled()) }
+}
+
+extension ButtonStyle where Self == PressStyle {
+    static var press: PressStyle { PressStyle() }
+    static var pressCard: PressStyle { PressStyle(card: true) }
+}
+
+extension EnvironmentValues {
+    /// 外層的 `.pressCard` 按鈕正被按著：outlinedHardShadow 看到就壓下去
+    @Entry var cardPressed = false
+}
+
+/// 用點擊手勢（不是 Button）的地方，點下去也有同一種變淡反饋
+struct TapFlash: ViewModifier {
+    let action: () -> Void
+    @State private var pressed = false
+    func body(content: Content) -> some View {
+        PressHold(isPressed: pressed) { lit in content.opacity(lit ? 0.72 : 1) }
+            .onTapGesture {
+                pressed = true
+                Task { @MainActor in try? await Task.sleep(for: .milliseconds(50)); pressed = false }
+                action()
+            }
+    }
+}
+
+/// 共用的按壓下沉容器：按下時壓進硬陰影
+struct OutlinedPressBox<Content: View>: View {
+    let isPressed: Bool
+    let fill: Color
+    var border: Color? = nil
+    var lineWidth: CGFloat = 1.5
+    var corner: CGFloat = Radius.section
+    var shadowOffset = CGSize(width: 1.5, height: 2)
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        PressHold(isPressed: isPressed) { lit in
+            content()
+                .opacity(lit ? 0.72 : 1)
+                .background(fill)
+                .clipShape(shape)
+                .overlay {
+                    shape.strokeBorder(border ?? .inkOutline, lineWidth: lineWidth)
+                        .allowsHitTesting(false)
+                }
+                .offset(x: lit ? shadowOffset.width : 0, y: lit ? shadowOffset.height : 0)
+                .background {
+                    shape.fill(Color.inkShadow).offset(x: shadowOffset.width, y: shadowOffset.height)
+                }
+                .padding(.trailing, shadowOffset.width)
+                .padding(.bottom, shadowOffset.height)
+                .contentShape(shape)
+        }
+    }
+}
+
+/// 墨線硬陰影分段選擇器（同分頁列手感：支援點擊與 1:1 連續拖曳跟隨、按下膨脹與像素級反白遮罩）
+
+/// 墨線硬陰影分段選擇器（同分頁列手感：支援點擊與 1:1 連續拖曳跟隨、按下膨脹與像素級反白遮罩）
+struct OutlinedSegmentedPicker<Selection: Hashable>: View {
+    @Binding var selection: Selection
+    let options: [(value: Selection, label: String)]
+    var height: CGFloat = 40
+
+    @State private var dragX: CGFloat?
+    @State private var pressing = false
+
+    var body: some View {
+        let shape = Capsule()
+
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let count = max(1, options.count)
+            let pad: CGFloat = 3
+            let innerW = max(1, w - pad * 2)
+            let slotW = innerW / CGFloat(count)
+            let minX = pad + slotW / 2
+            let maxX = w - pad - slotW / 2
+            let selectedIdx = options.firstIndex(where: { $0.value == selection }) ?? 0
+            let restX = pad + (CGFloat(selectedIdx) + 0.5) * slotW
+            let pillX = min(max(dragX ?? restX, minX), maxX)
+            let pillH = max(1, h - pad * 2)
+            let pillScale: CGFloat = pressing ? 1.08 : 1.0
+
+            let labelsRow = HStack(spacing: 0) {
+                ForEach(options.indices, id: \.self) { i in
+                    Text(options[i].label)
+                        .font(.app(.subheadline, .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(options[i].label)
+                        .accessibilityAddTraits(options[i].value == selection ? [.isButton, .isSelected] : .isButton)
+                }
+            }
+            .padding(pad)
+
+            ZStack {
+                labelsRow.foregroundStyle(.primary)
+
+                Capsule()
+                    .fill(Color.themeAccent.opacity(pressing ? 0.8 : 0.94))
+                    .frame(width: slotW, height: pillH)
+                    .scaleEffect(pillScale)
+                    .position(x: pillX, y: h / 2)
+
+                labelsRow
+                    .foregroundStyle(Color.onAccent)
+                    .mask(alignment: .center) {
+                        Capsule()
+                            .frame(width: slotW, height: pillH)
+                            .scaleEffect(pillScale)
+                            .position(x: pillX, y: h / 2)
+                    }
+            }
+            .animation(.spring(response: 0.28, dampingFraction: 0.76, blendDuration: 0), value: selection)
+            .animation(.spring(response: 0.22, dampingFraction: 0.68, blendDuration: 0), value: pressing)
+            .contentShape(Capsule())
+            .onTapGesture { location in
+                let clamped = min(max(location.x, minX), maxX)
+                let idx = min(count - 1, max(0, Int((clamped - pad) / slotW)))
+                if options.indices.contains(idx) {
+                    selection = options[idx].value
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 6)
+                    .onChanged { value in
+                        guard abs(value.translation.width) >= abs(value.translation.height) || pressing else { return }
+                        if !pressing { pressing = true }
+                        dragX = value.location.x
+                    }
+                    .onEnded { value in
+                        guard pressing else { return }
+                        let rawX = dragX ?? value.location.x
+                        let clamped = min(max(rawX, minX), maxX)
+                        let idx = min(count - 1, max(0, Int((clamped - pad) / slotW)))
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.74, blendDuration: 0)) {
+                            dragX = nil
+                            pressing = false
+                        }
+                        if options.indices.contains(idx) {
+                            selection = options[idx].value
+                        }
+                    },
+                including: .all
+            )
+        }
+        .frame(height: height)
+        .background(Color.cardFill)
+        .clipShape(shape)
+        .overlay {
+            shape.strokeBorder(Color.inkOutline, lineWidth: 1.5).allowsHitTesting(false)
+        }
+        .background {
+            shape.fill(Color.inkShadow).offset(x: 1.5, y: 2)
+        }
+        .padding(.trailing, 1.5)
+        .padding(.bottom, 2)
+        .sensoryFeedback(.selection, trigger: selection)
+    }
 }
 
 /// JuanGo's buttons are native iOS 26 buttons, not hand-drawn shapes (DESIGN.md: the pill is the action signal).
 /// - `glass: true` or a `fill`: Liquid Glass prominent button tinted with that colour (the main action, the answer buttons).
 /// - otherwise: a plain Liquid Glass button for secondary actions.
 /// Buttons up to 56 pt tall are pills; taller ones are 26 pt tiles (`Radius.section`).
-struct PillButtonStyle: PrimitiveButtonStyle {
+struct PillButtonStyle: ButtonStyle {
     var fill: Color? = nil
     var foreground: Color? = nil
     var height: CGFloat = 50
     var glass = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let button = Button(role: configuration.role, action: configuration.trigger) {
+        let h = max(44, height)
+        let isProminent = glass || fill != nil
+        let bg = isProminent ? (fill ?? .themeAccent) : Color.cardFill
+        let fg: AnyShapeStyle = foreground.map(AnyShapeStyle.init)
+            ?? AnyShapeStyle(isProminent ? Color.onAccent : Color.themeAccent)
+        let corner: CGFloat = h > 56 ? Radius.section : h / 2
+
+        OutlinedPressBox(isPressed: configuration.isPressed, fill: bg, corner: corner) {
             configuration.label
                 .font(.app(.headline))
-                // at large text sizes a half-width pill shrank 想不起來 to 想…; shrink the text a little first
                 .lineLimit(1).minimumScaleFactor(0.6)
-                .foregroundStyle(foreground.map(AnyShapeStyle.init) ?? AnyShapeStyle(.primary))
-                .frame(minHeight: max(44, height) - 30)
+                .foregroundStyle(fg)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: h)
         }
-        Group {
-            if glass || fill != nil {
-                button.buttonStyle(.glassProminent).tint(fill ?? .themeAccent)
-            } else {
-                button.buttonStyle(.glass)
-            }
+        .dimWhenDisabled()
+    }
+}
+
+/// 行內／精巧膠囊按鈕：保留墨線外框、硬邊位移陰影與 ownbar 同款下沉回彈，寬度隨內容收合
+struct CompactPillButtonStyle: ButtonStyle {
+    var prominent = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        OutlinedPressBox(isPressed: configuration.isPressed, fill: prominent ? Color.themeAccent : Color.cardFill, corner: 100) {
+            configuration.label
+                .font(.app(.subheadline, .semibold))
+                .lineLimit(1)
+                .foregroundStyle(prominent ? Color.onAccent : Color.themeAccent)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(minHeight: 36)
         }
-        .buttonBorderShape(height > 56 ? .roundedRectangle(radius: Radius.section) : .capsule)
-        .buttonSizing(.flexible)
-        .controlSize(.large)
+        .dimWhenDisabled()
+    }
+}
+
+/// 自由外型按鈕樣式（例如單字索引膠囊、相似字詞膠囊），讓自繪標籤也共用 ownbar 下沉回彈
+struct OutlinedCardButtonStyle: ButtonStyle {
+    var fill: Color = .cardFill
+    var corner: CGFloat = 20
+    var shadowOffset = CGSize(width: 1.5, height: 2)
+
+    func makeBody(configuration: Configuration) -> some View {
+        OutlinedPressBox(isPressed: configuration.isPressed, fill: fill, corner: corner, shadowOffset: shadowOffset) {
+            configuration.label
+        }
     }
 }
 
@@ -698,7 +1391,7 @@ struct PillButtonStyle: PrimitiveButtonStyle {
     private static let synth = AVSpeechSynthesizer()
     private static var voice: AVSpeechSynthesisVoice?
     /// Latest request while the voice is still loading (only the newest one is spoken).
-    private static var pending: (text: String, rate: Double?)?
+    private static var pending: (text: String, rate: Double?, ipa: String?)?
 
     /// Dictionary shorthand read out as words: "harm to sth" → "harm to something" (the voice spelled out S-T-H).
     static func spoken(_ text: String) -> String {
@@ -717,13 +1410,14 @@ struct PillButtonStyle: PrimitiveButtonStyle {
         return t
     }
 
-    static func say(_ text: String, rate: Double? = nil) {
+    /// `ipa`（不含斜線）指定讀音：對照字的重音要照資料庫，不讓語音引擎自己猜
+    static func say(_ text: String, rate: Double? = nil, ipa: String? = nil) {
         guard !text.isEmpty else { return }
         guard voice != nil else {
             // Looking up a voice the first time can block on the main thread forever
             // (seen when 探索 speaks its first card during launch), so load it in the background.
             let loading = pending != nil
-            pending = (text, rate)
+            pending = (text, rate, ipa)
             if !loading {
                 Task.detached(priority: .userInitiated) {
                     // the audio session is set up once here, not on the main thread before every word
@@ -731,14 +1425,22 @@ struct PillButtonStyle: PrimitiveButtonStyle {
                     let v = AVSpeechSynthesisVoice(language: "en-US")
                     await MainActor.run {
                         voice = v ?? AVSpeechSynthesisVoice()
-                        if let p = pending { pending = nil; say(p.text, rate: p.rate) }
+                        if let p = pending { pending = nil; say(p.text, rate: p.rate, ipa: p.ipa) }
                     }
                 }
             }
             return
         }
         synth.stopSpeaking(at: .immediate)
-        let u = AVSpeechUtterance(string: spoken(text))
+        let u: AVSpeechUtterance
+        if let ipa, !ipa.isEmpty {
+            let s = NSMutableAttributedString(string: spoken(text))
+            s.addAttribute(NSAttributedString.Key(rawValue: AVSpeechSynthesisIPANotationAttribute), value: ipa,
+                           range: NSRange(location: 0, length: s.length))
+            u = AVSpeechUtterance(attributedString: s)
+        } else {
+            u = AVSpeechUtterance(string: spoken(text))
+        }
         u.voice = voice
         u.rate = Float(rate ?? AppSettings.shared.speechRate)
         synth.speak(u)
@@ -748,6 +1450,14 @@ struct PillButtonStyle: PrimitiveButtonStyle {
 // MARK: - Library helpers
 
 enum Library {
+    /// 這幾個字裡已經存過的（小寫字頭）：一次查詢，不要一列查一次
+    static func savedTerms(_ terms: [String], in ctx: ModelContext) -> Set<String> {
+        let lowered = Array(Set(terms.map { $0.lowercased() }))
+        guard !lowered.isEmpty else { return [] }
+        let fd = FetchDescriptor<Word>(predicate: #Predicate { lowered.contains($0.term) })
+        return Set(((try? ctx.fetch(fd)) ?? []).map(\.term))
+    }
+
     static func word(_ term: String, in ctx: ModelContext) -> Word? {
         let t = term.lowercased()
         var fd = FetchDescriptor<Word>(predicate: #Predicate { $0.term == t })
@@ -771,6 +1481,8 @@ enum Library {
         if let existing {
             w = existing
             if let meanings, !meanings.isEmpty { w.meanings = meanings }
+            // 同拼字只能留一個意思（inMyWords 用拼字唯一）：後存的意思取代前一個
+            if let s = entry.sense { w.senseID = s }
             if myWords { file(w, in: nil) }
             if let list { file(w, in: list) }
         } else {
@@ -829,6 +1541,7 @@ enum Library {
     /// Deletes lists; their words stay saved.
     @MainActor static func remove(_ lists: [WordList], in ctx: ModelContext) {
         for l in lists {
+            Folders.shared.create(l.folder)   // 刪掉最後一個清單，資料夾還在
             SyncRecords.mark("list", on: false, list: l.name, after: l.createdAt)
             ctx.delete(l)
         }
@@ -839,6 +1552,7 @@ enum Library {
         for w in (try? ctx.fetch(FetchDescriptor<Word>())) ?? [] { w.resetProgress() }
         try? ctx.delete(model: ReviewLog.self)
         try? ctx.save()
+        MistakeAnalyzer.shared.clear()
         SyncRecords.mark("progress", on: false)
     }
 
@@ -848,6 +1562,7 @@ enum Library {
         for l in (try? ctx.fetch(FetchDescriptor<WordList>())) ?? [] {
             SyncRecords.mark("list", on: false, list: l.name, after: l.createdAt)
         }
+        Folders.shared.removeAll()
         SyncRecords.mark("progress", on: false)
         deleteEverything(in: ctx)
     }
@@ -855,6 +1570,7 @@ enum Library {
     /// Removes every word, list and record without noting it (signing out).
     @MainActor static func deleteEverything(in ctx: ModelContext) {
         try? ctx.delete(model: ReviewLog.self)
+        MistakeAnalyzer.shared.clear(consent: true)
         // one at a time: a batch delete of words or lists fails as soon as any word is on a list
         for w in (try? ctx.fetch(FetchDescriptor<Word>())) ?? [] { ctx.delete(w) }
         for l in (try? ctx.fetch(FetchDescriptor<WordList>())) ?? [] { ctx.delete(l) }
@@ -877,6 +1593,8 @@ struct Stats {
     let masteredTotal: Int
     let dueCount: Int
     let distribution: [Int]
+    let favorites: Int
+    let habits: Habits
     private let perDay: [Date: Int]
 
     init(logs: [ReviewLog], words: [Word]) {
@@ -884,22 +1602,26 @@ struct Stats {
         self.words = words
         let day = Self.logPart(logs)
         activeDays = day.activeDays; perDay = day.perDay; newToday = day.newToday
-        studiedToday = day.studiedToday; streak = day.streak
+        studiedToday = day.studiedToday; streak = day.streak; habits = day.habits
 
-        var learned = 0, mastered = 0, due = 0
+        var learned = 0, mastered = 0, due = 0, liked = 0
         var dist = [Int](repeating: 0, count: 6)
+        // SwiftData 的屬性每讀一次都有成本，一個字只讀一次
+        let now = Date.now
         for w in words {
-            if w.srsLevel > 0 { learned += 1 }
-            if w.isMastered { mastered += 1 }
-            if w.isDue { due += 1 }
-            if (0...5).contains(w.srsLevel) { dist[w.srsLevel] += 1 }
+            let level = w.srsLevel
+            if level > 0 { learned += 1 }
+            if level >= 5 { mastered += 1 }
+            if w.favorite { liked += 1 }
+            if level != 0, (w.dueDate ?? .distantPast) <= now { due += 1 }
+            if (0...5).contains(level) { dist[level] += 1 }
         }
-        learnedTotal = learned; masteredTotal = mastered; dueCount = due; distribution = dist
+        learnedTotal = learned; masteredTotal = mastered; dueCount = due; distribution = dist; favorites = liked
     }
 
     func count(on day: Date) -> Int { perDay[Calendar.current.startOfDay(for: day)] ?? 0 }
 
-    private struct LogPart { var activeDays: Set<Date>; var perDay: [Date: Int]; var newToday: Int; var studiedToday: Int; var streak: Int }
+    private struct LogPart { var activeDays: Set<Date>; var perDay: [Date: Int]; var newToday: Int; var studiedToday: Int; var streak: Int; var habits: Habits }
     /// Logs only ever grow, so the day-by-day part is reused until another log is added or the day changes.
     nonisolated(unsafe) private static var logMemo: (key: String, part: LogPart)?
     private static func logPart(_ logs: [ReviewLog]) -> LogPart {
@@ -919,35 +1641,18 @@ struct Stats {
         if !active.contains(day) { day = cal.date(byAdding: .day, value: -1, to: day)! }
         var n = 0
         while active.contains(day) { n += 1; day = cal.date(byAdding: .day, value: -1, to: day)! }
-        let part = LogPart(activeDays: active, perDay: termsByDay.mapValues(\.count), newToday: newTerms.count,
-                           studiedToday: termsByDay[today]?.count ?? 0, streak: n)
+        let perDay = termsByDay.mapValues(\.count)
+        let part = LogPart(activeDays: active, perDay: perDay, newToday: newTerms.count,
+                           studiedToday: termsByDay[today]?.count ?? 0, streak: n, habits: Habits(logs, perDay: perDay))
         if Thread.isMainThread { logMemo = (key, part) }
         return part
     }
 }
 
-struct BadgeKind: Identifiable {
-    let id: String
-    let title: String
-    let symbol: String
-    let tiers: [Int]
-    func next(for value: Int) -> Int { tiers.first { $0 > value } ?? tiers.last! }
-    func earned(for value: Int) -> Int { tiers.filter { value >= $0 }.count }
-
-    static let all: [BadgeKind] = [
-        .init(id: "streak", title: "連續天數", symbol: "flame.fill", tiers: [3, 7, 30, 100, 365]),
-        .init(id: "imported", title: "匯入單字", symbol: "square.and.arrow.down.fill", tiers: [100, 500, 1000, 3000]),
-        .init(id: "learned", title: "學過單字", symbol: "book.fill", tiers: [100, 500, 1000, 3000]),
-        .init(id: "mastered", title: "學會單字", symbol: "checkmark.seal.fill", tiers: [10, 50, 200, 1000]),
-    ]
-
-    static func value(_ id: String, stats: Stats) -> Int {
-        switch id {
-        case "streak": stats.streak
-        case "imported": stats.words.count
-        case "learned": stats.learnedTotal
-        default: stats.masteredTotal
-        }
+extension Sequence {
+    /// 先把排序鍵取出來再排：SwiftData 的屬性每讀一次都有成本，在比較時讀會讀上好幾倍
+    func sorted<K>(on key: (Element) -> K, by less: (K, K) -> Bool) -> [Element] {
+        map { ($0, key($0)) }.sorted { less($0.1, $1.1) }.map(\.0)
     }
 }
 
@@ -955,6 +1660,10 @@ extension ShapeStyle where Self == Color {
     /// The current theme's accent. `Color.accentColor` only reflects the asset catalog
     /// colour inside presented screens, so views read the theme directly instead.
     static var themeAccent: Color { AppSettings.shared.theme.accent }
+    /// 次要文字：系統的 secondaryLabel 在淺色卡面上只有約 3:1（測試者回報對比不足），淺色加深到 4.5:1 以上；深色本來就夠，沿用系統值。
+    static var textSecondary: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 0x56 / 255, green: 0x56 / 255, blue: 0x5B / 255, alpha: 1) }) }
+    /// 第三級文字（箭頭、佔位等）：淺色至少 3:1，深色略提亮。
+    static var textTertiary: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 235 / 255, green: 235 / 255, blue: 245 / 255, alpha: 0.46) : UIColor(red: 0x72 / 255, green: 0x72 / 255, blue: 0x7A / 255, alpha: 1) }) }
     /// Text on an accent fill: white on the deep light-mode accent, near-black on the pastel dark-mode one.
     static var onAccent: Color { Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.08, alpha: 1) : .white }) }
 }

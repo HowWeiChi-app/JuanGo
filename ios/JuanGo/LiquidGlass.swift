@@ -117,8 +117,8 @@ struct LiquidMenuPanel<Content: View>: View {
         let seed = model.preview == nil ? model.source
             : CGRect(x: panel.minX, y: down ? panel.minY : panel.maxY - 44, width: 44, height: 44)
         let frame = open || reduceMotion ? panel : seed
-        let shape = RoundedRectangle(cornerRadius: open ? 30 : min(30, min(seed.width, seed.height) / 2),
-                                     style: .continuous)
+        let corner = open ? 30 : min(30, min(seed.width, seed.height) / 2)
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         return ScrollView {
             content()
                 .padding(.vertical, 8)
@@ -132,15 +132,16 @@ struct LiquidMenuPanel<Content: View>: View {
                     }
                 }
         }
+        // 選單長在導覽列旁邊時，系統會在捲動區頂端加一層模糊，蓋住前兩列
+        .scrollEdgeEffectHidden(true, for: .all)
         .scrollDisabled(!scrolls)
         .frame(width: panel.width, height: max(panel.height, 1))
         .opacity(open ? 1 : 0)
         .blur(radius: open || reduceMotion ? 0 : 10)
         .scaleEffect(open || reduceMotion ? 1 : 0.7, anchor: down ? .top : .bottom)
         .frame(width: frame.width, height: frame.height, alignment: down ? .top : .bottom)
-        .clipShape(shape)
         .contentShape(shape)
-        .glassEffect(.regular.interactive(), in: shape)
+        .outlinedHardShadow(radius: corner, fill: .cardFill)
         // 淡入淡出：縮回按鈕上的那塊玻璃不淡掉，會像放大鏡一樣蓋著按鈕直到收走
         .opacity(height == 0 || !open ? 0 : 1)
         // 打開後在選單裡滑動，放開時選手指下的那一項；內容要捲動時讓給捲動
@@ -170,13 +171,16 @@ struct LiquidMorph<Closed: View, Items: View>: View {
     @State private var touch: CGPoint?              // 按著的位置（玻璃自己的座標）
     @State private var glow = UnitPoint.center
     @State private var since = Date.distantPast
+    @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var animation: Animation? { reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.24) }
 
     var body: some View {
-        let height = open ? min(content, maxHeight) : size.height
-        let shape = RoundedRectangle(cornerRadius: open ? 30 : min(size.width, size.height) / 2, style: .continuous)
+        let height = expanded ? min(content, maxHeight) : size.height
+        let corner = expanded ? 30 : min(size.width, size.height) / 2
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        let pressed = touch != nil && !expanded && !reduceMotion
         ZStack(alignment: anchor) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0, content: items)
@@ -184,35 +188,37 @@ struct LiquidMorph<Closed: View, Items: View>: View {
                     .frame(width: width, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { content = $0 }
             }
+            // 選單長在導覽列旁邊時，系統會在捲動區頂端加一層模糊，蓋住前兩列
+            .scrollEdgeEffectHidden(true, for: .all)
             .scrollDisabled(content <= maxHeight)
             .frame(width: width, height: min(max(content, 1), maxHeight))
-            .opacity(open ? 1 : 0)
-            .blur(radius: open || reduceMotion ? 0 : 10)
-            .scaleEffect(open || reduceMotion ? 1 : 0.7, anchor: anchor == .top ? .top : anchor == .topLeading ? .topLeading : .topTrailing)
-            .allowsHitTesting(open)
-            .accessibilityHidden(!open)
+            .opacity(expanded ? 1 : 0)
+            .blur(radius: expanded || reduceMotion ? 0 : 10)
+            .scaleEffect(expanded || reduceMotion ? 1 : 0.7, anchor: anchor == .top ? .top : anchor == .topLeading ? .topLeading : .topTrailing)
+            .allowsHitTesting(expanded)
+            .accessibilityHidden(!expanded)
             closed()
                 .frame(width: size.width, height: size.height)
-                .opacity(open ? 0 : 1)
-                .blur(radius: open && !reduceMotion ? 8 : 0)
-                .allowsHitTesting(!open)
-                .accessibilityHidden(open)
+                .opacity(expanded ? 0 : 1)
+                .blur(radius: expanded && !reduceMotion ? 8 : 0)
+                .allowsHitTesting(!expanded)
+                .accessibilityHidden(expanded)
         }
-        .frame(width: open ? width : size.width, height: height, alignment: anchor)
+        .frame(width: expanded ? width : size.width, height: height, alignment: anchor)
+        .background(Color.cardFill)
         .clipShape(shape)
-        .contentShape(shape)
-        // 按壓回饋（仿系統的 _UIFlexInteraction）：整塊玻璃鼓起、手指下發光。
-        // 放開時用不回彈的曲線收回，直接接上展開，不會先縮一下
         .overlay {
-            shape.fill(RadialGradient(colors: [.white.opacity(0.28), .white.opacity(0.06)], center: glow,
-                                      startRadius: 0, endRadius: 60))
-                .opacity(touch != nil && !open ? 1 : 0)
+            shape.strokeBorder(Color.inkOutline, lineWidth: 1.5)
                 .allowsHitTesting(false)
         }
-        .glassEffect(.regular, in: shape)
-        .scaleEffect(touch != nil && !open && !reduceMotion ? 1.08 : 1,
-                     anchor: anchor == .top ? .center : anchor == .topLeading ? .leading : .trailing)
-        .animation(touch != nil ? .spring(duration: 0.22, bounce: 0.35) : .smooth(duration: 0.35), value: touch != nil)
+        .offset(x: pressed ? 1.5 : 0, y: pressed ? 2 : 0)
+        .background {
+            shape.fill(Color.inkShadow).offset(x: 1.5, y: 2)
+        }
+        .padding(.trailing, 1.5)
+        .padding(.bottom, 2)
+        .contentShape(shape)
+        .animation(.snappy(duration: 0.12), value: pressed)
         .gesture(TouchDown { point in
             if let point {
                 if touch == nil { since = .now }
@@ -232,13 +238,28 @@ struct LiquidMorph<Closed: View, Items: View>: View {
             DragGesture(minimumDistance: 12, coordinateSpace: .global)
                 .onChanged { model.track($0.location) }
                 .onEnded { model.release(at: $0.location, commit: true) },
-            including: open && content <= maxHeight ? .all : .subviews
+            including: expanded && content <= maxHeight ? .all : .subviews
         )
-        .animation(animation, value: open)
+        .animation(animation, value: expanded)
         .onChange(of: open) { _, now in
             model.open = now
             model.highlight = nil
-            if now { LiquidHaptic.press() }
+            if now {
+                LiquidHaptic.press()
+                let wasPressed = pressed
+                touch = nil
+                if wasPressed {
+                    // 等 pressed 復原動畫（0.12s）完整彈回原位後再展開選單，長按或重按也不會互吃
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(150))
+                        if open { expanded = true }
+                    }
+                } else {
+                    expanded = true
+                }
+            } else {
+                expanded = false
+            }
         }
         .environment(\.appMenuModel, model)
         .environment(\.appMenuClose) { then in
@@ -282,8 +303,8 @@ private struct TouchDown: UIGestureRecognizerRepresentable {
 struct LiquidSwell: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 1.15 : 1)
-            .animation(.spring(duration: 0.3, bounce: 0.4), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.65 : 1)
+            .animation(.snappy(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -319,11 +340,21 @@ struct LiquidPressSlide: ViewModifier {
     }
 }
 
-/// 自製工具列上的一顆按鈕
+/// 自製工具列上的一顆按鈕。`showsTitle` 為 true 時顯示文字（例如「加入 9 個」），寬度照文字算
 struct OwnBarButton {
     let title: String
     let icon: String
+    var showsTitle = false
+    /// 新手導覽介紹到這顆按鈕時的 id
+    var tour: String? = nil
     let action: () -> Void
+
+    /// 這顆按鈕在膠囊裡的寬度：圖示固定 48，文字照 App 字體量
+    var width: CGFloat {
+        guard showsTitle else { return 48 }
+        let font = AppFont.shared.uiFont(style: .headline, size: nil, weight: .semibold)
+        return max(48, ceil((title as NSString).size(withAttributes: [.font: font]).width) + 32)
+    }
 }
 
 extension View {
@@ -332,6 +363,124 @@ extension View {
     func ownBarItems<Items: View>(_ buttons: [OwnBarButton], menu: (title: String, icon: String)? = nil,
                                   menuFirst: Bool = false, back: Bool = true, @ViewBuilder items: @escaping () -> Items = { EmptyView() }) -> some View {
         modifier(OwnBarItems(buttons: buttons, menu: menu, menuFirst: menuFirst, back: back, items: items))
+    }
+
+    /// 推入子頁面時自動把系統左上角液態玻璃返回鈕換成 48×48 墨線硬陰影圓鈕（保留右滑返回手勢）
+    func ownBackButton() -> some View {
+        modifier(OwnBackButton())
+    }
+
+    /// 導覽列左上角（非 push 返回時）換成 48×48 墨線硬陰影圓鈕
+    func ownLeadingButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
+        modifier(OwnLeadingButton(icon: icon, label: label, action: action))
+    }
+}
+
+/// 頁面上有自製的關閉鈕：同頁的膠囊要讓出它那一格
+private struct OwnLeadingKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+private struct OwnLeadingButton: ViewModifier {
+    let icon: String
+    let label: String
+    let action: () -> Void
+    @AppStorage("ownBar") private var ownBar = true
+    @State private var hitRect: CGRect = .zero
+    @State private var model = LiquidMenuModel()
+
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { model.page = $0 }
+        .preference(key: OwnLeadingKey.self, value: ownBar)
+        .background {
+            if ownBar {
+                AboveNavigationBar(hit: { hitRect }) { navTop in
+                    GeometryReader { geo in
+                        let at = ownLeadingOffset(width: geo.size.width, page: model.page, navTop: navTop)
+                        SearchCircleButton(icon: icon, label: label, action: action)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hitRect = $0 }
+                            .offset(at)
+                    }
+                    .ignoresSafeArea()
+                }
+            }
+        }
+    }
+}
+
+private struct OwnBackButton: ViewModifier {
+    @AppStorage("ownBar") private var ownBar = true
+    @Environment(\.dismiss) private var dismiss
+    @State private var canPop = false
+    @State private var hitRect: CGRect = .zero
+    @State private var model = LiquidMenuModel()
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { model.page = $0 }
+            // 一律藏：等量到「這頁是推進來的」才藏，第一次打開時系統的返回鈕會先閃出來。首頁本來就沒有返回鈕
+            .navigationBarBackButtonHidden(ownBar)
+            .background {
+                NavPopObserver { canPop = $0 }
+                if ownBar && canPop {
+                    AboveNavigationBar(hit: { hitRect }) { navTop in
+                        GeometryReader { geo in
+                            let at = ownLeadingOffset(width: geo.size.width, page: model.page, navTop: navTop)
+                            SearchCircleButton(icon: "chevron.left", label: "返回") { dismiss() }
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { hitRect = $0 }
+                                .offset(at)
+                        }
+                        .ignoresSafeArea()
+                    }
+                }
+            }
+    }
+}
+
+private struct NavPopObserver: UIViewControllerRepresentable {
+    var onChange: (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> Observer { Observer(onChange: onChange) }
+    func updateUIViewController(_ vc: Observer, context: Context) {
+        vc.onChange = onChange
+        vc.report()
+    }
+
+    final class Observer: UIViewController {
+        var onChange: (Bool) -> Void
+        private var lastPushed: Bool?
+        init(onChange: @escaping (Bool) -> Void) { self.onChange = onChange; super.init(nibName: nil, bundle: nil) }
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            report()
+        }
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            report()
+        }
+        func report() {
+            guard let nav = navigationController else { return }
+            // 看這一頁自己在堆疊的第幾層，不是看堆疊有幾頁：子頁開著時首頁也會重繪（例如剛登入），
+            // 只看頁數的話首頁會長出返回鈕。已經不在堆疊裡（返回中，含右滑到一半）就維持原樣，按鈕留到頁面離開。
+            var page: UIViewController = self
+            while let p = page.parent, p !== nav { page = p }
+            guard let index = nav.viewControllers.firstIndex(where: { $0 === page }) else { return }
+            let pushed = index > 0
+            if pushed {
+                // 同步隱藏系統返回鈕，避免 push 過渡的第一幀閃出系統液態玻璃按鈕
+                page.navigationItem.setHidesBackButton(true, animated: false)
+                parent?.navigationItem.setHidesBackButton(true, animated: false)
+                nav.interactivePopGestureRecognizer?.isEnabled = true
+                nav.interactivePopGestureRecognizer?.delegate = nil
+            }
+            if pushed != lastPushed {
+                lastPushed = pushed
+                Task { @MainActor in onChange(pushed) }
+            }
+        }
     }
 }
 
@@ -344,21 +493,24 @@ private struct OwnBarItems<Items: View>: ViewModifier {
     @AppStorage("ownBar") private var ownBar = true
     @State private var open = false
     @State private var model = LiquidMenuModel()
+    @State private var leading = false
 
     func body(content: Content) -> some View {
         // 系統導覽列蓋在頁面上面、會吃掉觸控，所以膠囊掛到導覽控制器的最上層
         // 頁面的安全區域放進 model：掛到導覽控制器上層的那份拿不到側欄那一邊，而且它得自己看得到變化，
         // 第一次出現時量到的值才不會漏掉
         content.onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { model.page = $0 }
+        .onPreferenceChange(OwnLeadingKey.self) { leading = $0 }
         .background {
             if ownBar, !buttons.isEmpty || menu != nil {
-                AboveNavigationBar(hit: { open ? nil : model.panel }) { bar }
+                AboveNavigationBar(hit: { open ? nil : model.panel }) { bar(navTop: $0) }
             }
         }
     }
 
-    private var bar: some View {
+    private func bar(navTop: CGFloat) -> some View {
         GeometryReader { geo in
+            let back = self.back || leading
             let insets = geo.safeAreaInsets
             let side = model.page.trailing > 60
             let width = geo.size.width + insets.leading + insets.trailing
@@ -366,11 +518,13 @@ private struct OwnBarItems<Items: View>: ViewModifier {
             let status = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
             // 跟為你精選同一套位置：Duo 直式靠左跟時間同高（有返回鈕就排在它右邊），側欄時在右欄
             let level = !side && width >= 600 && status > 60
-            // 側欄時系統返回鈕佔掉右欄第一格，膠囊排在它下面
-            let top: CGFloat = side ? (width < 600 ? 174 : 124) + (back ? 60 : 0) : level ? 24 : status + 2
+            // 側欄時系統返回鈕佔掉右欄第一格，膠囊排在它下面；其餘直接對齊系統導覽列頂端
+            let top: CGFloat = side ? (width < 600 ? 174 : 124) + (back ? 60 : 0) : level ? 24 : max(navTop + 2, 10)
             let count = buttons.count + (menu == nil ? 0 : 1)
-            let long = CGFloat(count) * 48 + CGFloat(count - 1) * 4
-            let size = side ? CGSize(width: 48, height: long) : CGSize(width: long, height: 48)
+            // 每顆的寬度：圖示 48，文字按鈕照文字算
+            let widths = buttons.map(\.width) + (menu == nil ? [] : [48])
+            let long = side ? CGFloat(count) * 48 + CGFloat(count - 1) * 4 : widths.reduce(0, +) + CGFloat(count - 1) * 4
+            let size = side ? CGSize(width: widths.max() ?? 48, height: long) : CGSize(width: long, height: 48)
             let layout = side ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
             ZStack(alignment: .topLeading) {
                 if open {
@@ -381,8 +535,16 @@ private struct OwnBarItems<Items: View>: ViewModifier {
                     layout {
                         if menuFirst { menuButton }
                         ForEach(buttons.indices, id: \.self) { i in
-                            Button { LiquidHaptic.press(); buttons[i].action() } label: { icon(buttons[i].icon) }
-                                .accessibilityLabel(buttons[i].title)
+                            Button { LiquidHaptic.press(); buttons[i].action() } label: {
+                                if buttons[i].showsTitle {
+                                    Text(buttons[i].title).font(.app(.headline, .semibold)).lineLimit(1)
+                                        .frame(width: buttons[i].width, height: 48).contentShape(Rectangle())
+                                } else {
+                                    icon(buttons[i].icon)
+                                }
+                            }
+                            .accessibilityLabel(buttons[i].title)
+                            .tourSpot(buttons[i].tour)
                         }
                         if !menuFirst { menuButton }
                     }
@@ -390,7 +552,7 @@ private struct OwnBarItems<Items: View>: ViewModifier {
                     .font(.app(.title3))
                     .foregroundStyle(Color.themeAccent)
                 } items: { items() }
-                .frame(width: level ? width : width - (side ? (open ? model.page.trailing : 24) : 16),
+                .frame(width: level ? width : width - (side ? (open ? model.page.trailing : 22.5) : 16),
                        alignment: level ? .topLeading : .topTrailing)
                 .offset(x: level ? (back ? 84 : 28) : 0, y: top)
                 .animation(.spring(duration: 0.42, bounce: 0.24), value: open)
@@ -413,16 +575,27 @@ private struct OwnBarItems<Items: View>: ViewModifier {
     }
 }
 
+/// 返回／關閉鈕的位置。Duo 的左上角是標題，有側欄時放進側欄第一格（跟右上膠囊、分頁列同一條中線）
+private func ownLeadingOffset(width: CGFloat, page: EdgeInsets, navTop: CGFloat) -> CGSize {
+    page.trailing > 60
+        ? CGSize(width: width - 72, height: width < 600 ? 174 : 124)
+        : CGSize(width: 16, height: max(navTop + 2, 10))
+}
+
 /// 把 SwiftUI 內容放到導覽控制器最上層（導覽列之上）。`hit` 回傳可以點的範圍（window 座標），nil 表示整面都收。
 private struct AboveNavigationBar<Content: View>: UIViewRepresentable {
     let hit: () -> CGRect?
-    @ViewBuilder let content: () -> Content
+    @ViewBuilder let content: (CGFloat) -> Content
 
     func makeUIView(context: Context) -> Anchor { Anchor() }
 
     func updateUIView(_ anchor: Anchor, context: Context) {
-        anchor.host.rootView = AnyView(content().environment(\.self, context.environment))
+        // 深淺色看畫面目前的：分頁在背景時這裡不會更新，切回來會停在舊的顏色
+        anchor.render = { navTop, scheme in
+            AnyView(content(navTop).environment(\.colorScheme, scheme).environment(\.self, context.environment))
+        }
         anchor.overlay.hit = hit
+        anchor.refresh()
     }
 
     static func dismantleUIView(_ anchor: Anchor, coordinator: ()) { anchor.hide() }
@@ -431,10 +604,31 @@ private struct AboveNavigationBar<Content: View>: UIViewRepresentable {
     final class Anchor: UIView {
         let host = UIHostingController(rootView: AnyView(EmptyView()))
         let overlay = Overlay()
+        var render: (CGFloat, ColorScheme) -> AnyView = { _, _ in AnyView(EmptyView()) }
 
         private var link: CADisplayLink?
+        private var lastTop: CGFloat = -1
         private weak var page: UIViewController?
         private weak var navigation: UINavigationController?
+
+        private var navTop: CGFloat {
+            guard let nav = navigation else { return 0 }
+            let barY = nav.navigationBar.frame.minY
+            return barY > 0 ? barY : nav.view.safeAreaInsets.top
+        }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Anchor, _: UITraitCollection) in view.refresh() }
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        func refresh() {
+            let t = navTop
+            lastTop = t
+            host.rootView = render(t, traitCollection.userInterfaceStyle == .dark ? .dark : .light)
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -443,6 +637,7 @@ private struct AboveNavigationBar<Content: View>: UIViewRepresentable {
                   let nav = chain[n] as? UINavigationController else { return hide() }
             navigation = nav
             page = chain[..<n].last { $0 is UIViewController } as? UIViewController
+            refresh()
             host.view.backgroundColor = .clear
             host.view.frame = overlay.bounds
             host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -466,6 +661,8 @@ private struct AboveNavigationBar<Content: View>: UIViewRepresentable {
         /// the page on top like everything else on it.
         @objc private func place() {
             guard let navigation else { return }
+            let t = navTop
+            if abs(t - lastTop) > 0.5 { refresh() }
             let home: UIView? = navigation.transitionCoordinator != nil ? page?.view : navigation.view
             guard let home, overlay.superview !== home else { return }
             UIView.performWithoutAnimation {
@@ -530,7 +727,7 @@ private struct LiquidProgressCard: View {
         }
         .padding(24)
         .frame(width: 240)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28))
+        .outlinedHardShadow(radius: 28, fill: .cardFill)
         .animation(.snappy, value: done)
         .accessibilityElement(children: .combine)
         .onChange(of: done) { LiquidHaptic.tick() }
@@ -565,12 +762,12 @@ struct LiquidGlassDemo: View {
                     demoMenu("arrow.up.arrow.down") { sortItems }
                     Spacer()
                     Text(last).font(.app(.subheadline)).padding(.horizontal, 16).frame(height: 40)
-                        .glassEffect(.regular, in: .capsule)
+                        .outlinedHardShadow(radius: 20, fill: .cardFill)
                     Spacer()
                     demoMenu("plus") { addItems }
                 }
                 Spacer()
-                Button("看辨識提示") { run() }.font(.app(.headline)).buttonStyle(.glassProminent).tint(.themeAccent).controlSize(.large)
+                Button("查看辨識提示") { run() }.buttonStyle(CompactPillButtonStyle(prominent: true))
             }
             .padding(20)
         }
@@ -582,10 +779,10 @@ struct LiquidGlassDemo: View {
 
     private func demoMenu<Items: View>(_ icon: String, @ViewBuilder items: @escaping () -> Items) -> some View {
         AppPopMenu(items: items) {
-            LIcon(icon).font(.app(.body, .semibold)).foregroundStyle(.primary)
-                .frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: .circle)
+            LIcon(icon).font(.app(.body, .semibold)).foregroundStyle(Color.themeAccent)
+                .frame(width: 48, height: 48).outlinedHardShadow(radius: 24, fill: .cardFill)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressCard)
     }
 
     @ViewBuilder private var sortItems: some View {
@@ -596,7 +793,7 @@ struct LiquidGlassDemo: View {
 
     @ViewBuilder private var addItems: some View {
         AppMenuRow(title: "拍課本", icon: "doc.viewfinder") { last = "拍課本" }
-        AppMenuRow(title: "從照片挑", icon: "photo") { last = "從照片挑" }
+        AppMenuRow(title: "從照片選取", icon: "photo") { last = "從照片選取" }
         AppMenuRow(title: "刪除", icon: "trash", destructive: true) { last = "刪除" }
     }
 
@@ -611,3 +808,49 @@ struct LiquidGlassDemo: View {
     }
 }
 #endif
+
+// MARK: - Sheet
+
+extension View {
+    /// 半高的 sheet 用不互動的玻璃：系統預設的玻璃一碰就亮起一團光、整張跟著伸縮回彈（鋪了不透明底色也一樣）。
+    /// 全高的 sheet 沒有這個效果，不用加。
+    /// 換掉玻璃後系統不再替 sheet 鋪底，沒有自己底色的內容會直接疊在後面的畫面上，所以這裡一起鋪 App 的底色。
+    func calmSheet() -> some View {
+        background(CalmSheet())
+            .presentationBackground { ZStack { AppSettings.shared.theme.background; PaperGrainView() } }
+    }
+}
+
+extension UISheetPresentationController {
+    func calm() {
+        guard #available(iOS 26.1, *) else { return }
+        for detent in detents where detent.identifier != .large && detent.backgroundEffect == nil {
+            let glass = UIGlassEffect(style: .regular)
+            glass.isInteractive = false
+            detent.backgroundEffect = glass
+        }
+    }
+}
+
+private struct CalmSheet: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView { Hook() }
+    func updateUIView(_ view: UIView, context: Context) { (view as? Hook)?.apply() }
+
+    final class Hook: UIView {
+        override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+        override func didMoveToWindow() { super.didMoveToWindow(); apply() }
+        // SwiftUI 換高度時會重建 detents，大小一變就再設一次
+        override func layoutSubviews() { super.layoutSubviews(); apply() }
+
+        func apply() {
+            guard window != nil else { return }
+            var next: UIResponder? = self
+            while let r = next, !(r is UIViewController) { next = r.next }
+            guard var vc = next as? UIViewController else { return }
+            while let parent = vc.parent { vc = parent }
+            guard vc.presentingViewController != nil else { return }
+            vc.sheetPresentationController?.calm()
+        }
+    }
+}

@@ -9,31 +9,45 @@ import 'add_tab.dart';
 import 'app_update.dart';
 import 'whats_new.dart';
 import 'battle.dart';
-import 'dev_update.dart';
+import 'battle_rules.dart';
 import 'cloud.dart';
+import 'cloud_ai.dart';
 import 'dev_log.dart';
 import 'demo.dart';
 import 'content_patch.dart';
 import 'dictionary.dart';
+import 'lesson_scan.dart';
+import 'senses.dart';
 import 'exam.dart';
 import 'explore_tab.dart';
 import 'friends.dart';
 import 'home_tab.dart';
+import 'pro.dart';
+import 'pro_celebration.dart';
 import 'profile_tab.dart';
+import 'push.dart';
 import 'services.dart';
+import 'models.dart' show levelLabel;
 import 'settings.dart';
+import 'squircle.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'tour.dart';
 import 'welcome.dart';
 import 'widgets.dart';
+import 'word_families.dart';
+import 'word_translator.dart';
 import 'words_tab.dart';
 import 'word_quota.dart';
 import 'word_report.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 只給直向，和 iOS 一樣（Android 16 起，平板和展開的折疊機系統會忽略這個設定）
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   await AppSettings.shared.load();
+  await readDevApp();
   runApp(const JuanGoApp());
 }
 
@@ -52,7 +66,12 @@ class _JuanGoAppState extends State<JuanGoApp> {
         AppStore.shared.load(),
         ExamStore.load(),
         Cloud.shared.load(),
+        SenseStore.shared.load(),
+        LessonScan.load(),
+        WordFamilies.load(),
       ]).then((_) {
+        // 對照字與片語：本機有就用，超過 6 小時再向伺服器要（失敗沿用本機）
+        SenseStore.shared.refreshIfNeeded();
         DevLog.add(
           'app',
           '開啟 · ${DevLog.deviceSummary} · ${Cloud.shared.signedIn ? '已登入' : '未登入'}',
@@ -63,6 +82,8 @@ class _JuanGoAppState extends State<JuanGoApp> {
         );
         listenForShareLinks();
         listenForInvites();
+        unawaited(Push.shared.start());
+        unawaited(WordTranslator.fillMissing());
         return Cloud.shared.listenForLinks();
       });
 
@@ -94,6 +115,8 @@ class _JuanGoAppState extends State<JuanGoApp> {
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),
         themeMode: AppSettings.shared.themeMode,
+        // 全 App 統一 iOS 的捲動回彈：到邊界會彈回，不出現 Android 的藍色/灰色光暈
+        scrollBehavior: const JuanGoScrollBehavior(),
         builder: (context, child) {
           final dark = Theme.of(context).brightness == Brightness.dark;
           return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -228,41 +251,65 @@ class MainTabs extends StatefulWidget {
 }
 
 class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
+  // 圖示是 iOS juango.home／cards／add／book／person 字形（assets/icons/juango_tab_*.svg，已去掉模板參考線）
+  // 選取時用主題色（照 iOS 的 .tint(themeAccent)），底下是主題色淡底的膠囊
   static const _tabs = [
-    (Icons.home_outlined, Icons.home_rounded, '主頁'),
-    (
-      Icons.auto_awesome_motion_outlined,
-      Icons.auto_awesome_motion_rounded,
-      '探索',
-    ),
-    (Icons.add_circle_outline_rounded, Icons.add_circle_rounded, '新增'),
-    (Icons.menu_book_outlined, Icons.menu_book_rounded, '字庫'),
-    (Icons.account_circle_outlined, Icons.account_circle_rounded, '我的'),
+    ('tab_home', '主頁'),
+    ('tab_cards', '探索'),
+    ('tab_add', '新增'),
+    ('tab_book', '字庫'),
+    ('tab_person', '我的'),
   ];
 
   int _tab = demoOn ? 1 : 0;
   // 沒點開過的分頁先不建立，探索頁才不會一開 App 就念單字
   final _visited = <int>{demoOn ? 1 : 0};
   final _navs = List.generate(5, (_) => GlobalKey<NavigatorState>());
+  // 只用來量分頁列每一顆的位置（新手導覽要亮起它），不影響外觀
+  final _tabSpots = List.generate(5, (_) => GlobalKey());
+  final _railSpot = GlobalKey();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    Tour.showTab = (i) {
+      _navs[i].currentState?.popUntil((r) => r.isFirst);
+      if (mounted && i != _tab) _select(i);
+    };
+    Tour.openAI = () {
+      if (!mounted) return;
+      unawaited(
+        presentSheet(
+          appNavigator.currentContext ?? context,
+          (_) => const SettingsPage(openAI: true),
+        ),
+      );
+    };
+    Tour.page = (i) => _navs[i].currentContext;
+    Tour.tabButton = (i) =>
+        _tabSpots[i].currentContext ??
+        (i == _tab ? _railSpot.currentContext : null);
     Reminders.sync();
     Cloud.shared.syncQuietly();
     WordReport.flush();
+    BattleRules.refresh();
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkQuota());
     Cloud.shared.addListener(_cloudChanged);
-    // 有新版就提醒下載（開發版另外查內測版）；三種視窗一個關掉才跳下一個，不疊在一起
+    // 有新版就提醒下載；三種視窗一個關掉才跳下一個，不疊在一起
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // ignore: use_build_context_synchronously
       BuildContext ctx() => appNavigator.currentContext ?? context;
       await WhatsNew.check(ctx);
       await AppUpdate.check(ctx);
       await ContentPatch.offer(ctx);
-      await DevUpdate.check(ctx);
+      _greeted = true;
+      await _raiseLevel();
+      await _askReminders();
+      await _askCloudAI();
+      await _celebrateBadge();
     });
+    ProStore.shared.addListener(_askCloudAI);
     // 自動對戰（開發版）：一打開就進單字對戰
     unawaited(
       BattleAutoplay.read().then((_) {
@@ -271,7 +318,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
         final step = BattleAutoplay.demoStep;
         // friends：用真的帳號資料打開好友頁（截圖用）
         if (step == 'friends')
-          return unawaited(presentFull(c, const FriendsPage()));
+          return unawaited(pushPage(c, const FriendsPage()));
         // tiers：用示範資料打開段位詳細頁（截圖用）
         if (step == 'tiers')
           return unawaited(
@@ -301,6 +348,80 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     if (c != null) unawaited(QuotaCountdown.check(c));
   }
 
+  /// 啟動的提醒都關掉了；之後登入或升級 Pro 才輪到問雲端 AI，視窗不疊在一起
+  bool _greeted = false;
+
+  /// 每年 8 月初單字程度提高一級，告訴使用者一聲
+  Future<void> _raiseLevel() async {
+    if (!_greeted || !mounted) return;
+    final lv = AppSettings.shared.raiseLevelForNewYear();
+    if (lv == null) return;
+    await showAlert(
+      appNavigator.currentContext ?? context,
+      '新學年開始，單字程度已提高至${levelLabel(lv)}。如需更改，請至「設定 › 每日計畫」。',
+    );
+  }
+
+  /// 通知預設開啟之前就在用、還沒問過的人：問一次
+  Future<void> _askReminders() async {
+    final s = AppSettings.shared;
+    if (!mounted || !s.onboarded || s.reminderAsked || s.reminderOn) return;
+    await showAlert(
+      appNavigator.currentContext ?? context,
+      '開啟通知？',
+      message: '每天提醒您複習到期的單字。時間可在「設定 › 通知」調整。',
+      actions: [
+        AlertAction('暫不', onTap: () => s.update((x) => x.reminderAsked = true)),
+        AlertAction(
+          '開啟',
+          bold: true,
+          onTap: () => s.update((x) {
+            x.reminderAsked = true;
+            x.reminderOn = true;
+          }),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _askCloudAI() async {
+    // 付費頁或別的視窗還開著就先不問：回到 App、換分頁時會再檢查
+    if (!_greeted || !mounted) return;
+    if (appNavigator.currentState?.canPop() ?? true) return;
+    await CloudAI.ask(() => appNavigator.currentContext ?? context);
+  }
+
+  bool _celebrating = false;
+
+  /// 拿到活動徽章時播一次慶祝動畫。等導覽、提醒、練習和對戰都關掉才播，不打斷人
+  Future<void> _celebrateBadge() async {
+    if (_celebrating || !_greeted || Cloud.shared.freshBadge == null) return;
+    _celebrating = true;
+    try {
+      // 連續兩秒沒有別的視窗才播：視窗一個關掉、下一個還沒跳出來的空檔不算
+      for (var quiet = 0; quiet < 4;) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (!mounted) return;
+        final free =
+            !(appNavigator.currentState?.canPop() ?? true) &&
+            (WidgetsBinding.instance.lifecycleState ??
+                    AppLifecycleState.resumed) ==
+                AppLifecycleState.resumed;
+        quiet = free ? quiet + 1 : 0;
+      }
+      final k = Cloud.shared.freshBadge; // 等的時候可能登出了
+      if (k == null || !mounted) return;
+      unawaited(Cloud.shared.badgeCelebrated(k));
+      await presentFull(
+        appNavigator.currentContext ?? context,
+        ProCelebrationPage(ProPurchase(ProPurchaseKind.event, badge: k)),
+      );
+    } finally {
+      _celebrating = false;
+    }
+    return _celebrateBadge(); // 一次拿到兩枚就接著播
+  }
+
   Object? _quotaKey;
 
   /// 帳號、方案或同步有變化時再檢查一次（在別台手機訂閱、同步進很多字）
@@ -311,16 +432,22 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
       cloud.account != null,
       cloud.account?['plan'],
       cloud.lastSync,
+      switch (cloud.freshBadge) {
+        final k? => cloud.badgeKey(k),
+        null => null,
+      },
     );
     if (key == _quotaKey) return;
     _quotaKey = key;
     _checkQuota();
+    unawaited(_askCloudAI().then((_) => _celebrateBadge()));
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     Cloud.shared.removeListener(_cloudChanged);
+    ProStore.shared.removeListener(_askCloudAI);
     super.dispose();
   }
 
@@ -336,6 +463,9 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
       Cloud.shared.backgroundPush();
     } else if (state == AppLifecycleState.resumed) {
       _checkQuota();
+      unawaited(
+        _raiseLevel().then((_) => _askCloudAI()).then((_) => _celebrateBadge()),
+      );
       WordReport.flush();
       Cloud.shared.syncQuietly();
     }
@@ -344,8 +474,13 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
   void _select(int i) {
     FocusManager.instance.primaryFocus?.unfocus();
     if (i == _tab) {
-      // 再點一次目前的分頁：回到這個分頁的第一層
-      _navs[i].currentState?.popUntil((r) => r.isFirst);
+      // 再點一次目前的分頁：先回到這個分頁的第一層，已經在第一層就捲回最上方
+      final nav = _navs[i].currentState;
+      if (nav != null && nav.canPop()) {
+        nav.popUntil((r) => r.isFirst);
+      } else {
+        Tour.scrollToTop(i);
+      }
       return;
     }
     Feedback2.light();
@@ -353,6 +488,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
       _tab = i;
       _visited.add(i);
     });
+    unawaited(_askCloudAI());
   }
 
   Widget _page(int i) => switch (i) {
@@ -383,6 +519,8 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     // Material 3：窄螢幕用底部 navigation bar，寬度 600 以上改用側邊 navigation rail
     final wide = media.size.width >= 600;
     final bar = !wide && keyboard == 0;
+    // 浮動分頁列蓋在內容上面：頁面底部留出列的高度、離底邊的距離和一小段空白，最後一列捲得上來，
+    // 中間的內容則可以捲到列的下面（和 iOS 26 的浮動分頁列一樣）
     final content = Padding(
       padding: EdgeInsets.only(bottom: keyboard),
       child: MediaQuery(
@@ -390,7 +528,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
             .removeViewInsets(removeBottom: true)
             .removePadding(removeLeft: wide, removeBottom: bar),
         child: BottomInset(
-          value: keyboard > 0 || bar ? 16 : media.padding.bottom + 18,
+          value: keyboard > 0 ? 16 : (media.padding.bottom + 18),
           child: Readable(
             child: Stack(
               children: [
@@ -431,13 +569,18 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
               NavigationRail(
                 selectedIndex: _tab,
                 onDestinationSelected: _select,
-                labelType: NavigationRailLabelType.all,
+                labelType: NavigationRailLabelType.none,
                 scrollable: true,
                 destinations: [
-                  for (final (icon, selected, label) in _tabs)
+                  for (final (name, label) in _tabs)
                     NavigationRailDestination(
-                      icon: Icon(icon),
-                      selectedIcon: Icon(selected),
+                      icon: SymbolIcon(name, size: 24, color: p.sec),
+                      selectedIcon: SymbolIcon(
+                        name,
+                        key: name == _tabs[_tab].$1 ? _railSpot : null,
+                        size: 24,
+                        color: p.ink,
+                      ),
                       label: Text(label),
                     ),
                 ],
@@ -454,44 +597,63 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
                       key: const ValueKey('tabbar'),
                       color: p.bg,
                       padding: EdgeInsets.only(
-                        top: 4,
-                        bottom: MediaQuery.of(context).padding.bottom > 8 ? MediaQuery.of(context).padding.bottom : 8,
+                        top: 6,
+                        bottom: MediaQuery.of(context).padding.bottom > 6
+                            ? MediaQuery.of(context).padding.bottom
+                            : 6,
                       ),
                       child: SizedBox(
-                        height: 48,
-                        child: Row(
-                          children: [
-                            for (final (i, (icon, selected, label)) in _tabs.indexed)
-                              Expanded(
-                                child: Semantics(
-                                  button: true,
-                                  selected: i == _tab,
-                                  label: '$label\nTab ${i + 1} of ${_tabs.length}',
-                                  excludeSemantics: true,
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () => _select(i),
-                                    child: Column(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        Container(
-                                          width: 56,
-                                          height: 28,
-                                          alignment: Alignment.center,
-                                          decoration: BoxDecoration(
-                                            color: i == _tab ? p.accent.withValues(alpha: .22) : Colors.transparent,
-                                            borderRadius: BorderRadius.circular(14),
+                        height: 53,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 17),
+                          child: Row(
+                            children: [
+                              for (final (i, (name, label)) in _tabs.indexed)
+                                Expanded(
+                                  child: Semantics(
+                                    button: true,
+                                    selected: i == _tab,
+                                    label:
+                                        '$label\nTab ${i + 1} of ${_tabs.length}',
+                                    excludeSemantics: true,
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => _select(i),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Container(
+                                            key: _tabSpots[i],
+                                            width: 73,
+                                            height: 40,
+                                            alignment: Alignment.center,
+                                            decoration: ShapeDecoration(
+                                              color: i == _tab
+                                                  ? p.accent.withValues(
+                                                      alpha: .22,
+                                                    )
+                                                  : Colors.transparent,
+                                              shape: SquircleBorder(
+                                                radius: 20,
+                                                side: BorderSide.none,
+                                              ),
+                                            ),
+                                            child: SymbolIcon(
+                                              name,
+                                              size: 27,
+                                              color: i == _tab
+                                                  ? p.accent
+                                                  : p.sec,
+                                            ),
                                           ),
-                                          child: Icon(i == _tab ? selected : icon, size: 22, color: i == _tab ? p.ink : p.sec),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(label, style: ts(F.cap, w: i == _tab ? w6 : w5, c: i == _tab ? p.ink : p.sec)),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -503,4 +665,20 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// 所有可捲動的地方用 iOS 的回彈（BouncingScrollPhysics），並關掉 Android 的邊界光暈
+class JuanGoScrollBehavior extends MaterialScrollBehavior {
+  const JuanGoScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => child;
 }

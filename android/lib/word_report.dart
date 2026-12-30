@@ -11,15 +11,20 @@ import 'cloud.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'sf_icons.dart';
 
 /// 和 pubspec.yaml 的 version 一致（test/word_report_test.dart 會檢查）
-const appVersion = '1.1.0';
+const appVersion = '1.1.1';
 
 /// 和 pubspec.yaml 版本號 + 後面的數字一致（同一個測試會檢查），用來比對有沒有新版
-const appBuild = 3;
+const appBuild = 17;
 
-/// Google Play 版（打包 AAB 時帶 --dart-define=PLAY=true）：更新交給 Play，不可以自己抓安裝檔
+/// Google Play 版（打包 AAB 時帶 --dart-define=PLAY=true）：更新提醒只開 Play 的頁面，不可以自己抓安裝檔
 const fromPlay = bool.fromEnvironment('PLAY');
+
+/// 版本和下載來源：play 是 Google Play，apk 是官網或 GitHub 的安裝檔
+const userAgent =
+    'JuanGo-Android/$appVersion ($appBuild) ${fromPlay ? 'play' : 'apk'}';
 
 class WordReport {
   static const kinds = [
@@ -29,7 +34,7 @@ class WordReport {
     ('example', '例句錯誤或不通順'),
     ('example_zh', '例句翻譯錯誤'),
     ('audio', '發音錯誤'),
-    ('similar', '相似字詞不對'),
+    ('similar', '相似字詞錯誤'),
     ('level', '分級錯誤'),
     ('other', '其他'),
   ];
@@ -37,7 +42,7 @@ class WordReport {
   static const _queueKey = 'wordReports.pending';
   static const _deviceKey = 'wordReports.device';
 
-  static String _uuid() {
+  static String uuid() {
     final r = Random.secure();
     final b = List<int>.generate(16, (_) => r.nextInt(256));
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -47,10 +52,11 @@ class WordReport {
   }
 
   /// 這台裝置的隨機 id，沒登入的人才不能整天重複回報同一件事
-  static Future<String> _device(SharedPreferences prefs) async {
+  static Future<String> device() async {
+    final prefs = await SharedPreferences.getInstance();
     final d = prefs.getString(_deviceKey);
     if (d != null) return d;
-    final n = _uuid();
+    final n = uuid();
     await prefs.setString(_deviceKey, n);
     return n;
   }
@@ -86,10 +92,9 @@ class WordReport {
     String note = '',
     required Map<String, dynamic> snapshot,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
     final trimmed = note.trim();
     final args = {
-      'p_client_id': _uuid(),
+      'p_client_id': uuid(),
       'p_word': word,
       'p_exam_ref': null,
       'p_kind': kind,
@@ -99,7 +104,7 @@ class WordReport {
       'p_snapshot': snapshot,
       'p_app_version': appVersion,
       'p_platform': 'android',
-      'p_device': await _device(prefs),
+      'p_device': await device(),
     };
     await _save([...await pending(), args]);
     await flush();
@@ -165,7 +170,7 @@ class _ReportSheetState extends State<_ReportSheet> {
     );
     if (!mounted) return;
     final nav = Navigator.of(context);
-    await showAlert(context, sent ? '已送出，謝謝你的回報' : '目前沒有網路，連上網路後會自動送出');
+    await showAlert(context, sent ? '已送出，感謝您的回報' : '目前無網路連線，連線後將自動送出');
     nav.pop();
   }
 
@@ -174,21 +179,29 @@ class _ReportSheetState extends State<_ReportSheet> {
     final p = Palette.of(context);
     return NavPage(
       title: '回報問題',
-      leading: BarText(
-        '取消',
-        bold: false,
+      leading: BarIcon(
+        icon: SFIcons.xmark,
+        label: '取消',
         onTap: () => Navigator.of(context).pop(),
       ),
-      actions: [BarText('送出', onTap: _kind == null || _sending ? null : _send)],
+      actions: [
+        if (_kind != null && !_sending)
+          BarIcon(
+            icon: SFIcons.checkmark,
+            label: '送出',
+            color: p.accent,
+            onTap: _send,
+          ),
+      ],
       slivers: [
         Sec(
-          header: '「${widget.word.term}」哪裡有問題？',
+          header: '「${widget.word.term}」的問題類型',
           children: [
             for (final (id, label) in WordReport.kinds)
               RowTile(
                 title: label,
                 trailing: _kind == id
-                    ? Icon(Icons.check_rounded, color: p.accent)
+                    ? Icon(SFIcons.checkmark, color: p.accent)
                     : null,
                 onTap: () => setState(() => _kind = id),
               ),
@@ -196,7 +209,7 @@ class _ReportSheetState extends State<_ReportSheet> {
         ),
         Sec(
           footer:
-              '會附上這個字的內容和 App 版本。${_note.text.length} / ${WordReport.noteLimit}',
+              '將附上此單字的內容與 App 版本。${_note.text.length} / ${WordReport.noteLimit}',
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
@@ -217,7 +230,7 @@ class _ReportSheetState extends State<_ReportSheet> {
                   isCollapsed: true,
                   border: InputBorder.none,
                   hintText: '補充說明，選填',
-                  hintStyle: ts(F.body, c: p.ter),
+                  hintStyle: ts(F.body, c: p.hint),
                 ),
               ),
             ),

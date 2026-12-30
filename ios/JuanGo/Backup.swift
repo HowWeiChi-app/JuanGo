@@ -36,10 +36,12 @@ struct BackupFile: Codable {
         var inMyWords: Bool? = nil
         var reviewCount: Int? = nil
         var fromExam: Bool? = nil
+        /// 對照字選的意思（舊版備份沒有）
+        var senseID: String? = nil
 
         private enum CodingKeys: String, CodingKey {
             case term, ipa, pos, meanings, definition, example, exampleZh, cefr
-            case srsLevel, dueDate, lastReviewed, addedAt, favorite, inMyWords, reviewCount, fromExam
+            case srsLevel, dueDate, lastReviewed, addedAt, favorite, inMyWords, reviewCount, fromExam, senseID
         }
 
         /// The built-in entry with exactly this spelling, whose text a backup leaves out.
@@ -69,6 +71,7 @@ struct BackupFile: Codable {
             if !compact || favorite == true { try c.encodeIfPresent(favorite, forKey: .favorite) }
             if !compact || inMyWords == false { try c.encodeIfPresent(inMyWords, forKey: .inMyWords) }
             if fromExam == true { try c.encode(true, forKey: .fromExam) }
+            try c.encodeIfPresent(senseID, forKey: .senseID)
         }
     }
     struct ListRecord: Codable {
@@ -157,6 +160,7 @@ extension BackupFile.WordRecord {
         favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite)
         inMyWords = try c.decodeIfPresent(Bool.self, forKey: .inMyWords)
         fromExam = try c.decodeIfPresent(Bool.self, forKey: .fromExam)
+        senseID = try c.decodeIfPresent(String.self, forKey: .senseID)
         if addedAt != nil {   // a backup record: the usual values are left out
             favorite = favorite ?? false
             inMyWords = inMyWords ?? true
@@ -199,6 +203,7 @@ enum Backup {
     private static func record(_ w: Word, progress: Bool) -> BackupFile.WordRecord {
         var r = BackupFile.WordRecord(term: w.term, ipa: w.ipa, pos: w.pos, meanings: w.meanings, definition: w.definition,
                                       example: w.example, exampleZh: w.exampleZh, cefr: w.cefr)
+        r.senseID = w.senseID
         if progress {
             r.srsLevel = w.srsLevel; r.dueDate = w.dueDate; r.lastReviewed = w.lastReviewed; r.addedAt = w.addedAt
             r.favorite = w.favorite; r.inMyWords = w.inMyWords; r.reviewCount = w.reviewCount
@@ -238,9 +243,9 @@ enum Backup {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .iso8601
         guard let f = try? d.decode(BackupFile.self, from: data), f.app == "JuanGo" else {
-            throw Failure(message: "這不是 JuanGo 的備份或清單檔")
+            throw Failure(message: "此檔案並非 JuanGo 的備份或清單檔")
         }
-        guard f.format <= 2 else { throw Failure(message: "這個檔案來自較新版的 JuanGo，請先更新 App") }
+        guard f.format <= 2 else { throw Failure(message: "此檔案由較新版本的 JuanGo 建立，請先更新 App") }
         return f
     }
 
@@ -282,7 +287,7 @@ enum Backup {
                 if r.inMyWords == true || f.kind == .list { e.inMyWords = true }
             } else {
                 w = Word(entry: DictEntry(w: r.term, ipa: r.ipa, pos: r.pos, zh: r.meanings, def: r.definition,
-                                          ex: r.example, exZh: r.exampleZh, lv: r.cefr))
+                                          ex: r.example, exZh: r.exampleZh, lv: r.cefr, sense: r.senseID))
                 if f.kind == .backup {
                     applyProgress(r, to: w)
                     if let d = r.addedAt { w.addedAt = d }
@@ -340,11 +345,12 @@ enum Backup {
                (f.logs ?? []).contains(where: { SyncRecords.notAfter($0.date, reset) }) {
                 SyncRecords.mark("progress", on: true)
             }
+            if f.kind == .backup { for c in f.changes ?? [] where c.kind == "folder" && c.on { Folders.shared.create(c.list ?? "") } }
             SyncRecords.reconcile(ctx)
         }
 
         var parts = ["新增 \(added) 個單字"]
-        if updated > 0 { parts.append("更新 \(updated) 個字的進度") }
+        if updated > 0 { parts.append("更新 \(updated) 個單字的進度") }
         if logCount > 0 { parts.append("還原 \(logCount) 筆複習紀錄") }
         if f.kind == .list, let name = f.lists.first?.name { parts.append("加入清單「\(name)」") }
         return parts.joined(separator: "，")
@@ -362,8 +368,9 @@ enum Backup {
 
 extension AppSettings {
     var backupValues: [String: BackupFile.SettingValue] {
-        ["level": .string(level), "dailyGoal": .int(dailyGoal), "reminderOn": .bool(reminderOn),
+        ["level": .string(level), "levelYear": .int(levelYear), "dailyGoal": .int(dailyGoal), "reminderOn": .bool(reminderOn),
          "reminderMinutes": .int(reminderMinutes), "appearance": .int(appearance), "fontStyle": .int(fontStyle),
+         "fontStyleOrder": .int(FontOrder.version),
          "themeID": .string(themeID), "muted": .bool(muted), "showTranslation": .bool(showTranslation),
          "haptics": .bool(haptics), "speechRate": .double(speechRate), "listShowMeaning": .bool(listShowMeaning),
          "detailAutoSpeak": .bool(detailAutoSpeak), "exploreShowIPA": .bool(exploreShowIPA),
@@ -376,6 +383,7 @@ extension AppSettings {
 
     func apply(backup s: [String: BackupFile.SettingValue]) {
         if let v = s["level"]?.string { level = v }
+        if let v = s["levelYear"]?.int, v > 0 { levelYear = v }
         if let v = s["dailyGoal"]?.int { dailyGoal = v }
         if let v = s["examOn"]?.bool { examOn = v }
         if let v = s["examName"]?.string { examName = v }
@@ -384,7 +392,8 @@ extension AppSettings {
         if let v = s["reminderMinutes"]?.int { reminderMinutes = v }
         if let v = s["reminderOn"]?.bool { reminderOn = v }
         if let v = s["appearance"]?.int { appearance = v }
-        if let v = s["fontStyle"]?.int { fontStyle = v }
+        // a backup (or cloud copy) without the marker was written before the 字體 order changed: convert its index
+        if let v = s["fontStyle"]?.int { fontStyle = s["fontStyleOrder"]?.int == FontOrder.version ? v : FontOrder.fromOld(v) }
         if let v = s["themeID"]?.string { themeID = v }
         if let v = s["muted"]?.bool { muted = v }
         if let v = s["showTranslation"]?.bool { showTranslation = v }
@@ -407,15 +416,15 @@ extension AppSettings {
     /// After signing out: every setting the account carries goes back to a new install's (onboarding stays done).
     func resetAccount() {
         // the same values as the defaults registered in AppSettings.init
-        language = "zh-Hant"; level = "3"; levelTested = false; levelRetest = false
-        dailyGoal = 10; reminderOn = false; reminderMinutes = 20 * 60
+        language = "zh-Hant"; level = "3"; levelYear = 0; levelTested = false; levelRetest = false
+        dailyGoal = 10; reminderMinutes = 20 * 60
         appearance = 0; fontStyle = 0; themeID = "phoenix"; muted = false
         showTranslation = true; haptics = true; speechRate = 0.45
         exploreTipsDone = false; studyRulesSeen = false; listShowMeaning = true
-        detailAutoSpeak = false; exploreShowIPA = true; aiTranslate = true
+        detailAutoSpeak = false; exploreShowIPA = true; aiTranslate = true; aiFirst = ""
         apiBaseURL = ""; apiModel = ""
         examOn = false; examName = "學測"; examDate = ExamPlan.defaultDate(); examTop = 6
-        UserDefaults.standard.removeObject(forKey: "practiceLimit")
+        for k in ["practiceLimit", "practiceManual", "practiceListening", "practiceTypes"] { UserDefaults.standard.removeObject(forKey: k) }
     }
 }
 
@@ -458,7 +467,7 @@ enum SyncRecords {
     static func deleted(_ words: [Word]) {
         guard !words.isEmpty else { return }
         var d = table(removedKey)
-        for w in words { d[w.term] = max(seconds(.now), seconds(w.addedAt)) }
+        for w in words { d[w.term] = max(seconds(ServerClock.now()), seconds(w.addedAt)) }
         defaults.set(d, forKey: removedKey)
     }
 
@@ -466,7 +475,7 @@ enum SyncRecords {
     static func mark(_ kind: String, on: Bool, term: String = "", list: String = "", after: Date? = nil) {
         var d = table(changesKey)
         let k = key(kind, term, list)
-        var at = max(seconds(.now), after.map(seconds) ?? 0)
+        var at = max(seconds(ServerClock.now()), after.map(seconds) ?? 0)
         // newer than the record it replaces, so two changes within a second keep their order
         if let had = d[k] { at = max(at, abs(had) + 1) }
         d[k] = on ? at : -at
@@ -488,6 +497,7 @@ enum SyncRecords {
                 d[k] = c.on ? at : -at
             }
             defaults.set(d, forKey: changesKey)
+            Folders.shared.reload()
         }
     }
 
@@ -531,6 +541,7 @@ enum SyncRecords {
                 lists.removeAll { $0.name == c.list && notAfter($0.createdAt, c.at) }
             case "progress":
                 for log in (try? ctx.fetch(FetchDescriptor<ReviewLog>())) ?? [] where notAfter(log.date, c.at) { ctx.delete(log) }
+                if let r = MistakeAnalyzer.shared.report, notAfter(r.date, c.at) { MistakeAnalyzer.shared.clear() }
                 for w in words.values { if let d = w.lastReviewed, notAfter(d, c.at) { w.resetProgress() } }
             default:
                 guard let w = c.term.flatMap({ words[$0] }), notAfter(w.addedAt, c.at) else { continue }
@@ -558,6 +569,7 @@ enum SyncRecords {
 
     static func clear() {
         for k in [removedKey, changesKey, ownerKey] { defaults.removeObject(forKey: k) }
+        Folders.shared.reload()
     }
 }
 
@@ -608,11 +620,11 @@ private struct BackupImportConfirm: ViewModifier {
             Button("取消", role: .cancel) { file = nil }
         } message: { f in
             if f.kind == .backup {
-                Text("\(f.summary)。會和這台裝置上的資料合併，不會刪除任何東西；同一個字保留最近複習過的進度。設定也會換成備份裡的。")
+                Text("\(f.summary)。將與此裝置上的資料合併，不會刪除任何資料；相同單字保留最近一次複習的進度，設定將改用備份內容。")
             } else if let fits = fitting(f) {
-                Text("\(f.summary)。只能加入前 \(fits.count) 個，\(WordQuota.fullMessage)。")
+                Text("\(f.summary)。僅能加入前 \(fits.count) 個，\(WordQuota.fullMessage)。")
             } else {
-                Text("\(f.summary)。會加進「我的單字」和同名清單，你自己的進度不受影響。")
+                Text("\(f.summary)。將加入「我的單字」與同名清單，您原有的進度不受影響。")
             }
         }
     }

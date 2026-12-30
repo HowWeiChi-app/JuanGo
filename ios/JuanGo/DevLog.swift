@@ -1,4 +1,5 @@
 import SwiftUI
+import Translation
 import UIKit
 
 // MARK: - Log (dev build)
@@ -8,8 +9,8 @@ import UIKit
 nonisolated enum DevLog {
     private static let queue = DispatchQueue(label: "JuanGo.devlog")
     private static let maxLines = 2000
-    /// on for the dev build and for dev accounts (set by Cloud when my_account answers or the account signs out)
-    nonisolated(unsafe) static var on = DevFlags.gosPro
+    /// only 捲字 Dev records, whoever signs in (a friend's phone testing a crash)
+    static let on = DevPhrases.isDevBuild
     private static var url: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("devlog.txt")
     }
@@ -24,7 +25,7 @@ nonisolated enum DevLog {
     static func add(_ tag: String, _ message: String) {
         guard on else { return }
         let line = "\(stamp.string(from: .now)) [\(tag)] \(message.replacingOccurrences(of: "\n", with: " "))\n"
-        queue.async {
+        let write = {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             if let h = try? FileHandle(forWritingTo: url) {
                 h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close()
@@ -33,6 +34,9 @@ nonisolated enum DevLog {
             }
             trimIfNeeded()
         }
+        // on disk (and in `devicectl --console`) before the next line of code runs, so the last step before a crash is kept
+        fputs(line, stderr)
+        queue.sync(execute: write)
     }
 
     nonisolated(unsafe) private static var writes = 0
@@ -59,6 +63,21 @@ nonisolated enum DevLog {
         let model = withUnsafeBytes(of: &sys.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         return "JuanGo \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?")) · \(model) · iOS \(UIDevice.current.systemVersion)"
     }
+
+    /// The settings that can change how a word is looked up and shown: written at launch and each time 確認單字 opens.
+    /// No key, account or word data: the API key is only noted as set or not.
+    @MainActor static func settings(_ when: String) async {
+        guard on else { return }
+        let s = AppSettings.shared, chunker = ChunkerModel.shared, process = ProcessInfo.processInfo
+        func yes(_ b: Bool) -> String { b ? "開" : "關" }
+        add("settings", "\(when) · AI 翻譯 \(yes(s.aiTranslate)) · 使用中 \(WordTranslator.shared.providerName) · 雲端 AI \(yes(s.cloudAI)) · 自備金鑰 \(APIKey.value.isEmpty ? "無" : "有") · Apple Intelligence \(ExampleStore.onDevice ? "可用" : "不可用") · Chunker \(yes(chunker.on))\(chunker.ready ? "（已下載）" : "")")
+        add("settings", "\(when) · 登入 \(yes(Cloud.shared.signedIn)) · Pro \(yes(ProStore.shared.isPro)) · 程度 \(s.level) · 每日 \(s.dailyGoal) · 字體 \(s.fontStyle) · 主題 \(s.themeID) · 外觀 \(s.appearance) · 靜音 \(yes(s.muted)) · 顯示翻譯 \(yes(s.showTranslation)) · 震動 \(yes(s.haptics)) · App 語言 \(s.language)")
+        add("settings", "\(when) · 系統語言 \(Locale.preferredLanguages.prefix(3).joined(separator: ",")) · 地區 \(Locale.current.region?.identifier ?? "?") · 字級 \(UIApplication.shared.preferredContentSizeCategory.rawValue) · 低耗電 \(yes(process.isLowPowerModeEnabled)) · 旁白 \(yes(UIAccessibility.isVoiceOverRunning)) · 減少動態 \(yes(UIAccessibility.isReduceMotionEnabled)) · 溫度 \(process.thermalState.rawValue)")
+        let en = Locale.Language(identifier: "en"), pack = LanguageAvailability()
+        let hant = await pack.status(from: en, to: Locale.Language(identifier: "zh-Hant"))
+        let hans = await pack.status(from: en, to: Locale.Language(identifier: "zh-Hans"))
+        add("settings", "\(when) · 翻譯語言包 英→繁 \(hant) · 英→簡 \(hans)")
+    }
 }
 
 // MARK: - Screens in 開發者選項
@@ -66,6 +85,7 @@ nonisolated enum DevLog {
 struct DevLogView: View {
     @State private var text = ""
     @State private var confirmClear = false
+    @AppStorage("ownBar") private var ownBar = true
 
     var body: some View {
         ScrollView {
@@ -79,9 +99,12 @@ struct DevLogView: View {
         .themedBackground()
         .navigationTitle("Log 紀錄")
         .navigationBarTitleDisplayMode(.inline)
+        .ownBarItems(text.isEmpty ? [] : [OwnBarButton(title: "清除", icon: "trash") { confirmClear = true }])
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("清除", role: .destructive) { confirmClear = true }.disabled(text.isEmpty)
+            if !ownBar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("清除", role: .destructive) { confirmClear = true }.disabled(text.isEmpty)
+                }
             }
         }
         .appAlert("清除這支手機上的 log？", isPresented: $confirmClear) {
@@ -102,29 +125,46 @@ struct DevReportView: View {
     @FocusState private var typing: Bool
 
     var body: some View {
-        Form { Group {
-            Section {
-                TextField("請描述問題內容與發生經過", text: $message, axis: .vertical)
-                    .lineLimit(5...12)
-                    .focused($typing)
-            } footer: {
-                Text("會一起送出：\(DevLog.deviceSummary)")
-            }
-            Section {
-                Toggle("附上 log 紀錄", isOn: $withLog)
-                NavigationLink("看看要送出的 log") { DevLogView() }
-            } footer: {
-                Text("按「送出」才會上傳。")
-            }
-            Section {
-                Button {
-                    Task { await send() }
-                } label: {
-                    HStack { Text(sending ? "送出中…" : "送出"); if sending { Spacer(); ProgressView() } }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                SectionBox(footer: "會一起送出：\(DevLog.deviceSummary)") {
+                    TextField("請描述問題內容與發生經過", text: $message, axis: .vertical)
+                        .lineLimit(5...12)
+                        .focused($typing)
+                        .padding(.vertical, 8)
                 }
-                .disabled(sending || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                SectionBox(footer: "按「送出」才會上傳。") {
+                    VStack(spacing: 0) {
+                        Toggle("附上 log 紀錄", isOn: $withLog).sectionRow()
+                        Divider()
+                        NavigationLink { DevLogView() } label: {
+                            HStack {
+                                Text("看看要送出的 log").foregroundStyle(.primary)
+                                Spacer()
+                                LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
+                            }
+                            .sectionRow().contentShape(Rectangle())
+                        }
+                        .buttonStyle(.press)
+                    }
+                }
+                SectionBox {
+                    Button {
+                        Task { await send() }
+                    } label: {
+                        HStack {
+                            Text(sending ? "送出中…" : "送出").foregroundStyle(Color.themeAccent)
+                            Spacer()
+                            if sending { ProgressView() }
+                        }
+                        .sectionRow().contentShape(Rectangle())
+                    }
+                    .buttonStyle(.press)
+                    .disabled(sending || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
-        }.listRowBackground(Color.cardFill) }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+        }
         .font(.app(.body))
         .themedBackground()
         .navigationTitle("回報問題")

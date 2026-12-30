@@ -1,0 +1,614 @@
+[
+ {
+  "note": "舊內建內容會換",
+  "saved": {
+   "meanings": [
+    "墊子",
+    "橡皮軟墊"
+   ],
+   "definition": "old def",
+   "pos": "n.",
+   "ipa": "i",
+   "example": "old ex",
+   "exampleZh": "舊"
+  },
+  "want": {
+   "meanings": [
+    "墊子",
+    "靠墊",
+    "緩衝"
+   ],
+   "definition": "a soft bag",
+   "pos": "n.",
+   "ipa": "i",
+   "example": "old ex",
+   "exampleZh": "舊"
+  },
+  "patch": {
+   "set": {
+    "zh": [
+     "墊子",
+     "靠墊",
+     "緩衝"
+    ],
+    "def": "a soft bag",
+    "ex": "new ex",
+    "exZh": "新句"
+   },
+   "was": {
+    "zh": [
+     [
+      "墊子",
+      "橡皮軟墊"
+     ],
+     [
+      "更舊"
+     ]
+    ],
+    "def": [
+     "old def",
+     ""
+    ],
+    "ex": [
+     "old ex"
+    ]
+   }
+  }
+ },
+ {
+  "note": "更早版本的內容也會換",
+  "saved": {
+   "meanings": [
+    "更舊"
+   ],
+   "definition": "old def",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "want": {
+   "meanings": [
+    "墊子",
+    "靠墊",
+    "緩衝"
+   ],
+   "definition": "a soft bag",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "patch": {
+   "set": {
+    "zh": [
+     "墊子",
+     "靠墊",
+     "緩衝"
+    ],
+    "def": "a soft bag",
+    "ex": "new ex",
+    "exZh": "新句"
+   },
+   "was": {
+    "zh": [
+     [
+      "墊子",
+      "橡皮軟墊"
+     ],
+     [
+      "更舊"
+     ]
+    ],
+    "def": [
+     "old def",
+     ""
+    ],
+    "ex": [
+     "old ex"
+    ]
+   }
+  }
+ },
+ {
+  "note": "例句已經是新的，意思照樣換",
+  "saved": {
+   "meanings": [
+    "墊子",
+    "橡皮軟墊"
+   ],
+   "definition": "old def",
+   "pos": "",
+   "ipa": "",
+   "example": "new ex",
+   "exampleZh": "新句"
+  },
+  "want": {
+   "meanings": [
+    "墊子",
+    "靠墊",
+    "緩衝"
+   ],
+   "definition": "a soft bag",
+   "pos": "",
+   "ipa": "",
+   "example": "new ex",
+   "exampleZh": "新句"
+  },
+  "patch": {
+   "set": {
+    "zh": [
+     "墊子",
+     "靠墊",
+     "緩衝"
+    ],
+    "def": "a soft bag",
+    "ex": "new ex",
+    "exZh": "新句"
+   },
+   "was": {
+    "zh": [
+     [
+      "墊子",
+      "橡皮軟墊"
+     ],
+     [
+      "更舊"
+     ]
+    ],
+    "def": [
+     "old def",
+     ""
+    ],
+    "ex": [
+     "old ex"
+    ]
+   }
+  }
+ },
+ {
+  "note": "改過的意思不動，解釋還是舊的就換",
+  "saved": {
+   "meanings": [
+    "我寫的"
+   ],
+   "definition": "old def",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "want": {
+   "meanings": [
+    "我寫的"
+   ],
+   "definition": "a soft bag",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "patch": {
+   "set": {
+    "zh": [
+     "墊子",
+     "靠墊",
+     "緩衝"
+    ],
+    "def": "a soft bag",
+    "ex": "new ex",
+    "exZh": "新句"
+   },
+   "was": {
+    "zh": [
+     [
+      "墊子",
+      "橡皮軟墊"
+     ],
+     [
+      "更舊"
+     ]
+    ],
+    "def": [
+     "old def",
+     ""
+    ],
+    "ex": [
+     "old ex"
+    ]
+   }
+  }
+ },
+ {
+  "note": "重排過的意思不動",
+  "saved": {
+   "meanings": [
+    "橡皮軟墊",
+    "墊子"
+   ],
+   "definition": "my def",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "want": {
+   "meanings": [
+    "橡皮軟墊",
+    "墊子"
+   ],
+   "definition": "my def",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "patch": {
+   "set": {
+    "zh": [
+     "墊子",
+     "靠墊",
+     "緩衝"
+    ],
+    "def": "a soft bag",
+    "ex": "new ex",
+    "exZh": "新句"
+   },
+   "was": {
+    "zh": [
+     [
+      "墊子",
+      "橡皮軟墊"
+     ],
+     [
+      "更舊"
+     ]
+    ],
+    "def": [
+     "old def",
+     ""
+    ],
+    "ex": [
+     "old ex"
+    ]
+   }
+  }
+ },
+ {
+  "note": "別的意思加上清空的解釋，不補",
+  "saved": {
+   "meanings": [
+    "我寫的"
+   ],
+   "definition": "",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "want": {
+   "meanings": [
+    "我寫的"
+   ],
+   "definition": "",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "patch": {
+   "set": {
+    "zh": [
+     "墊子",
+     "靠墊",
+     "緩衝"
+    ],
+    "def": "a soft bag",
+    "ex": "new ex",
+    "exZh": "新句"
+   },
+   "was": {
+    "zh": [
+     [
+      "墊子",
+      "橡皮軟墊"
+     ],
+     [
+      "更舊"
+     ]
+    ],
+    "def": [
+     "old def",
+     ""
+    ],
+    "ex": [
+     "old ex"
+    ]
+   }
+  }
+ },
+ {
+  "note": "舊意思加上空的解釋，一起補",
+  "saved": {
+   "meanings": [
+    "墊子",
+    "橡皮軟墊"
+   ],
+   "definition": "",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "want": {
+   "meanings": [
+    "墊子",
+    "靠墊",
+    "緩衝"
+   ],
+   "definition": "a soft bag",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "patch": {
+   "set": {
+    "zh": [
+     "墊子",
+     "靠墊",
+     "緩衝"
+    ],
+    "def": "a soft bag",
+    "ex": "new ex",
+    "exZh": "新句"
+   },
+   "was": {
+    "zh": [
+     [
+      "墊子",
+      "橡皮軟墊"
+     ],
+     [
+      "更舊"
+     ]
+    ],
+    "def": [
+     "old def",
+     ""
+    ],
+    "ex": [
+     "old ex"
+    ]
+   }
+  }
+ },
+ {
+  "note": "已經是新的，沒有變化",
+  "saved": {
+   "meanings": [
+    "墊子",
+    "靠墊",
+    "緩衝"
+   ],
+   "definition": "a soft bag",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "want": {
+   "meanings": [
+    "墊子",
+    "靠墊",
+    "緩衝"
+   ],
+   "definition": "a soft bag",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "patch": {
+   "set": {
+    "zh": [
+     "墊子",
+     "靠墊",
+     "緩衝"
+    ],
+    "def": "a soft bag",
+    "ex": "new ex",
+    "exZh": "新句"
+   },
+   "was": {
+    "zh": [
+     [
+      "墊子",
+      "橡皮軟墊"
+     ],
+     [
+      "更舊"
+     ]
+    ],
+    "def": [
+     "old def",
+     ""
+    ],
+    "ex": [
+     "old ex"
+    ]
+   }
+  }
+ },
+ {
+  "note": "新增的字：存的時候空白，整筆補上",
+  "saved": {
+   "meanings": [],
+   "definition": "",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "want": {
+   "meanings": [
+    "測量員"
+   ],
+   "definition": "a person who measures land",
+   "pos": "n.",
+   "ipa": "x",
+   "example": "new ex",
+   "exampleZh": "新句"
+  },
+  "patch": {
+   "set": {
+    "zh": [
+     "測量員"
+    ],
+    "def": "a person who measures land",
+    "pos": "n.",
+    "ipa": "x",
+    "ex": "new ex",
+    "exZh": "新句"
+   }
+  }
+ },
+ {
+  "note": "新增的字：空白但有自己的例句，例句不動",
+  "saved": {
+   "meanings": [
+    ""
+   ],
+   "definition": "",
+   "pos": "",
+   "ipa": "",
+   "example": "mine",
+   "exampleZh": "我的"
+  },
+  "want": {
+   "meanings": [
+    "測量員"
+   ],
+   "definition": "a person who measures land",
+   "pos": "n.",
+   "ipa": "x",
+   "example": "mine",
+   "exampleZh": "我的"
+  },
+  "patch": {
+   "set": {
+    "zh": [
+     "測量員"
+    ],
+    "def": "a person who measures land",
+    "pos": "n.",
+    "ipa": "x",
+    "ex": "new ex",
+    "exZh": "新句"
+   }
+  }
+ },
+ {
+  "note": "新增的字：已有翻譯的不動",
+  "saved": {
+   "meanings": [
+    "AI 翻的"
+   ],
+   "definition": "",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "want": {
+   "meanings": [
+    "AI 翻的"
+   ],
+   "definition": "",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "patch": {
+   "set": {
+    "zh": [
+     "測量員"
+    ],
+    "def": "a person who measures land",
+    "pos": "n.",
+    "ipa": "x",
+    "ex": "new ex",
+    "exZh": "新句"
+   }
+  }
+ },
+ {
+  "note": "只改解釋：舊的會換",
+  "saved": {
+   "meanings": [
+    "任何"
+   ],
+   "definition": "old def",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "want": {
+   "meanings": [
+    "任何"
+   ],
+   "definition": "new def",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "patch": {
+   "set": {
+    "def": "new def"
+   },
+   "was": {
+    "def": [
+     "old def",
+     ""
+    ]
+   }
+  }
+ },
+ {
+  "note": "只改解釋：空的不補",
+  "saved": {
+   "meanings": [
+    "任何"
+   ],
+   "definition": "",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "want": {
+   "meanings": [
+    "任何"
+   ],
+   "definition": "",
+   "pos": "",
+   "ipa": "",
+   "example": "",
+   "exampleZh": ""
+  },
+  "patch": {
+   "set": {
+    "def": "new def"
+   },
+   "was": {
+    "def": [
+     "old def",
+     ""
+    ]
+   }
+  }
+ }
+]

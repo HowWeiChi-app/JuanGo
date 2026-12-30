@@ -54,6 +54,8 @@ node --test supabase/functions/test/
 
 ## 審核和寄信
 
+平常在後台 › 審核：AI 會先看截圖寫建議（`auto-review`），打開貼文確認後按「核准並寄信」。下面是後台不能用時的做法。
+
 1. Dashboard › Table Editor › `promo_claims`，打開貼文連結確認，把 `status` 改成 `approved` 或 `rejected`。
 2. 寄信（先用 `dry_run` 看會寄給誰）：
 
@@ -76,7 +78,8 @@ node --test supabase/functions/test/
 | --- | --- | --- |
 | `beta-signup` | 官網下載頁 | 重新檢查來源、Email、暱稱、手機，隱藏欄位、Turnstile、同一個 IP 每小時 10 次；存申請（同 Email 是更新），回傳只能用一次、30 分鐘有效的 token；第一次申請寄信通知開發者 |
 | `beta-download` | 官網下載頁（`location.href` 導過去） | `?t=<token>`：先標成已用，再轉到私人 bucket `beta-builds` 裡 IPA 或 APK 的簽名網址（60 秒、`Content-Disposition: attachment`）；用過、過期、無效、出錯轉回下載頁 `?link=used\|expired\|invalid\|error`（`error` 時 token 會還原） |
-| `beta-admin` | 官網後台 | `x-admin-key` 比對 `BETA_ADMIN_KEY`；`list` 列出申請者，`grant` 一鍵開捲字 Pro（RevenueCat ＋ `entitlements`，寄信通知） |
+| `beta-admin` | 官網後台 | `x-admin-key` 比對 `BETA_ADMIN_KEY`；`list` 列出申請者，`grant` 一鍵開捲字 Pro（RevenueCat ＋ `entitlements`，寄信通知），`invite` 寄 Android 封測邀請信（先在 Play Console 手動加進名單；回信帶 `CONTACT_FROM`，寄成功才記 `play_invited_at`）；審核分頁的 `reviews`、`book`、`name`、`promo`、`promo_proof` |
+| `auto-review` | pg_cron，每 10 分鐘 | 申請自動處理，見「[申請自動處理](#申請自動處理auto-review)」 |
 
 錯誤都是 `{ error, message, field? }`。`error`：`invalid`、`bot`、`rate`、`unauthorized`、`not_found`、`no_account`、`revenuecat`、`config`、`server`。
 
@@ -91,7 +94,7 @@ node --test supabase/functions/test/
    | `BETA_IPA_PATH` | `JuanGo-0.2.1.ipa`（`beta-builds` 裡的檔名） |
    | `BETA_APK_PATH` | `JuanGo-0.2.1.apk`（`beta-builds` 裡的檔名） |
    | `BETA_ADMIN_KEY` | 後台密碼，至少 16 個字元，在本機後台輸入。太短的話後台會顯示「BETA_ADMIN_KEY 太短」。產生一組：`openssl rand -base64 18` |
-   | `REVENUECAT_SECRET_KEY` | RevenueCat › Project settings › API keys 的 **Secret** key（`sk_` 開頭，v1） |
+   | `REVENUECAT_SECRET_KEY` | RevenueCat › Project settings › API keys 的 **Secret** key（`sk_` 開頭，v1）。內容不對時開 Pro 會失敗，log 會寫「REVENUECAT_SECRET_KEY 內容不對」 |
    | `TURNSTILE_SECRET_KEY`、`PROMO_IP_SALT` | 跟社群活動共用，設過就不用再設 |
    | `BREVO_API_KEY` | 跟社群活動共用；沒設的話照樣能申請、開 Pro，只是不寄信 |
    | `BETA_NOTIFY_EMAIL` | 選填，通知信寄到哪裡，沒設就寄到 `GMAIL_USER`（現在只當收件地址用，不再用 Gmail 寄信） |
@@ -102,7 +105,7 @@ node --test supabase/functions/test/
 
    ```bash
    supabase secrets set BETA_IPA_PATH=JuanGo-0.2.1.ipa BETA_APK_PATH=JuanGo-0.2.1.apk \
-     BETA_ADMIN_KEY='<至少 16 個字元>' REVENUECAT_SECRET_KEY='sk_…'
+     BETA_ADMIN_KEY='<至少 16 個字元>' REVENUECAT_SECRET_KEY='<換成真的 sk_ 金鑰>'
    ```
 
 4. 部署。`beta-signup`、`beta-download` 是官網和瀏覽器直接打開的，不檢查 JWT：
@@ -140,9 +143,27 @@ node --test supabase/functions/test/
 ## 一鍵開 Pro 怎麼運作
 
 1. 用申請的 Email 找 `auth.users` 裡的捲字帳號。找不到 → `no_account`（請對方先用這個 Email 在 App 登入一次）。
-2. 呼叫 RevenueCat `POST /v1/subscribers/{Supabase user id}/entitlements/juango_pro/promotional`（`end_time_ms` = 現在 ＋ 3 個月，跟 `docs/帳號與資料庫管理.md`「開 Pro」的 `interval '3 months'` 一樣；要改長度，改 `beta-admin/handler.ts` 的 `PRO_MONTHS` 和那份文件）。失敗 → `revenuecat`，什麼都不改，可以再按。
+2. 呼叫 RevenueCat `POST /v1/subscribers/{Supabase user id}/entitlements/juango_pro/promotional`（`end_time_ms` = 現在 ＋ 3 個月，跟 `docs/帳號與資料庫管理.md`「開 Pro」的 `interval '3 months'` 一樣；要改長度，改 `_shared/beta-grant.ts` 的 `PRO_MONTHS`、`56_申請自動化.sql` 的 `interval '3 months'` 和那份文件）。到期日第一次就存在 `pro_expires_at`，重試都用同一個。失敗 → `revenuecat`，什麼都不改，可以再按。
 3. 寫進 `entitlements`（`source = promo`、`product_id = beta_tester`）。App 目前還沒接 RevenueCat SDK，看的是這張表；之後接上時，App 要用 Supabase user id 當 RevenueCat 的 App User ID（`logIn(user.id)`），兩邊才會對得起來。
 4. 寄信通知。已經開過的再按一次，不會重複送。
+
+## 申請自動處理（auto-review）
+
+`56_申請自動化.sql` 每 10 分鐘呼叫一次，三件事各自獨立，一件失敗不影響其他。
+
+| 項目 | 自動做的 | 留給人的 |
+| --- | --- | --- |
+| 測試版申請 | Email 驗證過、登入過、有捲字資料（玩家或備份）的帳號開 3 個月 Pro 並寄信；每個帳號一次，一天最多 20 個 | 排不進去的每個通知一次、隔天繼續；Android 加入 Play 測試名單 |
+| 課本投稿 | AI 看書名、課次和單字：沒問題公開，有問題退回（原因是固定句子） | 不確定、AI 沒回應、同一課已經公開過的：寄信，到後台 › 審核決定 |
+| 社群活動 | AI 看截圖寫建議 | 核准或退回；核准就寄啟用信 |
+
+- 使用者送出回報、檢舉、投稿、活動申請時，資料庫會馬上叫一次 `auto-review`，另外每 10 分鐘一次；通知開發者的每件事只送一次（`72_即時通知.sql`，**比 `auto-review` 先跑**）。
+- 課本投稿每人每天最多請 AI 看 10 份、全部 100 份，收回再投也算，超過的隔天再看。
+- 只送書名、課次、單字和截圖給 AI，不帶帳號和 Email。
+- 重複呼叫、同時執行、中途失敗都由資料庫擋：先佔名額再開，正在處理的 5 分鐘內別人不能動，人已經決定的不會被 AI 改掉。
+- 暫停：`select cron.unschedule('auto-review');`，恢復就重跑 56。
+- 部署順序：`14_異動紀錄.sql` 的 `管理.audit_reason`（只換這個函式；放行自動處理的寫入，不然每次都會寄可疑異動）→ `56` → `57_監控後台.sql` → `beta-admin`、`promo-send` → `supabase functions deploy auto-review --no-verify-jwt`。新版 `beta-admin` 要用 56 的 `beta_manual_claim`，不能先部署。
+- 測試：`test/auto-review.test.ts`、`test/monitor-sql.test.ts` 用 PGlite 跑真的 SQL，設定方法見 `test/store-sql.test.ts`。
 
 ## 社群活動上線前要確認
 
@@ -173,6 +194,31 @@ node --test supabase/functions/test/
 
 商店訂閱由 [`revenuecat-webhook`](#商店訂閱revenuecat-webhook) 寫進資料庫，`has_pro` 才知道哪些人不用寄。
 
+## 推播公告（push-announce）
+
+在 `juango_announcements` 新增一列 → 排程每分鐘看一次 → `push-announce` → Apple（APNs）／Google（FCM v1）→ 手機。
+平常在後台的「公告」分頁發（`58_後台公告.sql` ＋ `beta-admin`）：先發給開發帳號，至少一支手機收到了才能發給所有人，可以預約。
+不經後台也行：新的公告預設只推給開發帳號（`audience = 'dev'`），自己看過再改成 `'all'`，寫法在 `supabase/46_推播公告.sql` 開頭。
+
+要先準備（都要帳號擁有者自己做）：
+
+1. Apple Developer › Identifiers：`me.howweichi.juango` 和 `me.howweichi.juango.dev` 都勾 Push Notifications。
+2. Apple Developer › Keys：建一把 APNs 金鑰，環境選 **Sandbox & Production**（只選一種的話，另一種手機會讓整則公告停住）。`.p8` 只能下載一次。
+3. Firebase 主控台：建專案，加入 Android App `me.howweichi.juango` 和 `me.howweichi.juango.dev`，下載 `google-services.json` 放到 `android/`（不進 git），再跑 `bash tool/產生Android專案.sh`。
+4. Firebase › 專案設定 › 服務帳戶：產生私密金鑰（JSON）。
+5. Supabase › Edge Functions › Secrets：
+
+| 名稱 | 內容 |
+| --- | --- |
+| `APNS_KEY` | `.p8` 檔的全部內容 |
+| `APNS_KEY_ID` | 金鑰的 Key ID |
+| `APNS_TEAM_ID` | Apple 團隊 ID |
+| `FCM_SERVICE_ACCOUNT` | 服務帳戶 JSON 的全部內容 |
+
+部署：先 `supabase functions deploy push-announce --no-verify-jwt`，再到 SQL Editor 跑 `supabase/46_推播公告.sql`（會建立排程）。
+金鑰不對時公告會停下來，原因寫在 `管理.推播公告` 的「錯誤」，修好後 3 分鐘內自動接著送，已經收到的手機不會再收一次。
+自己安裝的 IPA（SideInstaller）沒有推播權限，收不到公告。
+
 ## 商店訂閱（revenuecat-webhook）
 
 App Store／Google Play → RevenueCat → `revenuecat-webhook` → `juango_store_apply`（`29_商店訂閱.sql`）→ `user_subscriptions` → `my_account()` 的 `plan`／`expires_at`。
@@ -185,7 +231,7 @@ App Store／Google Play → RevenueCat → `revenuecat-webhook` → `juango_stor
 | 到期 | `expired` |
 | 退款 | `refunded`，馬上失效 |
 | 轉移帳號（在另一個帳號恢復購買） | 商店紀錄搬到新帳號 |
-| `juango.pass_180` | 每買一次一列、180 天，往後疊加 |
+| `juango.pass_180` | 每買一次一列、180 天，接在訂閱、送的 Pro 和前一包後面。測試購買（TestFlight、App 審核）每次只給 1 天、不累加 |
 | `juango.tip.mars` | 每次一列，不解鎖，只有贊助者徽章 |
 
 同一個事件只處理一次，晚到的舊事件不蓋掉新狀態。紀錄在 `juango_store_events`；`result = 'no_user'` 是事件裡沒有任何 Supabase user id（App 要登入才能買，但在商店 App 裡直接兌換或購買還是可能遇到），**不會自動補上**：

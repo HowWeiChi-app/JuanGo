@@ -11,8 +11,9 @@ enum WordQuota {
 
     /// Whether a saved word takes one of the 1,000 places: it is in 我的單字, 喜歡 or one of the user's lists,
     /// and is neither 大考 vocabulary (level 1–6) nor a word added from an exam's missed words.
-    static func counts(cefr: String, fromExam: Bool, inMyWords: Bool, favorite: Bool, inList: Bool) -> Bool {
-        (inMyWords || favorite || inList) && !fromExam && !examLevels.contains(cefr)
+    /// `inList` 用到才讀：問一個字在哪些清單要查資料庫
+    static func counts(cefr: String, fromExam: Bool, inMyWords: Bool, favorite: Bool, inList: @autoclosure () -> Bool) -> Bool {
+        !fromExam && !examLevels.contains(cefr) && (inMyWords || favorite || inList())
     }
 
     /// Which of the words being added may go in, in order. `wanted[i]` is whether word i would take a new place;
@@ -68,10 +69,10 @@ enum WordQuota {
     /// Which of the three warnings is due: 1 on going over, 2 with 7 days left, 3 with 1 day left.
     static func warning(daysLeft: Int) -> Int { daysLeft <= 1 ? 3 : daysLeft <= 7 ? 2 : 1 }
 
-    static let overMessage = "單字都會保留，可以照常瀏覽和複習；僅暫停新增；刪減至 1000 個以內或訂閱 Pro 後即可繼續新增。"
+    static let overMessage = "所有單字均會保留，仍可瀏覽與複習，僅暫停新增；刪減至 1000 個以內或訂閱 Pro 後即可繼續新增。"
 
     /// `date` is the day adding stops, e.g. 「12/28」.
     static func graceMessage(date: String) -> String {
-        "\(date) 起超過 1000 個會暫停新增，存好的字不會刪除。"
+        "\(date) 起超過 1000 個會暫停新增，已儲存的單字不會刪除。"
     }
 }

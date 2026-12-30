@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'ink.dart';
 import 'account_page.dart';
 import 'cloud.dart';
 import 'onboarding.dart';
@@ -120,10 +121,7 @@ class _IntroState extends State<_Intro> with SingleTickerProviderStateMixin {
                   Container(
                     width: 120 * _t(.45, .85, Curves.easeOut),
                     height: 5,
-                    decoration: BoxDecoration(
-                      color: p.accent,
-                      borderRadius: BorderRadius.circular(3),
-                    ),
+                    decoration: inkDecoration(p, fill: p.accent, radius: 3),
                   ),
                   const SizedBox(height: 14),
                   Opacity(
@@ -258,8 +256,8 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                 const SizedBox(height: 6),
                 Text(
                   sent == null
-                      ? '登入後可雲端同步和單字對戰。之後也能在設定裡登入。'
-                      : '驗證碼已寄到 $sent。沒收到請查看垃圾郵件。',
+                      ? '登入後可使用雲端同步與單字對戰。之後亦可於設定中登入。'
+                      : '驗證碼已寄至 $sent。若未收到，請查看垃圾郵件，或確認信箱容量是否已滿。',
                   style: ts(F.sub, c: p.sec),
                 ),
                 const SizedBox(height: 22),
@@ -269,9 +267,10 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                       horizontal: 16,
                       vertical: 4,
                     ),
-                    decoration: BoxDecoration(
-                      color: p.card,
-                      borderRadius: BorderRadius.circular(Radii.lg),
+                    decoration: inkDecoration(
+                      p,
+                      fill: p.card,
+                      radius: Radii.lg,
                     ),
                     child: TextField(
                       controller: _email,
@@ -282,7 +281,7 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                       style: ts(F.body, c: p.ink),
                       decoration: InputDecoration(
                         hintText: 'Email',
-                        hintStyle: ts(F.body, c: p.sec),
+                        hintStyle: ts(F.body, c: p.hint),
                         border: InputBorder.none,
                       ),
                     ),
@@ -292,12 +291,12 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                   const SizedBox(height: 14),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: () => setState(() {
+                    child: TextBtn(
+                      label: '使用其他 Email',
+                      onTap: () => setState(() {
                         _sentTo = null;
                         _code.clear();
                       }),
-                      child: Text('換一個 Email', style: ts(F.sub, c: p.accent)),
                     ),
                   ),
                 ],
@@ -313,18 +312,20 @@ class _WelcomeLoginState extends State<_WelcomeLogin> {
                   label: label,
                   onTap: !_canGo ? null : (sent == null ? _send : _verify),
                 ),
-                const SizedBox(height: 6),
-                if (sent == null && Cloud.shared.passkeysEnabled)
+                if (sent == null && Cloud.shared.passkeysEnabled) ...[
+                  const SizedBox(height: 6),
                   TextButton(
                     onPressed: _busy ? null : _usePasskey,
                     child: Text('用通行密鑰登入', style: ts(F.body, c: p.accent)),
                   ),
-                TextButton(
-                  onPressed: _busy
+                ],
+                const SizedBox(height: 10),
+                PillButton(
+                  label: '暫不登入',
+                  onTap: _busy
                       ? null
                       : () =>
                             AppSettings.shared.update((s) => s.welcomed = true),
-                  child: Text('先不登入', style: ts(F.body, c: p.sec)),
                 ),
               ],
             ),

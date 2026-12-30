@@ -19,15 +19,27 @@ import SwiftData
     private var failed = Set<String>()
     /// Each word's first answer this round, in the order answered (shown on the summary).
     private(set) var results: [RoundResult] = []
-    let total: Int
+    private(set) var total: Int
     /// 無盡模式: the words are reshuffled and drawn again every time the queue runs out, until the user ends the round.
     let endless: Bool
     /// Questions answered 會/不確定 this session, repeats included (the endless header counts these).
     private(set) var answered = 0
-    private let pool: [Word]
+    private var pool: [Word]
     private let types: [QType]?
     private let listening: Bool
     private var undoStack: [Snapshot] = []
+
+    typealias OwnWord = (term: String, zh: String, pos: String)
+    /// 選擇題的錯誤選項會用到的已存單字。一輪只整理一次：每題都把整個字庫翻一遍，剛好和換題動畫撞在一起，會卡
+    @ObservationIgnored private var ownCache: [OwnWord]?
+    func ownWords(_ ctx: ModelContext) -> [OwnWord] {
+        if let ownCache { return ownCache }
+        // only saved words the dictionary knows: a misread scan ("anfegetaball") makes a give-away option
+        let own = ((try? ctx.fetch(FetchDescriptor<Word>())) ?? []).filter { Dictionary_.lookup($0.term) != nil }
+            .map { (term: $0.term, zh: $0.primaryMeaning, pos: $0.pos) }
+        ownCache = own
+        return own
+    }
 
     init(words: [Word], types: [QType]?, listening: Bool, endless: Bool = false) {
         pool = words
@@ -58,12 +70,13 @@ import SwiftData
     var canUndo: Bool { !undoStack.isEmpty }
     var progressText: String { endless ? "已完成 \(answered) 個" : "\(min(total, done.count + 1)) / \(total)" }
 
-    func grade(_ g: Grade, ctx: ModelContext) {
+    /// `answer`: the wrong option picked or the wrong spelling typed
+    func grade(_ g: Grade, answer: String? = nil, ctx: ModelContext) {
         guard let it = current else { return }
         let w = it.word
         // In endless mode a word comes back many times; only its first answer of the session moves its SRS schedule.
         let counts = !endless || !results.contains(where: { $0.word.term == w.term }) || failed.contains(w.term)
-        let log = counts ? ReviewLog(term: w.term, result: g.rawValue, wasNew: w.isNew) : nil
+        let log = counts ? ReviewLog(term: w.term, result: g.rawValue, wasNew: w.isNew, answer: g == .good ? nil : Mistake.clean(answer, for: w.term)) : nil
         undoStack.append(Snapshot(queue: queue, pos: pos, word: w, level: w.srsLevel, due: w.dueDate,
                                   last: w.lastReviewed, count: w.reviewCount, log: log, done: done, failed: failed,
                                   results: results, answered: answered))
@@ -84,6 +97,21 @@ import SwiftData
         }
         refillIfNeeded()
         pos += 1
+    }
+
+    /// 練習中把字刪掉：題目、紀錄都不能再碰它（讀已刪除的字會閃退），復原也不能退回有它的那一步
+    func drop(_ word: Word) {
+        let t = word.term
+        let passed = queue.prefix(pos).filter { $0.word.term == t }.count
+        queue.removeAll { $0.word.term == t }
+        pos -= passed
+        if pool.contains(where: { $0.term == t }) { total -= 1 }
+        pool.removeAll { $0.term == t }
+        results.removeAll { $0.word.term == t }
+        done.remove(t); failed.remove(t); newLearned.remove(t)
+        undoStack = []
+        ownCache = nil
+        refillIfNeeded()
     }
 
     func undo(ctx: ModelContext) {

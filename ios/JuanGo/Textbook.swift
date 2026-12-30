@@ -179,10 +179,6 @@ nonisolated struct TBPage: Codable, Identifiable, Hashable {
 
     func correction(at pos: TBPos) -> TBCorrection? { corrections.first { $0.pos == pos } }
     var pending: [TBCorrection] { corrections.filter(\.isPending) }
-    /// the text as it reads now, for listening and translating
-    func text(_ pos: TBPos? = nil) -> String {
-        content.allWords.map { TBText.apply(correction(at: $0.pos), to: $0.word.t) }.joined(separator: " ")
-    }
     func sentence(p: Int, s: Int) -> String {
         guard content.paragraphs.indices.contains(p), content.paragraphs[p].sentences.indices.contains(s) else { return "" }
         return content.paragraphs[p].sentences[s].words.enumerated()
@@ -211,15 +207,19 @@ final class Shelf {
     var syncMessage: String?
     /// newest server updated_at already pulled
     private var cursor: String?
+    /// the account whose rows these are (set at the first sync): a different account signing in must not push them (RLS rejects another user's user_id)
+    private var owner: String?
     @ObservationIgnored var indexCache: [UUID: (key: String, index: LessonIndex)] = [:]
     @ObservationIgnored var marking = Set<UUID>()
+    @ObservationIgnored var marksCache: [UUID: (key: String, marks: LessonMarks)] = [:]
     @ObservationIgnored var wordsCache: [UUID: (key: String, words: [LessonWord])] = [:]
 
-    private struct File: Codable {
+    private struct File: Codable, Sendable {
         var books: [TBBook]
         var lessons: [TBLesson]
         var pages: [TBPage]
         var cursor: String?
+        var owner: String?
     }
 
     private let folder: URL = {
@@ -232,7 +232,7 @@ final class Shelf {
 
     private init() {
         if let d = try? Data(contentsOf: fileURL), let f = try? JSONDecoder().decode(File.self, from: d) {
-            books = f.books; lessons = f.lessons; pages = f.pages; cursor = f.cursor
+            books = f.books; lessons = f.lessons; pages = f.pages; cursor = f.cursor; owner = f.owner
         }
         // pages are kept as text only: photos saved by earlier builds go
         try? FileManager.default.removeItem(at: folder.appendingPathComponent("images"))
@@ -242,9 +242,34 @@ final class Shelf {
         #if DEBUG
         if ephemeral { return }
         #endif
-        let f = File(books: books, lessons: lessons, pages: pages, cursor: cursor)
-        if let d = try? JSONEncoder().encode(f) { try? d.write(to: fileURL, options: .atomic) }
+        // 值的快照在主執行緒拿（便宜），編碼和寫檔丟到背景的序列佇列：書一多，整份 JSON 編碼會讓翻頁、同步時掉幀。
+        // 序列佇列保證後存的一定後寫入；寫完前先向系統借一小段背景時間，免得剛存完就被關掉。
+        let f = File(books: books, lessons: lessons, pages: pages, cursor: cursor, owner: owner)
+        let url = fileURL
+        let task = UIApplication.shared.beginBackgroundTask(withName: "textbook-save")
+        Self.writer.async {
+            if let d = try? JSONEncoder().encode(f) { try? d.write(to: url, options: .atomic) }
+            DispatchQueue.main.async { UIApplication.shared.endBackgroundTask(task) }
+        }
     }
+    /// Signing out: the next person starts with an empty shelf (the words are cleared the same way).
+    func reset() {
+        pushTask?.cancel()
+        books = []; lessons = []; pages = []; cursor = nil; owner = nil
+        indexCache = [:]; wordsCache = [:]; marksCache = [:]; marking = []; syncMessage = nil
+        save()
+    }
+    /// anything not yet uploaded (a sign-out must not throw it away)
+    var hasUnsynced: Bool { books.contains(where: \.dirty) || lessons.contains(where: \.dirty) || pages.contains(where: \.dirty) }
+    /// sync that reports failure instead of only showing a message
+    func syncForSignOut() async -> Bool {
+        await sync()
+        // over the free/page limit the server will never take the rest: that must not trap the user in the account
+        let limit = syncMessage.map { $0.hasPrefix("免費版僅可同步") || $0.hasPrefix("已達 1,000") } ?? false
+        return !hasUnsynced || limit
+    }
+
+    private nonisolated static let writer = DispatchQueue(label: "juango.textbook.save", qos: .utility)
 
     // MARK: reading
 
@@ -268,13 +293,16 @@ final class Shelf {
         return pages.filter { $0.deletedAt == nil && live.contains($0.lessonID) }.count
     }
 
+    /// 自動標註的開關切換後重算（開發者選項）
+    func clearMarks() { wordsCache = [:]; marksCache = [:] }
+
     // MARK: limits (the server checks the same in supabase/11_課文書架.sql)
 
     var isPro: Bool { ProStore.shared.has(.textbook) }
     var canAddBook: Bool { isPro || liveBooks.isEmpty }
     var canAddLesson: Bool { isPro || lessonCount < Self.freeLessons }
     var pagesLeft: Int { max(0, (isPro ? Self.proPages : Self.freePages) - pageCount) }
-    var aiFixes: Bool { isPro && OCRFixer.aiAvailable }
+    var aiFixes: Bool { ProStore.shared.has(.aiFix) && OCRFixer.aiAvailable }
 
     // MARK: changing
 
@@ -454,6 +482,9 @@ final class Shelf {
         if ephemeral { return }
         #endif
         guard Cloud.shared.signedIn, !syncing, let uid = Cloud.shared.session?.userID.lowercased() else { return }
+        // shelf left by a different account: drop it before anything is pulled or pushed
+        if let owner, owner != uid { reset() }
+        owner = uid
         syncing = true
         defer { syncing = false }
         do {
@@ -466,11 +497,11 @@ final class Shelf {
             let text = error.localizedDescription
             DevLog.add("textbook", "sync failed: \(text)")
             if text.contains("textbook_free_limit") {
-                syncMessage = "免費版只能同步 1 課、3 頁，升級 Pro 可同步全部。"
+                syncMessage = "免費版僅可同步 1 課、3 頁，升級 Pro 可同步全部內容。"
             } else if text.contains("textbook_page_limit") {
-                syncMessage = "已經到 1000 頁的上限，刪掉一些頁面才能再上傳。"
+                syncMessage = "已達 1,000 頁上限，請刪除部分頁面後再上傳。"
             } else if text.contains("Could not find the table") || text.contains("relation") {
-                syncMessage = "課文書架雲端尚未開通，資料暫存於此裝置。"
+                syncMessage = "課文書架暫時無法同步，資料已保留在此裝置。"
             } else {
                 syncMessage = text
             }

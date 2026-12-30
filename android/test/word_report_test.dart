@@ -21,6 +21,17 @@ void main() {
   setUpAll(setUpData);
   setUp(resetState);
 
+  test('User-Agent 帶版本和下載來源，後台的 SQL 靠這個格式', () {
+    expect(
+      userAgent,
+      'JuanGo-Android/$appVersion ($appBuild) ${fromPlay ? 'play' : 'apk'}',
+    );
+    expect(
+      userAgent,
+      matches(RegExp(r'^JuanGo-Android/[0-9.]+ \([0-9]+\) (play|apk)$')),
+    );
+  });
+
   test('App 版本和 pubspec.yaml 一致', () {
     final m = RegExp(
       r'^version:\s*([\d.]+)\+(\d+)',

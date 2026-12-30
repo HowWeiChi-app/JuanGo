@@ -10,7 +10,12 @@ extension WordQuota {
 
     static var unlimited: Bool { ProStore.shared.has(.words) }
 
-    static func isOver(_ words: [Word]) -> Bool { !unlimited && words.filter(counts).count > limit }
+    /// 開發者選項的示範：當作 1234 個字
+    @MainActor static var demo: Status? {
+        ProStore.shared.dev(.limitGrace) ? .grace(daysLeft: 7) : ProStore.shared.dev(.limitPaused) ? .readOnly : nil
+    }
+
+    @MainActor static func isOver(_ words: [Word]) -> Bool { demo != nil || !unlimited && words.filter(counts).count > limit }
 
     /// Where this device stands with `used` counted words.
     @MainActor static func status(_ used: Int) -> Status {
@@ -71,8 +76,6 @@ extension WordQuota {
         QuotaGate.shared.stopped()
         return false
     }
-
-    static func usage(in ctx: ModelContext) -> String? { usage(used(in: ctx), unlimited: unlimited) }
 }
 
 /// Shows 「免費版最多 1000 個單字…」 when `Library.add` turns a word away.
@@ -95,8 +98,10 @@ final class QuotaGate {
             .fontDesign(AppSettings.shared.fontDesign)
             .font(.app(.body))
             .preferredColorScheme(AppSettings.shared.colorScheme))
+        vc.view.backgroundColor = UIColor(AppSettings.shared.theme.background)
         if let sheet = vc.sheetPresentationController {
             sheet.detents = [.custom { _ in 250 }]
+            sheet.calm()
             sheet.prefersGrabberVisible = true
         }
         shown = vc
@@ -119,10 +124,10 @@ private struct QuotaFullCard: View {
         VStack(spacing: 14) {
             LIcon("tray.full.fill").font(.app(.title)).foregroundStyle(.tint)
             Text("單字已達上限").font(.app(.headline))
-            Text(WordQuota.fullMessage).font(.app(.subheadline)).foregroundStyle(.secondary)
+            Text(WordQuota.fullMessage).font(.app(.subheadline)).foregroundStyle(.textSecondary)
                 .multilineTextAlignment(.center)
             Button("升級 Pro") { paywall = true }.buttonStyle(PillButtonStyle())
-            Button("好") { dismiss() }.font(.app(.subheadline, .semibold))
+            Button("好") { dismiss() }.buttonStyle(.press).foregroundStyle(Color.themeAccent).font(.app(.subheadline, .semibold))
         }
         .padding(.horizontal, 24).padding(.top, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -132,9 +137,9 @@ private struct QuotaFullCard: View {
 }
 
 extension View {
-    /// Asks 「只能加入前 N 個」 before adding a batch that only partly fits; `fits` is set by the caller.
+    /// Asks 「僅能加入前 N 個」 before adding a batch that only partly fits; `fits` is set by the caller.
     func quotaPartial(_ fits: Binding<Int?>, add: @escaping () -> Void) -> some View {
-        alert(fits.wrappedValue.map { "只能加入前 \($0) 個" } ?? "",
+        alert(fits.wrappedValue.map { "僅能加入前 \($0) 個" } ?? "",
                            isPresented: Binding(get: { fits.wrappedValue != nil }, set: { if !$0 { fits.wrappedValue = nil } })
                            ) {
             Button("加入 \(fits.wrappedValue ?? 0) 個") { QuotaGate.shared.quietly(add) }
@@ -265,9 +270,9 @@ struct QuotaBanner: View {
     @State private var details = false
 
     var body: some View {
-        let used = words.filter(WordQuota.counts).count
-        if !WordQuota.unlimited, used > WordQuota.limit {
-            let status = WordQuota.status(used)
+        let used = WordQuota.demo != nil ? 1234 : words.filter(WordQuota.counts).count
+        if WordQuota.isOver(words) {
+            let status = WordQuota.demo ?? WordQuota.status(used)
             Button { details = true } label: {
                 HStack(alignment: .top, spacing: 12) {
                     LIcon(status == .readOnly ? "lock.fill" : "hourglass").font(.app(.title3)).foregroundStyle(Color.hsnuMagenta)
@@ -275,20 +280,20 @@ struct QuotaBanner: View {
                         if case .grace(let days) = status {
                             Text("單字超過上限 \(WordQuota.over(used)) 個，還有 \(days) 天").font(.app(.subheadline, .bold))
                             Text(WordQuota.graceMessage(date: freezeDay))
-                                .font(.app(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                                .font(.app(.footnote)).foregroundStyle(.textSecondary).multilineTextAlignment(.leading)
                         } else {
                             Text("單字超過上限 \(WordQuota.over(used)) 個，暫停新增").font(.app(.subheadline, .bold))
                             Text(WordQuota.overMessage)
-                                .font(.app(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                                .font(.app(.footnote)).foregroundStyle(.textSecondary).multilineTextAlignment(.leading)
                         }
                     }
                     Spacer(minLength: 0)
-                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.tertiary)
+                    LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
                 }
                 .padding(14)
                 .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.hsnuMagentaFill))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .sheet(isPresented: $details) { QuotaOverView() }
         }
     }
@@ -300,30 +305,44 @@ struct QuotaBanner: View {
 struct QuotaOverView: View {
     @Environment(\.modelContext) private var ctx
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("ownBar") private var ownBar = true
     @State private var paywall = false
 
     var body: some View {
-        let used = WordQuota.used(in: ctx)
-        let readOnly = WordQuota.status(used) == .readOnly
+        let used = WordQuota.demo != nil ? 1234 : WordQuota.used(in: ctx)
+        let readOnly = (WordQuota.demo ?? WordQuota.status(used)) == .readOnly
         let freezeDay = WordQuota.freezeDate(since: QuotaGrace.shared.since ?? .now).monthDay
         NavigationStack {
-            Form { Group {
-                Section {
-                    Text("免費版的「我的單字」最多 \(WordQuota.limit) 個，不含大考詞彙和考古題。你現在有 \(used) 個。")
-                        .font(.app(.subheadline))
-                    Text(readOnly ? WordQuota.overMessage : WordQuota.graceMessage(date: freezeDay))
-                        .font(.app(.subheadline)).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("免費版的「我的單字」最多 \(WordQuota.limit) 個，不含大考詞彙和考古題。您目前有 \(used) 個。")
+                                .font(.app(.subheadline))
+                            Text(readOnly ? WordQuota.overMessage : WordQuota.graceMessage(date: freezeDay))
+                                .font(.app(.subheadline)).foregroundStyle(.textSecondary)
+                        }
+                        .padding(.vertical, 8)
+                    }
+                    SectionBox(header: "您可以", footer: "亦可將「我的單字」刪減至 \(WordQuota.limit) 個以內。") {
+                        Button { paywall = true } label: {
+                            HStack {
+                                Label("訂閱 Pro，不限數量", systemImage: "crown.fill").foregroundStyle(Color.themeAccent)
+                                Spacer()
+                            }
+                            .sectionRow()
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.press)
+                    }
                 }
-                Section {
-                    Button { paywall = true } label: { Label("訂閱 Pro，不限個數", systemImage: "crown.fill") }
-                } header: { Text("你可以") } footer: {
-                    Text("把「我的單字」刪到 \(WordQuota.limit) 個以內亦可。")
-                }
-            }.listRowBackground(Color.cardFill) }
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
             .themedBackground()
             .navigationTitle("單字超過上限")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .ownBarItems([OwnBarButton(title: "完成", icon: "checkmark") { dismiss() }], back: false)
+            .toolbar { if !ownBar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } } }
             .sheet(isPresented: $paywall, onDismiss: { if WordQuota.unlimited { dismiss() } }) { ProPaywall() }
         }
     }
@@ -356,7 +375,7 @@ struct QuotaReminders: ViewModifier {
                    isPresented: Binding(get: { grace.warning != nil }, set: { if !$0 { grace.acknowledge() } }),
                    presenting: grace.warning) { _ in
                 Button("升級 Pro") { grace.acknowledge(); paywall = true }
-                Button("我知道了") { grace.acknowledge() }
+                Button("我知道了", role: .cancel) { grace.acknowledge() }
             } message: { w in
                 Text("還有 \(w.daysLeft) 天。\(WordQuota.graceMessage(date: w.date))")
             }

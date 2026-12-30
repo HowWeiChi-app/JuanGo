@@ -1,7 +1,7 @@
 {
-  "version": "0.2.2",
-  "build": 18,
-  "notes": "・iPhone 的選單、提示框、選擇器和「貼上」按鈕改用你選的字型\n・iPhone 選單和提示框改成玻璃樣式\n・探索頁卡片圓角和清單一致",
-  "ipa": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v0.2.2/JuanGo-0.2.2.ipa",
-  "apk": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v0.2.2/JuanGo-0.2.2.apk"
+  "version": "1.1.0",
+  "build": 8,
+  "notes": "1.1.0 (8)：進度同步、離線模式、字庫戰爭大幅更新、更新導覽改從雲端讀取",
+  "ipa": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v1.1.0/JuanGo-1.1.0.ipa",
+  "apk": "https://github.com/HowWeiChi-app/JuanGo/releases/download/v1.1.0/JuanGo-1.1.0.apk"
 }

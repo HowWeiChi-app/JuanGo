@@ -6,7 +6,7 @@ import SwiftUI
 /// 內建字典的線上修正檔（tools/content/發布修正.py 產生），放在 CloudKit 公開資料庫：
 /// record type ContentPatch、record name "latest"、欄位 version (Int64) 和 data (Asset)。
 /// 下載後存在本機，下次開 App 時蓋在內建字典上。App 也內建發版當時的同一份（content_patch.json），
-/// 所以新版不會再問已經附帶的內容，已存單字的例句也跟著換。欄位只有在目前內容還是舊版（`was`）時才換，
+/// 所以新版不會再問已經附帶的內容，已存單字也跟著換。欄位只有在目前內容還是舊版（`was`）時才換，
 /// 所以較新版 App 內建的內容不會被舊修正檔蓋回去。
 struct ContentPatch: Decodable {
     struct Entry: Decodable {
@@ -15,8 +15,8 @@ struct ContentPatch: Decodable {
         /// nil = 新增的字
         var was: Old?
     }
-    struct Fields: Decodable { var ipa, pos, def, ex, exZh, lv: String?; var zh: [String]? }
-    struct Old: Decodable { var ipa, pos, def, ex, exZh, lv: [String]?; var zh: [[String]]? }
+    struct Fields: Decodable { var ipa, pos, def, ex, exZh, ex2, ex2Zh, lv: String?; var zh: [String]? }
+    struct Old: Decodable { var ipa, pos, def, ex, exZh, ex2, ex2Zh, lv: [String]?; var zh: [[String]]? }
 
     var version: Int
     var entries: [Entry]
@@ -28,13 +28,13 @@ struct ContentPatch: Decodable {
     func apply(to list: [Exam]) -> [Exam] {
         var out = list
         for e in exams ?? [] {
-            if let i = out.firstIndex(where: { $0.year == e.year }) {
+            if let i = out.firstIndex(where: { $0.id == e.id }) {
                 if (e.rev ?? 0) > (out[i].rev ?? 0) { out[i] = e }
             } else {
                 out.append(e)
             }
         }
-        return out.sorted { $0.year > $1.year }
+        return ExamKind.allCases.flatMap { k in out.filter { $0.kind == k }.sorted { $0.year > $1.year } }
     }
 
     func apply(to list: [DictEntry]) -> [DictEntry] {
@@ -44,7 +44,8 @@ struct ContentPatch: Decodable {
             guard let i = index[p.w] else {
                 if p.was == nil, let zh = p.set.zh {
                     out.append(DictEntry(w: p.w, ipa: p.set.ipa ?? "", pos: p.set.pos ?? "", zh: zh, def: p.set.def ?? "",
-                                         ex: p.set.ex ?? "", exZh: p.set.exZh ?? "", lv: p.set.lv ?? "—"))
+                                         ex: p.set.ex ?? "", exZh: p.set.exZh ?? "", ex2: p.set.ex2, ex2Zh: p.set.ex2Zh,
+                                         lv: p.set.lv ?? "—"))
                 }
                 continue
             }
@@ -56,6 +57,9 @@ struct ContentPatch: Decodable {
             swap(&out[i].def, p.set.def, p.was?.def)
             swap(&out[i].ex, p.set.ex, p.was?.ex)
             swap(&out[i].exZh, p.set.exZh, p.was?.exZh)
+            // 第二句可以沒有：沒有當成空字串比，才補得上
+            if let new = p.set.ex2, p.was?.ex2?.contains(out[i].ex2 ?? "") == true { out[i].ex2 = new }
+            if let new = p.set.ex2Zh, p.was?.ex2Zh?.contains(out[i].ex2Zh ?? "") == true { out[i].ex2Zh = new }
             swap(&out[i].lv, p.set.lv, p.was?.lv)
             swap(&out[i].zh, p.set.zh, p.was?.zh)
         }
@@ -80,20 +84,38 @@ struct ContentPatch: Decodable {
     private static let downloadedKey = "contentPatchVersion2"
     private static let resetKey = "contentPatchReset"
     private static var have: Int64 {
-        max(Int64(UserDefaults.standard.integer(forKey: downloadedKey)), Int64(max(bundled?.version ?? 0, read(file)?.version ?? 0)))
+        max(Int64(UserDefaults.standard.integer(forKey: downloadedKey)), Int64(saved?.version ?? 0))
     }
 
-    /// 已存的單字：例句還是舊的內建句子才跟著換；`reset` 有新的就全部換一次。
+    /// 已存的單字：還是舊內建內容的才跟著換；`reset` 有新的就把例句全部換一次（意思和解釋不受 reset 影響）。
     static func updateSaved(_ ctx: ModelContext) {
-        guard let patch = saved else { return }
+        guard let patch = saved, let words = try? ctx.fetch(FetchDescriptor<Word>()), !words.isEmpty else { return }
+        let terms = Set(words.map(\.term))
+        var entries: [String: Entry] = [:]
         var changes: [String: (old: [String], ex: String, exZh: String)] = [:]
-        for p in patch.entries {
+        var second: [String: (old: [String], ex: String, exZh: String)] = [:]
+        for p in patch.entries where terms.contains(p.w) {
+            entries[p.w] = p
+            if let old = p.was?.ex2, let ex = p.set.ex2 { second[p.w] = (old, ex, p.set.ex2Zh ?? "") }
             if let old = p.was?.ex, let ex = p.set.ex { changes[p.w] = (old, ex, p.set.exZh ?? "") }
         }
-        guard !changes.isEmpty, let words = try? ctx.fetch(FetchDescriptor<Word>()) else { return }
+        guard !entries.isEmpty else { return }
         var changed = false
         let overwrite = (patch.reset ?? 0) > UserDefaults.standard.integer(forKey: resetKey)
         for w in words {
+            if w.senseID == nil, let p = entries[w.term] {   // 對照字的意思是另外選的，不動
+                let now = SavedWordFix(meanings: w.meanings, definition: w.definition, pos: w.pos, ipa: w.ipa, example: w.example, exampleZh: w.exampleZh)
+                let new = now.applying(.init(zh: p.set.zh, def: p.set.def, pos: p.set.pos, ipa: p.set.ipa, ex: p.set.ex, exZh: p.set.exZh),
+                                       was: p.was.map { .init(zh: $0.zh, def: $0.def) })
+                if new != now {
+                    w.meanings = new.meanings; w.definition = new.definition; w.pos = new.pos; w.ipa = new.ipa
+                    w.example = new.example; w.exampleZh = new.exampleZh; changed = true
+                }
+            }
+            // 按「換一句」換成第二句的字，跟著第二句的修正走
+            if !overwrite, let c = second[w.term], !w.example.isEmpty, w.example != c.ex, c.old.contains(w.example) {
+                w.example = c.ex; w.exampleZh = c.exZh; changed = true; continue
+            }
             guard let c = changes[w.term], w.example != c.ex,
                   overwrite || (!w.example.isEmpty && c.old.contains(w.example)) else { continue }
             w.example = c.ex; w.exampleZh = c.exZh; changed = true
@@ -107,7 +129,7 @@ struct ContentPatch: Decodable {
         let size: Int64
         let summary: String
         var message: String {
-            (summary.isEmpty ? "有新的內容" : summary) + (size > 0 ? "\n大小約 \(size.formatted(.byteCount(style: .file)))" : "")
+            (summary.isEmpty ? "有新內容" : summary) + (size > 0 ? "\n大小約 \(size.formatted(.byteCount(style: .file)))" : "")
         }
     }
 
@@ -224,7 +246,6 @@ private struct ContentPatchDownload: View {
     @State private var leaving = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 38, style: .continuous)
         ZStack {
             AppAlertShade(shown: shown)
             VStack(alignment: .leading, spacing: 6) {
@@ -237,7 +258,7 @@ private struct ContentPatchDownload: View {
                         Text("\(Int64(progress * Double(size)).formatted(.byteCount(style: .file))) / \(size.formatted(.byteCount(style: .file)))")
                     }
                 }
-                .font(.app(.footnote)).foregroundStyle(.secondary).monospacedDigit()
+                .font(.app(.footnote)).foregroundStyle(.textSecondary).monospacedDigit()
                 .contentTransition(.numericText())
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -245,8 +266,7 @@ private struct ContentPatchDownload: View {
             .padding(.top, 8)
             .padding(14)
             .frame(width: 300)
-            .clipShape(shape)
-            .glassEffect(.regular.interactive(), in: shape)
+            .outlinedHardShadow(radius: 38, fill: .cardFill)
             .scaleEffect(shown ? 1 : leaving ? 0.92 : 1.18)
             .opacity(shown ? 1 : 0)
         }

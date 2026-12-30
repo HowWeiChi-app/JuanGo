@@ -6,14 +6,60 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'cloud.dart';
+import 'ink.dart';
+import 'models.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'squircle.dart';
+
+/// 已存單字的中文意思和英文解釋跟著修正檔換。只換還是舊內建內容的，使用者選過、改過的不動。
+/// iPhone 是 ios/JuanGo/SavedWordFix.swift，案例共用 tools/已存單字修正案例.json。
+class SavedWordFix {
+  /// [p] 是修正檔的一筆。有改就回傳 true
+  static bool apply(Word w, Map<String, dynamic> p) {
+    final set = p['set'] as Map<String, dynamic>;
+    final was = p['was'] as Map<String, dynamic>?;
+    final zh = (set['zh'] as List?)?.cast<String>();
+    bool isNew() => zh != null && listEquals(w.meanings, zh);
+    var changed = false;
+    final blank = w.meanings.every((m) => m.isEmpty); // 存的時候字典還沒有這個字
+    if (zh != null &&
+        zh.isNotEmpty &&
+        !isNew() &&
+        (blank ||
+            (was?['zh'] as List? ?? const []).any(
+              (o) => listEquals((o as List).cast<String>(), w.meanings),
+            ))) {
+      w.meanings = List.of(zh);
+      changed = true;
+    }
+    // 空的解釋可能是刻意清掉的（單字表教的是別的意思），意思和字典一樣才補
+    final def = set['def'] as String?;
+    if (def != null &&
+        def != w.definition &&
+        (w.definition.isEmpty
+            ? isNew()
+            : (was?['def'] as List? ?? const []).contains(w.definition))) {
+      w.definition = def;
+      changed = true;
+    }
+    if (!blank || !isNew()) return changed;
+    if (w.pos.isEmpty) w.pos = set['pos'] as String? ?? '';
+    if (w.ipa.isEmpty) w.ipa = set['ipa'] as String? ?? '';
+    if (w.example.isEmpty && set['ex'] != null) {
+      w.example = set['ex'] as String;
+      w.exampleZh = set['exZh'] as String? ?? '';
+    }
+    return true;
+  }
+}
 
 class ContentPatch {
   static int version = 0;
@@ -88,15 +134,22 @@ class ContentPatch {
     List<dynamic> list,
     List<Map<String, dynamic>> patch,
   ) {
+    int kind(dynamic e) =>
+        const [null, 'tve', 'cap'].indexOf(e['exam'] as String?); // 沒寫的是學測
     for (final e in patch) {
-      final i = list.indexWhere((o) => o['year'] == e['year']);
+      final i = list.indexWhere(
+        (o) => o['year'] == e['year'] && kind(o) == kind(e),
+      );
       if (i < 0) {
         list.add(e);
       } else if ((e['rev'] ?? 0) > (list[i]['rev'] ?? 0)) {
         list[i] = e;
       }
     }
-    list.sort((a, b) => (b['year'] as int).compareTo(a['year'] as int));
+    list.sort((a, b) {
+      final k = kind(a).compareTo(kind(b));
+      return k != 0 ? k : (b['year'] as int).compareTo(a['year'] as int);
+    });
     return list;
   }
 
@@ -161,7 +214,7 @@ class ContentPatch {
       context(),
       '下載更新？',
       message: [
-        summary.isEmpty ? '有新的內容' : summary,
+        summary.isEmpty ? '有新內容' : summary,
         if (size > 0) '大小約 ${(size / 1024).ceil()} KB',
       ].join('\n'),
       actions: [
@@ -225,12 +278,12 @@ class _DownloadDialogState extends State<_DownloadDialog> {
     return PopScope(
       canPop: false,
       child: Dialog(
-        backgroundColor: menuSurface(p),
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
         insetPadding: const EdgeInsets.symmetric(horizontal: 44),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Radii.section),
-        ),
-        child: Padding(
+        child: InkBox(
+          fill: menuSurface(p),
           padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -246,8 +299,10 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                   curve: Curves.easeOut,
                   builder: (_, v, _) => Column(
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
+                      ClipPath(
+                        clipper: ShapeBorderClipper(
+                          shape: SquircleBorder(radius: 4),
+                        ),
                         child: LinearProgressIndicator(
                           value: v,
                           minHeight: 8,

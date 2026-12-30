@@ -3,6 +3,30 @@ import SwiftData
 
 // MARK: - Questions (flashcard, choice, spelling)
 
+/// 題目最底下那一列：復原、愛心固定在左邊，右邊放各題型自己的按鈕。三種題目共用，換題時位置才不會跳。
+struct QuestionBar<Trailing: View>: View {
+    let word: Word
+    let canUndo: Bool
+    var onUndo: () -> Void
+    @ViewBuilder var trailing: Trailing
+    @Environment(\.modelContext) private var ctx
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward").frame(minHeight: 46).contentShape(Rectangle()) }
+                .buttonStyle(.press).disabled(!canUndo).foregroundStyle(Color.themeAccent)
+            Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: {
+                LIcon(word.favorite ? "heart.fill" : "heart").font(.app(.title2, .semibold)).frame(width: 46, height: 46).contentShape(Rectangle())
+            }
+            .buttonStyle(.press).foregroundStyle(Color.themeAccent)
+            .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
+            trailing
+        }
+        .font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
+        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+    }
+}
+
 struct FlashcardQuestion: View {
     let word: Word
     let canUndo: Bool
@@ -10,14 +34,16 @@ struct FlashcardQuestion: View {
     var onDetail: () -> Void
     var onGrade: (Grade) -> Void
     @Environment(AppSettings.self) private var settings
-    @Environment(\.modelContext) private var ctx
     @State private var flipped = false
     @State private var drag: CGSize = .zero
     @State private var lookup: LookupTerm?
     /// 減少動態效果: the card cross-fades instead of turning over
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
+    /// 剛刪掉的字淡出時畫面還會重算，不能再讀它
+    var body: some View { if word.isLive { card } }
+
+    private var card: some View {
         VStack(spacing: 16) {
             ZStack {
                 face(back: false).opacity(flipped ? 0 : 1)
@@ -40,19 +66,13 @@ struct FlashcardQuestion: View {
             .accessibilityAction(named: "翻面") { flipped.toggle() }
             .padding(.top, 20)
             .modifier(StaggerIn(index: -1))
-            HStack(spacing: 20) {
-                Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }.disabled(!canUndo)
-                Spacer()
-                Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: { LIcon(word.favorite ? "heart.fill" : "heart") }
-                    .foregroundStyle(word.favorite ? AnyShapeStyle(Color.themeAccent) : AnyShapeStyle(.secondary))
-                    .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
-                // no speaker here: the one beside the phonetics on the card already says the word
+            // no speaker here: the one beside the phonetics on the card already says the word
+            VStack(spacing: 12) {
+                GradeButtons(onGrade: onGrade)
+                QuestionBar(word: word, canUndo: canUndo, onUndo: onUndo) {}
             }
-            .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
-            .padding(.horizontal, 6)
-            GradeButtons(onGrade: onGrade)
         }
-        .padding(.bottom, 12)
+        .padding(.bottom, 8)
         .onAppear {
             if settings.autoSpeak { Speech.say(word.term) }
             #if DEBUG
@@ -81,14 +101,10 @@ struct FlashcardQuestion: View {
     private func face(back: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                if !word.pos.isEmpty {
-                    Text(word.pos).font(.app(.caption, .bold)).foregroundStyle(.tint)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: Radius.sm).fill(Color.themeAccent.opacity(0.12)))
-                }
+                if !word.pos.isEmpty { CardPosTag(text: word.pos) }
                 Spacer()
                 // says "this turns over" without a line of instructions
-                LIcon("arrow.triangle.2.circlepath").font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
+                LIcon("arrow.triangle.2.circlepath").font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary)
                     .accessibilityHidden(true)
             }
             if !back { Spacer(minLength: 0) }
@@ -96,16 +112,16 @@ struct FlashcardQuestion: View {
             Button { Speech.say(word.term) } label: {
                 HStack(spacing: 6) {
                     LIcon("speaker.wave.2.fill").foregroundStyle(.tint)
-                    if !word.ipa.isEmpty { Text("/\(word.ipa)/").foregroundStyle(.secondary) }
+                    if !word.ipa.isEmpty { Text("/\(word.ipa)/").foregroundStyle(.textSecondary) }
                 }.font(.app(.subheadline))
             }
-            .accessibilityLabel(word.ipa.isEmpty ? "念出來" : "念出來，音標 \(word.ipa)")
-            .buttonStyle(.plain)
+            .accessibilityLabel(word.ipa.isEmpty ? "念出來" : "朗讀，音標 \(word.ipa)")
+            .buttonStyle(.press)
             if back {
                 Divider().padding(.vertical, 4)
                 Text(word.primaryMeaning).font(.app(size: 28, .bold))
                 if word.meanings.count > 1 {
-                    Text("也有：" + word.meanings.dropFirst().prefix(3).joined(separator: "、")).font(.app(.subheadline)).foregroundStyle(.secondary)
+                    Text("也有：" + word.meanings.dropFirst().prefix(3).joined(separator: "、")).font(.app(.subheadline)).foregroundStyle(.textSecondary)
                 }
             }
             exampleBlock(back: back)
@@ -114,16 +130,14 @@ struct FlashcardQuestion: View {
                 .frame(minHeight: back ? 0 : 118, alignment: .topLeading)
             Spacer(minLength: 0)
             if back {
-                Button { onDetail() } label: { Label("完整單字頁", pulso: "arrow.up.right") }.font(.app(.subheadline, .bold))
+                Button { onDetail() } label: { Label("完整單字頁", pulso: "arrow.up.right") }.buttonStyle(.press).foregroundStyle(Color.themeAccent).font(.app(.subheadline, .bold))
             }
         }
         .padding(22).padding(.leading, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         // a book's spine down the left edge: the card is a page of the 捲字 shelf
         .background(alignment: .leading) { Color.themeAccent.frame(width: 8) }
-        .background(Color.cardFill)
-        .clipShape(RoundedRectangle(cornerRadius: Radius.section, style: .continuous))
-        .shadow(color: .black.opacity(0.07), radius: 6, y: 2)
+        .outlinedHardShadow(radius: Radius.section)
     }
 
     @ViewBuilder private func exampleBlock(back: Bool) -> some View {
@@ -132,10 +146,10 @@ struct FlashcardQuestion: View {
                     TappableSentence(sentence: word.example, highlight: word.term, font: .app(.body, .medium)) { lookup = LookupTerm(term: $0) }
                     if back {
                         HStack(alignment: .firstTextBaseline) {
-                            if settings.showTranslation { Text(word.exampleZh).font(.app(.subheadline)).foregroundStyle(.secondary) }
+                            if settings.showTranslation { Text(word.exampleZh).font(.app(.subheadline)).foregroundStyle(.textSecondary) }
                             Spacer(minLength: 0)
                             Button { Speech.say(word.example) } label: { LIcon("speaker.wave.2.fill").font(.app(.subheadline)) }
-                                .buttonStyle(.borderless).foregroundStyle(.tint)
+                                .buttonStyle(.press).foregroundStyle(.tint)
                                 .accessibilityLabel("念例句")
                         }
                     }
@@ -149,11 +163,11 @@ struct FlashcardQuestion: View {
                     if let p = ExampleStore.shared.partial(for: word) {
                         // the sentence as the on-device model writes it; it becomes tappable once finished
                         Text(p.en).font(.app(.body, .medium))
-                        if back && settings.showTranslation && !p.zh.isEmpty { Text(p.zh).font(.app(.subheadline)).foregroundStyle(.secondary) }
+                        if back && settings.showTranslation && !p.zh.isEmpty { Text(p.zh).font(.app(.subheadline)).foregroundStyle(.textSecondary) }
                     } else {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text("正在寫例句…").font(.app(.subheadline)).foregroundStyle(.secondary)
+                            Text("正在產生例句…").font(.app(.subheadline)).foregroundStyle(.textSecondary)
                         }
                     }
                 }
@@ -161,31 +175,21 @@ struct FlashcardQuestion: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: Radius.md).fill(Color.themeAccent.opacity(0.06)))
             } else if back && !word.definition.isEmpty {
-                Text(word.definition).font(.app(.subheadline)).foregroundStyle(.secondary).lineLimit(3)
+                Text(word.definition).font(.app(.subheadline)).foregroundStyle(.textSecondary).lineLimit(3)
             }
     }
 }
 
 /// Multiple-choice question: EN→ZH, ZH→EN, cloze, and the two listening variants.
-extension EnvironmentValues {
-    /// 答對不唸出單字（字庫戰爭）
-    @Entry var quietWhenRight = false
-    /// 題目最多顯示幾個中文意思（字庫戰爭用 2）
-    @Entry var maxMeanings = Int.max
-    /// 不顯示復原和喜歡，答完的按鈕撐滿一整排（字庫戰爭，照安卓版）
-    @Entry var hideUndo = false
-}
-
 struct ChoiceQuestion: View {
-    @Environment(\.quietWhenRight) private var quietWhenRight
-    @Environment(\.maxMeanings) private var maxMeanings
-    @Environment(\.hideUndo) private var hideUndo
     let word: Word
     let type: QType
-    var team: [String] = []   // 字庫戰爭：已有的角色，會混進選項讓人認不出是哪個字
+    /// 已存單字，當錯誤選項用（SessionEngine 一輪只整理一次）
+    var ownWords: () -> [SessionEngine.OwnWord] = { [] }
     var canUndo = false
     var onUndo: () -> Void = {}
-    var onGrade: (Grade) -> Void
+    /// the grade, and the wrong answer if there was one
+    var onGrade: (Grade, String?) -> Void
     @Environment(\.modelContext) private var ctx
     @Environment(AppSettings.self) private var settings
     @State private var options: [String] = []
@@ -224,7 +228,7 @@ struct ChoiceQuestion: View {
                             Text(o).font(.app(.headline)).lineLimit(2).minimumScaleFactor(0.8).foregroundStyle(.primary)
                                 .fixedSize(horizontal: false, vertical: true)
                             if picked == o, o != correct, let other = otherSide[o] {
-                                Text(other).font(.app(.subheadline, .semibold)).foregroundStyle(.secondary).lineLimit(1)
+                                Text(other).font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary).lineLimit(1)
                             }
                         }
                         Spacer()
@@ -233,36 +237,25 @@ struct ChoiceQuestion: View {
                     }
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, minHeight: 58)
-                    .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(fill(for: o)))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(OutlinedCardButtonStyle(fill: fill(for: o), corner: Radius.section))
                 // not .disabled: that dimmed every row, the right answer included, just when it should stand out
                 .allowsHitTesting(picked == nil)
                 .modifier(StaggerIn(index: k))
             }
             Spacer(minLength: 10)
-            HStack(spacing: 18) {
-                if !hideUndo {
-                    Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }
-                        .disabled(!canUndo)
-                    Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: {
-                        LIcon(word.favorite ? "heart.fill" : "heart")
-                    }
-                    .foregroundStyle(word.favorite ? AnyShapeStyle(Color.themeAccent) : AnyShapeStyle(.secondary))
-                    .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
-                    Spacer()
-                }
+            QuestionBar(word: word, canUndo: canUndo, onUndo: onUndo) {
+                Spacer()
                 if picked == nil {
                     // rather than guessing: a lucky guess would count as 會 and push the word days away
-                    Button("不知道") { picked = ""; Speech.say(word.term) }
-                        .buttonStyle(PillButtonStyle(height: 46)).frame(maxWidth: hideUndo ? .infinity : 110)
+                    Button("不知道") { picked = "" }
+                        .buttonStyle(PillButtonStyle(height: 46)).frame(maxWidth: 110)
                 } else if let picked, picked != correct {
-                    Button("下一題") { onGrade(.again) }
-                        .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(maxWidth: hideUndo ? .infinity : 120)
+                    // a Chinese option is noted by its English word, which shows what it was confused with
+                    Button("下一題") { onGrade(.again, answersInZh ? otherSide[picked] : picked) }
+                        .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(maxWidth: 120)
                 }
             }
-            .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
-            .frame(minHeight: 46)
         }
         .padding(.top, 12).padding(.bottom, 8)
         .onAppear {
@@ -281,24 +274,25 @@ struct ChoiceQuestion: View {
         case .enToZh:
             Text(word.term).font(.app(size: 44, .bold)).lineLimit(1).minimumScaleFactor(0.5)
             HStack(spacing: 10) {
-                if !word.ipa.isEmpty { Text("/\(word.ipa)/").font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
+                if !word.ipa.isEmpty { Text("/\(word.ipa)/").font(.app(.footnote, .semibold)).foregroundStyle(.textSecondary) }
                 SpeakButton(text: word.term).font(.app(.footnote))
             }
         case .zhToEn:
-            Text(word.meanings.prefix(maxMeanings).joined(separator: " · ")).font(.app(size: 32, .bold)).multilineTextAlignment(.center)
-            if !word.pos.isEmpty { Text(word.pos).font(.app(.footnote, .semibold)).foregroundStyle(.secondary) }
+            Text(word.meanings.joined(separator: " · ")).font(.app(size: 32, .bold)).multilineTextAlignment(.center)
+            if !word.pos.isEmpty { Text(word.pos).font(.app(.footnote, .semibold)).foregroundStyle(.textSecondary) }
         case .cloze:
-            Text("選出填入空格的字").font(.app(.caption, .semibold)).foregroundStyle(.secondary)
+            Text("選出填入空格的單字").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
             TappableSentence(sentence: clozeSentence, font: .app(.title3, .semibold)) { lookup = LookupTerm(term: $0) }
                 .frame(maxWidth: .infinity, alignment: .leading)
         default:
             Button { Speech.say(word.term) } label: {
                 LIcon("speaker.wave.3.fill").font(.app(size: 44)).frame(width: 110, height: 110)
-                    .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.themeAccent.opacity(0.12)))
-            }.buttonStyle(.plain).foregroundStyle(.tint)
+            }
+            .buttonStyle(OutlinedCardButtonStyle(fill: .cardFill, corner: Radius.section))
+            .foregroundStyle(Color.themeAccent)
             .accessibilityLabel("再聽一次")
             SlowReplay(term: word.term)
-            Text(type == .listenZh ? "聽發音，選出中文意思" : "聽發音，選出正確的英文").font(.app(.caption)).foregroundStyle(.secondary)
+            Text(type == .listenZh ? "聽發音，選出中文意思" : "聽發音，選出正確的英文").font(.app(.caption)).foregroundStyle(.textSecondary)
         }
     }
 
@@ -315,9 +309,8 @@ struct ChoiceQuestion: View {
     private func choose(_ o: String) {
         guard picked == nil else { return }
         picked = o
-        if o == correct {
-            if !quietWhenRight { Speech.say(word.term) }
-            Task { try? await Task.sleep(for: .seconds(0.7)); onGrade(.good) }
+        if o == correct {   // 答完不念，對錯都一樣；想聽按喇叭
+            Task { try? await Task.sleep(for: .seconds(0.7)); onGrade(.good, nil) }
         }
     }
 
@@ -358,11 +351,7 @@ struct ChoiceQuestion: View {
         if let parts = splitParts { return splitOptions(parts) }
         // Distractors come from same-part-of-speech dictionary words plus the user's own; a small random sample
         // is enough (mapping all 10k dictionary entries on every question made the card transition stutter).
-        // fetched once here rather than kept live with @Query, which re-rendered the question on every save
-        let library = (try? ctx.fetch(FetchDescriptor<Word>())) ?? []
-        // only saved words the dictionary knows: a misread scan ("anfegetaball") makes a give-away option
-        let own: [(term: String, zh: String, pos: String)] = library.filter { Dictionary_.lookup($0.term) != nil }
-            .map { ($0.term, $0.primaryMeaning, $0.pos) }
+        let own = ownWords()
         // like 大考 options: the same part of speech, about the same level, often the same stem or ending
         let dictSame = Dictionary_.examLike(word.term, pos: word.pos).map { ($0.w, $0.zh.first ?? "", $0.pos) }
         let dictAny = (0..<40).compactMap { _ in Dictionary_.all.randomElement() }.map { ($0.w, $0.zh.first ?? "", $0.pos) }
@@ -374,10 +363,6 @@ struct ChoiceQuestion: View {
                 && !SpellingQuestion.variants($0.term.lowercased(), word.term.lowercased())
         }
         let others = pool.filter(fits)
-        // 場上的角色：同詞性優先，選 1～2 個混進選項
-        // 句子填空不混隊伍單字：句子沒有線索排除它，常常剛好也能填
-        let mates = (type == .cloze ? [] : team).compactMap { Dictionary_.lookup($0) }.map { ($0.w, $0.zh.first ?? "", $0.pos) }.filter(fits)
-            .shuffled().sorted { ($0.pos == word.pos ? 0 : 1) < ($1.pos == word.pos ? 0 : 1) }
         let samePos = others.filter { $0.pos == word.pos }   // kept in examLike's order, closest first
         // a phrase among single words gives itself away, so English options for a phrase are phrases first
         let phrases = !answersInZh && word.term.contains(" ")
@@ -385,16 +370,13 @@ struct ChoiceQuestion: View {
                 .filter { $0.term.contains(" ") && $0.term != word.term && GlossaryParser.cleanTerm($0.term) == $0.term }.shuffled()
             : []
         var picks: [String] = []
-        var teamLeft = mates.isEmpty ? 0 : Int.random(in: 1...2)
-        for c in (mates + phrases + samePos + others.shuffled()) {
-            if teamLeft == 0, mates.contains(where: { $0.term == c.term }) { continue }
+        for c in (phrases + samePos + others.shuffled()) {
             if !answersInZh, !word.term.contains(" "), c.term.contains(" ") { continue }   // and the other way round
             // an English option that also means one of the asked meanings (glad for 快樂的、高興的) is a second answer
             if !answersInZh, let z = Dictionary_.lookup(c.term)?.zh, !mine.isDisjoint(with: z) { continue }
             let v = answersInZh ? c.zh : c.term
             if !picks.contains(v) && v != correct {
                 picks.append(v); otherSide[v] = answersInZh ? c.term : c.zh
-                if mates.contains(where: { $0.term == c.term }) { teamLeft -= 1 }
             }
             if picks.count == 3 { break }
         }
@@ -408,20 +390,18 @@ struct SlowReplay: View {
     var body: some View {
         Button { Speech.say(term, rate: 0.28) } label: { Label("慢速再聽", pulso: "tortoise") }
             .font(.app(.subheadline, .semibold)).foregroundStyle(.tint)
-            .buttonStyle(.borderless)
+            .buttonStyle(.press)
             .frame(minHeight: 44)
     }
 }
 
 struct SpellingQuestion: View {
-    @Environment(\.quietWhenRight) private var quietWhenRight
-    @Environment(\.maxMeanings) private var maxMeanings
-    @Environment(\.hideUndo) private var hideUndo
     let word: Word
     let listen: Bool
     var canUndo = false
     var onUndo: () -> Void = {}
-    var onGrade: (Grade) -> Void
+    /// the grade, and the wrong answer if there was one
+    var onGrade: (Grade, String?) -> Void
     @Environment(\.modelContext) private var ctx
     @Environment(AppSettings.self) private var settings
     @State private var text = ""
@@ -431,6 +411,8 @@ struct SpellingQuestion: View {
     @State private var retypeGrade: Grade?
     /// one letter off (a typo, a missed double letter): shown as 差一點 and graded 不確定 rather than 不會
     @State private var nearMiss = false
+    /// the first wrong spelling, kept through 再打一次
+    @State private var wrong: String?
     @State private var typing = false
     /// letters filled in with 提示; any hint makes a right answer 不確定, more than half of the word 不會
     @State private var hints = 0
@@ -444,13 +426,14 @@ struct SpellingQuestion: View {
                 if listen {
                     Button { Speech.say(word.term) } label: {
                         LIcon("speaker.wave.3.fill").font(.app(size: 40)).frame(width: 100, height: 100)
-                            .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous).fill(Color.themeAccent.opacity(0.12)))
-                    }.buttonStyle(.plain).foregroundStyle(.tint)
+                    }
+                    .buttonStyle(OutlinedCardButtonStyle(fill: .cardFill, corner: Radius.section))
+                    .foregroundStyle(Color.themeAccent)
                     .accessibilityLabel("再聽一次")
                     SlowReplay(term: word.term)
                 } else {
-                    Text(word.meanings.prefix(maxMeanings).joined(separator: " · ")).font(.app(size: 28, .bold)).multilineTextAlignment(.center)
-                    if !word.pos.isEmpty { Text(word.pos).font(.app(.subheadline, .semibold)).foregroundStyle(.secondary) }
+                    Text(word.meanings.joined(separator: " · ")).font(.app(size: 28, .bold)).multilineTextAlignment(.center)
+                    if !word.pos.isEmpty { Text(word.pos).font(.app(.subheadline, .semibold)).foregroundStyle(.textSecondary) }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 150)
@@ -472,15 +455,15 @@ struct SpellingQuestion: View {
                 .accessibilityAddTraits(.isButton)
                 .modifier(StaggerIn(index: 0))
             if let checked {
-                Label(checked ? (hints > 0 ? "拼寫正確，使用 \(hints) 次提示" : Self.sameWord(text.lowercased(), word.term.lowercased()) ? "拼寫正確。另一種拼法為 \(word.term)" : "拼寫正確") : nearMiss ? "差一點！答案是 \(word.term)" : "答案是 \(word.term)",
+                Label(checked ? (hints > 0 ? "拼寫正確，使用 \(hints) 次提示" : Self.sameWord(text.lowercased(), word.term.lowercased()) ? "拼寫正確。另一種拼法為 \(word.term)" : "拼寫正確") : nearMiss ? "接近正確。答案為 \(word.term)" : "答案是 \(word.term)",
                       pulso: checked ? "checkmark.circle.fill" : nearMiss ? "exclamationmark.circle.fill" : "xmark.circle.fill")
                     .font(.app(.headline)).foregroundStyle(checked ? Color.knowInk : nearMiss ? Color.unsureInk : Color.themeAccent)
             } else {
                 if retypeGrade != nil {
-                    Text("照著拼一次：\(word.term)").font(.app(.headline)).foregroundStyle(.secondary)
+                    Text("請依正確拼法輸入一次：\(word.term)").font(.app(.headline)).foregroundStyle(.textSecondary)
                 }
                 HStack(spacing: 12) {
-                    Button("想不起來", pulso: "questionmark") { gaveUp = true; checked = false; Speech.say(word.term) }
+                    Button("想不起來", pulso: "questionmark") { gaveUp = true; checked = false }
                         .buttonStyle(PillButtonStyle(foreground: .themeAccent, height: 50))
                     Button("檢查", pulso: "checkmark") { check() }
                         .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 50, glass: true))
@@ -488,18 +471,9 @@ struct SpellingQuestion: View {
                 }
             }
             Spacer()
-            HStack(spacing: 18) {
-                if !hideUndo {
-                    Button(action: onUndo) { Label("復原", pulso: "arrow.uturn.backward") }
-                        .disabled(!canUndo)
-                    Button { if WordQuota.admit(word, in: ctx) { Library.setFavorite(word, !word.favorite, in: ctx) } } label: {
-                        LIcon(word.favorite ? "heart.fill" : "heart")
-                    }
-                    .foregroundStyle(word.favorite ? AnyShapeStyle(Color.themeAccent) : AnyShapeStyle(.secondary))
-                    .accessibilityLabel(word.favorite ? "取消喜歡" : "喜歡")
-                }
+            QuestionBar(word: word, canUndo: canUndo, onUndo: onUndo) {
                 if checked == nil {
-                    Button(action: hint) { Label("提示", pulso: "lightbulb") }
+                    Button(action: hint) { Label("提示", pulso: "lightbulb") }.buttonStyle(.press).foregroundStyle(Color.themeAccent)
                         .accessibilityHint("填入下一個字母")
                 }
                 Spacer()
@@ -510,14 +484,12 @@ struct SpellingQuestion: View {
                             retypeGrade = nearMiss ? .unsure : .again
                             text = ""; checked = nil; hints = 0; typing = true
                         }
-                        .buttonStyle(PillButtonStyle(height: 46)).frame(maxWidth: hideUndo ? .infinity : 110)
+                        .buttonStyle(PillButtonStyle(height: 46)).frame(maxWidth: 110)
                     }
-                    Button("下一題") { onGrade(retypeGrade ?? (nearMiss ? .unsure : .again)) }
-                        .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(maxWidth: hideUndo ? .infinity : 110)
+                    Button("下一題") { onGrade(retypeGrade ?? (nearMiss ? .unsure : .again), wrong) }
+                        .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, height: 46, glass: true)).frame(maxWidth: 110)
                 }
             }
-            .font(.app(.subheadline, .semibold)).foregroundStyle(.secondary)
-            .frame(minHeight: 46)
         }
         .padding(.top, 12).padding(.bottom, 8)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { areaWidth = $0 }
@@ -587,10 +559,10 @@ struct SpellingQuestion: View {
         let ok = typed == answer || Self.sameWord(typed, answer)
         nearMiss = !ok && answer.count >= 4 && Self.distance(typed, answer) == 1
         checked = ok
-        if !(ok && quietWhenRight) { Speech.say(word.term) }
+        if !ok, wrong == nil { wrong = typed }
         let letters = word.term.filter(\.isLetter).count
         let grade: Grade = retypeGrade ?? (hints == 0 ? .good : hints * 2 > letters ? .again : .unsure)
-        if ok { Task { try? await Task.sleep(for: .seconds(0.8)); onGrade(grade) } }
+        if ok { Task { try? await Task.sleep(for: .seconds(0.8)); onGrade(grade, wrong) } }
     }
 
     /// British spellings in the dictionary (from its UK sources) and their American forms: either is right.
@@ -674,7 +646,7 @@ struct SpellingField: UIViewRepresentable {
         let f = UITextField()
         f.placeholder = placeholder
         if placeholder.isEmpty { f.textColor = .clear; f.tintColor = .clear }   // hidden behind the letter boxes
-        f.font = UIFontMetrics(forTextStyle: .title3).scaledFont(for: .monospacedSystemFont(ofSize: 20, weight: .semibold))
+        f.font = UIFontMetrics(forTextStyle: .title3).scaledFont(for: .monospacedSystemFont(ofSize: 20, weight: .semibold), maximumPointSize: 27)
         f.adjustsFontForContentSizeCategory = true
         f.autocapitalizationType = .none
         f.autocorrectionType = .no

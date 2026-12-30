@@ -1,6 +1,7 @@
 // 單字對戰：十題即時對戰，有段位和賽季。答案、時間和分數都由 supabase/05_對戰基礎.sql 決定，App 只顯示狀態和送出點選。
 // 排版照 iOS 版 Battle.swift。
 
+import 'ink.dart';
 import 'local_battle.dart';
 
 import 'dart:async';
@@ -9,22 +10,31 @@ import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show HapticFeedback;
+
+import 'services.dart' show Feedback2;
+
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'account_page.dart';
+import 'battle_rules.dart';
+import 'battle_season.dart';
 import 'cloud.dart';
 import 'dictionary.dart';
 import 'exam.dart' show AnswerOption, AnswerState;
 import 'friends.dart';
 import 'models.dart';
 import 'onboarding.dart';
-import 'pro.dart' show devGosPro;
+import 'pro.dart' show isDevApp;
 import 'settings.dart';
 import 'store.dart';
 import 'study_flow.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'squircle.dart';
+import 'sf_icons.dart';
+import 'sheets.dart';
 
 class BattleSide {
   BattleSide(Map<String, dynamic> j)
@@ -56,6 +66,8 @@ class BattlePlayer extends BattleSide {
       freeLeft = j['free_left'] as int?,
       hidden = j['hidden'] as bool? ?? false,
       retest = j['retest'] as bool? ?? false,
+      rankedLock = j['ranked_lock'] as String?,
+      rankedLockedAt = j['ranked_locked_at'] as String?,
       raw = j;
   final int wins, losses, draws;
   final int? tierFrom, tierNext;
@@ -64,6 +76,9 @@ class BattlePlayer extends BattleSide {
 
   /// 開發者要這個人重新做 18 題程度測驗（battle_players.retest）
   final bool retest;
+
+  /// 排位賽被暫停的原因；沒被暫停是 null。rankedLockedAt 用來每次暫停只跳一次提示
+  final String? rankedLock, rankedLockedAt;
 
   /// 免費版今天還能打幾場排名賽；Pro 是 null
   final int? freeLeft;
@@ -197,7 +212,7 @@ class BattleAutoplay {
   static String? demoStep;
 
   static Future<void> read() async {
-    if (!devGosPro || !Platform.isAndroid) return;
+    if (!isDevApp || !Platform.isAndroid) return;
     try {
       final r = await Process.run('getprop', ['debug.juango.autoplay']);
       delay = double.tryParse('${r.stdout}'.trim());
@@ -261,8 +276,15 @@ class BattleModel extends ChangeNotifier {
   /// 房間等候室（supabase/09_房間等候室.sql）：自己是不是房主、房客在不在、房客準備好了沒
   bool roomHost = true, roomGuest = false, guestReady = false, roomBusy = false;
 
-  /// 這個房間邀請過的好友（pid）
-  final Set<String> invited = {};
+  /// 這個房間邀請過的好友：pid → sent 等待回覆、seen 已看到、declined 已拒絕、accepted 已接受
+  final Map<String, String> invites = {};
+
+  /// 剛按過邀請的時間：伺服器 5 秒內重複按不算，按鈕也先停用
+  final Map<String, DateTime> _invitedAt = {};
+  bool justInvited(String? pid) =>
+      DateTime.now().difference(_invitedAt[pid] ?? DateTime(2000)) <
+      const Duration(seconds: 5);
+  bool _noInviteStatus = false;
 
   /// 這次配對開始的時間：等待畫面的時鐘用手機自己算，每秒都會跳，不用等伺服器
   DateTime searchStarted = DateTime.now();
@@ -295,7 +317,8 @@ class BattleModel extends ChangeNotifier {
     roomPublic = addingBot = false;
     roomHost = true;
     roomGuest = guestReady = roomBusy = false;
-    invited.clear();
+    invites.clear();
+    _invitedAt.clear();
     searchStarted = DateTime.now();
     _bestTrip = double.infinity;
     if (!_closed) notifyListeners();
@@ -420,6 +443,7 @@ class BattleModel extends ChangeNotifier {
       _set(() => me = null);
       return;
     }
+    unawaited(BattleRules.refresh().then((_) => _set(() {})));
     try {
       final j =
           await _rpc('battle_me', {'p_level': level}) as Map<String, dynamic>;
@@ -453,6 +477,12 @@ class BattleModel extends ChangeNotifier {
         final w = t['waited'] as int? ?? waited;
         if (w != waited) _set(() => waited = w);
       } catch (e) {
+        // 排位賽被暫停：回大廳顯示原因，不要當成連不上伺服器
+        if ('$e'.contains('排位賽暫停中')) {
+          if (run != _run) return;
+          _reset(BattlePhase.home);
+          return load();
+        }
         if (++failures >= 4) return _fail(run, e);
       }
       await _wait(const Duration(seconds: 1));
@@ -617,22 +647,49 @@ class BattleModel extends ChangeNotifier {
     }
   }
 
-  /// 房主：邀請好友，好友的 App 會跳出邀請
+  /// 房主：邀請好友，好友的 App 會跳出邀請。沒回應或拒絕後可以再邀請
   Future<void> invite(String pid) async {
     final id = roomMatch;
     if (id == null || !roomHost) return;
-    _set(() => invited.add(pid));
+    final before = invites[pid];
+    _set(() {
+      invites[pid] = 'sent';
+      _invitedAt[pid] = DateTime.now();
+      error = null;
+    });
     if (_demo) return;
     try {
       await _rpc('battle_room_invite', {'p_match': id, 'p_pid': pid});
     } catch (e) {
       if (roomMatch == id) {
         _set(() {
-          invited.remove(pid);
+          _invitedAt.remove(pid);
+          before == null ? invites.remove(pid) : invites[pid] = before;
           error = _clean(e);
         });
       }
     }
+  }
+
+  /// 房主：對方看到了沒、拒絕還是接受（supabase/47_好友上線與邀請.sql）；舊伺服器沒有就不問
+  Future<void> loadInvites() async {
+    final id = roomMatch;
+    if (id == null || !roomHost || _demo || _noInviteStatus) return;
+    try {
+      final asked = DateTime.now();
+      final list = await _rpc('battle_room_invites', {'p_match': id}) as List;
+      if (roomMatch != id) return;
+      _set(() {
+        for (final x in list.cast<Map<String, dynamic>>()) {
+          final pid = x['pid'] as String;
+          // 問的途中又按了一次邀請：以剛按的為準
+          if (_invitedAt[pid]?.isAfter(asked) ?? false) continue;
+          invites[pid] = x['status'] as String;
+        }
+      });
+    } on CloudFailure catch (e) {
+      if (e.message.contains('尚未開通')) _noInviteStatus = true;
+    } catch (_) {}
   }
 
   Future<void> _poll(String id, int run) async {
@@ -660,7 +717,10 @@ class BattleModel extends ChangeNotifier {
         final m = _clean(e);
         if (m.contains('請你離開') || m.contains('已經離開這個房間')) return _fail(run, m);
         // 伺服器還沒執行 09_房間等候室.sql：退回舊的輪詢，不算失敗
-        if (m.contains('還沒開通') && phase == BattlePhase.room && !_noLobby) {
+        // 伺服器還沒執行 09_房間等候室.sql：退回舊的輪詢（cloud.dart 寫「還沒開通」，iOS 寫「尚未開通」）
+        if ((m.contains('還沒開通') || m.contains('尚未開通')) &&
+            phase == BattlePhase.room &&
+            !_noLobby) {
           _noLobby = true;
           continue;
         }
@@ -712,7 +772,7 @@ class BattleModel extends ChangeNotifier {
       if (phase == BattlePhase.room || phase == BattlePhase.rematch) {
         final guest = phase == BattlePhase.room && !roomHost;
         _reset(BattlePhase.home);
-        if (guest) _set(() => error = '房主關閉了房間');
+        if (guest) _set(() => error = '房主已關閉房間');
         return;
       }
       // 最後一題的答案先留在畫面上一下，再進結果頁
@@ -729,8 +789,9 @@ class BattleModel extends ChangeNotifier {
     await load();
     _autoNext(run);
     final s = state;
-    if (s != null && (s.result?.canRematch ?? false))
+    if (s != null && (s.result?.canRematch ?? false)) {
       await _watchRematch(s.id, run);
+    }
   }
 
   /// 朋友對戰結束後繼續更新結果，結果頁才看得到「朋友想再來一場」
@@ -741,8 +802,9 @@ class BattleModel extends ChangeNotifier {
       try {
         final j =
             await _rpc('battle_state', {'p_match': id}) as Map<String, dynamic>;
-        if (run == _run && phase == BattlePhase.finished)
+        if (run == _run && phase == BattlePhase.finished) {
           _set(() => state = BattleState(j));
+        }
       } catch (_) {}
     }
   }
@@ -770,8 +832,9 @@ class BattleModel extends ChangeNotifier {
         q == null ||
         starts == null ||
         q.n != s.round ||
-        picks.containsKey(q.n))
+        picks.containsKey(q.n)) {
       return;
+    }
     _set(() => picks[q.n] = i);
     final run = _run, sent = _local;
     final ms = (serverNow - starts).round().clamp(0, 10000);
@@ -799,7 +862,7 @@ class BattleModel extends ChangeNotifier {
   /// 自動對戰：開始配對下一場
   void autoFind() {
     if (BattleAutoplay.delay == null) return;
-    if (!_cloud.signedIn) return BattleAutoplay.log('沒有登入，不能對戰：先在 App 裡登入');
+    if (!_cloud.signedIn) return BattleAutoplay.log('尚未登入，無法對戰。請先在 App 內登入');
     _games++;
     BattleAutoplay.log('—— 第 $_games 場：開始配對 ——');
     _reported = 0;
@@ -823,8 +886,9 @@ class BattleModel extends ChangeNotifier {
         '${String.fromCharCode(65 + i)} ${q.options[i]}',
     ].join('  ');
     final pick = BattleAutoplay.rightOption(q);
-    if (pick == null)
+    if (pick == null) {
       return BattleAutoplay.log('第 ${q.n} 題：${q.prompt}｜$options｜字典判斷不出答案，不作答');
+    }
     final wait = (starts ?? serverNow) + delay * 1000 - serverNow;
     unawaited(
       _wait(Duration(milliseconds: wait > 0 ? wait.round() : 0)).then((_) {
@@ -852,7 +916,7 @@ class BattleModel extends ChangeNotifier {
       final mine = l.points > 0
           ? '答對 +${l.points}'
           : l.pick == null
-          ? '沒作答'
+          ? '未作答'
           : '答錯（正解 ${l.term} ${l.zh}）';
       BattleAutoplay.log(
         '　→ $mine｜對手 +${l.opponentPoints}｜比分 ${s.you.score} : ${s.opponent?.score ?? 0}',
@@ -869,6 +933,19 @@ class BattleModel extends ChangeNotifier {
       BattleAutoplay.log(
         '結果：$word（${r.reason}），積分 $delta → ${s.you.rating + r.delta}｜目前 $_wins 勝 / $_games 場，5 秒後下一場',
       );
+    }
+  }
+
+  /// 房間等候和再來一場等待的「離開／取消」：和 iOS leaveRoom 相同，
+  /// 不管比賽有沒有結束都送 battle_quit（再來一場等待時比賽已經 finished）
+  Future<void> leaveRoom() async {
+    final id = state?.id;
+    _reset(BattlePhase.home);
+    if (LocalBattle.offline) return;
+    try {
+      if (id != null) await _rpc('battle_quit', {'p_match': id});
+    } catch (e) {
+      debugPrint('離開房間失敗：$e');
     }
   }
 
@@ -911,7 +988,7 @@ class BattleModel extends ChangeNotifier {
     };
     final now = _local;
     me = BattlePlayer({
-      'name': '勇敢的水獺08',
+      'name': 'HowWeiChi',
       'pid': 'demo-me',
       'rating': 1218,
       'tier': 3,
@@ -947,7 +1024,7 @@ class BattleModel extends ChangeNotifier {
           'round': 0,
           'now': now,
           'you': {
-            'name': '勇敢的水獺08',
+            'name': 'HowWeiChi',
             'pid': 'demo-me',
             'rating': 1218,
             'tier': 3,
@@ -973,7 +1050,7 @@ class BattleModel extends ChangeNotifier {
         'now': now,
         'boss': '我要把你當掉',
         'you': {
-          'name': '勇敢的水獺08',
+          'name': 'HowWeiChi',
           'pid': 'demo-me',
           'rating': 1218,
           'tier': 3,
@@ -1004,7 +1081,7 @@ class BattleModel extends ChangeNotifier {
       'round': reveal ? 4 : 3,
       'now': now,
       'you': {
-        'name': '勇敢的水獺08',
+        'name': 'HowWeiChi',
         'pid': 'demo-me',
         'rating': 1218,
         'tier': 3,
@@ -1208,7 +1285,7 @@ class BattleModel extends ChangeNotifier {
         },
         {
           'rank': 4,
-          'name': '勇敢的水獺08',
+          'name': 'HowWeiChi',
           'pid': 'demo-me',
           'rating': 1218,
           'tier_name': '至尊星耀',
@@ -1294,7 +1371,11 @@ class BattlePage extends StatefulWidget {
 
 class _BattlePageState extends State<BattlePage> {
   /// 第一次對戰前每個人都要做完 18 題程度測驗，積分才會從自己的程度開始
-  late bool _placing = widget.model == null && !AppSettings.shared.levelTested;
+  // 沒登入先看到登入限制，登入後才需要測程度
+  late bool _placing =
+      widget.model == null &&
+      !AppSettings.shared.levelTested &&
+      Cloud.shared.signedIn;
   BattleModel? _model;
   BattleModel get _m => _model!;
 
@@ -1319,10 +1400,32 @@ class _BattlePageState extends State<BattlePage> {
     }
   }
 
+  /// 這次暫停跳過提示了沒
+  String? _lockShown;
+
+  Future<void> _noticeRankLock() async {
+    final me = _m.me, why = me?.rankedLock;
+    if (why == null || _m.phase != BattlePhase.home) return;
+    final key = me!.rankedLockedAt ?? why;
+    if (key == _lockShown) return;
+    _lockShown = key;
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted || prefs.getString('rankLockSeen') == key) return;
+    await showAlert(
+      context,
+      '排位賽已暫停',
+      message: why,
+      actions: const [AlertAction('知道了', bold: true)],
+    );
+    await prefs.setString('rankLockSeen', key);
+  }
+
   void _start() {
     _model = widget.model ?? BattleModel();
+    _m.addListener(_noticeRankLock);
     unawaited(
       _m.load().then((_) {
+        if (mounted) unawaited(_noticeRankLock());
         if (mounted && widget.model == null && _m.me?.retest == true) {
           unawaited(_retest());
           return;
@@ -1334,8 +1437,9 @@ class _BattlePageState extends State<BattlePage> {
         }
         if (mounted &&
             BattleAutoplay.delay != null &&
-            _m.phase == BattlePhase.home)
+            _m.phase == BattlePhase.home) {
           _m.autoFind();
+        }
       }),
     );
   }
@@ -1370,7 +1474,30 @@ class _BattlePageState extends State<BattlePage> {
   }
 
   void _signedInChanged() {
-    if (_model?.phase == BattlePhase.home) unawaited(_m.load());
+    if (_model?.phase != BattlePhase.home) return;
+    unawaited(_m.load());
+    if (widget.model != null ||
+        !Cloud.shared.signedIn ||
+        AppSettings.shared.levelTested) {
+      return;
+    }
+    // 剛登入、帳號上也沒測過程度：補測
+    unawaited(
+      Cloud.shared.loadAccount().then((_) {
+        final old = _model;
+        if (!mounted ||
+            old == null ||
+            old.phase != BattlePhase.home ||
+            AppSettings.shared.levelTested) {
+          return;
+        }
+        setState(() {
+          _model = null;
+          _placing = true;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+      }),
+    );
   }
 
   @override
@@ -1390,33 +1517,43 @@ class _BattlePageState extends State<BattlePage> {
         children: [
           Padding(
             padding: EdgeInsets.fromLTRB(
-              20,
-              MediaQuery.of(context).padding.top + 16,
-              20,
+              pageX,
+              MediaQuery.of(context).padding.top + 6,
+              pageX,
               0,
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            // iOS：左上角關閉、標題置中，說明在下一行
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('對戰前先測程度', style: ts(F.title2, w: w7)),
-                      const SizedBox(height: 4),
-                      Text(
-                        AppSettings.shared.levelRetest
-                            ? '重新做 18 題，這一季的積分會從新的程度重新開始。'
-                            : '做完 18 題，積分會從你的程度開始。',
-                        style: ts(F.sub, c: p.sec),
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 52),
+                      child: Text(
+                        '對戰前請先完成程度測驗',
+                        textAlign: TextAlign.center,
+                        style: ts(F.headline, w: w6),
                       ),
-                    ],
-                  ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: CircleBtn(
+                        icon: SFIcons.xmark,
+                        size: 44,
+                        label: '關閉',
+                        onTap: () => Navigator.of(context).maybePop(),
+                      ),
+                    ),
+                  ],
                 ),
-                CircleBtn(
-                  icon: Icons.close_rounded,
-                  label: '關閉',
-                  onTap: () => Navigator.of(context).maybePop(),
+                const SizedBox(height: 10),
+                Text(
+                  AppSettings.shared.levelRetest
+                      ? '重新作答 18 題，本季積分將依新的程度重新起算。'
+                      : '完成 18 題後，積分將依您的程度起算。',
+                  style: ts(F.sub, c: p.sec),
                 ),
               ],
             ),
@@ -1441,15 +1578,15 @@ class _BattlePageState extends State<BattlePage> {
 
   void _askLeave() => showAlert(
     context,
-    '離開這場對戰？',
-    message: '對戰進行中離開會算輸。',
+    '離開此場對戰？',
+    message: '對戰進行中離開將判定落敗。',
     actions: [
-      const AlertAction('取消'),
       AlertAction(
         '離開並判負',
         destructive: true,
         onTap: () => unawaited(_m.leave()),
       ),
+      const AlertAction('繼續對戰'),
     ],
   );
 
@@ -1461,25 +1598,29 @@ class _BattlePageState extends State<BattlePage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              '連不上伺服器',
+            Text(
+              '無法連線至伺服器',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+              style: ts(F.headline, w: w6, c: Palette.of(context).ink),
             ),
             const SizedBox(height: 8),
-            const Text(
-              '要開始離線模式嗎？離線時對手是電腦、題目來自 App 內建字典，不計段位和排行。',
+            Text(
+              '是否開始離線模式？離線時對手為電腦，題目取自 App 內建字典，不計段位與排行。',
               textAlign: TextAlign.center,
+              style: ts(F.sub, c: Palette.of(context).sec),
             ),
             const SizedBox(height: 16),
-            FilledButton(onPressed: _m.goOffline, child: const Text('開始離線模式')),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () {
+            PrimaryButton(label: '開始離線模式', onTap: _m.goOffline),
+            const SizedBox(height: 12),
+            Tap(
+              onTap: () {
                 _m.error = null;
                 unawaited(_m.load());
               },
-              child: const Text('重試'),
+              child: Text(
+                '重試',
+                style: ts(F.headline, w: w6, c: Palette.of(context).accent),
+              ),
             ),
           ],
         ),
@@ -1503,7 +1644,7 @@ class _BattlePageState extends State<BattlePage> {
               child:
                   (!LocalBattle.offline &&
                       (err != null || (_m.me == null && _m.meFailed)))
-                  ? _retryCover(err ?? '連不上伺服器，請重試')
+                  ? _retryCover(err ?? '無法連線至伺服器，請重試')
                   : switch (_m.phase) {
                       BattlePhase.home => _Home(model: _m),
                       BattlePhase.searching => _Searching(model: _m),
@@ -1529,6 +1670,16 @@ class _Home extends StatefulWidget {
 
 class _HomeState extends State<_Home> {
   final _code = TextEditingController();
+  // 主題橫幅：打開時讀一次，快取約 6 小時（battle_season.dart）
+  BattleSeasonBundle? _season;
+
+  @override
+  void initState() {
+    super.initState();
+    BattleSeasonStore.bundle().then((b) {
+      if (mounted) setState(() => _season = b);
+    });
+  }
 
   @override
   void dispose() {
@@ -1545,9 +1696,16 @@ class _HomeState extends State<_Home> {
     final m = widget.model;
     final me = m.me;
     final canJoin = _clean.length == 4;
-    return NavPage(
+    // iOS：大標題在左、關閉鈕在右上
+    return LargePage(
       title: '單字對戰',
-      close: true,
+      actions: [
+        BarIcon(
+          icon: SFIcons.xmark,
+          label: '關閉',
+          onTap: () => Navigator.of(context).maybePop(),
+        ),
+      ],
       slivers: Cloud.shared.signedIn || me != null
           ? [
               if (me?.seasonNotice != null)
@@ -1555,26 +1713,29 @@ class _HomeState extends State<_Home> {
                   children: [
                     RowTile(
                       leading: Icon(
-                        Icons.nightlight_round,
+                        SFIcons.moonStarsFill,
                         size: 21,
-                        color: p.accent,
+                        color: p.ink,
                       ),
                       title: me!.seasonNotice,
+                      titleStyle: ts(F.sub, w: w6, c: p.ink),
                     ),
                   ],
                 ),
+              if (_season != null)
+                Sec(children: [BattleSeasonBanner(bundle: _season!)]),
               // 排位賽：戰績、開始配對、賽季排行包在同一個 section，說明放在 section 下方
               Sec(
                 header: me?.season == null ? '排位賽' : '${me!.season} 排位賽',
                 footer: [
-                  '一局 10 題，每題 10 秒，答錯不扣分。',
+                  '一局 ${BattleRules.current.rounds} 題，每題 ${BattleRules.current.roundMs ~/ 1000} 秒，答錯不扣分。',
                   if (me?.freeLeft case final left?)
-                    left > 0 ? '今天還能打 $left 場。' : '今天的免費場次已用完。',
+                    left > 0 ? '今日尚可對戰 $left 場。' : '今日免費場次已用盡。',
                 ].join('\n'),
                 children: [
                   if (me == null && m.meFailed)
                     RowTile(
-                      title: '讀不到積分，再試一次',
+                      title: '無法讀取積分，請再試一次',
                       titleColor: p.accent,
                       onTap: () => unawaited(m.load()),
                     )
@@ -1591,31 +1752,50 @@ class _HomeState extends State<_Home> {
                               children: [
                                 Row(
                                   children: [
-                                    Flexible(
-                                      child: Text(
-                                        me.name,
-                                        style: ts(F.headline, w: w6, c: p.ink),
-                                      ),
-                                    ),
-                                    Semantics(
-                                      button: true,
-                                      label: '修改對戰名稱',
-                                      child: Tap(
-                                        onTap: () => pushPage(
-                                          context,
-                                          _RenamePage(model: m),
-                                        ),
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(8),
-                                          child: Icon(
-                                            Icons.edit_rounded,
-                                            size: 18,
-                                            color: p.accent,
+                                    // 名稱和鉛筆佔掉剩下的寬度，段位才會貼齊右邊
+                                    Expanded(
+                                      child: Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              me.name,
+                                              style: ts(
+                                                F.headline,
+                                                w: w6,
+                                                c: p.ink,
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                          Semantics(
+                                            button: true,
+                                            label: '修改對戰名稱',
+                                            child: Tap(
+                                              onTap: () => presentSheet(
+                                                context,
+                                                (_) => RenamePage(
+                                                  name: me.name,
+                                                  save: m.rename,
+                                                ),
+                                                height:
+                                                    MediaQuery.sizeOf(context)
+                                                        .height *
+                                                    .5,
+                                              ),
+                                              child: Padding(
+                                                padding: const EdgeInsets.all(
+                                                  8,
+                                                ),
+                                                child: Icon(
+                                                  SFIcons.pencil,
+                                                  size: 18,
+                                                  color: p.accent,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                    const Spacer(),
                                     // 點段位看分數分布和勝率
                                     Tap(
                                       label: '${me.tierText}，查看段位詳細',
@@ -1630,6 +1810,8 @@ class _HomeState extends State<_Home> {
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
+                                            TierBadge(me.tier, size: 22),
+                                            const SizedBox(width: 5),
                                             Text(
                                               me.tierText,
                                               style: ts(
@@ -1639,7 +1821,7 @@ class _HomeState extends State<_Home> {
                                               ),
                                             ),
                                             Icon(
-                                              Icons.chevron_right_rounded,
+                                              SFIcons.chevronRight,
                                               size: 18,
                                               color: p.accent,
                                             ),
@@ -1670,24 +1852,46 @@ class _HomeState extends State<_Home> {
                             ),
                     ),
                   Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: PrimaryButton(
-                      label: '開始配對',
-                      icon: Icons.bolt_rounded,
-                      onTap: me?.open == false || me?.freeLeft == 0
-                          ? null
-                          : () => unawaited(m.find()),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (me?.rankedLock case final why?)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Text(
+                              '排位賽暫停中：$why',
+                              style: ts(F.sub, c: p.sec),
+                            ),
+                          ),
+                        PrimaryButton(
+                          label: '開始配對',
+                          icon: SFIcons.boltFill,
+                          onTap:
+                              me?.open == false ||
+                                  me?.freeLeft == 0 ||
+                                  me?.rankedLock != null
+                              ? null
+                              : () => unawaited(m.find()),
+                        ),
+                      ],
                     ),
                   ),
-                  RowTile(
-                    leading: Icon(
-                      Icons.format_list_numbered_rounded,
-                      size: 21,
-                      color: p.accent,
+                  // 包一層，上面的分隔線才會從卡片邊開始（iOS 這條沒有縮到文字）
+                  KeyedSubtree(
+                    child: RowTile(
+                      leading: Icon(
+                        SFIcons.listNumber,
+                        size: 21,
+                        color: p.accent,
+                      ),
+                      title: '賽季排行',
+                      chevron: true,
+                      onTap: () => pushPage(context, BattleBoardPage(model: m)),
                     ),
-                    title: '賽季排行',
-                    chevron: true,
-                    onTap: () => pushPage(context, BattleBoardPage(model: m)),
                   ),
                 ],
               ),
@@ -1696,24 +1900,19 @@ class _HomeState extends State<_Home> {
                 children: [
                   RowTile(
                     leading: Icon(
-                      Icons.group_rounded,
+                      SFIcons.person2Fill,
                       size: 22,
                       color: p.accent,
                     ),
                     title: '建立房間',
-                    chevron: true,
                     onTap: () => unawaited(m.createRoom()),
                   ),
                   RowTile(
-                    leading: Icon(
-                      Icons.public_rounded,
-                      size: 22,
-                      color: p.accent,
-                    ),
+                    leading: Icon(SFIcons.globe, size: 22, color: p.accent),
                     title: '公開房間',
                     chevron: true,
                     onTap: () async {
-                      final c = await presentFull<String>(
+                      final c = await pushPage<String>(
                         context,
                         const PublicRoomsPage(),
                       );
@@ -1722,19 +1921,13 @@ class _HomeState extends State<_Home> {
                   ),
                   RowTile(
                     leading: Icon(
-                      Icons.person_add_alt_1_rounded,
+                      SFIcons.person3Fill,
                       size: 22,
                       color: p.accent,
                     ),
-                    title: '好友',
+                    title: '好友與群組',
                     chevron: true,
-                    onTap: () async {
-                      final c = await presentFull<String>(
-                        context,
-                        FriendsPage(me: me),
-                      );
-                      if (c != null) unawaited(m.join(c));
-                    },
+                    onTap: () => pushPage(context, const FriendsPage()),
                   ),
                   Padding(
                     padding: const EdgeInsets.only(left: 16, right: 8),
@@ -1754,7 +1947,7 @@ class _HomeState extends State<_Home> {
                             style: ts(F.body, c: p.ink),
                             decoration: InputDecoration(
                               hintText: '輸入 4 碼房間代碼',
-                              hintStyle: ts(F.body, c: p.sec),
+                              hintStyle: ts(F.body, c: p.hint),
                               border: InputBorder.none,
                             ),
                           ),
@@ -1768,10 +1961,7 @@ class _HomeState extends State<_Home> {
                               horizontal: 10,
                               vertical: 12,
                             ),
-                            child: Text(
-                              '加入',
-                              style: ts(F.body, w: w6, c: p.accent),
-                            ),
+                            child: Text('加入', style: ts(F.body, c: p.accent)),
                           ),
                         ),
                       ],
@@ -1782,10 +1972,10 @@ class _HomeState extends State<_Home> {
             ]
           : [
               Sec(
-                footer: '對手看得到名稱和積分，看不到 Email。',
+                footer: '對手可看到名稱與積分，無法看到 Email。',
                 children: [
                   RowTile(
-                    title: '登入後就能對戰',
+                    title: '登入後即可對戰',
                     chevron: true,
                     onTap: () => pushPage(context, const AccountPage()),
                   ),
@@ -1796,15 +1986,19 @@ class _HomeState extends State<_Home> {
   }
 }
 
-class _RenamePage extends StatefulWidget {
-  const _RenamePage({required this.model});
-  final BattleModel model;
+/// 改對戰名稱：單字對戰首頁和「好友與群組」共用
+class RenamePage extends StatefulWidget {
+  const RenamePage({super.key, required this.name, required this.save});
+  final String name;
+
+  /// 成功回傳 null，失敗回傳要顯示的原因
+  final Future<String?> Function(String name) save;
   @override
-  State<_RenamePage> createState() => _RenamePageState();
+  State<RenamePage> createState() => _RenamePageState();
 }
 
-class _RenamePageState extends State<_RenamePage> {
-  late final _name = TextEditingController(text: widget.model.me?.name ?? '');
+class _RenamePageState extends State<RenamePage> {
+  late final _name = TextEditingController(text: widget.name);
   bool _saving = false;
   String? _problem;
 
@@ -1820,7 +2014,7 @@ class _RenamePageState extends State<_RenamePage> {
   Future<void> _save() async {
     if (!_valid || _saving) return;
     setState(() => _saving = true);
-    final problem = await widget.model.rename(_clean);
+    final problem = await widget.save(_clean);
     if (!mounted) return;
     if (problem == null) {
       Navigator.of(context).pop();
@@ -1837,11 +2031,19 @@ class _RenamePageState extends State<_RenamePage> {
     final p = Palette.of(context);
     return NavPage(
       title: '對戰名稱',
+      leading: BarIcon(
+        icon: SFIcons.xmark,
+        label: '取消',
+        onTap: () => Navigator.of(context).pop(),
+      ),
       actions: [
-        BarText(
-          _saving ? '儲存中…' : '儲存',
-          onTap: _valid && !_saving ? () => unawaited(_save()) : null,
-        ),
+        if (_valid && !_saving)
+          BarIcon(
+            icon: SFIcons.checkmark,
+            label: '確認',
+            color: p.accent,
+            onTap: () => unawaited(_save()),
+          ),
       ],
       slivers: [
         Sec(
@@ -1859,7 +2061,7 @@ class _RenamePageState extends State<_RenamePage> {
                 style: ts(F.body, c: p.ink),
                 decoration: InputDecoration(
                   hintText: '對戰名稱',
-                  hintStyle: ts(F.body, c: p.sec),
+                  hintStyle: ts(F.body, c: p.hint),
                   border: InputBorder.none,
                 ),
               ),
@@ -1965,12 +2167,10 @@ class _SearchingState extends State<_Searching>
             ValueListenableBuilder<int>(
               valueListenable: _sec,
               builder: (context, sec, _) {
-                // 伺服器從 ±10 開始，每秒放寬 10（10 秒），再用 ±200 擴大範圍找 6 秒，之後再過 4～7 秒配電腦
-                final w = 10 + 10 * sec;
-                final range = sec >= 16
+                final m = BattleRules.current;
+                final w = m.start + m.grow * sec;
+                final range = sec >= m.growS
                     ? '正在尋找實力相當的對手'
-                    : sec >= 10
-                    ? '正在擴大範圍搜尋'
                     : (r != null
                           ? '積分 ${(r - w).clamp(0, 99999)}–${r + w}'
                           : '尋找積分相近的對手');
@@ -1990,10 +2190,7 @@ class _SearchingState extends State<_Searching>
                           horizontal: 14,
                           vertical: 7,
                         ),
-                        decoration: BoxDecoration(
-                          color: p.card,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
+                        decoration: inkDecoration(p, fill: p.card, radius: 99),
                         child: Text(
                           range,
                           style: ts(F.sub, w: w6, c: p.sec),
@@ -2081,12 +2278,12 @@ class _RematchWait extends StatelessWidget {
             const CircularProgressIndicator(),
             const SizedBox(height: 18),
             Text(
-              '等朋友按「再來一場」',
+              '等待朋友按「再來一場」',
               style: ts(F.title3, w: w6, c: p.ink),
             ),
             const SizedBox(height: 10),
             Text(
-              '朋友按下後立刻開始。朋友對戰不影響積分。',
+              '朋友按下後即開始。朋友對戰不影響積分。',
               textAlign: TextAlign.center,
               style: ts(F.sub, c: p.sec),
             ),
@@ -2094,7 +2291,7 @@ class _RematchWait extends StatelessWidget {
             PillButton(
               label: '取消',
               width: double.infinity,
-              onTap: () => unawaited(model.leave()),
+              onTap: () => unawaited(model.leaveRoom()),
             ),
           ],
         ),
@@ -2114,11 +2311,54 @@ class _Room extends StatefulWidget {
 
 class _RoomState extends State<_Room> {
   List<Friend>? _friends;
+  Timer? _refresh;
 
   @override
   void initState() {
     super.initState();
-    if (widget.model.roomHost) unawaited(_loadFriends());
+    if (!widget.model.roomHost) return;
+    unawaited(_loadFriends());
+    if (LocalBattle.offline || widget.model._demo) return;
+    // 好友上線、離線和邀請的回覆要跟著更新
+    _refresh = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (widget.model.roomGuest) return;
+      unawaited(_loadFriends());
+      unawaited(widget.model.loadInvites());
+    });
+  }
+
+  @override
+  void dispose() {
+    _refresh?.cancel();
+    super.dispose();
+  }
+
+  /// 好友在邀請清單上的樣子：狀態文字、按鈕文字、能不能按
+  ({String? note, String action, bool enabled}) _invite(Friend f) {
+    final m = widget.model;
+    final status = m.invites[f.pid];
+    final note = switch (status) {
+      'sent' => '已邀請，等待回覆',
+      'seen' => '已看到邀請',
+      'declined' => '已拒絕',
+      'accepted' => '已接受',
+      _ => f.statusText,
+    };
+    if (!f.canInvite) {
+      return (
+        note: status == null ? null : note,
+        action: f.statusText!,
+        enabled: false,
+      );
+    }
+    if (m.justInvited(f.pid)) {
+      return (note: note, action: '已邀請', enabled: false);
+    }
+    return (
+      note: note,
+      action: status == null ? '邀請' : '再次邀請',
+      enabled: f.pid != null && !m.roomGuest,
+    );
   }
 
   Future<void> _loadFriends() async {
@@ -2135,6 +2375,7 @@ class _RoomState extends State<_Room> {
             'rating': 1342,
             'tier': 3,
             'tier_name': '至尊星耀',
+            'status': 'online',
           }),
           Friend({
             'name': '單字狂人',
@@ -2142,6 +2383,7 @@ class _RoomState extends State<_Room> {
             'rating': 1684,
             'tier': 5,
             'tier_name': '璀璨卷王',
+            'status': 'offline',
           }),
         ],
       );
@@ -2151,7 +2393,8 @@ class _RoomState extends State<_Room> {
       final f = await Social.friends();
       if (mounted) setState(() => _friends = f);
     } catch (_) {
-      if (mounted) setState(() => _friends = const []);
+      // 重新整理失敗時留著上一次的清單
+      if (mounted) setState(() => _friends ??= const []);
     }
   }
 
@@ -2168,11 +2411,11 @@ class _RoomState extends State<_Room> {
     final friends = _friends;
     final String status;
     if (!host) {
-      status = m.guestReady ? '準備好了，等房主開始' : '準備好就按「準備」';
+      status = m.guestReady ? '已準備完成，等待房主開始' : '準備完成後請按「準備」';
     } else if (other == null) {
-      status = '等朋友加入';
+      status = '等待朋友加入';
     } else {
-      status = m.guestReady ? '${other.name} 準備好了' : '等 ${other.name} 按準備';
+      status = m.guestReady ? '${other.name} 已準備' : '等 ${other.name} 按準備';
     }
     return SafeArea(
       child: CustomScrollView(
@@ -2206,7 +2449,7 @@ class _RoomState extends State<_Room> {
                           Builder(
                             builder: (c) => PillButton(
                               label: '分享',
-                              icon: Icons.ios_share_rounded,
+                              icon: SFIcons.squareArrowUp,
                               height: 40,
                               width: 112,
                               onTap: () {
@@ -2238,12 +2481,12 @@ class _RoomState extends State<_Room> {
               children: [
                 RowTile(
                   leading: Icon(
-                    pub ? Icons.public_rounded : Icons.lock_rounded,
+                    pub ? SFIcons.globe : SFIcons.lockFill,
                     size: 21,
                     color: p.accent,
                   ),
                   title: pub ? '公開房間' : '私人房間',
-                  subtitle: pub ? '所有人都能加入' : '知道代碼的人才能加入',
+                  subtitle: pub ? '所有人都能加入' : '僅持有代碼者可加入',
                   trailing: Switch.adaptive(
                     value: pub,
                     onChanged: m.roomMatch == null
@@ -2285,11 +2528,11 @@ class _RoomState extends State<_Room> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                padding: const EdgeInsets.all(12),
                 child: host
                     ? PrimaryButton(
                         label: m.roomBusy ? '開始中…' : '開始',
-                        icon: Icons.play_arrow_rounded,
+                        icon: SFIcons.playFill,
                         width: double.infinity,
                         onTap: other != null && m.guestReady && !m.roomBusy
                             ? () => unawaited(m.startRoom())
@@ -2297,9 +2540,7 @@ class _RoomState extends State<_Room> {
                       )
                     : PrimaryButton(
                         label: m.guestReady ? '取消準備' : '準備',
-                        icon: m.guestReady
-                            ? Icons.close_rounded
-                            : Icons.check_rounded,
+                        icon: m.guestReady ? SFIcons.xmark : SFIcons.checkmark,
                         width: double.infinity,
                         onTap: () => unawaited(m.setReady(!m.guestReady)),
                       ),
@@ -2311,7 +2552,7 @@ class _RoomState extends State<_Room> {
                   onTap: () => confirmAction(
                     context,
                     '請 ${other.name} 離開房間？',
-                    message: '他之後不能再加入這個房間。',
+                    message: '對方之後將無法再加入此房間。',
                     label: '請他離開',
                     onConfirm: () => unawaited(m.kickGuest()),
                   ),
@@ -2321,6 +2562,9 @@ class _RoomState extends State<_Room> {
           if (host)
             Sec(
               header: '邀請好友',
+              footer: friends == null || friends.isEmpty
+                  ? null
+                  : '好友開著 App 時才能邀請；未回應或拒絕後可再次邀請。',
               children: [
                 if (friends == null)
                   const Padding(
@@ -2329,43 +2573,37 @@ class _RoomState extends State<_Room> {
                   )
                 else if (friends.isEmpty)
                   RowTile(
-                    leading: Icon(
-                      Icons.person_off_rounded,
-                      size: 21,
-                      color: p.sec,
-                    ),
+                    leading: Icon(SFIcons.personSlash, size: 21, color: p.sec),
                     title: '目前沒有好友',
+                    subtitle: '至單字對戰首頁的「好友與群組」新增',
                     titleColor: p.sec,
                   ),
                 for (final f in friends ?? const <Friend>[])
-                  RowTile(
-                    leading: Icon(
-                      Icons.person_rounded,
-                      size: 21,
-                      color: p.accent,
-                    ),
-                    title: f.name,
-                    subtitle: '${f.tierText}・${f.rating}',
-                    trailing: Text(
-                      m.invited.contains(f.pid) ? '已邀請' : '邀請',
-                      style: ts(
-                        F.body,
-                        w: w6,
-                        c: m.invited.contains(f.pid) ? p.sec : p.accent,
+                  if (_invite(f) case final x)
+                    RowTile(
+                      title: f.name,
+                      subtitle: [
+                        f.tierText,
+                        '${f.rating}',
+                        if (x.note != null) x.note!,
+                      ].join('・'),
+                      trailing: Text(
+                        x.action,
+                        style: ts(
+                          F.body,
+                          w: w6,
+                          c: x.enabled ? p.accent : p.sec,
+                        ),
                       ),
+                      onTap: x.enabled
+                          ? () => unawaited(m.invite(f.pid!))
+                          : null,
                     ),
-                    onTap:
-                        f.pid == null ||
-                            m.invited.contains(f.pid) ||
-                            other != null
-                        ? null
-                        : () => unawaited(m.invite(f.pid!)),
-                  ),
                 Opacity(
                   opacity: other != null ? .4 : 1,
                   child: RowTile(
                     leading: Icon(
-                      Icons.smart_toy_rounded,
+                      SFIcons.desktopcomputer,
                       size: 21,
                       color: p.accent,
                     ),
@@ -2380,7 +2618,7 @@ class _RoomState extends State<_Room> {
             ),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              padding: const EdgeInsets.fromLTRB(pageX, 8, pageX, 24),
               child: PillButton(
                 label: host ? '關閉房間' : '離開房間',
                 width: double.infinity,
@@ -2415,9 +2653,10 @@ class _Seat extends StatelessWidget {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-        decoration: BoxDecoration(
-          color: p.fill,
-          borderRadius: BorderRadius.circular(Radii.lg),
+        decoration: inkDecoration(
+          p,
+          fill: Color.alphaBlend(p.fill, p.card),
+          radius: Radii.lg,
         ),
         child: Column(
           children: [
@@ -2520,8 +2759,8 @@ class _TimeBarState extends State<_TimeBar>
         : ((ends - widget.now()) / widget.length).clamp(0.0, 1.0);
     return Semantics(
       label: '剩餘 ${(left * widget.length / 1000).ceil()} 秒',
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(4),
+      child: ClipPath(
+        clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 4)),
         child: LinearProgressIndicator(
           value: left,
           minHeight: 8,
@@ -2558,13 +2797,28 @@ class _GameState extends State<_Game> {
     return box.localToGlobal(Offset.zero) & box.size;
   }
 
+  /// 最近一次已經震動過的答案（iOS 的 sensoryFeedback 只在答案變動時響一次）
+  int? _hapticN;
+
+  void _answerHaptic() {
+    final l = _m.state?.last;
+    if (l == null || l.n == _hapticN) return;
+    _hapticN = l.n;
+    if (l.pick == l.answer) {
+      Feedback2.success();
+    } else {
+      Feedback2.error();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    _tick = Timer.periodic(
-      const Duration(milliseconds: 100),
-      (_) => setState(() {}),
-    );
+    _hapticN = _m.state?.last?.n;
+    _tick = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      _answerHaptic();
+      setState(() {});
+    });
   }
 
   @override
@@ -2578,8 +2832,9 @@ class _GameState extends State<_Game> {
   /// 這回合結束後，答案留到下一題開始（最後一題則留到結果頁）
   BattleQuestion? _revealed(BattleState s, double now) {
     final l = s.last;
-    if (l == null || !(s.status == 'finished' || now < (s.starts ?? 0)))
+    if (l == null || !(s.status == 'finished' || now < (s.starts ?? 0))) {
       return null;
+    }
     for (final q in [_m.current, _m.previous]) {
       if (q?.n == l.n) return q;
     }
@@ -2613,7 +2868,7 @@ class _GameState extends State<_Game> {
         _PopIn(
           key: ValueKey('points${l.n}'),
           child: Text(
-            l.points > 0 ? '+${l.points}' : (l.pick == null ? '時間到' : '答錯了'),
+            l.points > 0 ? '+${l.points}' : (l.pick == null ? '時間到' : '答錯'),
             style: ts(
               F.title2,
               w: w7,
@@ -2629,7 +2884,7 @@ class _GameState extends State<_Game> {
         _bar(p, ends, s),
         Expanded(child: _question(p, s, q, null)),
         Text(
-          timeUp ? '時間到' : (_m.picks.containsKey(q.n) ? '等對手作答' : ' '),
+          timeUp ? '時間到' : (_m.picks.containsKey(q.n) ? '等待對手作答' : ' '),
           style: ts(F.sub, c: p.sec),
         ),
       ];
@@ -2714,7 +2969,7 @@ class _GameState extends State<_Game> {
             Row(
               children: [
                 CircleBtn(
-                  icon: Icons.close_rounded,
+                  icon: SFIcons.xmark,
                   size: 44,
                   label: '離開對戰',
                   onTap: widget.onLeave,
@@ -2750,10 +3005,7 @@ class _GameState extends State<_Game> {
     final o = s.opponent;
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: p.card,
-        borderRadius: BorderRadius.circular(Radii.lg),
-      ),
+      decoration: inkDecoration(p, radius: Radii.section),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2836,14 +3088,17 @@ class _GameState extends State<_Game> {
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: c.maxHeight),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               StaggerIn(
                 key: ValueKey('prompt${q.n}'),
                 index: 0,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Container(
+                  // 題目固定在上方 110 高的區塊正中間，選項位置每題都一樣（同 iOS）
+                  constraints: const BoxConstraints(minHeight: 110),
+                  margin: const EdgeInsets.only(top: 14, bottom: 10),
+                  alignment: Alignment.center,
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       FittedBox(
                         fit: BoxFit.scaleDown,
@@ -2905,6 +3160,19 @@ class _Result extends StatefulWidget {
 class _ResultState extends State<_Result> {
   bool _saved = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // iOS：結果頁出現時震動一次（獲勝和其他結果不同）
+    final r = widget.model.state?.result;
+    if (r == null) return;
+    if (r.outcome == 'win') {
+      Feedback2.success();
+    } else {
+      Feedback2.error();
+    }
+  }
+
   List<Word> _saveMissed(List<BattleWord> missed) {
     final words = [
       for (final w in missed)
@@ -2923,6 +3191,11 @@ class _ResultState extends State<_Result> {
     final s = widget.model.state;
     final r = s?.result;
     if (s == null || r == null) return const SizedBox.shrink();
+    // 列與列之間的細線（同 SectionBox）
+    final line = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(height: .5, color: p.separator),
+    );
     final missed = r.words.where((w) => !w.right).toList();
     final title = r.reason == 'abandoned'
         ? '對戰中斷'
@@ -2933,193 +3206,183 @@ class _ResultState extends State<_Result> {
           };
     final rating = s.rated
         ? '積分 ${s.you.rating}（${_signed(r.delta)}）・${s.you.tierText}'
-        : (s.note ?? '這場不計分');
+        : (s.note ?? '本場不計分');
     final o = s.opponent;
     return SafeArea(
       child: Column(
         children: [
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 20,
-                    horizontal: 16,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.card,
-                    borderRadius: BorderRadius.circular(Radii.lg),
-                  ),
-                  child: Column(
-                    children: [
-                      _PopIn(
-                        child: Column(
-                          children: [
-                            if (r.outcome == 'win' && r.reason != 'abandoned')
-                              Icon(
-                                Icons.emoji_events_rounded,
-                                size: 44,
-                                color: p.accent,
-                              ),
-                            Text(
-                              title,
-                              style: ts(36, w: w7, c: p.ink),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (r.reason == 'left')
-                        Text(
-                          r.outcome == 'win' ? '對手離開了' : '你離開了這場對戰',
-                          style: ts(F.sub, c: p.sec),
-                        ),
-                      const SizedBox(height: 6),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '${s.you.score}',
-                              style: ts(40, w: w7, c: p.accent),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                              child: Text(':', style: ts(F.title2, c: p.ter)),
-                            ),
-                            Text(
-                              '${s.opponent?.score ?? 0}',
-                              style: ts(40, w: w7, c: p.ink),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (o != null)
-                        PlayerMenu(
-                          model: widget.model,
-                          pid: o.pid,
-                          name: o.name,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(o.name, style: ts(F.cap, c: p.sec)),
-                                if (o.pid != null) ...[
-                                  const SizedBox(width: 4),
-                                  Icon(
-                                    Icons.more_horiz_rounded,
-                                    size: 16,
-                                    color: p.sec,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 6),
-                      Text(
-                        rating,
-                        style: ts(F.sub, w: w6, c: p.ink),
-                      ),
-                    ],
-                  ),
-                ),
-                if (s.rated && r.breakdown.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                    child: Text('這局的積分', style: ts(F.sub, c: p.sec)),
-                  ),
+            child: BottomFade(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                children: [
                   Container(
-                    decoration: BoxDecoration(
-                      color: p.card,
-                      borderRadius: BorderRadius.circular(Radii.lg),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 20,
+                      horizontal: 16,
                     ),
+                    decoration: inkDecoration(p, radius: Radii.section),
                     child: Column(
                       children: [
-                        for (final (label, v) in r.breakdown)
-                          RowTile(title: label, value: _signed(v)),
-                        RowTile(
-                          titleWidget: Text(
-                            '合計',
-                            style: ts(F.body, w: w7, c: p.ink),
-                          ),
-                          trailing: Text(
-                            _signed(r.delta),
-                            style: ts(F.body, w: w7, c: p.ink),
+                        _PopIn(
+                          child: Column(
+                            children: [
+                              if (r.outcome == 'win' && r.reason != 'abandoned')
+                                Icon(
+                                  SFIcons.trophyFill,
+                                  size: 40,
+                                  color: p.accent,
+                                ),
+                              Text(
+                                title,
+                                style: ts(36, w: w7, c: p.ink),
+                              ),
+                            ],
                           ),
                         ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                          child: _TierProgress(
-                            rating: s.you.rating,
-                            from: r.tierFrom,
-                            next: r.tierNext,
-                            nextName: r.nextName,
+                        if (r.reason == 'left')
+                          Text(
+                            r.outcome == 'win' ? '對手已離開' : '您已離開本場對戰',
+                            style: ts(F.sub, c: p.sec),
                           ),
+                        const SizedBox(height: 6),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '${s.you.score}',
+                                style: ts(40, w: w7, c: p.accent),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                child: Text(':', style: ts(F.title2, c: p.ter)),
+                              ),
+                              Text(
+                                '${s.opponent?.score ?? 0}',
+                                style: ts(40, w: w7, c: p.ink),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (o != null)
+                          PlayerMenu(
+                            model: widget.model,
+                            pid: o.pid,
+                            name: o.name,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(o.name, style: ts(F.cap, c: p.sec)),
+                                  if (o.pid != null) ...[
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      SFIcons.ellipsisCircle,
+                                      size: 14,
+                                      color: p.sec,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 6),
+                        Text(
+                          rating,
+                          style: ts(F.sub, w: w6, c: p.ink),
                         ),
                       ],
                     ),
                   ),
-                ],
-                if (r.words.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                    child: Text('這場的單字', style: ts(F.sub, c: p.sec)),
-                  ),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: p.card,
-                      borderRadius: BorderRadius.circular(Radii.lg),
+                  if (s.rated && r.breakdown.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
+                      child: Text(
+                        '本局積分',
+                        style: ts(F.sub, w: w6, c: p.sec),
+                      ),
                     ),
-                    child: Column(
-                      children: [
-                        for (final w in r.words)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
+                    Container(
+                      decoration: inkDecoration(p, radius: Radii.section),
+                      child: Column(
+                        children: [
+                          for (final (label, v) in r.breakdown) ...[
+                            RowTile(title: label, value: _signed(v)),
+                            line,
+                          ],
+                          RowTile(
+                            titleWidget: Text(
+                              '合計',
+                              style: ts(F.body, w: w7, c: p.ink),
                             ),
-                            child: Row(
-                              children: [
-                                Icon(
+                            trailing: Text(
+                              _signed(r.delta),
+                              style: ts(F.body, w: w7, c: p.sec),
+                            ),
+                          ),
+                          line,
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                            child: _TierProgress(
+                              rating: s.you.rating,
+                              from: r.tierFrom,
+                              next: r.tierNext,
+                              nextName: r.nextName,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (r.words.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
+                      child: Text(
+                        '本場單字',
+                        style: ts(F.sub, w: w6, c: p.sec),
+                      ),
+                    ),
+                    Container(
+                      decoration: inkDecoration(p, radius: Radii.section),
+                      child: Column(
+                        children: [
+                          // 點一個字看詳情（同查詢的確認單字頁，可直接加入）
+                          for (final (i, w) in r.words.indexed) ...[
+                            if (i > 0) line,
+                            KeyedSubtree(
+                              child: RowTile(
+                                onTap: () =>
+                                    unawaited(showWordConfirm(context, w.term)),
+                                leading: Icon(
                                   w.right
-                                      ? Icons.check_circle_rounded
-                                      : Icons.cancel_rounded,
+                                      ? SFIcons.checkmarkCircleFill
+                                      : SFIcons.xmarkCircleFill,
                                   size: 20,
                                   color: w.right ? p.hsnuSky : p.hsnuMagenta,
                                   semanticLabel: w.right ? '答對' : '答錯',
                                 ),
-                                const SizedBox(width: 12),
-                                Flexible(
-                                  child: Text(
-                                    w.term,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: ts(F.headline, w: w6, c: p.ink),
-                                  ),
+                                titleWidget: Text(
+                                  w.term,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: ts(F.headline, w: w6, c: p.ink),
                                 ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    w.zh,
-                                    textAlign: TextAlign.end,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: ts(F.sub, c: p.sec),
-                                  ),
-                                ),
-                              ],
+                                value: w.zh,
+                                chevron: true,
+                              ),
                             ),
-                          ),
-                      ],
+                          ],
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
           Padding(
@@ -3131,13 +3394,14 @@ class _ResultState extends State<_Result> {
                     children: [
                       Expanded(
                         child: PillButton(
-                          label: '只練答錯的字',
+                          label: '僅練習答錯的單字',
                           width: double.infinity,
                           onTap: () {
                             // 先加進我的單字，練習的進度才會留下來
                             final words = _saveMissed(missed);
-                            if (words.isNotEmpty)
+                            if (words.isNotEmpty) {
                               unawaited(startStudy(context, '答錯的字', words));
+                            }
                           },
                         ),
                       ),
@@ -3241,10 +3505,7 @@ class _IntroState extends State<_Intro> with SingleTickerProviderStateMixin {
     Widget card(BattleSide x, bool mine) => Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-        decoration: BoxDecoration(
-          color: p.card,
-          borderRadius: BorderRadius.circular(Radii.lg),
-        ),
+        decoration: inkDecoration(p, radius: Radii.section),
         child: Column(
           children: [
             Opacity(
@@ -3397,8 +3658,9 @@ class _BossTakeoverState extends State<_BossTakeover>
       }
       if (!_buzzed && _t >= _chipAt) {
         _buzzed = true;
-        if (AppSettings.shared.haptics)
+        if (AppSettings.shared.haptics) {
           unawaited(HapticFeedback.mediumImpact());
+        }
       }
       if (_paths == null && _t >= _outAt) _measure();
     });
@@ -3411,8 +3673,9 @@ class _BossTakeoverState extends State<_BossTakeover>
     if (!mounted) return;
     for (final k in _Spot.values) {
       final box = _rests[k]!.currentContext?.findRenderObject() as RenderBox?;
-      if (box != null && box.hasSize && box.attached)
+      if (box != null && box.hasSize && box.attached) {
         _restRects[k] = box.localToGlobal(Offset.zero) & box.size;
+      }
     }
   }
 
@@ -3512,20 +3775,21 @@ class _BossTakeoverState extends State<_BossTakeover>
           Widget rest(_Spot k, Widget child) =>
               Opacity(key: _rests[k], opacity: gliding ? 0 : 1, child: child);
           // 卡片還在原位時，每一格記下三塊的位置，滑行就從最後記到的地方出發
-          if (!gliding)
+          if (!gliding) {
             WidgetsBinding.instance.addPostFrameCallback((_) => _recordRests());
+          }
           final card = Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               _rise(
                 _part(t, 0) * (1 - pout),
                 Text(
-                  '隱 藏 對 手',
+                  '隱藏對手',
                   style: ts(
                     F.foot,
                     w: w6,
                     c: p.onAccent.withValues(alpha: .75),
-                  ),
+                  ).copyWith(letterSpacing: 6),
                 ),
               ),
               const SizedBox(height: 32),
@@ -3569,9 +3833,10 @@ class _BossTakeoverState extends State<_BossTakeover>
                       horizontal: 26,
                       vertical: 14,
                     ),
-                    decoration: BoxDecoration(
-                      color: p.onAccent,
-                      borderRadius: BorderRadius.circular(999),
+                    decoration: inkDecoration(
+                      p,
+                      fill: Color.alphaBlend(p.onAccent, p.card),
+                      radius: 999,
                     ),
                     child: Text(
                       '「${widget.line}」',
@@ -3752,16 +4017,16 @@ class _TierProgress extends StatelessWidget {
     final p = Palette.of(context);
     final f = from, n = next;
     if (f == null) return const SizedBox.shrink();
-    if (n == null || n <= f) return Text('已經是最高段位', style: ts(F.cap, c: p.sec));
+    if (n == null || n <= f) return Text('已達最高段位', style: ts(F.cap, c: p.sec));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
+        ClipPath(
+          clipper: ShapeBorderClipper(shape: SquircleBorder(radius: 4)),
           child: LinearProgressIndicator(
             value: ((rating - f) / (n - f)).clamp(0.0, 1.0),
-            minHeight: 6,
-            backgroundColor: p.accent.withValues(alpha: .14),
+            minHeight: 4,
+            backgroundColor: p.fill,
             color: p.accent,
           ),
         ),
@@ -3778,6 +4043,7 @@ class _TierProgress extends StatelessWidget {
 /// 長按暱稱：檢舉暱稱（四種原因，送出後再問要不要封鎖）或封鎖這位玩家
 class PlayerMenu extends StatelessWidget {
   const PlayerMenu({
+    super.key,
     required this.model,
     required this.pid,
     required this.name,
@@ -3793,31 +4059,29 @@ class PlayerMenu extends StatelessWidget {
     final id = pid;
     if (id == null || id == model.me?.pid) return child;
     return Tap(
+      // iOS 是長按才跳出選單，點一下不做事
       onLongPress: () => _menu(context, id),
-      onTap: () => _menu(context, id),
       dim: false,
       child: child,
     );
   }
 
-  void _menu(BuildContext context, String id) => showAlert(
+  void _menu(BuildContext context, String id) => chooseAction(
     context,
     name,
     actions: [
       AlertAction('檢舉暱稱', onTap: () => _report(context, id)),
       AlertAction(
-        '封鎖這位玩家',
+        '封鎖此玩家',
         destructive: true,
         onTap: () => unawaited(_block(context, id)),
       ),
-      const AlertAction('取消'),
     ],
   );
 
-  void _report(BuildContext context, String id) => showAlert(
+  void _report(BuildContext context, String id) => chooseAction(
     context,
-    '檢舉「$name」這個暱稱',
-    message: '選一個原因',
+    '檢舉「$name」此暱稱',
     actions: [
       for (final (code, label) in BattleModel.reportReasons)
         AlertAction(
@@ -3832,34 +4096,28 @@ class PlayerMenu extends StatelessWidget {
             unawaited(
               showAlert(
                 context,
-                '謝謝，我們會處理',
-                message: '要不要一併封鎖這位玩家？',
+                '感謝回報，我們將儘速處理',
+                message: '是否一併封鎖此玩家？',
                 actions: [
-                  const AlertAction('不用'),
                   AlertAction(
                     '一併封鎖',
                     destructive: true,
                     onTap: () => unawaited(_block(context, id)),
                   ),
+                  const AlertAction('不用'),
                 ],
               ),
             );
           },
         ),
-      const AlertAction('取消'),
     ],
   );
 
   Future<void> _block(BuildContext context, String id) async {
     final e = await model.block(id);
     if (!context.mounted) return;
-    unawaited(
-      showAlert(
-        context,
-        e ?? '已封鎖',
-        message: e == null ? '之後不會再配到對方，排行榜上也會顯示成匿名玩家。' : null,
-      ),
-    );
+    // iOS：成功時整句當作提示的標題，只有一個「好」
+    unawaited(showAlert(context, e ?? '已封鎖。之後不會再與對方配對，排行榜上亦會顯示為匿名玩家。'));
   }
 }
 
@@ -3903,12 +4161,13 @@ class _TierDetailPageState extends State<TierDetailPage> {
     if (d == null) {
       return NavPage(
         title: '段位',
+        large: true,
         slivers: [
           Sec(
             children: [
               if (_failed != null)
                 RowTile(
-                  title: '讀不到段位資料，再試一次',
+                  title: '無法讀取段位資料，請再試一次',
                   subtitle: _failed,
                   titleColor: p.accent,
                   onTap: () => unawaited(_load()),
@@ -3937,28 +4196,47 @@ class _TierDetailPageState extends State<TierDetailPage> {
     final end = DateTime.tryParse('${d['season_end'] ?? ''}');
     return NavPage(
       title: '段位',
+      large: true,
       slivers: [
         Sec(
           header: '${d['season'] ?? ''} 我的段位'.trim(),
           children: [
             Padding(
               padding: const EdgeInsets.all(16),
+              // iOS：段位和積分在上面一行，勝率、贏過玩家、下賽季分數接在下面、整行寬
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    mine?['name'] as String? ?? widget.model.me?.tierText ?? '',
-                    style: ts(F.title2, w: w7, c: p.accent),
+                  Row(
+                    children: [
+                      if (myTier != null && myTier >= 1) ...[
+                        TierBadge(myTier, size: 38, framed: true),
+                        const SizedBox(width: 12),
+                      ],
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              mine?['name'] as String? ??
+                                  widget.model.me?.tierText ??
+                                  '',
+                              style: ts(F.title2, w: w7, c: p.accent),
+                            ),
+                            if (rating != null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                '$rating 分',
+                                style: ts(F.headline, w: w6, c: p.ink),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  if (rating != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      '$rating 分',
-                      style: ts(F.headline, w: w6, c: p.ink),
-                    ),
-                  ],
                   if (me != null) ...[
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 10),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -3970,7 +4248,7 @@ class _TierDetailPageState extends State<TierDetailPage> {
                     ),
                   ],
                   if (mine?['reset'] case final int reset) ...[
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 10),
                     Text('下賽季從 $reset 分開始', style: ts(F.sub, c: p.sec)),
                   ],
                 ],
@@ -3984,6 +4262,11 @@ class _TierDetailPageState extends State<TierDetailPage> {
           children: [
             for (final t in tiers)
               RowTile(
+                leading: TierBadge(
+                  t['index'] as int,
+                  size: 24,
+                  active: t['index'] == myTier,
+                ),
                 title: t['name'] as String,
                 titleColor: t['index'] == myTier ? p.accent : null,
                 // 分數範圍和占比放副標題，右邊只放勝率，窄螢幕才不會被截斷
@@ -4063,12 +4346,13 @@ class _BattleBoardPageState extends State<BattleBoardPage> {
     if (b == null) {
       return NavPage(
         title: '賽季排行',
+        large: true,
         slivers: [
           Sec(
             children: [
               if (_failed != null)
                 RowTile(
-                  title: '讀不到排行，再試一次',
+                  title: '無法讀取排行，請再試一次',
                   subtitle: _failed,
                   titleColor: p.accent,
                   onTap: () => unawaited(_load()),
@@ -4087,15 +4371,16 @@ class _BattleBoardPageState extends State<BattleBoardPage> {
     final liveMin = b['live_min_games'] as int? ?? 10;
     return NavPage(
       title: '賽季排行',
+      large: true,
       slivers: [
         Sec(
           header: '${b['season']} 即時排名',
-          footer: '長按暱稱可以檢舉或封鎖。',
+          footer: '長按暱稱可檢舉或封鎖。',
           children: _rows(
             p,
             b['current'] as Map<String, dynamic>?,
             liveMin,
-            '還沒有人打滿 $liveMin 場排名賽',
+            '尚無玩家完成 $liveMin 場排名賽',
           ),
         ),
         // 第一季（2026 S6）沒有上賽季，整個 section 不顯示；第二季起顯示上賽季的最終排名
@@ -4106,7 +4391,7 @@ class _BattleBoardPageState extends State<BattleBoardPage> {
               p,
               b['last'] as Map<String, dynamic>?,
               minGames,
-              '上賽季沒有人打滿 $minGames 場',
+              '上賽季無玩家完成 $minGames 場',
             ),
           ),
       ],
@@ -4141,7 +4426,7 @@ class _BattleBoardPageState extends State<BattleBoardPage> {
     final rank = r['rank'] as int?;
     final pid = mine ? null : r['pid'] as String?;
     final name = mine
-        ? (widget.model.me?.name ?? '你')
+        ? (widget.model.me?.name ?? '您')
         : (r['name'] as String? ?? '匿名玩家');
     final self = mine || r['me'] == true;
     final rate = ((r['win_rate'] as num) * 100).round();
@@ -4210,7 +4495,7 @@ class _BattleBoardPageState extends State<BattleBoardPage> {
   }
 }
 
-/// 設定 › 單字對戰：不顯示在排行榜、已封鎖的玩家
+/// 設定 › 排行榜與封鎖：不顯示在排行榜、已封鎖的玩家
 class BattleSettingsPage extends StatefulWidget {
   const BattleSettingsPage({super.key});
   @override
@@ -4264,10 +4549,8 @@ class _BattleSettingsPageState extends State<BattleSettingsPage> {
       }, const Duration(seconds: 10));
     } catch (e) {
       if (mounted) {
-        setState(() {
-          _hidden = !v;
-          _error = BattleModel._clean(e);
-        });
+        // iOS：失敗只顯示原因，開關維持使用者剛剛按的狀態
+        setState(() => _error = BattleModel._clean(e));
       }
     }
   }
@@ -4288,7 +4571,8 @@ class _BattleSettingsPageState extends State<BattleSettingsPage> {
     final p = Palette.of(context);
     final blocked = _blocked;
     return NavPage(
-      title: '單字對戰',
+      title: '排行榜與封鎖',
+      large: true,
       slivers: [
         Sec(
           footer: '排行榜上會顯示為「匿名玩家」。',
@@ -4310,7 +4594,7 @@ class _BattleSettingsPageState extends State<BattleSettingsPage> {
                 child: Center(child: CircularProgressIndicator()),
               )
             else if (blocked.isEmpty)
-              RowTile(title: '沒有封鎖任何玩家', titleColor: p.sec)
+              RowTile(title: '尚未封鎖任何玩家', titleColor: p.sec)
             else
               for (final b in blocked)
                 RowTile(

@@ -9,6 +9,7 @@ import 'package:juango/dictionary.dart';
 import 'package:juango/models.dart';
 import 'package:juango/settings.dart';
 import 'package:juango/store.dart';
+import 'package:juango/textbook.dart';
 
 import 'harness.dart';
 
@@ -219,7 +220,11 @@ void main() {
   });
 
   setUpAll(setUpData);
-  setUp(resetState);
+  // 登出會清書架；測試環境沒有 App 資料夾，書架只在記憶體裡動
+  setUp(() async {
+    Shelf.shared.ephemeral = true;
+    await resetState();
+  });
 
   Cloud cloud(MockClientHandler handler, [_MemoryVault? vault]) {
     Cloud.resetForTest(MockClient(handler), vault ?? _MemoryVault());
@@ -238,6 +243,16 @@ void main() {
       'email': 'a@example.com',
       'create_user': true,
     });
+  });
+
+  test('寄驗證碼：伺服器寄不出信時說中文，不露出原文和代碼', () async {
+    final c = cloud(
+      (_) async => http.Response('{"msg":"Error sending confirmation email"}', 500),
+    );
+    await expectLater(
+      c.sendCode('a@example.com'),
+      throwsA(predicate((e) => '$e' == '驗證碼暫時無法寄出，請過幾分鐘再試')),
+    );
   });
 
   test('輸入 6 位數驗證碼登入', () async {
@@ -269,7 +284,8 @@ void main() {
 
   test('驗證碼錯誤', () async {
     final c = cloud(
-      (_) async => http.Response('{"msg":"Token has expired or is invalid"}', 403),
+      (_) async =>
+          http.Response('{"msg":"Token has expired or is invalid"}', 403),
     );
     await expectLater(
       c.verify('a@example.com', '000000'),
@@ -277,7 +293,7 @@ void main() {
         isA<CloudFailure>().having(
           (e) => e.message,
           'message',
-          '驗證碼錯誤或已過期，請重新寄一次',
+          '驗證碼錯誤或已過期，請重新寄送',
         ),
       ),
     );
@@ -310,7 +326,7 @@ void main() {
     );
     expect(ok, isFalse);
     expect(c.signedIn, isFalse);
-    expect(c.notice, '登入連結已過期，請重新寄一次');
+    expect(c.notice, '登入連結已過期，請重新寄送');
   });
 
   test('同步會合併 iOS 的資料，再把結果傳回去', () async {
@@ -487,8 +503,8 @@ void main() {
     c.handle(_link());
     AppStore.shared.add(Dict.all.first);
     final file = AppStore.shared.listFile('期中考', AppStore.shared.wordList);
-    expect(await c.share(file, 'custom:1'), 'K7Q3P9XM');
-    expect(await c.share(file, 'custom:1'), 'K7Q3P9XM');
+    expect((await c.share(file, 'custom:1')).code, 'K7Q3P9XM');
+    expect((await c.share(file, 'custom:1')).code, 'K7Q3P9XM');
     sent.removeWhere((l) => l.contains('rpc/my_account'));
     expect(sent.first, startsWith('POST /rest/v1/juango_shared_lists'));
     expect(
@@ -496,6 +512,47 @@ void main() {
       startsWith('PATCH /rest/v1/juango_shared_lists?code=eq.K7Q3P9XM'),
     );
     expect(Cloud.pretty('k7q3p9xm'), 'K7Q3-P9XM');
+  });
+
+  test('分享期限：送出選的小時數；伺服器還沒有這個欄位就照舊送', () async {
+    final bodies = <Map<String, dynamic>>[];
+    final c = cloud((r) async {
+      if (!r.url.path.endsWith('juango_shared_lists')) {
+        return http.Response('{}', 200);
+      }
+      final body = jsonDecode(r.body) as Map<String, dynamic>;
+      bodies.add(body);
+      if (body.containsKey('hours')) {
+        return http.Response(
+          jsonEncode({
+            'code': 'PGRST204',
+            'message': "Could not find the 'hours' column of 'juango_shared_lists' in the schema cache",
+          }),
+          400,
+        );
+      }
+      return http.Response(
+        jsonEncode([
+          {'code': 'K7Q3P9XM', 'word_count': 1},
+        ]),
+        201,
+      );
+    });
+    c.handle(_link());
+    AppStore.shared.add(Dict.all.first);
+    final file = AppStore.shared.listFile('期中考', AppStore.shared.wordList);
+    final made = await c.share(file, 'custom:9', hours: 5);
+    expect(bodies.map((b) => b['hours']), [5, null]);
+    expect(made.hoursLeft, 72);
+    expect([1, 5, 24, 30, 72, 167, 168].map(hoursText), [
+      '1 小時',
+      '5 小時',
+      '1 天',
+      '1 天 6 小時',
+      '3 天',
+      '6 天 23 小時',
+      '1 週',
+    ]);
   });
 
   test('過期或打錯的代碼給看得懂的訊息；拿得到的清單能讀', () async {
@@ -508,7 +565,7 @@ void main() {
     );
     await expectLater(
       c.fetch('K7Q3-P9XM'),
-      throwsA(predicate((e) => '$e'.contains('72 小時'))),
+      throwsA(predicate((e) => '$e'.contains('分享期限'))),
     );
     rows = [
       {'data': list},

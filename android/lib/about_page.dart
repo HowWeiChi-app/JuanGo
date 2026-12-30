@@ -1,4 +1,6 @@
-import 'package:flutter/foundation.dart' show LicenseRegistry;
+import 'package:flutter/foundation.dart'
+    show LicenseEntryWithLineBreaks, LicenseRegistry;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -12,8 +14,16 @@ class AboutPage extends StatelessWidget {
 
   static const _ceec = ('大考中心網站', 'https://www.ceec.edu.tw');
   static const _sources = [
-    ('大考詞彙與分級', '大學入學考試中心《高中英文參考詞彙表》（111 學年度起適用），僅供非營利學習使用。', [_ceec]),
-    ('學測英文考古題', '大學入學考試中心公布的 113 到 115 學年度學科能力測驗英文考科試題與參考答案，僅供學習使用。', [_ceec]),
+    ('大考詞彙與分級', '大學入學考試中心《高中英文參考詞彙表》，僅供非營利學習使用。', [_ceec]),
+    (
+      '英文考古題',
+      '111 到 115 年的學測（大學入學考試中心）、統測（技專校院入學測驗中心）與國中教育會考（國立臺灣師範大學心理與教育測驗研究發展中心）公布的英文試題與參考答案，僅供學習使用。',
+      [
+        _ceec,
+        ('技專校院入學測驗中心', 'https://www.tcte.edu.tw'),
+        ('國中教育會考', 'https://cap.rcpet.edu.tw'),
+      ],
+    ),
     (
       '國中小 1200',
       '教育部《十二年國民基本教育課程綱要 語文領域－英語文》附錄五表一「基本 1,200 字」。',
@@ -21,7 +31,7 @@ class AboutPage extends StatelessWidget {
     ),
     (
       '多益',
-      'TOEIC Service List 1.2，作者 Browne, C. 與 Culligan, B.，以 CC BY-SA 4.0 授權。捲字裡由它而來的多益標記同樣以 CC BY-SA 4.0 提供。',
+      'TOEIC Service List 1.2，作者 Browne, C. 與 Culligan, B.，以 CC BY-SA 4.0 授權。捲字中源自該清單的多益標記同樣以 CC BY-SA 4.0 提供。',
       [
         (
           'TOEIC Service List',
@@ -32,10 +42,22 @@ class AboutPage extends StatelessWidget {
     ),
     (
       '雅思、托福、中文解釋與音標',
-      '整理自 ECDICT（作者 skywind3000），MIT 授權，並轉成繁體中文（台灣用語）。內容可能有誤，可以在單字頁自己修改。',
+      '整理自 ECDICT（作者 skywind3000），MIT 授權，並轉換為繁體中文（台灣用語）。內容可能有誤，可於單字頁自行修改。',
       [('ECDICT', 'https://github.com/skywind3000/ECDICT')],
     ),
-    ('圖示', 'Material Icons（Apache 2.0）。', <(String, String)>[]),
+    (
+      '圖示與插圖',
+      '分頁圖示、部分介面圖示、插圖、段位與成就徽章，以及 QR code 樣式由 HowWeiChi 設計。其餘圖示為 Cupertino Icons（MIT）與 Material Icons（Apache 2.0）。',
+      <(String, String)>[],
+    ),
+    (
+      '字型',
+      '小賴字體（LXGW）、Patrick Hand（Patrick Wagesreiter）與粉圓 Huninn（justfont），皆以 SIL Open Font License 1.1 授權，全文請見「開放原始碼套件授權」。',
+      [
+        ('小賴字體', 'https://github.com/lxgw/kose-font'),
+        ('粉圓', 'https://github.com/justfont/Huninn'),
+      ],
+    ),
   ];
 
   static Future<void> _open(String url) =>
@@ -53,13 +75,42 @@ class AboutPage extends StatelessWidget {
     );
     return NavPage(
       title: '關於與授權',
+      large: true,
       slivers: [
+        Sec(
+          header: '關於我們',
+          footer: '本 App 由學生開發，並非任何學校的官方服務。',
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                'HowWeiChi 是師大附中學生的自主學習專案，捲字 JuanGo 由我們設計與開發。',
+                style: ts(F.sub, c: p.ink),
+              ),
+            ),
+            RowTile(
+              title: '認識 HowWeiChi',
+              titleColor: p.accent,
+              onTap: () => _open('https://howweichi.me/about/'),
+            ),
+            RowTile(
+              title: '聯絡我們',
+              titleColor: p.accent,
+              onTap: () => _open('https://howweichi.me/contact/'),
+            ),
+            RowTile(
+              title: 'Instagram @howweichi.co',
+              titleColor: p.accent,
+              onTap: () => _open('https://www.instagram.com/howweichi.co'),
+            ),
+          ],
+        ),
         Sec(
           children: [
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                '大考詞彙、分級和學測考古題永遠免費，不受任何付費限制。捲字 Pro 收的是 App 功能的費用，不是這些內容的費用。',
+                '大考詞彙、分級與考古題永久免費，不受任何付費限制。捲字 Pro 係針對 App 功能收費，並非針對上述內容收費。',
                 style: ts(F.sub, c: p.ink),
               ),
             ),
@@ -98,7 +149,7 @@ class AboutPage extends StatelessWidget {
         ),
         Sec(
           header: '隱私',
-          footer: '資料存在這台裝置，登入後同步到雲端。使用自訂 API 時，字典沒有的字會傳給該 API。',
+          footer: '資料儲存於此裝置，登入後同步至雲端。開啟雲端 AI 時，字典未收錄的單字，以及錯因分析所需的練習紀錄，會傳送至 Claude AI。',
           children: [
             RowTile(
               title: '隱私權政策',
@@ -131,7 +182,25 @@ class AboutPage extends StatelessWidget {
 class _Licenses extends StatelessWidget {
   const _Licenses();
 
+  /// 內建字型的授權全文：Flutter 只會自動收套件的，字型要自己加
+  static const _fonts = {
+    '小賴字體 Xiaolai': 'assets/fonts/Xiaolai-OFL.txt',
+    'Patrick Hand': 'assets/fonts/PatrickHand-OFL.txt',
+    '粉圓 Huninn': 'assets/fonts/LICENSE-Huninn-OFL.txt',
+  };
+  static bool _added = false;
+
   static Future<Map<String, List<String>>> _load() async {
+    if (!_added) {
+      _added = true;
+      LicenseRegistry.addLicense(() async* {
+        for (final MapEntry(:key, :value) in _fonts.entries) {
+          yield LicenseEntryWithLineBreaks([
+            key,
+          ], await rootBundle.loadString(value));
+        }
+      });
+    }
     final out = <String, List<String>>{};
     await for (final l in LicenseRegistry.licenses) {
       final text = l.paragraphs
@@ -156,6 +225,7 @@ class _Licenses extends StatelessWidget {
         final all = snap.data;
         return NavPage(
           title: '套件授權',
+          large: true,
           slivers: [
             Sec(
               children: [

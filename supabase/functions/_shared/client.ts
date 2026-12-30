@@ -2,9 +2,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import type { Db } from "./db.ts";
 
-export function serviceDb(): Db {
+/** proof：後台函式的暗號（ADM_AUDIT_KEY），資料庫才知道是開發者自己改的、不用通知（14_異動紀錄.sql） */
+export function serviceDb(proof?: string): Db {
   const url = Deno.env.get("SUPABASE_URL")!, key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false }, ...(proof ? { global: { headers: { "x-adm-proof": proof } } } : {}) });
   const bucket = sb.storage.from("promo-proofs");
   const builds = sb.storage.from("beta-builds");
   return {
@@ -27,6 +28,14 @@ export function serviceDb(): Db {
     signedDownload: async (path, seconds, filename) => {
       const { data, error } = await builds.createSignedUrl(path, seconds, { download: filename });
       return error || !data ? null : data.signedUrl;
+    },
+    signedView: async (name, path, seconds) => {
+      const { data, error } = await sb.storage.from(name).createSignedUrl(path, seconds);
+      return error || !data ? null : data.signedUrl;
+    },
+    readFile: async (name, path) => {
+      const { data, error } = await sb.storage.from(name).download(path);
+      return error || !data ? null : new Uint8Array(await data.arrayBuffer());
     },
   };
 }

@@ -42,15 +42,15 @@ struct AIWordInfo: Codable, Hashable {
 
 /// Translates words that are not in the built-in dictionary (scanned off-list words, typed words, imported files).
 /// Off by default (設定 › API); when on:
-/// 1. the user's own OpenAI-compatible API (OpenRouter, Groq, …) when a key is saved
-/// 2. otherwise Apple Intelligence on the device (free, offline)
+/// the user's own OpenAI-compatible API (when a key is saved), Apple Intelligence on the device (free, offline) and
+/// JuanGo's cloud AI (Pro, opt-in), in the order picked there (`sources`); each one gets what the one before couldn't answer.
 /// When off (or neither works) WordConfirmSheet falls back to Apple Translation.
 /// Results are cached in Application Support/translations.json so a word is only asked once.
 @MainActor @Observable
 final class WordTranslator {
     static let shared = WordTranslator()
 
-    enum Provider: Equatable { case api, onDevice, cloud, none }
+    enum Provider: String { case api, onDevice, cloud, none }
 
     /// Asked this launch and answered "not a word"; never saved.
     private(set) var unknown: Set<String> = []
@@ -70,19 +70,33 @@ final class WordTranslator {
     }
 
     var provider: Provider {
-        guard AppSettings.shared.aiTranslate else { return .none }
-        if !APIKey.value.isEmpty { return .api }
-        #if canImport(FoundationModels)
-        if ExampleStore.onDevice { return .onDevice }
-        #endif
-        // Pro on an iPhone without Apple Intelligence: JuanGo's cloud AI (Claude, within the monthly quota)
-        if CloudAI.available { return .cloud }
-        return .none
+        AppSettings.shared.aiTranslate ? sources.first ?? .none : .none
     }
 
-    var providerName: String {
-        switch provider {
-        case .api: AppSettings.shared.apiModel
+    /// 現在能用的 AI，依使用者選的優先順序；前一個答不出來才換下一個
+    var sources: [Provider] {
+        guard !ChunkerMode.on else { return [] }   // 錄影模式：不做任何 AI 翻譯
+        var list = available
+        if let first = Provider(rawValue: AppSettings.shared.aiFirst), let i = list.firstIndex(of: first) {
+            list.insert(list.remove(at: i), at: 0)
+        }
+        return list
+    }
+
+    /// 現在能用的 AI，固定順序（設定頁的選項）
+    var available: [Provider] {
+        var list: [Provider] = []
+        if !APIKey.value.isEmpty { list.append(.api) }
+        if ExampleStore.onDevice { list.append(.onDevice) }
+        if CloudAI.available { list.append(.cloud) }
+        return list
+    }
+
+    var providerName: String { name(provider) }
+
+    func name(_ p: Provider) -> String {
+        switch p {
+        case .api: AppSettings.shared.apiModel.isEmpty ? "自訂 API" : AppSettings.shared.apiModel
         case .onDevice: "Apple Intelligence"
         case .cloud: "捲字雲端 AI"
         case .none: AppSettings.shared.aiTranslate ? "Apple 翻譯" : "關閉"
@@ -108,28 +122,27 @@ final class WordTranslator {
         lastError = nil
 
         var got: [String: AIWordInfo] = [:]
-        let provider = provider
-        if provider == .api || provider == .cloud {
-            let s = AppSettings.shared
-            for chunk in stride(from: 0, to: todo.count, by: 25).map({ Array(todo[$0..<min($0 + 25, todo.count)]) }) {
+        let s = AppSettings.shared
+        for source in s.aiTranslate ? sources : [] {
+            let left = todo.filter { got[$0] == nil }
+            guard !left.isEmpty else { break }
+            let name = name(source)
+            if source == .onDevice {
+                #if canImport(FoundationModels)
+                for k in left { if var r = await OnDevice.translate(k) { r.source = name; got[k] = r } }
+                #endif
+                continue
+            }
+            for chunk in stride(from: 0, to: left.count, by: 25).map({ Array(left[$0..<min($0 + 25, left.count)]) }) {
                 do {
-                    let r = provider == .api
+                    let r = source == .api
                         ? try await ChatAPI.translate(chunk, baseURL: s.apiBaseURL, model: s.apiModel, key: APIKey.value)
                         : try await ChatAPI.translate(chunk, baseURL: CloudAI.baseURL, model: CloudAI.model,
                                                       key: try await Cloud.shared.bearer(), cloud: true)
-                    let name = providerName
                     got.merge(r.mapValues { var v = $0; v.source = name; return v }) { a, _ in a }
                 } catch { lastError = error.localizedDescription; break }
             }
         }
-        // Apple Intelligence for whatever the API didn't answer (or when there is no key)
-        #if canImport(FoundationModels)
-        if provider != .none, case .available = SystemLanguageModel.default.availability {
-            for k in todo where got[k] == nil {
-                if var r = await OnDevice.translate(k) { r.source = "Apple Intelligence"; got[k] = r }
-            }
-        }
-        #endif
         for (k, raw) in got {
             if raw.real == false { unknown.insert(k); continue }
             let v = raw.normalized(for: k)
@@ -184,27 +197,27 @@ nonisolated enum ChatAPI {
 
     static func translate(_ words: [String], baseURL: String, model: String, key: String, cloud: Bool = false) async throws -> [String: AIWordInfo] {
         // 雲端 AI：只送單字，提示詞在伺服器，結果大家共用快取
-        if cloud { return parse(try await send(["task": "word_info", "words": words], baseURL: baseURL, key: key, cloud: true), words: words) }
+        if cloud { return parse(try await send(["task": "word_info", "words": words], baseURL: baseURL, key: key, cloud: true)) }
         let prompt = """
             Words: \(words.joined(separator: ", "))
             JSON only: {"word": {"pos": "n./v./adj.…", "meanings": ["1–3 short common meanings, no parentheses or explanations"], "def": "short English definition"}}
             """
-        return parse(try await complete(prompt, baseURL: baseURL, model: model, key: key, cloud: cloud), words: words)
+        return parse(try await complete(prompt, baseURL: baseURL, model: model, key: key, cloud: cloud))
     }
 
     /// One chat request; returns the reply's text.
-    static func complete(_ prompt: String, baseURL: String, model: String, key: String, cloud: Bool = false) async throws -> String {
+    static func complete(_ prompt: String, system: String = instructions, baseURL: String, model: String, key: String, cloud: Bool = false) async throws -> String {
         let body: [String: Any] = [
             "model": model,
             "temperature": 0.2,
-            "messages": [["role": "system", "content": instructions], ["role": "user", "content": prompt]],
+            "messages": [["role": "system", "content": system], ["role": "user", "content": prompt]],
         ]
         return try await send(body, baseURL: baseURL, key: key, cloud: cloud)
     }
 
-    static func send(_ body: [String: Any], baseURL: String, key: String, cloud: Bool) async throws -> String {
+    static func send(_ body: [String: Any], baseURL: String, key: String, cloud: Bool, timeout: TimeInterval = 40) async throws -> String {
         guard let url = endpoint(baseURL), url.scheme == "https" else { throw Failure(message: "API 網址要用 https://") }
-        var req = URLRequest(url: url, timeoutInterval: 40)
+        var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -214,17 +227,18 @@ nonisolated enum ChatAPI {
         guard status == 200 else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
                 .flatMap { ($0["error"] as? [String: Any])?["message"] as? String }
-            throw Failure(message: cloud ? (msg ?? "雲端 AI 暫時不能用（HTTP \(status)）")
+            if cloud, let msg { await Cloud.shared.noteAIFailure(msg) }
+            throw Failure(message: cloud ? (msg ?? "雲端 AI 暫時無法使用（HTTP \(status)）")
                           : status == 401 ? "API key 無效" : status == 429 ? "請求過於頻繁，請稍後再試" : (msg ?? "HTTP \(status)"))
         }
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let content = ((root["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])?["content"] as? String
-        else { throw Failure(message: "回應格式不對") }
+        else { throw Failure(message: "回應格式錯誤") }
         return content
     }
 
     /// The model's text → infos; tolerant of ```json fences and of extra text around the object.
-    static func parse(_ content: String, words: [String]) -> [String: AIWordInfo] {
+    static func parse(_ content: String) -> [String: AIWordInfo] {
         guard let a = content.firstIndex(of: "{"), let b = content.lastIndex(of: "}"),
               let obj = try? JSONSerialization.jsonObject(with: Data(content[a...b].utf8)) as? [String: Any]
         else { return [:] }

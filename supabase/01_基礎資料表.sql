@@ -10,7 +10,7 @@ drop policy if exists "own backup" on public.juango_user_backups;
 create policy "own backup" on public.juango_user_backups for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 
--- 分享清單：知道 8 碼就能複製；只有主人能改。代碼 72 小時過期，再分享一次重新計時。
+-- 分享清單：知道 8 碼就能複製；只有主人能改。代碼 1 小時到 7 天過期（hours 欄，App 讓使用者選；舊版 App 沒送就是 72 小時），再分享一次重新計時。
 create or replace function public.new_share_code() returns text
 language sql volatile as $$
   select string_agg(substr('23456789ABCDEFGHJKMNPQRSTUVWXYZ', 1 + floor(random() * 31)::int, 1), '')
@@ -27,15 +27,19 @@ create table if not exists public.juango_shared_lists (
   updated_at timestamptz not null default now(),
   expires_at timestamptz not null default now() + interval '72 hours'
 );
+alter table public.juango_shared_lists add column if not exists hours integer not null default 72;
 alter table public.juango_shared_lists enable row level security;
 drop policy if exists "owner manages" on public.juango_shared_lists;
 create policy "owner manages" on public.juango_shared_lists for all to authenticated
   using (owner = auth.uid()) with check (owner = auth.uid());
 
 create or replace function public.shared_list_expiry() returns trigger
-language plpgsql set search_path = public as $$
+language plpgsql security definer set search_path = public as $$
 begin
-  new.expires_at := now() + interval '72 hours';
+  -- 後台擋下的名稱（55_名稱掃描.sql）不能再分享
+  if exists (select 1 from juango_battle_locked_names l where lower(l.name) = lower(trim(new.name))) then raise exception '這個名稱不能使用'; end if;
+  new.hours := least(168, greatest(1, coalesce(new.hours, 72)));
+  new.expires_at := now() + make_interval(hours => new.hours);
   new.updated_at := now();
   return new;
 end $$;
@@ -49,7 +53,7 @@ language plpgsql security definer set search_path = public as $$
 begin
   perform pg_advisory_xact_lock(hashtext('juango_shared_lists:' || new.owner::text));
   if (select count(*) from juango_shared_lists where owner = new.owner and expires_at > now()) >= 10 then
-    raise exception '分享清單最多 10 個，請先到「我的分享」刪掉不用的，或等舊的 72 小時過期';
+    raise exception '分享清單最多 10 個，請先到「我的分享」刪掉不用的，或等舊的過期';
   end if;
   return new;
 end $$;

@@ -21,6 +21,8 @@ export type Change =
     | {
       platform: string; product_id: string; kind: Kind; transaction_id: string;
       purchased_at: string | null; expires_at: string | null; days: number | null; status: Status;
+      // 分析用：TestFlight 和 App 審核是沙盒；金額是美元，退款（負數）不寫；兌換碼送的有 offer_code
+      sandbox: boolean | null; price: number | null; offer_code: string | null;
     }
   );
 
@@ -105,6 +107,9 @@ export function toChange(e: Record<string, unknown>): Change | string {
     purchased_at: iso(e.purchased_at_ms), expires_at: expires,
     days: p.kind === "prepaid" ? PASS_DAYS : null,
     status,
+    sandbox: e.environment === "SANDBOX" ? true : e.environment === "PRODUCTION" ? false : null,
+    price: typeof e.price === "number" && e.price >= 0 && status !== "refunded" ? e.price : null,
+    offer_code: str(e.offer_code) || null,
   };
 }
 

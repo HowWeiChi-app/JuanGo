@@ -19,6 +19,10 @@ create table if not exists public.beta_applicants (
   pro_user_id    uuid references auth.users on delete set null
 );
 create unique index if not exists beta_applicants_app_email on public.beta_applicants (app, email);
+-- Android 封測：開發者在 Play Console 加入名單後，後台寄出邀請信的時間（只寄一次）
+alter table public.beta_applicants add column if not exists play_invited_at timestamptz;
+-- 後台忽略（重複、測試或垃圾申請）：不算進待辦，也不能寄信或開 Pro
+alter table public.beta_applicants add column if not exists ignored_at timestamptz;
 
 -- 一次性下載連結：只存 sha256，有效期內只能用一次
 create table if not exists public.beta_tokens (
@@ -102,17 +106,19 @@ language sql security definer set search_path = public as $$
 $$;
 
 create or replace function public.beta_list() returns jsonb
-language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'app', app, 'email', email, 'nickname', nickname, 'os', os,
-    'source', source, 'created_at', created_at, 'pro_granted_at', pro_granted_at) order by created_at desc), '[]'::jsonb)
-  from beta_applicants
+language sql stable security definer set search_path = public, auth as $$
+  -- account：none 沒有帳號、unverified 要過驗證碼但沒登入成功、active 登入過、pro 登入過而且已經有 Pro
+  select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'app', a.app, 'email', a.email, 'nickname', a.nickname, 'os', a.os,
+    'source', a.source, 'created_at', a.created_at, 'pro_granted_at', a.pro_granted_at, 'play_invited_at', a.play_invited_at, 'ignored_at', a.ignored_at,
+    'account', case when u.id is null then 'none' when has_pro(u.id) then 'pro' when u.last_sign_in_at is null then 'unverified' else 'active' end) order by a.created_at desc), '[]'::jsonb)
+  from beta_applicants a left join lateral (select x.id, x.last_sign_in_at from auth.users x where lower(x.email) = a.email order by x.created_at limit 1) u on true
 $$;
 
 -- 一筆申請和它的帳號（auth.users 裡同一個 Email；沒登入過是 null）
 create or replace function public.beta_grant_lookup(p_id uuid) returns jsonb
 language sql stable security definer set search_path = public, auth as $$
   select jsonb_build_object('id', a.id, 'app', a.app, 'email', a.email, 'nickname', a.nickname, 'os', a.os,
-    'source', a.source, 'created_at', a.created_at, 'pro_granted_at', a.pro_granted_at,
+    'source', a.source, 'created_at', a.created_at, 'pro_granted_at', a.pro_granted_at, 'play_invited_at', a.play_invited_at, 'ignored_at', a.ignored_at,
     'user_id', (select u.id from auth.users u where lower(u.email) = a.email order by u.created_at limit 1))
   from beta_applicants a where a.id = p_id
 $$;
@@ -128,12 +134,50 @@ begin
    where entitlements.expires_at < excluded.expires_at or entitlements.status not in ('active', 'grace');
   update beta_applicants set pro_granted_at = coalesce(pro_granted_at, now()), pro_user_id = p_user, updated_at = now() where id = p_id;
   return (select jsonb_build_object('id', id, 'app', app, 'email', email, 'nickname', nickname, 'os', os,
-    'source', source, 'created_at', created_at, 'pro_granted_at', pro_granted_at) from beta_applicants where id = p_id);
+    'source', source, 'created_at', created_at, 'pro_granted_at', pro_granted_at, 'play_invited_at', play_invited_at) from beta_applicants where id = p_id);
+end $$;
+
+-- 標記 Android 封測邀請信已寄（只接受 Android 的捲字申請；已寄過就維持第一次的時間，回傳 null 表示不符合）
+create or replace function public.beta_mark_invited(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  update beta_applicants set play_invited_at = coalesce(play_invited_at, now()), updated_at = now()
+   where id = p_id and app = 'juango' and os = 'android';
+  if not found then return null; end if;
+  return (select jsonb_build_object('id', id, 'app', app, 'email', email, 'nickname', nickname, 'os', os,
+    'source', source, 'created_at', created_at, 'pro_granted_at', pro_granted_at, 'play_invited_at', play_invited_at) from beta_applicants where id = p_id);
+end $$;
+
+-- 忽略或取消忽略（p_ignored = false 就清掉）
+create or replace function public.beta_set_ignored(p_id uuid, p_ignored boolean) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  update beta_applicants set ignored_at = case when p_ignored then coalesce(ignored_at, now()) else null end, updated_at = now()
+   where id = p_id;
+  if not found then return null; end if;
+  return (select jsonb_build_object('id', id, 'app', app, 'email', email, 'nickname', nickname, 'os', os,
+    'source', source, 'created_at', created_at, 'pro_granted_at', pro_granted_at, 'play_invited_at', play_invited_at, 'ignored_at', ignored_at) from beta_applicants where id = p_id);
+end $$;
+
+-- 同步 Pro：申請者的 Email 對到的捲字帳號，如果 entitlements 裡已經有有效的 juango_pro，就補上 pro_granted_at（不覆蓋既有時間）。回傳補了幾筆
+create or replace function public.beta_sync_pro() returns int
+language plpgsql security definer set search_path = public, auth as $$
+declare n int;
+begin
+  update beta_applicants a set pro_granted_at = coalesce(a.pro_granted_at, now()), pro_user_id = coalesce(a.pro_user_id, u.id), updated_at = now()
+    from auth.users u
+   where lower(u.email) = a.email and a.app = 'juango' and a.pro_granted_at is null
+     and exists (select 1 from entitlements e where e.user_id = u.id and e.entitlement = 'juango_pro'
+                   and e.status in ('active', 'grace') and e.expires_at > now());
+  get diagnostics n = row_count;
+  return n;
 end $$;
 
 revoke all on function public.beta_rate_hit(text, text, int), public.beta_signup(text, text, text, text, text, text, int, text),
   public.beta_use_token(text), public.beta_unuse_token(text), public.beta_list(), public.beta_grant_lookup(uuid),
-  public.beta_mark_granted(uuid, uuid, timestamptz) from public, anon, authenticated;
+  public.beta_mark_granted(uuid, uuid, timestamptz), public.beta_mark_invited(uuid),
+  public.beta_set_ignored(uuid, boolean), public.beta_sync_pro() from public, anon, authenticated;
 grant execute on function public.beta_rate_hit(text, text, int), public.beta_signup(text, text, text, text, text, text, int, text),
   public.beta_use_token(text), public.beta_unuse_token(text), public.beta_list(), public.beta_grant_lookup(uuid),
-  public.beta_mark_granted(uuid, uuid, timestamptz) to service_role;
+  public.beta_mark_granted(uuid, uuid, timestamptz), public.beta_mark_invited(uuid),
+  public.beta_set_ignored(uuid, boolean), public.beta_sync_pro() to service_role;

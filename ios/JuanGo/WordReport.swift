@@ -15,7 +15,7 @@ enum WordReport {
         .init(id: "example", label: "例句錯誤或不通順"),
         .init(id: "example_zh", label: "例句翻譯錯誤"),
         .init(id: "audio", label: "發音錯誤"),
-        .init(id: "similar", label: "相似字詞不對"),
+        .init(id: "similar", label: "相似字詞錯誤"),
         .init(id: "level", label: "分級錯誤"),
         .init(id: "other", label: "其他"),
     ]
@@ -25,7 +25,7 @@ enum WordReport {
     private static let deviceKey = "wordReports.device"
 
     /// A random id for this install, so people who aren't signed in can't report the same thing all day.
-    private static var device: String {
+    static var device: String {
         if let d = UserDefaults.standard.string(forKey: deviceKey) { return d }
         let d = UUID().uuidString
         UserDefaults.standard.set(d, forKey: deviceKey)
@@ -76,40 +76,55 @@ struct WordReportSheet: View {
     let word: Word
     @Environment(\.dismiss) private var dismiss
     @State private var kind: WordReport.Kind?
+    @AppStorage("ownBar") private var ownBar = true
     @State private var note = ""
     @State private var sending = false
     @State private var done: String?
 
     var body: some View {
         NavigationStack {
-            Form { Group {
-                Section {
-                    ForEach(WordReport.kinds) { k in
-                        Button { kind = k } label: {
-                            HStack {
-                                Text(k.label).foregroundStyle(.primary)
-                                Spacer()
-                                if kind == k { LIcon("checkmark").foregroundStyle(.tint) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SectionBox(header: "「\(word.term)」的問題類型") {
+                        VStack(spacing: 0) {
+                            ForEach(Array(WordReport.kinds.enumerated()), id: \.element.id) { i, k in
+                                if i > 0 { Divider() }
+                                Button { kind = k } label: {
+                                    HStack {
+                                        Text(k.label).foregroundStyle(.primary)
+                                        Spacer()
+                                        if kind == k { LIcon("checkmark").foregroundStyle(Color.themeAccent) }
+                                    }
+                                    .sectionRow()
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.press)
                             }
                         }
                     }
-                } header: { Text("「\(word.term)」哪裡有問題？") }
-                Section {
-                    TextField("補充說明，選填", text: $note, axis: .vertical)
-                        .lineLimit(2...5)
-                        .onChange(of: note) { if note.count > WordReport.noteLimit { note = String(note.prefix(WordReport.noteLimit)) } }
-                } footer: {
-                    Text("會附上這個字的內容和 App 版本。\(note.count) / \(WordReport.noteLimit)")
+                    SectionBox(footer: "將附上此單字的內容與 App 版本。\(note.count) / \(WordReport.noteLimit)") {
+                        TextField("補充說明，選填", text: $note, axis: .vertical)
+                            .lineLimit(2...5)
+                            .onChange(of: note) { if note.count > WordReport.noteLimit { note = String(note.prefix(WordReport.noteLimit)) } }
+                            .sectionRow()
+                    }
                 }
-            }.listRowBackground(Color.cardFill) }
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 28).hingeCentered()
+            }
             .font(.app(.body))
             .themedBackground()
             .navigationTitle("回報問題")
             .navigationBarTitleDisplayMode(.inline)
+            .ownLeadingButton(icon: "xmark", label: "取消") { dismiss() }
+            .ownBarItems((kind == nil || sending) ? [] : [
+                OwnBarButton(title: "送出", icon: "checkmark") { send() }
+            ], back: false)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("送出") { send() }.disabled(kind == nil || sending)
+                if !ownBar {
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("送出") { send() }.disabled(kind == nil || sending)
+                    }
                 }
             }
             .appAlert(done ?? "", isPresented: Binding(get: { done != nil }, set: { if !$0 { done = nil; dismiss() } })) {
@@ -125,7 +140,7 @@ struct WordReportSheet: View {
         Task {
             let sent = await WordReport.submit(word: word.term, kind: kind.id, note: note, snapshot: snapshot)
             sending = false
-            done = sent ? "已送出，謝謝你的回報" : "目前無網路連線，連線後將自動送出"
+            done = sent ? "已送出，感謝您的回報" : "目前無網路連線，連線後將自動送出"
         }
     }
 }
