@@ -1,4 +1,4 @@
--- ⚠️ 已經在用的資料庫不要單獨重跑這個檔：它會把 battle_join、battle_quit 等換回最早的版本。
+-- 注意：已經在用的資料庫不要單獨重跑這個檔：它會把 battle_join、battle_quit 等換回最早的版本。
 --    真的重跑了，要依序再跑：06_對戰題庫.sql → 07_排位賽.sql → 08_對戰社交.sql → 09_房間等候室.sql → 12_訂閱.sql → 16_對戰權限.sql。
 -- JuanGo live battles: 5 rounds, same questions, faster right answers score more, the last round counts 1.5x.
 -- Run once in Supabase → SQL Editor, then run 06_對戰題庫.sql.

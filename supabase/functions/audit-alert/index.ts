@@ -19,7 +19,7 @@ function line(r: Row): string {
   const what = `${ops[r.op] ?? r.op} ${r.tbl.replace(/^public\./, "")}${r.row ? ` ${r.row}` : ""}`;
   const cols = r.changed ? `：${r.changed}` : "";
   const ip = r.ip ? ` IP ${r.ip}` : "";
-  return `⚠️ ${r.reason}｜${r.at} ${who} ${what}${cols}${ip}`;
+  return `${r.reason}｜${r.at} ${who} ${what}${cols}${ip}`;
 }
 
 Deno.serve(async () => {
@@ -36,15 +36,15 @@ Deno.serve(async () => {
   if (!rows.length && !bursts.length) return new Response("nothing suspicious");
 
   const lines = [
-    ...bursts.map((b) => `⚠️ 短時間大量異動｜${b.id ? `${b.name ?? ""}（${b.id}）` : `IP ${b.ip}`} 這 10 分鐘改了 ${b.n} 次`),
+    ...bursts.map((b) => `短時間大量異動｜${b.id ? `${b.name ?? ""}（${b.id}）` : `IP ${b.ip}`} 這 10 分鐘改了 ${b.n} 次`),
     ...rows.map(line),
   ];
-  const subject = `⚠️ 捲字資料庫：${lines.length} 筆可疑異動` + (rows.length >= 100 ? "（只列前 100 筆）" : "");
+  const subject = `捲字資料庫：${lines.length} 筆可疑異動` + (rows.length >= 100 ? "（只列前 100 筆）" : "");
   const text = lines.join("\n") + "\n\n完整紀錄：Supabase › Table Editor › 管理 › 可疑異動、異動紀錄";
   const html = `<div style="font:14px/1.6 -apple-system,sans-serif">${
     lines.map((l) => `<div style="color:#b42318">${esc(l)}</div>`).join("")
   }<p style="color:#666">完整紀錄：Supabase › Table Editor › 管理 › 可疑異動、異動紀錄</p></div>`;
 
-  await tell({ db, env, http: fetch, mail, to }, { title: "⚠️ 可疑異動", body: `${lines.length} 筆，內容在信裡`, open: "overview" }, { subject, text, html }, true);
+  await tell({ db, env, http: fetch, mail, to }, { title: "可疑異動", body: `${lines.length} 筆，內容在信裡`, open: "overview" }, { subject, text, html }, true);
   return new Response(`sent ${rows.length}`);
 });

@@ -82,7 +82,7 @@ struct ArticleView: View {
         }
         .navigationTitle("文章").navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Button(article.reviewed ? "已看完 ✓" : "看完了") { article.reviewed.toggle(); reset() }.tint(.brand)
+            Button(article.reviewed ? "已看完" : "看完了") { article.reviewed.toggle(); reset() }.tint(.brand)
         }
         .safeAreaInset(edge: .bottom) { bar }
         .onChange(of: article) { store.update(article) }
