@@ -4,53 +4,36 @@ __pycache__/
 xcuserdata/
 *.xcuserstate
 DerivedData/
+graphify-out/
 
-# 編譯和發版輸出
+# 編譯、發版和本機資料（備份在 dist/backup/）
 build/
 dist/
 *.xcarchive
 *.ipa
 *.apk
+*.aab
 
-# 本機文件
-*.docx
-夜間工作報告.md
-
-# 工具產生的檔案
+# 產生工具的中間檔
+tools/content/patch.sql
+tools/exams/pdf/
 tools/examples/gen
 tools/examples/log*.txt
 tools/examples/words-source.json
-tools/examples/out*.jsonl
-tools/exams/pdf/
+tools/examples/*.jsonl
+tools/examples/claude_batch.txt
 
 # Supabase CLI
-supabase/.temp/
+supabase/**/.temp/
 
-# 本機用的開發版捷徑
+# 本機文件、捷徑和私人檔案
+/CLAUDE.md
+/PLAN.md
+/MEMORY.md
+/SUMMARY.md
 *.command
-
-# 私人截圖、資料和 Dia Cowork 的工作檔（不放 GitHub）
+*.docx
 截圖/
 使用者加入的檔案/
 .dia-cowork/
 .dia-cowork-stage/
-/PLAN.md
-/MEMORY.md
-/SUMMARY.md
-# 例句重產的中間檔
-tools/examples/claude_batch.txt
-tools/content/patch.sql
-tools/examples/claude_out.jsonl
-tools/examples/haiku樣本.jsonl
-
-# Graphify knowledge graph output
-graphify-out/
-
-# Supabase CLI 本機專案連結（不進 repo）
-supabase/**/.temp/
-
-# 本機對話樣本（內容不明，不進 repo）
-tools/examples/claude_alt.jsonl
-
-# 本機 Claude 專案規則（不進 repo）
-/CLAUDE.md
