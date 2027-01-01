@@ -1,5 +1,5 @@
 // 自己抓更新（Android）：打開 App 時從 Supabase 的 juango_app_releases 找比這支 App 新的 android 安裝檔，
-// 有的話跳提醒，按「下載」用瀏覽器抓 APK，點開就能覆蓋安裝。安裝檔本身還是放在 GitHub Release。
+// 有的話跳提醒，按「下載」開那一列的網址（現在都是 Google Play 的頁面）。
 // 上架新版：tools/發版.sh 會印出要貼去 Supabase 的那一列（supabase/40_App更新.sql）。
 // Google Play 版（fromPlay）不能自己抓安裝檔：一天最多提醒一次，按「更新」開 Play 的捲字頁面。
 // 所以 Play 那邊真的可以下載之後，才能新增那一列。

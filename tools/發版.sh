@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 編譯要發布的 iPhone 和 Android 版，放到 dist/release/。
-# iPhone 版沒有簽名，只放 GitHub Release；上架用 Xcode 另外 archive。
+# 檔案只留在本機，不放 GitHub Release。iPhone 版沒有簽名；上架用 Xcode 另外 archive。
 #
 # 用法：在 repo 根目錄執行  bash tools/發版.sh "這版改了什麼（App 內更新提醒會顯示）"
 # 最後會印出要貼去 Supabase 的一列（juango_app_releases，Android 新版檢查讀這張表）。
@@ -51,12 +51,12 @@ BUILD="$(sed -n 's/^version: [^+]*+\(.*\)/\1/p' android/pubspec.yaml)"
 echo "== 完成"
 (cd "$OUT" && shasum -a 256 ./*)
 
-# Android 新版檢查讀 Supabase：安裝檔上傳到 GitHub Release 之後，把這一列貼去 SQL Editor 執行
+# Android 新版檢查讀 Supabase：Google Play 上架之後，把這一列貼去 SQL Editor 執行
 NOTES_SQL="$(printf '%s' "${1:-}" | sed "s/'/''/g")"
 cat <<SQL
 
-== 貼去 Supabase SQL Editor（安裝檔上傳到 v$VERSION 之後才執行）：
+== 貼去 Supabase SQL Editor（Google Play 上架 $VERSION 之後才執行）：
 insert into public.juango_app_releases (platform, version, build, notes, url)
 values ('android', '$VERSION', $BUILD, '$NOTES_SQL',
-  'https://github.com/HowWeiChi-app/JuanGo/releases/download/v$VERSION/$APP-$VERSION.apk');
+  'https://play.google.com/apps/testing/me.howweichi.juango');
 SQL

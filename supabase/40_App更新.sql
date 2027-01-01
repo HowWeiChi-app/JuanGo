@@ -1,8 +1,8 @@
 -- App 新版檢查：Android 打開時從這張表找比目前版本新的安裝檔。
 -- App 只能讀；新增用 SQL Editor。整個檔可以重跑。
--- 每發一版 Android，在 tools/發版.sh 印出的那一列貼去執行（安裝檔的網址要已經上傳好）：
+-- 每發一版 Android，在 tools/發版.sh 印出的那一列貼去執行（等 Google Play 上架後再執行）：
 --   insert into public.juango_app_releases (platform, version, build, notes, url)
---   values ('android', '1.1.0', 8, E'・第一項\n・第二項', 'https://github.com/…/JuanGo-1.1.0.apk');
+--   values ('android', '1.1.0', 8, E'・第一項\n・第二項', 'https://play.google.com/apps/testing/me.howweichi.juango');
 -- 同一版號和 build 只能有一列；App 會比版號，同版號再比 build。
 create table if not exists public.juango_app_releases (
   platform   text not null check (platform in ('android', 'ios')),
