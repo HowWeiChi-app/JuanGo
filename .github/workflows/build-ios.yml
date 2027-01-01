@@ -25,6 +25,11 @@ jobs:
 
       - name: 編譯（不簽名）
         run: |
-          xcodebuild -project ios/JuanGo.xcodeproj -target JuanGo \
-            -configuration Release -sdk iphoneos \
-            CODE_SIGNING_ALLOWED=NO build
+          # 有 Swift 套件，要用 -scheme；失敗時只印錯誤，不用翻整份紀錄
+          if ! xcodebuild -project ios/JuanGo.xcodeproj -scheme JuanGo \
+            -configuration Release -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1; then
+            grep -E 'error:|BUILD FAILED' build.log | sort -u | head -50
+            tail -30 build.log
+            exit 1
+          fi
