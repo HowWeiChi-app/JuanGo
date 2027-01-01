@@ -217,7 +217,7 @@ node --test supabase/functions/test/
 
 部署：先 `supabase functions deploy push-announce --no-verify-jwt`，再到 SQL Editor 跑 `supabase/46_推播公告.sql`（會建立排程）。
 金鑰不對時公告會停下來，原因寫在 `管理.推播公告` 的「錯誤」，修好後 3 分鐘內自動接著送，已經收到的手機不會再收一次。
-自己安裝的 IPA（SideInstaller）沒有推播權限，收不到公告。
+自己簽名安裝的 IPA 沒有推播權限，收不到公告。
 
 ## 商店訂閱（revenuecat-webhook）
 

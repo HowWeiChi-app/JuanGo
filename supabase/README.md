@@ -55,7 +55,7 @@
 | 營運與安全 | `25_刪帳號清資料.sql` | 刪帳號時清掉課文照片、同一個 Email 的活動申請／測試版申請／聯絡訊息，搭配 `functions/account-cleanup`。最後跑，可以重跑 |
 | 營運與安全 | `45_已刪除帳號名單.sql` | 刪帳號時留一筆 id 和 Email 雜湊（`deleted_accounts`），讓永久保存的加密備份知道要清掉誰。要在 `25` 之後，可以重跑 |
 | 營運與安全 | `20_資料庫整理.sql` | 清掉沒在用的表和函式、每天清舊紀錄（`cloud_cleanup`：異動紀錄留 30 天、排程紀錄留 7 天）、「管理」中文檢視表、欄位中文說明 |
-| 開發 | `18_開發帳號.sql` | 開發帳號名單、舊的 Android 開發版更新檔、開發版回報問題 |
+| 開發 | `18_開發帳號.sql` | 開發帳號名單、開發版的問題回報 |
 | 開發 | `32_TestFlight版本.sql` | `juango_testflight`：TestFlight 最新版號與更新項目，供 App 提醒測試者更新，可以重跑 |
 | 開發 | `33_字典修正檔.sql` | `juango_content_patch`：Android 字典與考古題線上修正檔，可以重跑 |
 | 開發 | `51_更新導覽.sql` | `juango_whats_new`：iOS／Android 「本次更新內容」導覽，可以重跑 |

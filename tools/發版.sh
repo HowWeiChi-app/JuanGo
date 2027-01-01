@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 編譯要發布的 iPhone 和 Android 版，放到 dist/release/。
-# iPhone 版沒有簽名，安裝時用 Sideloadly 或 AltStore 以自己的 Apple ID 簽。
+# iPhone 版沒有簽名，只放 GitHub Release；上架用 Xcode 另外 archive。
 #
 # 用法：在 repo 根目錄執行  bash tools/發版.sh "這版改了什麼（App 內更新提醒會顯示）"
 # 最後會印出要貼去 Supabase 的一列（juango_app_releases，Android 新版檢查讀這張表）。
