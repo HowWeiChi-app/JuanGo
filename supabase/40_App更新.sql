@@ -1,4 +1,4 @@
--- App 新版檢查：Android 打開時從這張表找比目前版本新的安裝檔（之前是讀 GitHub 上的 release/latest.json）。
+-- App 新版檢查：Android 打開時從這張表找比目前版本新的安裝檔。
 -- App 只能讀；新增用 SQL Editor。整個檔可以重跑。
 -- 每發一版 Android，在 tools/發版.sh 印出的那一列貼去執行（安裝檔的網址要已經上傳好）：
 --   insert into public.juango_app_releases (platform, version, build, notes, url)

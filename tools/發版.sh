@@ -4,8 +4,6 @@
 #
 # 用法：在 repo 根目錄執行  bash tools/發版.sh "這版改了什麼（App 內更新提醒會顯示）"
 # 最後會印出要貼去 Supabase 的一列（juango_app_releases，Android 新版檢查讀這張表）。
-# 同時重寫 release/latest.json，給舊版 App 用（舊版還讀 GitHub）。它要跟著 commit 推上 main，
-# 而且要等 GitHub Release 的安裝檔換好再推，App 才不會抓到舊檔。
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -49,7 +47,6 @@ cp -R "$WORK/products/Release-iphoneos/$APP.app" "$WORK/Payload/"
 (cd "$WORK" && zip -qry "$OUT/$APP-$VERSION.ipa" Payload)
 
 BUILD="$(sed -n 's/^version: [^+]*+\(.*\)/\1/p' android/pubspec.yaml)"
-python3 tools/寫更新資訊.py "$VERSION" "$BUILD" "${1:-}"
 
 echo "== 完成"
 (cd "$OUT" && shasum -a 256 ./*)
