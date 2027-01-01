@@ -58,5 +58,5 @@ cat <<SQL
 == 貼去 Supabase SQL Editor（Google Play 上架 $VERSION 之後才執行）：
 insert into public.juango_app_releases (platform, version, build, notes, url)
 values ('android', '$VERSION', $BUILD, '$NOTES_SQL',
-  'https://play.google.com/apps/testing/me.howweichi.juango');
+  'https://play.google.com/store/apps/details?id=me.howweichi.juango');
 SQL

@@ -7,7 +7,7 @@
 | 平台 | 狀態 | 系統需求 |
 |---|---|---|
 | iPhone | 已上架 [App Store](https://apps.apple.com/tw/app/id6842293590)，目前版本為 1.1.1 | iOS 26 以上 |
-| Android | [Google Play 封閉測試](https://play.google.com/apps/testing/me.howweichi.juango)中 | 依 Google Play 頁面標示 |
+| Android | 已上架 [Google Play](https://play.google.com/store/apps/details?id=me.howweichi.juango)，目前版本為 1.1.1 | Android 7.0 以上 |
 
 官方網站：<https://howweichi.me/juango/>
 
