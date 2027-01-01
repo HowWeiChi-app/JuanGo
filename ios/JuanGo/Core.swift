@@ -1388,7 +1388,7 @@ struct OutlinedCardButtonStyle: ButtonStyle {
 // MARK: - Speech
 
 @MainActor enum Speech {
-    private static let synth = AVSpeechSynthesizer()
+    private static var synth = AVSpeechSynthesizer()
     private static var voice: AVSpeechSynthesisVoice?
     /// Latest request while the voice is still loading (only the newest one is spoken).
     private static var pending: (text: String, rate: Double?, ipa: String?)?
@@ -1432,6 +1432,8 @@ struct OutlinedCardButtonStyle: ButtonStyle {
             return
         }
         synth.stopSpeaking(at: .immediate)
+        // 帶音標念時系統引擎偶爾會卡住不出聲（對照字時有時無），每次換一個新的
+        if ipa?.isEmpty == false { synth = AVSpeechSynthesizer() }
         let u: AVSpeechUtterance
         if let ipa, !ipa.isEmpty {
             let s = NSMutableAttributedString(string: spoken(text))
