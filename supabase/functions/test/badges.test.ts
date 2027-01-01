@@ -73,7 +73,7 @@ test("聖誕節活動：2026 年練習過或打過對戰就有", skip, async () 
   assert.equal(await count(), 1, "發出去時就先記下已經符合的人");
   assert.equal(await t.admin("admin_badge_count($1)", [n]), 1);
   const [b] = await t.mine(1);
-  assert.deepEqual(b, { id: `event-${n}`, title: XMAS.title, note: XMAS.note, back: "2026", look: 3, color: XMAS.color, art: XMAS.art, party: { ...XMAS.party, rev: "live" }, earned: true, ended: false });
+  assert.deepEqual(b, { id: `event-${n}`, title: XMAS.title, note: XMAS.note, back: "2026", look: 3, color: XMAS.color, art: XMAS.art, party: { ...XMAS.party, rev: "live" }, earned: true, ended: Date.now() >= Date.parse(XMAS.to_at) });
   await t.mine(1);
   assert.equal(await count(), 1, "重複呼叫不會重複記");
 
