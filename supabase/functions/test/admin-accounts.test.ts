@@ -145,7 +145,9 @@ test("成員權限逐項開關：開了才能做，關掉馬上不行；改不�
     }
     for (const action of ["accounts", "account_perms", "settings", "setting_save", "ai_credit", "ai_credit_set"]) assert.equal((await call(admin, { action, username: "amy", perms: ["users"], key: "ai_day", value: 1 }, a.token)).error, "forbidden");
     assert.equal((await call(monitor, { action: "table", table: "" }, a.token)).error, "forbidden");
-    assert.equal((await call(data as any, { action: "tables" }, a.token)).error, "forbidden");
+    // 資料表：有 data 權限才能看（這裡沒有簽名，過了權限會停在裝置檢查），改、刪、新增都不行
+    for (const action of ["tables", "rows", "row"]) assert.equal((await call(data as any, { action }, a.token)).error, perm === "data" ? "device" : "forbidden", `${perm} ${action}`);
+    for (const action of ["insert", "update", "delete", "restore", "pro", "ban", "notify", "push", "別的", undefined]) assert.equal((await call(data as any, { action }, a.token)).error, "forbidden", `${perm} ${action}`);
     assert.equal((await call(monitor, { action: "stats" }, a.token)).ok, true);
   }
   // 審核清單只給有權限的那幾段；Email 要能看使用者
