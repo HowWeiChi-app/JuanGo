@@ -1,7 +1,8 @@
--- ⚠️ 重跑這個檔之後，一定要依序再跑：08_對戰社交.sql → 09_房間等候室.sql → 12_訂閱.sql → 34_電腦擴充.sql → 41_對戰配對時間.sql →
+-- ⚠️ 重跑這個檔之後，一定要依序再跑：08_對戰社交.sql → 09_房間等候室.sql → 12_訂閱.sql → 34_電腦擴充.sql → 35_賽季主題.sql → 41_對戰配對時間.sql →
 --    47_好友上線與邀請.sql → 16_對戰權限.sql。正式資料庫（2026-12-22）跑的是這些檔的新版，沒有必要就不要重跑這個檔。
 --    這個檔裡的 battle_board／battle_board_season（排行不含電腦）、battle_bot_name、battle_bot_target、battle_bot_ms、
 --    battle_join、has_pro 是舊版，後面幾個檔會換成新版；只重跑這個檔，電腦會從排行消失、房間和 Pro 判斷也會變回舊的。
+--    battle_make_round（出題）和 battle_season_reset（賽季結算）在這裡是沒有賽季主題的版本，35_賽季主題.sql 會換成新版。
 -- JuanGo ranked battles (run after 05_對戰基礎.sql and 06_對戰題庫.sql): 10 questions, tiers, seasons, the computer
 -- playing like a player of the tier, the season leaderboard, nickname reports and blocking.
 -- The numbers live in supabase/對戰規則.json; the copy below must match it (tools/對戰模擬.py checks).
@@ -237,17 +238,26 @@ language sql stable set search_path = public as $$ select t at time zone 'Asia/T
 
 create or replace function public.battle_season(t timestamptz default clock_timestamp()) returns text
 language sql stable set search_path = public as $$
-  select to_char(battle_local(t), 'YYYY') || '-S' || ((extract(month from battle_local(t))::int + 1) / 2)
+  select to_char(battle_local(t), 'YYYY') || '-S' ||
+    case when extract(year from battle_local(t))::int >= 2027
+         then (extract(month from battle_local(t))::int - 1) / 3 + 1
+         else (extract(month from battle_local(t))::int + 1) / 2 end
 $$;
 
--- first and last day of a season, e.g. 2026-S6 → 2026-11-01 and 2026-12-31
+-- first and last day of a season, e.g. 2026-S6 → 2026-11-01 and 2026-12-31, 2027-S1 → 2027-01-01 and 2027-03-31
+-- （2026 每季兩個月、一年六季；2027 起每季三個月、一年四季）
 create or replace function public.battle_season_first(s text) returns date
 language sql immutable set search_path = public as $$
-  select make_date(split_part(s, '-S', 1)::int, split_part(s, '-S', 2)::int * 2 - 1, 1)
+  select make_date(split_part(s, '-S', 1)::int,
+    case when split_part(s, '-S', 1)::int >= 2027
+         then split_part(s, '-S', 2)::int * 3 - 2
+         else split_part(s, '-S', 2)::int * 2 - 1 end, 1)
 $$;
 create or replace function public.battle_season_last(s text) returns date
 language sql immutable set search_path = public as $$
-  select (battle_season_first(s) + interval '2 months' - interval '1 day')::date
+  select (battle_season_first(s) +
+    case when split_part(s, '-S', 1)::int >= 2027 then interval '3 months' else interval '2 months' end
+    - interval '1 day')::date
 $$;
 create or replace function public.battle_season_prev(s text) returns text
 language sql immutable set search_path = public as $$
