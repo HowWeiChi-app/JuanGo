@@ -21,9 +21,9 @@ def fetch(job):
     body = open(path, "rb").read() if os.path.exists(path) else b""
     if not body.startswith(b"%PDF"):
         if body: os.remove(path)
-        return f"✗ {name}：沒有拿到 PDF"
+        return f"失敗：{name}：沒有拿到 PDF"
     sha = hashlib.sha256(body).hexdigest()
-    if src.get("sha256", sha) != sha: return f"✗ {name}：和清單的指紋不同"
+    if src.get("sha256", sha) != sha: return f"失敗：{name}：和清單的指紋不同"
     src["sha256"] = sha
 
 with ThreadPoolExecutor(4) as pool:
