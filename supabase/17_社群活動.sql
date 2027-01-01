@@ -118,16 +118,9 @@ exception when unique_violation then
   return 'duplicate';
 end $$;
 
--- 用 token 找申請（兌換頁打開時）。
-create or replace function public.promo_claim_lookup(p_token_hash text) returns jsonb
-language sql stable set search_path = public as $$
-  select jsonb_build_object(
-    'id', c.id, 'app', c.app, 'status', c.status, 'expired', c.token_expires_at < now(),
-    'code', k.code, 'platform', k.platform)
-  from promo_claims c left join promo_codes k on k.claimed_by = c.id
-  where c.token_hash = p_token_hash and c.status in ('sent','redeemed')
-$$;
+-- 用 token 找申請的 promo_claim_lookup 在 73_活動直接開Pro.sql。
 
+-- 舊流程（發商店兌換碼）：73_活動直接開Pro.sql 改成直接開 Pro 之後沒有用到，留著給舊資料。
 -- 發一組代碼。同一個申請只會拿到一組：已經有就回傳那組（already = true）。
 -- 回傳 null 代表過期，{"sold_out": true} 代表這個平台的代碼發完了。
 create or replace function public.promo_issue_code(p_claim_id uuid, p_platform text) returns jsonb
@@ -189,11 +182,11 @@ begin
 end $$;
 
 revoke all on function public.promo_current(), public.promo_stats(), public.promo_rate_hit(text, text, int),
-  public.promo_apply(text, text, text, int, int, text, text, text), public.promo_claim_lookup(text),
+  public.promo_apply(text, text, text, int, int, text, text, text),
   public.promo_issue_code(uuid, text), public.promo_approved(uuid[], int), public.promo_mark_sent(uuid, text, int), public.promo_unsend(uuid), public.promo_cleanup()
   from public, anon, authenticated;
 grant execute on function public.promo_current(), public.promo_stats(), public.promo_rate_hit(text, text, int),
-  public.promo_apply(text, text, text, int, int, text, text, text), public.promo_claim_lookup(text),
+  public.promo_apply(text, text, text, int, int, text, text, text),
   public.promo_issue_code(uuid, text), public.promo_approved(uuid[], int), public.promo_mark_sent(uuid, text, int), public.promo_unsend(uuid), public.promo_cleanup()
   to service_role;
 

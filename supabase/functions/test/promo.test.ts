@@ -10,9 +10,10 @@ import { handle as claim } from "../promo-claim/handler.ts";
 import { handle as send, email } from "../promo-send/handler.ts";
 import type { Db } from "../_shared/db.ts";
 
-type Claim = { id: string; email: string; post_url: string; app: string; status: string; token_hash?: string; expires?: number; platform?: string };
+type Claim = { id: string; email: string; post_url: string; app: string; status: string; token_hash?: string; expires?: number; platform?: string; pro_user?: string; pro_exp?: string };
 function fakeDb(quota = 3) {
-  const s = { quota, open: true, claims: [] as Claim[], codes: [] as { code: string; app: string; platform: string; by?: string }[], hits: [] as string[], uploads: [] as string[] };
+  const s = { quota, open: true, claims: [] as Claim[], codes: [] as { code: string; app: string; platform: string; by?: string }[], hits: [] as string[], uploads: [] as string[],
+             users: [] as { id: string; email: string }[], pro: new Map<string, number>() };
   const used = () => s.claims.filter((c) => c.status !== "rejected").length;
   const db: Db = {
     async rpc(fn, a: any = {}) {
@@ -34,7 +35,21 @@ function fakeDb(quota = 3) {
           const c = s.claims.find((x) => x.token_hash === a.p_token_hash && ["sent", "redeemed"].includes(x.status));
           if (!c) return ok(null);
           const k = s.codes.find((x) => x.by === c.id);
-          return ok({ id: c.id, app: c.app, status: c.status, expired: (c.expires ?? 0) < Date.now(), code: k?.code ?? null, platform: k?.platform ?? null });
+          return ok({ id: c.id, app: c.app, status: c.status, expired: (c.expires ?? 0) < Date.now(), email: c.email, pro_expires_at: c.pro_exp ?? null, code: k?.code ?? null, platform: k?.platform ?? null });
+        }
+        case "promo_grant_pro": {   // 照 73_活動直接開Pro.sql
+          const c = s.claims.find((x) => x.token_hash === a.p_token_hash && ["sent", "redeemed"].includes(x.status));
+          if (!c) return ok({ error: "not_found" });
+          if (c.status === "redeemed") return ok({ status: "granted", expires_at: c.pro_exp, already: true });
+          if ((c.expires ?? 0) < Date.now()) return ok({ error: "expired" });
+          if (c.app !== "juango") return ok({ error: "invalid" });
+          const u = s.users.find((x) => x.email === a.p_email.trim().toLowerCase());
+          if (!u) return ok({ error: "no_account" });
+          if (s.claims.some((x) => x.pro_user === u.id && x.id !== c.id)) return ok({ error: "used_account" });
+          const exp = Date.now() + 365 * 864e5;
+          s.pro.set(u.id, Math.max(s.pro.get(u.id) ?? 0, exp));
+          c.status = "redeemed"; c.pro_user = u.id; c.pro_exp = new Date(exp).toISOString();
+          return ok({ status: "granted", expires_at: c.pro_exp, already: false });
         }
         case "promo_issue_code": {
           const c = s.claims.find((x) => x.id === a.p_claim_id)!;
@@ -69,13 +84,26 @@ const post = (fn: string, b: unknown, ip = "1.2.3.4", headers: Record<string, st
   new Request(`https://x.test/${fn}`, { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": ip, origin: "https://howweichi.me", ...headers }, body: JSON.stringify(b) });
 const good = { step: "submit", email: "Student@Example.com", post_url: "instagram.com/p/DAbcdEFgh12/?igsh=x", platform: "instagram", likes: 20, views: 12000, app: "juango", device: "ios", agreed: true };
 
+test("連結規則：其他平台的公開貼文也收，首頁、限動、官網擋掉", () => {
+  assert.deepEqual(parsePost("https://www.tiktok.com/@a.b/video/7312345678901234567?is_from_webapp=1&_r=1&t=x"),
+    { url: "https://www.tiktok.com/@a.b/video/7312345678901234567?is_from_webapp=1&_r=1", platform: "tiktok" });
+  assert.equal((parsePost("youtu.be/AbCdEfGh123?si=zz") as any).url, "https://youtu.be/AbCdEfGh123");
+  assert.equal((parsePost("https://www.dcard.tw/f/sh/p/255555555") as any).platform, "dcard");
+  assert.equal((parsePost("https://blog.example.com/post/1") as any).platform, "other");
+  assert.match((parsePost("https://www.facebook.com/") as any).error, /首頁/);
+  assert.match((parsePost("https://www.facebook.com/stories/123") as any).error, /限動/);
+  assert.match((parsePost("https://howweichi.me/free-year/") as any).error, /官網/);
+  assert.equal((checkApplication({ ...good, post_url: "https://blog.example.com/post/1", platform: "dcard" }) as any).post_platform, "dcard");
+  assert.equal((checkApplication({ ...good, post_url: "https://www.tiktok.com/@a/video/123456", platform: "dcard" }) as any).post_platform, "tiktok");
+  assert.equal((checkApplication({ ...good, post_url: "https://blog.example.com/post/1", platform: "evil" }) as any).post_platform, "other");
+});
+
 test("連結規則：限動、一般貼文、Threads", () => {
   assert.match((parsePost("https://www.instagram.com/stories/a/123456/") as any).error, /限動/);
   assert.deepEqual(parsePost("instagram.com/reel/AbCdE12/"), { url: "https://www.instagram.com/reel/AbCdE12/", platform: "instagram" });
   assert.deepEqual(parsePost("https://www.instagram.com/some.user/p/AbCdE12"), { url: "https://www.instagram.com/p/AbCdE12/", platform: "instagram" });
   assert.equal((parsePost("https://threads.net/@a.b/post/C1a2b3") as any).platform, "threads");
   assert.ok("error" in parsePost("https://www.instagram.com/someone/"));
-  assert.ok("error" in parsePost("https://evil.com/p/AbCdE12"));
 });
 
 test("申請：門檻、勾選、數字都要再檢查", () => {
@@ -129,11 +157,10 @@ test("promo-apply：截圖只收圖片、5MB 以內，路徑由伺服器決定",
   assert.equal(r.status, 400);
 });
 
-test("promo-send → promo-claim：一個 token 一組代碼，再打開是同一組", async () => {
+test("promo-send → promo-claim：用 Email 對到帳號直接開 Pro，同一個連結再按是同一筆", async () => {
   const { s, db } = fakeDb();
   await apply(post("promo-apply", good), db, env());
   s.claims[0].status = "approved";
-  s.codes.push({ code: "IOS-1", app: "juango", platform: "ios" }, { code: "IOS-2", app: "juango", platform: "ios" });
   const mails: any[] = [];
   const fakeMail = async (m: any) => { mails.push(m); };
   const admin = { "x-admin-secret": "a-very-long-admin-secret-123" };
@@ -147,33 +174,56 @@ test("promo-send → promo-claim：一個 token 一組代碼，再打開是同�
   assert.ok(!JSON.stringify(s.claims).includes(token), "token 本身不存");
 
   let c = await (await claim(post("promo-claim", { token, peek: true }), db, env())).json();
-  assert.deepEqual(c, { status: "fresh", app: "juango" });
-  c = await (await claim(post("promo-claim", { token, platform: "ios" }), db, env())).json();
-  assert.equal(c.code, "IOS-1"); assert.equal(c.already, false);
-  c = await (await claim(post("promo-claim", { token, platform: "android" }), db, env())).json();
-  assert.equal(c.code, "IOS-1"); assert.equal(c.already, true);
-  assert.equal(s.codes[1].by, undefined);
+  assert.deepEqual(c, { status: "fresh", app: "juango", email: "student@example.com" });
+  // 還沒登入過捲字：不消耗連結
+  r = await claim(post("promo-claim", { token, email: "student@example.com" }), db, env());
+  assert.equal(r.status, 409);
+  c = await r.json();
+  assert.equal(c.error, "no_account"); assert.equal(c.field, "email");
+  assert.equal(s.claims[0].status, "sent");
+  // 填錯格式
+  c = await (await claim(post("promo-claim", { token, email: "not-an-email" }), db, env())).json();
+  assert.equal(c.error, "invalid"); assert.equal(c.field, "email");
+  // 用另一個 Email 登入的帳號也可以（大小寫、空白不影響）
+  s.users.push({ id: "u-app", email: "app.login@example.com" });
+  c = await (await claim(post("promo-claim", { token, email: "  App.Login@example.com " }), db, env())).json();
+  assert.equal(c.status, "granted"); assert.equal(c.already, false);
+  const days = (Date.parse(c.expires_at) - Date.now()) / 864e5;
+  assert.ok(days > 364 && days <= 366, "一年");
+  assert.equal(s.claims[0].status, "redeemed"); assert.equal(s.claims[0].pro_user, "u-app");
+  // 再按一次、再打開：回傳同一筆，不會再加時間
+  const again = await (await claim(post("promo-claim", { token, email: "someone.else@example.com" }), db, env())).json();
+  assert.deepEqual(again, { status: "granted", app: "juango", expires_at: c.expires_at, already: true });
+  const peek = await (await claim(post("promo-claim", { token, peek: true }), db, env())).json();
+  assert.equal(peek.status, "granted"); assert.equal(peek.expires_at, c.expires_at);
   const bad = await claim(post("promo-claim", { token: "x".repeat(43) }), db, env());
   assert.equal(bad.status, 404);
 });
 
-test("promo-claim：過期、代碼發完；寄信失敗會退回 approved", async () => {
+test("promo-claim：過期、同一個帳號領第二次；寄信失敗會退回 approved", async () => {
   const { s, db } = fakeDb();
-  s.claims.push({ id: crypto.randomUUID(), email: "a@x.co", post_url: "u1", app: "lingo", status: "sent", token_hash: await sha256("t".repeat(43)), expires: Date.now() - 1 });
-  s.claims.push({ id: crypto.randomUUID(), email: "b@x.co", post_url: "u2", app: "lingo", status: "sent", token_hash: await sha256("s".repeat(43)), expires: Date.now() + 1e6 });
-  assert.equal((await (await claim(post("promo-claim", { token: "t".repeat(43), platform: "ios" }), db, env())).json()).error, "expired");
-  assert.equal((await (await claim(post("promo-claim", { token: "s".repeat(43), platform: "ios" }), db, env())).json()).error, "sold_out");
-  s.claims.push({ id: crypto.randomUUID(), email: "c@x.co", post_url: "u3", app: "juango", status: "approved" });
-  const r = await send(post("promo-send", { action: "send" }, "1.1.1.1", { "x-admin-secret": "a-very-long-admin-secret-123" }),
+  s.users.push({ id: "u1", email: "a@x.co" });
+  s.claims.push({ id: crypto.randomUUID(), email: "a@x.co", post_url: "u1", app: "juango", status: "sent", token_hash: await sha256("t".repeat(43)), expires: Date.now() - 1 });
+  s.claims.push({ id: crypto.randomUUID(), email: "b@x.co", post_url: "u2", app: "juango", status: "redeemed", token_hash: await sha256("r".repeat(43)), pro_user: "u1", pro_exp: new Date().toISOString() });
+  s.claims.push({ id: crypto.randomUUID(), email: "c@x.co", post_url: "u3", app: "juango", status: "sent", token_hash: await sha256("s".repeat(43)), expires: Date.now() + 1e6 });
+  assert.equal((await (await claim(post("promo-claim", { token: "t".repeat(43), email: "a@x.co" }), db, env())).json()).error, "expired");
+  assert.equal((await (await claim(post("promo-claim", { token: "t".repeat(43), peek: true }), db, env())).json()).error, "expired");
+  const r = await (await claim(post("promo-claim", { token: "s".repeat(43), email: "a@x.co" }), db, env())).json();
+  assert.equal(r.error, "used_account"); assert.match(r.message, /領過/);
+  assert.equal(s.claims[2].status, "sent");
+  s.claims.push({ id: crypto.randomUUID(), email: "d@x.co", post_url: "u4", app: "juango", status: "approved" });
+  const m = await send(post("promo-send", { action: "send" }, "1.1.1.1", { "x-admin-secret": "a-very-long-admin-secret-123" }),
     db, env({ PROMO_ADMIN_SECRET: "a-very-long-admin-secret-123" }), async () => { throw new Error("SMTP 535"); });
-  assert.equal((await r.json()).failed.length, 1);
-  assert.equal(s.claims[2].status, "approved");
+  assert.equal((await m.json()).failed.length, 1);
+  assert.equal(s.claims[3].status, "approved");
 });
 
 test("Email 範本有 App 名稱和連結", () => {
   const m = email("lingo", "https://howweichi-app.github.io/redeem/?t=abc");
   assert.equal(m.subject, "你的零記 LinGo Pro 免費一年");
   assert.ok(m.text.includes("https://howweichi-app.github.io/redeem/?t=abc"));
+  assert.ok(!/兌換碼|App Store|Google Play|續訂/.test(m.text + m.html), "不再提商店兌換和續訂");
+  assert.match(m.text, /登入用的 Email/); assert.match(m.text, /不會扣款/);
 });
 
 test("CORS 預檢", async () => {

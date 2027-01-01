@@ -32,11 +32,13 @@ export const MESSAGES: Record<string, string> = {
   sold_out: "這個平台的兌換碼發完了。",
   not_found: "找不到這個啟用連結，請確認網址跟信裡的一樣。",
   server: "伺服器出了一點問題，請稍後再試。",
+  no_account: "找不到用這個 Email 登入的捲字帳號。請先在 App 裡用這個 Email 登入，再回來按一次。",
+  used_account: "這個捲字帳號已經領過這次活動的 Pro 了。",
 };
 const STATUS: Record<string, number> = {
   duplicate: 409, closed: 410, rate: 429, invalid: 400, bot: 403, expired: 410, redeemed: 410, sold_out: 409, not_found: 404, server: 500,
   // 測試版（beta-*）另外用到的
-  unauthorized: 401, device: 403, forbidden: 403, must_change: 403, no_account: 409, revenuecat: 502, config: 500,
+  unauthorized: 401, device: 403, forbidden: 403, must_change: 403, no_account: 409, used_account: 409, revenuecat: 502, config: 500,
 };
 
 // 比對密碼，花的時間跟哪裡不一樣無關

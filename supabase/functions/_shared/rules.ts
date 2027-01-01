@@ -14,9 +14,20 @@ export function checkEmail(v: unknown): string {
   return "";
 }
 
-export type Post = { url: string; platform: "instagram" | "threads" } | { error: string };
+// 表單「貼文發在哪裡？」的選項，跟官網 site/js/promo-api.js 的 PLATFORMS 一樣
+export const PLATFORMS = ["instagram", "threads", "facebook", "tiktok", "youtube", "x", "dcard", "xiaohongshu", "other"] as const;
+export type Platform = typeof PLATFORMS[number];
+export type Post = { url: string; platform: Platform } | { error: string };
 
-// 只收一般貼文：instagram.com/p/、/reel/（可以帶帳號名稱），threads.net、threads.com 的 /@帳號/post/。限動直接拒絕。
+function guessPlatform(host: string): Platform {
+  const map: [RegExp, Platform][] = [[/(^|\.)(facebook\.com|fb\.com|fb\.watch)$/, "facebook"], [/(^|\.)tiktok\.com$/, "tiktok"],
+    [/(^|\.)(youtube\.com|youtu\.be)$/, "youtube"], [/(^|\.)(x\.com|twitter\.com)$/, "x"],
+    [/(^|\.)dcard\.tw$/, "dcard"], [/(^|\.)(xiaohongshu\.com|xhslink\.com)$/, "xiaohongshu"]];
+  return map.find(([re]) => re.test(host))?.[1] ?? "other";
+}
+
+// 跟官網 site/js/promo-api.js 的 parsePost 同一套：任何平台的公開貼文都收。
+// Instagram 只收 /p/、/reel/，Threads 只收 /post/；其他平台擋掉首頁、限動和官網自己的連結，平台從網域猜，猜不到算「其他」。
 export function parsePost(raw: unknown): Post {
   let s = typeof raw === "string" ? raw.trim() : "";
   if (!s) return { error: "請貼上貼文連結。" };
@@ -37,14 +48,23 @@ export function parsePost(raw: unknown): Post {
     if (!m) return { error: "這不是 Threads 貼文的連結。" };
     return { url: `https://www.threads.com/@${m[1]}/post/${m[2]}`, platform: "threads" };
   }
-  return { error: "只收 Instagram 或 Threads 的貼文連結。" };
+  if (!/^https?:$/.test(u.protocol) || !host.includes(".") || u.username || u.password) return { error: "這不是網址。" };
+  if (host.endsWith("github.io") || host === "howweichi.me" || host.endsWith(".howweichi.me")) return { error: "這是官網的連結，請貼上你發的貼文連結。" };
+  if (!path || path === "/") return { error: "這是網站首頁，請貼上那一篇貼文的連結。" };
+  if (/\/stor(y|ies)\b/i.test(path)) return { error: "這是限時動態的連結，限動不算。" };
+  const qs = new URLSearchParams(u.search);
+  for (const k of [...qs.keys()]) if (/^(utm_|fbclid|igsh|si$|s$|t$|feature|share|ref|mibextid|xsec_|app_)/i.test(k)) qs.delete(k);
+  const search = qs.toString();
+  const url = `https://${u.hostname.toLowerCase()}${path}${search ? "?" + search : ""}`;
+  if (url.length > 300) return { error: "連結太長了。" };
+  return { url, platform: guessPlatform(host) };
 }
 
 const isCount = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < 1e9;
 export const reached = (likes: number, views: number) => likes >= LIKES_MIN || views >= VIEWS_MIN;
 
 export type Application = {
-  email: string; post_url: string; post_platform: "instagram" | "threads"; likes: number; views: number;
+  email: string; post_url: string; post_platform: Platform; likes: number; views: number;
   app: "juango" | "lingo"; device: "ios" | "android"; proof_path: string | null;
 };
 
@@ -54,7 +74,8 @@ export function checkApplication(b: Record<string, unknown>): Application | { fi
   if (e) return { field: "email", message: e };
   const post = parsePost(b.post_url);
   if ("error" in post) return { field: "post", message: post.error };
-  // 平台以連結為準，表單上選的平台只是讓使用者確認
+  // 平台以連結為準；連結猜不出平台（「其他」）時，才用表單上選的
+  const platform: Platform = post.platform === "other" && PLATFORMS.includes(b.platform as Platform) ? b.platform as Platform : post.platform;
   if (!isCount(b.likes)) return { field: "likes", message: "讚數要是整數。" };
   if (!isCount(b.views)) return { field: "views", message: "瀏覽數要是整數。" };
   if (!reached(b.likes, b.views)) return { field: "views", message: `還沒達到門檻（${LIKES_MIN} 個讚或 ${VIEWS_MIN.toLocaleString("en-US")} 次瀏覽）。` };
@@ -67,7 +88,7 @@ export function checkApplication(b: Record<string, unknown>): Application | { fi
     proof = b.proof_path;
   }
   return {
-    email: (b.email as string).trim().toLowerCase(), post_url: post.url, post_platform: post.platform,
+    email: (b.email as string).trim().toLowerCase(), post_url: post.url, post_platform: platform,
     likes: b.likes, views: b.views, app: b.app, device: b.device, proof_path: proof,
   };
 }
