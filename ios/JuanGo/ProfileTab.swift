@@ -217,6 +217,7 @@ struct SettingsView: View {
     @State private var message: String?
     /// 在這個視窗裡改過外觀（見 `AppSettings.sheetScheme`）
     @State private var schemeChanged = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         @Bindable var settings = settings
@@ -237,6 +238,15 @@ struct SettingsView: View {
                                          ProStore.shared.plan.map { $0.name + (ProStore.shared.devUnlocked ? "・開發版" : "") } ?? "免費版")
                             Divider().padding(.leading, 42)
                             settingsLink(FriendsView(), "person.2.fill", "好友與群組", "好友積分榜、群組與共同清單")
+                            #if DEBUG
+                            // 只放在開發版的入口
+                            Divider().padding(.leading, 42)
+                            Button { openURL(URL(string: "wengo://open")!) { if !$0 { message = "這支手機沒有裝集問" } } } label: {
+                                row("questionmark.bubble.fill", "集問", "卡住的題目匿名問同學")
+                                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.press)
+                            #endif
                             if Cloud.shared.signedIn {
                                 Divider().padding(.leading, 42)
                                 settingsLink(BattleSettingsView(), "hand.raised.fill", "排行榜與封鎖", "不顯示在排行榜、已封鎖的玩家")

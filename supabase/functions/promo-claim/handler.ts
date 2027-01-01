@@ -1,12 +1,16 @@
-// POST promo-claim { token, platform, peek }：官網兌換頁 /redeem/?t=<token>
-//   peek = true：只看狀態，不發代碼 → { status: 'fresh', app } 或已經發過 → { status: 'issued', app, platform, code, already: true }
-//   peek = false：發一組對應平台的代碼 → { status: 'issued', app, platform, code, already }
-// 同一個 token 只會拿到一組代碼，再打開只顯示同一組。錯誤：not_found、expired、sold_out、rate、invalid、server。
+// POST promo-claim { token, peek, email }：官網兌換頁 /redeem/?t=<token>
+//   peek = true：只看狀態 → { status: 'fresh', app, email }（email 是申請時填的，預先填進兌換頁）
+//                或已經開通 → { status: 'granted', app, expires_at, already: true }
+//   peek = false：用 email 找捲字帳號，直接開一年捲字 Pro（73_活動直接開Pro.sql 的 promo_grant_pro）
+//                → { status: 'granted', app, expires_at, already }
+// 同一個 token 只會開通一次，再按只回傳第一次的結果。找不到帳號不消耗連結。
+// 錯誤：not_found、expired、no_account、used_account、rate、invalid、server。
 import { body, clientIp, cors, type Env, fail, json, sha256 } from "../_shared/http.ts";
-import { TOKEN } from "../_shared/rules.ts";
+import { checkEmail, TOKEN } from "../_shared/rules.ts";
 import type { Db } from "../_shared/db.ts";
 
-type Lookup = { id: string; app: string; status: string; expired: boolean; code: string | null; platform: string | null };
+type Lookup = { id: string; app: string; status: string; expired: boolean; email: string; pro_expires_at: string | null };
+type Grant = { status?: string; expires_at?: string; already?: boolean; error?: string };
 
 export async function handle(req: Request, db: Db, env: Env): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
@@ -19,19 +23,21 @@ export async function handle(req: Request, db: Db, env: Env): Promise<Response> 
   if (hit.error) return fail(req, "server");
   if (hit.data !== true) return fail(req, "rate");
 
-  const found = await db.rpc("promo_claim_lookup", { p_token_hash: await sha256(b.token) });
+  const hash = await sha256(b.token);
+  const found = await db.rpc("promo_claim_lookup", { p_token_hash: hash });
   if (found.error) return fail(req, "server");
   const c = found.data as Lookup | null;
   if (!c) return fail(req, "not_found");
-  if (c.code) return json(req, { status: "issued", app: c.app, platform: c.platform, code: c.code, already: true });
+  if (c.status === "redeemed") return json(req, { status: "granted", app: c.app, expires_at: c.pro_expires_at, already: true });
   if (c.expired) return fail(req, "expired");
-  if (b.peek === true) return json(req, { status: "fresh", app: c.app });
-  if (b.platform !== "ios" && b.platform !== "android") return fail(req, "invalid", "請選 iPhone 或 Android。", "platform");
+  if (b.peek === true) return json(req, { status: "fresh", app: c.app, email: c.email });
 
-  const issued = await db.rpc("promo_issue_code", { p_claim_id: c.id, p_platform: b.platform });
-  if (issued.error) return fail(req, "server");
-  const r = issued.data as { code?: string; platform?: string; app?: string; already?: boolean; sold_out?: boolean } | null;
-  if (!r) return fail(req, "expired");
-  if (r.sold_out) return fail(req, "sold_out");
-  return json(req, { status: "issued", app: r.app, platform: r.platform, code: r.code, already: r.already === true });
+  const bad = checkEmail(b.email);
+  if (bad) return fail(req, "invalid", bad, "email");
+  const r = await db.rpc("promo_grant_pro", { p_token_hash: hash, p_email: (b.email as string).trim() });
+  if (r.error) return fail(req, "server");
+  const g = r.data as Grant | null;
+  if (!g) return fail(req, "server");
+  if (g.error) return fail(req, g.error, undefined, g.error === "no_account" || g.error === "used_account" ? "email" : undefined);
+  return json(req, { status: "granted", app: c.app, expires_at: g.expires_at, already: g.already === true });
 }

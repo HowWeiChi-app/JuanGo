@@ -20,8 +20,8 @@ function same(a: string, b: string): boolean {
   return d === 0;
 }
 
-// Email 範本（website-next.md 3.4）。最後一句續訂的說明要跟商店兌換碼的實際設定一致，上線前確認後改 RENEW_LINE。
-export const RENEW_LINE = "免費期間結束後會不會續訂，以商店兌換畫面顯示的為準；不想續訂的話，到期前在 App Store 或 Google Play 取消就好。";
+// Email 範本（website-next.md 3.4）。Pro 由伺服器直接開（73_活動直接開Pro.sql），一年後自動結束，不經過商店、不會扣款。
+export const RENEW_LINE = "一年後自動結束，不會轉成付費訂閱，也不會扣款。";
 export function email(app: string, url: string) {
   const name = APP_NAME[app] ?? "HowWeiChi";
   const text = `謝謝你幫我們介紹給同學！
@@ -29,8 +29,8 @@ export function email(app: string, url: string) {
 
 ${url}
 
+打開連結後，填你在捲字登入用的 Email，Pro 就會直接開到那個帳號。還沒登入過的話，先在 App 裡用這個 Email 登入。
 連結 30 天內有效，只能用一次。
-兌換前先在 App 裡登入，換手機也不會不見。
 ${RENEW_LINE}
 
 有問題到 ${SITE}/contact/ 告訴我們。這封信是自動寄出的，請不要直接回覆。
@@ -41,7 +41,7 @@ HowWeiChi`;
 <p>謝謝你幫我們介紹給同學！<br>點下面的按鈕就能啟用一年免費的${esc(name)} Pro：</p>
 <p><a href="${esc(url)}" style="display:inline-block;padding:12px 22px;border-radius:999px;background:#960e25;color:#fff;text-decoration:none">啟用免費一年</a></p>
 <p style="font-size:14px;color:#5f5a50">按鈕打不開的話，複製這個網址：<br>${esc(url)}</p>
-<p>連結 30 天內有效，只能用一次。<br>兌換前先在 App 裡登入，換手機也不會不見。<br>${esc(RENEW_LINE)}</p>
+<p>打開連結後，填你在捲字登入用的 Email，Pro 就會直接開到那個帳號。還沒登入過的話，先在 App 裡用這個 Email 登入。<br>連結 30 天內有效，只能用一次。<br>${esc(RENEW_LINE)}</p>
 <p style="font-size:14px;color:#5f5a50">有問題到<a href="${esc(SITE)}/contact/">聯絡表單</a>告訴我們。這封信是自動寄出的，請不要直接回覆。</p>
 <p>HowWeiChi</p></div>`;
   return { subject: `你的${name} Pro 免費一年`, text, html };
