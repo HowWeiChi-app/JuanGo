@@ -570,41 +570,49 @@ class _SessionSetupViewState extends State<SessionSetupView> {
                         border: Border.all(color: p.accent, width: 2),
                       )
                     : null,
-                child: ChoiceTile(
-                  radius: Radii.section,
-                  selected: false,
-                  onTap: () => setState(() {
-                    // 全選這一區；已經全選才是全部取消
-                    if (c.types.every(_types.contains)) {
-                      _types.removeAll(c.types);
-                    } else {
-                      _types.addAll(c.types);
-                    }
-                  }),
-                  child: SizedBox(
-                    height: 116 * textGrow(context),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(c.icon, size: 30, color: p.accent),
-                        const SizedBox(height: 8),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(c.name, style: ts(F.sub, w: w7)),
-                        ),
-                        const SizedBox(height: 8),
-                        Icon(
-                          c.types.every(_types.contains)
-                              ? SFIcons.checkmarkCircleFill
-                              : c.types.any(_types.contains)
-                              ? SFIcons.minusCircleFill
-                              : SFIcons.circle,
-                          size: 24,
-                          color: c.types.any(_types.contains)
-                              ? p.accent
-                              : p.sec,
-                        ),
-                      ],
+                child: Semantics(
+                  selected: c.types.any(_types.contains),
+                  value:
+                      c.types.any(_types.contains) &&
+                          !c.types.every(_types.contains)
+                      ? '部分選取'
+                      : null,
+                  child: ChoiceTile(
+                    radius: Radii.section,
+                    selected: false,
+                    onTap: () => setState(() {
+                      // 全選這一區；已經全選才是全部取消
+                      if (c.types.every(_types.contains)) {
+                        _types.removeAll(c.types);
+                      } else {
+                        _types.addAll(c.types);
+                      }
+                    }),
+                    child: SizedBox(
+                      height: 116 * textGrow(context),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(c.icon, size: 30, color: p.accent),
+                          const SizedBox(height: 8),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(c.name, style: ts(F.sub, w: w7)),
+                          ),
+                          const SizedBox(height: 8),
+                          Icon(
+                            c.types.every(_types.contains)
+                                ? SFIcons.checkmarkCircleFill
+                                : c.types.any(_types.contains)
+                                ? SFIcons.minusCircleFill
+                                : SFIcons.circle,
+                            size: 24,
+                            color: c.types.any(_types.contains)
+                                ? p.accent
+                                : p.sec,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
