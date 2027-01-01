@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `promo-stats` | 官網活動頁 | 剩餘名額、活動有沒有開放 |
 | `promo-apply` | 官網活動頁 | 截圖的上傳網址；送出申請（重新檢查所有欄位、Turnstile、同一個 IP 每小時 5 次、同 Email 或同一篇貼文只能一次） |
-| `promo-claim` | 官網兌換頁 | 用 Email 裡的 token 拿一組 App Store／Google Play 兌換碼，一個 token 只有一組 |
+| `promo-claim` | 官網兌換頁 | 用啟用信裡的 token 和捲字登入的 Email，直接開一年捲字 Pro（`73_活動直接開Pro.sql`）；一個 token、一個帳號都只能領一次 |
 | `promo-send` | 開發者自己 | 寄啟用信給審核通過的申請；活動結束 90 天後清資料 |
 
 邏輯在各資料夾的 `handler.ts`，`index.ts` 只是進入點。檢查規則在 `_shared/rules.ts`，跟官網的 `site/js/promo-api.js` 一樣。
@@ -27,7 +27,7 @@ node --test supabase/functions/test/
 
 1. Supabase › SQL Editor 執行 `supabase/17_社群活動.sql`（建表、私人 bucket `promo-proofs`、函式）。
 2. 決定期間和名額後新增活動：`insert into promo_campaigns (id, quota, starts_at, ends_at) values ('social_2026', 200, …, …);`
-3. 匯入兌換碼到 `promo_codes`（`code`、`platform` 是 ios 或 android、`app` 是 juango 或 lingo）。
+3. 執行 `supabase/73_活動直接開Pro.sql`（直接開 Pro，不用兌換碼），再執行 `supabase/25_刪帳號清資料.sql` 和 `supabase/75_活動清資料.sql`（自動刪除個資）。
 4. 設定 secrets（Dashboard › Edge Functions › Secrets）：
 
    | 名稱 | 內容 |
@@ -66,7 +66,7 @@ node --test supabase/functions/test/
    ```
 
    拿掉 `dry_run` 就會真的寄。寄失敗的會退回 `approved`，下次再寄。
-3. 活動結束 90 天後：`-d '{"action":"cleanup"}'` 刪除申請資料和截圖。
+3. 活動結束 90 天後會自動刪除申請資料和截圖（`75_活動清資料.sql`，每天檢查）。要手動刪：`-d '{"action":"cleanup"}'`。
 
 # 捲字測試版下載頁的 Edge Function
 
