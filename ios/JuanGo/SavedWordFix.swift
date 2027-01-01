@@ -1,7 +1,7 @@
 import Foundation
 
 /// 已存單字的中文意思和英文解釋跟著修正檔換。只換還是舊內建內容的，使用者選過、改過的不動。
-/// Android 是 android/lib/content_patch.dart 的 SavedWordFix，案例共用 tools/已存單字修正案例.json（tools/已存單字修正測試.sh）。
+/// Android 是 android/lib/content_patch.dart 的 SavedWordFix，案例共用 tools/tests/已存單字修正案例.json（tools/tests/已存單字修正測試.sh）。
 struct SavedWordFix: Equatable {
     var meanings: [String]
     var definition, pos, ipa, example, exampleZh: String

@@ -85,6 +85,7 @@ Android 版的功能和 iPhone 版相同，包含新手導覽、單字對戰、�
 | `tools/exams/` | 把大考中心公布的試題和答案 PDF 轉成 `exams.json` |
 | `tools/similar/` | 產生相似字詞，寫進 `words.json` |
 | `tools/battle/` | 從 `words.json` 產生對戰題庫 `supabase/06_對戰題庫.sql` |
+| `tools/tests/` | 兩平台共用的測試案例、對戰模擬、手機閃退測試 |
 | `tools/發版.sh` | 編譯要發布的 APK 和 IPA |
 | `docs/` | 專案架構（`專案架構.md`）、介面設計規則（`DESIGN.md`）、單字對戰規則（`單字對戰規則.md`）、帳號與資料庫管理（`帳號與資料庫管理.md`）、通行密鑰開通與測試（`通行密鑰/設定.md`） |
 | `.github/workflows/` | 自動化流程：編譯 Android App、編譯 iPhone App |

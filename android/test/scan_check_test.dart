@@ -1,4 +1,4 @@
-// 單字表看錯字的檢查；案例和 iOS 共用（tools/單字檢查案例.json，iOS 用 tools/單字檢查測試.sh 跑）
+// 單字表看錯字的檢查；案例和 iOS 共用（tools/tests/單字檢查案例.json，iOS 用 tools/tests/單字檢查測試.sh 跑）
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show Rect, Size;
@@ -14,7 +14,7 @@ import 'package:juango/word_scan_page.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final cases = jsonDecode(
-    File('../tools/單字檢查案例.json').readAsStringSync(),
+    File('../tools/tests/單字檢查案例.json').readAsStringSync(),
   ) as Map<String, dynamic>;
   List<String> strings(Object? j) => (j as List? ?? const []).cast<String>();
   setUpAll(

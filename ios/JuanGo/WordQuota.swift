@@ -1,8 +1,8 @@
 import Foundation
 
 /// The free version's 1,000-word limit. Android has the same rule in word_quota.dart;
-/// both are checked against tools/單字上限案例.json.
-/// Only Foundation here, so tools/單字上限測試.sh can compile it on its own.
+/// both are checked against tools/tests/單字上限案例.json.
+/// Only Foundation here, so tools/tests/單字上限測試.sh can compile it on its own.
 enum WordQuota {
     static let limit = 1000
     /// 「已用 x / 1000」 shows from this many words on

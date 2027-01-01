@@ -9,7 +9,7 @@ import 'package:juango/store.dart';
 
 import 'harness.dart';
 
-// 和 iOS 用同一份案例：tools/已存單字修正案例.json（iOS 用 tools/已存單字修正測試.sh 跑）
+// 和 iOS 用同一份案例：tools/tests/已存單字修正案例.json（iOS 用 tools/tests/已存單字修正測試.sh 跑）
 void main() {
   setUpAll(setUpData);
   setUp(resetState);
@@ -26,7 +26,7 @@ void main() {
 
   test('共用案例', () {
     final cases = jsonDecode(
-      File('../tools/已存單字修正案例.json').readAsStringSync(),
+      File('../tools/tests/已存單字修正案例.json').readAsStringSync(),
     ) as List;
     for (final c in cases.cast<Map<String, dynamic>>()) {
       final w = word(c['saved'] as Map<String, dynamic>);

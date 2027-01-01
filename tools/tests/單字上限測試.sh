@@ -1,8 +1,8 @@
 #!/bin/sh
-# Checks ios/JuanGo/WordQuota.swift against tools/單字上限案例.json (Android: android/test/word_quota_test.dart).
-#   sh tools/單字上限測試.sh
+# Checks ios/JuanGo/WordQuota.swift against tools/tests/單字上限案例.json (Android: android/test/word_quota_test.dart).
+#   sh tools/tests/單字上限測試.sh
 set -e
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/main.swift" <<'SWIFT'
@@ -42,4 +42,4 @@ print(failed == 0 ? "WordQuota: \(total) 個案例都通過" : "WordQuota: \(fai
 exit(failed == 0 ? 0 : 1)
 SWIFT
 swiftc -O -o "$tmp/t" ios/JuanGo/WordQuota.swift "$tmp/main.swift"
-"$tmp/t" tools/單字上限案例.json
+"$tmp/t" tools/tests/單字上限案例.json

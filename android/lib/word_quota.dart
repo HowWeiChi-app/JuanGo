@@ -16,7 +16,7 @@ import 'sf_icons.dart';
 /// 超過上限時的狀態：沒超過（或 Pro）、30 天寬限期內、唯讀
 enum QuotaState { ok, grace, readOnly }
 
-/// 免費版 1000 字上限。iOS 的 WordQuota.swift 用同一套規則，兩邊都用 tools/單字上限案例.json 測試。
+/// 免費版 1000 字上限。iOS 的 WordQuota.swift 用同一套規則，兩邊都用 tools/tests/單字上限案例.json 測試。
 class WordQuota {
   static const limit = 1000;
 

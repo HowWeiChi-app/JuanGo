@@ -481,7 +481,7 @@ enum SRS {
     var goal: Int { examGoal ?? dailyGoal }
 
     init() {
-        // 捲字 Dev 裝到別人手機測閃退（tools/手機閃退測試.sh 以 -crashTest YES 開啟）：跳過初始設定、導覽和更新說明
+        // 捲字 Dev 裝到別人手機測閃退（tools/tests/手機閃退測試.sh 以 -crashTest YES 開啟）：跳過初始設定、導覽和更新說明
         if DevPhrases.isDevBuild, d.bool(forKey: "crashTest") {
             for key in ["onboarded", "welcomed", "tourSeen"] { d.set(true, forKey: key) }
             if (d.string(forKey: "whatsNewSeen") ?? "").isEmpty { d.set(WhatsNew.stamp, forKey: "whatsNewSeen") }

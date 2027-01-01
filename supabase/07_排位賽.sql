@@ -5,7 +5,7 @@
 --    battle_make_round（出題）和 battle_season_reset（賽季結算）在這裡是沒有賽季主題的版本，35_賽季主題.sql 會換成新版。
 -- JuanGo ranked battles (run after 05_對戰基礎.sql and 06_對戰題庫.sql): 10 questions, tiers, seasons, the computer
 -- playing like a player of the tier, the season leaderboard, nickname reports and blocking.
--- The numbers live in supabase/對戰規則.json; the copy below must match it (tools/對戰模擬.py checks).
+-- The numbers live in supabase/對戰規則.json; the copy below must match it (tools/tests/對戰模擬.py checks).
 
 -- ------------------------------------------------------------------ rules
 
@@ -355,7 +355,7 @@ $$;
 -- 33 for a right answer plus up to 67 speed points; under 0.4 seconds gets no speed points.
 -- Speed points fall in three parts (DC-416473F0): min_ms→knee_ms steady, knee_ms→steep_ms faster and faster
 -- (slope grows, joins both straight parts smoothly), steep_ms→round_ms steady again down to 0.
--- tools/對戰模擬.py has the same formula in points().
+-- tools/tests/對戰模擬.py has the same formula in points().
 
 
 -- Test accounts that play without the daily limit (the dev build turns on every Pro feature in the app;

@@ -1,5 +1,5 @@
 // 單字表看錯字的檢查：掃描的清單和投稿頁共用。只提醒，不自動改。
-// 規則和 iOS 的 ScanCheck.swift 一樣，兩邊都用 tools/單字檢查案例.json 測。
+// 規則和 iOS 的 ScanCheck.swift 一樣，兩邊都用 tools/tests/單字檢查案例.json 測。
 
 import 'dart:math';
 

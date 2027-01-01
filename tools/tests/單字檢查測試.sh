@@ -1,9 +1,9 @@
 #!/bin/sh
-# Checks ios/JuanGo/ScanCheck.swift and Glossary.swift against tools/單字檢查案例.json with the real words.json
+# Checks ios/JuanGo/ScanCheck.swift and Glossary.swift against tools/tests/單字檢查案例.json with the real words.json
 # (Android: android/test/scan_check_test.dart).
-#   sh tools/單字檢查測試.sh
+#   sh tools/tests/單字檢查測試.sh
 set -e
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 {
@@ -55,4 +55,4 @@ print(failed == 0 ? "ScanCheck: \(n) 個案例都通過" : "ScanCheck: \(failed)
 exit(failed == 0 ? 0 : 1)
 SWIFT
 swiftc -O -o "$tmp/t" ios/JuanGo/Glossary.swift ios/JuanGo/ScanCheck.swift "$tmp/Dictionary.swift" "$tmp/main.swift"
-"$tmp/t" ios/JuanGo/words.json tools/單字檢查案例.json
+"$tmp/t" ios/JuanGo/words.json tools/tests/單字檢查案例.json

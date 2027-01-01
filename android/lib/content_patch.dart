@@ -20,7 +20,7 @@ import 'widgets.dart';
 import 'squircle.dart';
 
 /// 已存單字的中文意思和英文解釋跟著修正檔換。只換還是舊內建內容的，使用者選過、改過的不動。
-/// iPhone 是 ios/JuanGo/SavedWordFix.swift，案例共用 tools/已存單字修正案例.json。
+/// iPhone 是 ios/JuanGo/SavedWordFix.swift，案例共用 tools/tests/已存單字修正案例.json。
 class SavedWordFix {
   /// [p] 是修正檔的一筆。有改就回傳 true
   static bool apply(Word w, Map<String, dynamic> p) {

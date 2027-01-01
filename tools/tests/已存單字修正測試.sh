@@ -1,8 +1,8 @@
 #!/bin/sh
-# Checks ios/JuanGo/SavedWordFix.swift against tools/已存單字修正案例.json (Android: android/test/saved_word_fix_test.dart).
-#   sh tools/已存單字修正測試.sh
+# Checks ios/JuanGo/SavedWordFix.swift against tools/tests/已存單字修正案例.json (Android: android/test/saved_word_fix_test.dart).
+#   sh tools/tests/已存單字修正測試.sh
 set -e
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/main.swift" <<'SWIFT'
@@ -26,4 +26,4 @@ print(failed == 0 ? "SavedWordFix: \(cases.count) 個案例都通過" : "SavedWo
 exit(failed == 0 ? 0 : 1)
 SWIFT
 swiftc -o "$tmp/t" ios/JuanGo/SavedWordFix.swift "$tmp/main.swift"
-"$tmp/t" tools/已存單字修正案例.json
+"$tmp/t" tools/tests/已存單字修正案例.json

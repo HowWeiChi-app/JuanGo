@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Simulates ranked battles with supabase/對戰規則.json to check the targets in the plan.
 
-    python3 tools/對戰模擬.py
+    python3 tools/tests/對戰模擬.py
 
 Opponents play like the computer of their tier (its accuracy and answer times); half the games are against
 the computer (base points 3 smaller), half against a player of about the same rating.
@@ -14,7 +14,7 @@ import re
 import statistics
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 R = json.loads((ROOT / "supabase/對戰規則.json").read_text())
 
 

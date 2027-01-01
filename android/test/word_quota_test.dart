@@ -9,12 +9,12 @@ import 'package:juango/word_quota.dart';
 
 import 'harness.dart';
 
-// 和 iOS 用同一份案例：tools/單字上限案例.json（iOS 用 tools/單字上限測試.sh 跑）
+// 和 iOS 用同一份案例：tools/tests/單字上限案例.json（iOS 用 tools/tests/單字上限測試.sh 跑）
 void main() {
   setUpAll(setUpData);
   setUp(resetState);
   final cases = jsonDecode(
-    File('../tools/單字上限案例.json').readAsStringSync(),
+    File('../tools/tests/單字上限案例.json').readAsStringSync(),
   ) as Map<String, dynamic>;
 
   test('哪些字算進 1000 個', () {

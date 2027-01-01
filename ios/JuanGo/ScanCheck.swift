@@ -8,7 +8,7 @@ struct ScanIssue: Hashable {
     var suggestion: String
 }
 
-/// 單字表看錯字的檢查。規則和 Android 的 scan_check.dart 一樣，兩邊都用 tools/單字檢查案例.json 測。
+/// 單字表看錯字的檢查。規則和 Android 的 scan_check.dart 一樣，兩邊都用 tools/tests/單字檢查案例.json 測。
 enum ScanCheck {
     private static let mainTags: Set<String> = ["n.", "v.", "adj.", "adv."]
 
