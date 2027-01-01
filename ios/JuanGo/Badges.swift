@@ -64,12 +64,12 @@ struct BadgeKind: Identifiable {
         }
         return switch id {
         case "streak": stats.streak
-        case "imported": stats.words.count
+        case "imported": stats.wordCount
         case "learned": stats.learnedTotal
         case "mastered": stats.masteredTotal
         case "days": stats.activeDays.count
         case "best": stats.habits.best
-        case "reviews": stats.logs.count
+        case "reviews": stats.logCount
         case "favorites": stats.favorites
         case "night": stats.habits.night
         case "early": stats.habits.early
@@ -94,18 +94,10 @@ struct Habits {
     var best = 0, night = 0, early = 0, perfect = 0, weekend = 0
 
     init() {}
-    init(_ logs: [ReviewLog], perDay: [Date: Int], calendar cal: Calendar = .current) {
-        var night = Set<Date>(), early = Set<Date>(), missed = Set<Date>()
-        for l in logs {
-            let day = cal.startOfDay(for: l.date), hour = cal.component(.hour, from: l.date)
-            // 過了午夜還在練，算前一天晚上
-            if hour >= 22 { night.insert(day) } else if hour < 4 { night.insert(cal.date(byAdding: .day, value: -1, to: day)!) }
-            if (5..<8).contains(hour) { early.insert(day) }
-            if l.result != 2 { missed.insert(day) }
-        }
+    init(perDay: [Date: Int], night: Int, early: Int, missed: Set<Date>, calendar cal: Calendar) {
         best = perDay.values.max() ?? 0
-        self.night = night.count
-        self.early = early.count
+        self.night = night
+        self.early = early
         perfect = perDay.filter { $0.value >= 10 && !missed.contains($0.key) }.count
         weekend = perDay.keys.filter { cal.isDateInWeekend($0) }.count
     }

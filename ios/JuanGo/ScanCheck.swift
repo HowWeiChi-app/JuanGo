@@ -1,7 +1,7 @@
 import Foundation
 
 /// 掃描或投稿的單字裡可疑的地方。只提醒，不自動改：課本可能真的教別的用法，由使用者決定
-struct ScanIssue: Hashable {
+nonisolated struct ScanIssue: Hashable {
     enum Kind { case spelling, pos }
     var kind: Kind
     /// 建議的拼字或詞性
@@ -9,7 +9,7 @@ struct ScanIssue: Hashable {
 }
 
 /// 單字表看錯字的檢查。規則和 Android 的 scan_check.dart 一樣，兩邊都用 tools/tests/單字檢查案例.json 測。
-enum ScanCheck {
+nonisolated enum ScanCheck {
     private static let mainTags: Set<String> = ["n.", "v.", "adj.", "adv."]
 
     /// 先看拼字，拼字沒問題再看詞性。isWord：字典沒有、但系統認得的字（iPhone 的拼字檢查），不當成看錯
@@ -27,6 +27,17 @@ enum ScanCheck {
     /// 值得用英文辨識器再讀一次的字：有可疑的地方，或字典沒有
     static func doubtful(_ g: GlossaryEntry, isWord: (String) -> Bool = { _ in false }) -> Bool {
         issue(g, isWord: isWord) != nil || !g.term.split(separator: " ").allSatisfy { Dictionary_.lookup(String($0)) != nil || isWord(String($0)) }
+    }
+
+    /// 檢查時會問 isWord 的字：字典沒有的詞條和裡面的每個字。系統的拼字檢查只能在主執行緒跑，先問好再到背景檢查
+    static func unknownWords(_ list: [GlossaryEntry]) -> Set<String> {
+        var out = Set<String>()
+        for g in list {
+            let lower = g.term.lowercased()
+            out.insert(lower)
+            for w in lower.split(separator: " ") + g.term.split(separator: " ") { out.insert(String(w)) }
+        }
+        return out.filter { Dictionary_.lookup($0) == nil }
     }
 
     // MARK: 拼字

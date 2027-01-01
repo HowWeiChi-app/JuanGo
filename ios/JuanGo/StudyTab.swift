@@ -98,7 +98,7 @@ struct StudyTab: View {
                         VStack(spacing: 0) {
                             OutlinedSegmentedPicker(selection: $examKind, options: ExamKind.allCases.map { ($0, $0.name) })
                                 .padding(.vertical, 8)
-                            ForEach(ExamStore.all.filter { $0.kind == examKind }) { e in
+                            ForEach(DictionaryLoad.shared.ready ? ExamStore.all.filter { $0.kind == examKind } : []) { e in
                                 Divider().padding(.leading, 42)
                                 actionRow(e.title, "\(e.questionCount) 題・" + e.sections.map { $0.hasSuffix("字") ? $0 : String($0.prefix(2)) }.joined(separator: " "), icon: {
                                     Text(String(e.year)).font(.app(.subheadline, .bold)).monospacedDigit().foregroundStyle(Color.hsnuNavy)
@@ -144,15 +144,18 @@ struct StudyTab: View {
             .onChange(of: AppRouter.shared.startToday, initial: true) { _, go in
                 guard go else { return }
                 // cleared a moment later, so the tab bar sees it too and switches here
-                Task { @MainActor in AppRouter.shared.startToday = false }
-                let plan = ExamPlan(settings: settings, words: words, newToday: stats.newToday)
-                let h = Home(words: words, newLeft: newLeft(plan))
-                let today = todayWords(h, plan: plan)
-                if flow == nil, !today.isEmpty { flow = StudyRequest(title: "今日學習", words: today) }
+                Task { @MainActor in
+                    AppRouter.shared.startToday = false
+                    await DictionaryLoad.shared.wait()   // 從捷徑冷啟動：字典讀好才知道今天要學幾個
+                    let plan = ExamPlan(settings: settings, words: words, newToday: stats.newToday)
+                    let h = Home(words: words, newLeft: newLeft(plan))
+                    let today = todayWords(h, plan: plan)
+                    if flow == nil, !today.isEmpty { flow = StudyRequest(title: "今日學習", words: today) }
+                }
             }
             // the summary screen and the reminders read the day's goal from the settings
-            .onChange(of: plan?.perDay, initial: true) { _, g in
-                settings.examGoal = g
+            .onChange(of: plan.map { $0.waiting ? -1 : $0.perDay }, initial: true) { _, g in
+                if g != -1 { settings.examGoal = g }
             }
         }
     }
@@ -185,6 +188,7 @@ struct StudyTab: View {
                      : p.remaining == 0 ? "第 1–\(p.top) 級均已學習，請專注複習"
                      : "每天\(p.capped ? "上限" : "") \(p.perDay) 個新字・還剩 \(p.remaining) 字")
                     .font(.app(.caption)).foregroundStyle(.textSecondary)
+                    .opacity(p.waiting ? 0 : 1)
             }
             Spacer(minLength: 0)
         }
@@ -207,8 +211,8 @@ struct StudyTab: View {
     /// Today's new words as a ring beside the day's numbers.
     private func todayRing(_ h: Home, plan: ExamPlan?, stats: Stats) -> some View {
         @Bindable var settings = settings
-        let goal = plan?.perDay ?? settings.dailyGoal
-        let progress = goal == 0 ? 1 : Double(stats.newToday) / Double(goal)
+        let goal = plan?.perDay ?? settings.dailyGoal, waiting = plan?.waiting == true
+        let progress = waiting ? 0 : goal == 0 ? 1 : Double(stats.newToday) / Double(goal)
         return HStack(spacing: 22) {
             ZStack {
                 Circle().stroke(Color.themeAccent.opacity(0.22), lineWidth: 12)
@@ -218,7 +222,7 @@ struct StudyTab: View {
                     .animation(.spring(duration: 0.8), value: progress)
                 VStack(spacing: 0) {
                     Text("\(stats.newToday)").font(.app(size: 34, .bold)).contentTransition(.numericText())
-                    Text("/ \(goal) 新字").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary)
+                    Text("/ \(goal) 新字").font(.app(.caption, .semibold)).foregroundStyle(.textSecondary).opacity(waiting ? 0 : 1)
                 }
             }
             .frame(width: 112, height: 112)
@@ -231,7 +235,7 @@ struct StudyTab: View {
                 statLine("arrow.triangle.2.circlepath", "待複習", "\(h.due.count) 個")
                 if plan != nil {
                     // the countdown sets the goal; it's changed by moving the exam date
-                    statLine("target", "每日目標", "\(goal) 個")
+                    statLine("target", "每日目標", waiting ? " " : "\(goal) 個")
                 } else {
                     AppPopMenu {
                         AppMenuHeader("每日新字")
@@ -251,7 +255,8 @@ struct StudyTab: View {
     private func startButton(_ h: Home, plan: ExamPlan?, stats: Stats) -> some View {
         let newLeft = newLeft(plan, done: stats.newToday)
         // the countdown fills up the day with target words, so there's something to start while any are left
-        let empty = h.nothingQueued && !(plan.map { $0.remaining > 0 && newLeft > 0 } ?? false)
+        let waiting = plan?.waiting == true
+        let empty = !waiting && h.nothingQueued && !(plan.map { $0.remaining > 0 && newLeft > 0 } ?? false)
         return VStack(spacing: 8) {
             Button {
                 if empty { AppRouter.shared.findWords = true } else { flow = StudyRequest(title: "今日學習", words: todayWords(h, plan: plan)) }
@@ -261,6 +266,7 @@ struct StudyTab: View {
             }
             .buttonStyle(PillButtonStyle(fill: .themeAccent, foreground: .onAccent, glass: true))
             .disabled(empty && newLeft == 0)
+            .allowsHitTesting(!waiting)
             if h.studyable.isEmpty && empty {
                 Text("請先至「新增」或「探索」加入單字。").font(.app(.caption)).foregroundStyle(.textSecondary)
             } else if empty {
@@ -385,9 +391,10 @@ struct StudyTab: View {
     }
 
     private func deckRows(_ decks: [Deck]) -> some View {
-        ForEach(Array(decks.enumerated()), id: \.element.id) { i, d in
+        let ready = DictionaryLoad.shared.ready   // 字典還在背景讀：列先排好，數量等一下才出現
+        return ForEach(Array(decks.enumerated()), id: \.element.id) { i, d in
             if i > 0 { Divider().padding(.leading, 42) }
-            let entries = Dictionary_.entries(deck: d)
+            let entries = ready ? Dictionary_.entries(deck: d) : []
             Button {
                 // one set of saved terms instead of a database lookup for each of the deck's (up to 6,000) words
                 let have = Set(words.map(\.term))
@@ -402,6 +409,7 @@ struct StudyTab: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(d.rawValue).foregroundStyle(Color.primary)
                         Text("\(entries.count) 個單字・\(d.subtitle)").font(.app(.caption)).foregroundStyle(Color.secondary).lineLimit(1)
+                            .opacity(ready ? 1 : 0)
                     }
                     Spacer()
                     LIcon("chevron.right").font(.app(.footnote, .semibold)).foregroundStyle(.textTertiary)
@@ -410,6 +418,7 @@ struct StudyTab: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.press)
+            .allowsHitTesting(ready)
         }
     }
 }

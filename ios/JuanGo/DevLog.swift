@@ -80,6 +80,46 @@ nonisolated enum DevLog {
     }
 }
 
+// MARK: - Launch timing (dev build)
+
+/// 開 App 的時間花在哪裡。只有捲字 Dev 會記，開啟 6 秒後在紀錄裡寫一行，過程中不寫檔。
+nonisolated enum LaunchClock {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var parts: [String] = []
+    private static let start = ContinuousClock.now
+    private static func ms(_ d: Duration) -> Int { Int((d / .milliseconds(1)).rounded()) }
+    private static func note(_ s: String) { lock.withLock { parts.append(s) } }
+
+    /// 到這裡為止過了多久
+    static func mark(_ name: String) { if DevLog.on { note("\(name) @\(ms(start.duration(to: .now)))") } }
+    /// 這一段花了多久
+    static func time<T>(_ name: String, _ work: () -> T) -> T {
+        guard DevLog.on else { return work() }
+        let t = ContinuousClock.now
+        defer { note("\(name) \(ms(t.duration(to: .now)))") }
+        return work()
+    }
+
+    static func begin() {
+        guard DevLog.on else { return }
+        _ = start
+        Task.detached(priority: .high) {
+            // 每 8 毫秒請主執行緒回應一次，隔多久才回就是它卡了多久
+            var worst = Duration.zero, stuck = Duration.zero
+            while start.duration(to: .now) < .seconds(6) {
+                let t = ContinuousClock.now
+                await MainActor.run {}
+                let wait = t.duration(to: .now)
+                worst = max(worst, wait)
+                if wait > .milliseconds(50) { stuck += wait }
+                try? await Task.sleep(for: .milliseconds(8))
+            }
+            let all = lock.withLock { parts.joined(separator: " · ") }
+            DevLog.add("launch", "毫秒 · \(all) · 主執行緒最久卡 \(ms(worst)) · 超過 50 的合計 \(ms(stuck))")
+        }
+    }
+}
+
 // MARK: - Screens in 開發者選項
 
 struct DevLogView: View {

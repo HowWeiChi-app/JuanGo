@@ -312,7 +312,7 @@ enum Backup {
             have = Set(try ctx.fetch(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.date >= from })).map { logKey($0.term, $0.date) })
         }
         if source == .records { SyncRecords.merge(f) }
-        var added = 0, updated = 0
+        var added = 0, updated = 0, filled = false
 
         // words another device deleted: delete them here too, and don't take them back
         let gone = source == .file ? [:] : SyncRecords.removed
@@ -325,6 +325,7 @@ enum Backup {
             let w: Word
             if let e = existing[r.term] {
                 w = e
+                if e.meanings.isEmpty && !r.meanings.isEmpty || e.example.isEmpty && !r.example.isEmpty { filled = true }
                 if e.meanings.isEmpty { e.meanings = r.meanings }
                 if e.pos.isEmpty { e.pos = r.pos }
                 if e.definition.isEmpty { e.definition = r.definition }
@@ -352,6 +353,7 @@ enum Backup {
                 added += 1
             }
         }
+        if added > 0 || filled { LaunchRepair.wordsCameIn() }
 
         var lists: [String: WordList] = [:]
         for l in (try? ctx.fetch(FetchDescriptor<WordList>())) ?? [] { lists[l.name] = l }

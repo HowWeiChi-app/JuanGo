@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 
 /// One line of a textbook word list (單字統整), e.g. "3. pressure n. 壓力；壓迫".
-struct GlossaryEntry: Hashable {
+nonisolated struct GlossaryEntry: Hashable, Sendable {
     /// lowercased; may be a phrase ("give up")
     var term: String
     /// normalised like the dictionary ("v.", "n./v."); empty when the page gives none
@@ -200,7 +200,7 @@ nonisolated enum GlossaryParser {
     private static func unique(_ a: [String]) -> [String] { var s = Set<String>(); return a.filter { s.insert($0).inserted } }
 }
 
-extension GlossaryParser {
+nonisolated extension GlossaryParser {
     /// OCR reads the KK phonetics printed after a word as letters ("[ˈækjərəsɪ]" → "takjoresi") and glues them
     /// onto it: "accuracy takjoresi", "combattkam". Keeps the part the dictionary knows.
     static func cleanTerm(_ term: String) -> String {

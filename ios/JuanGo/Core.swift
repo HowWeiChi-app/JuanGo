@@ -113,7 +113,7 @@ nonisolated struct DictEntry: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-enum Deck: String, CaseIterable, Identifiable {
+nonisolated enum Deck: String, CaseIterable, Identifiable {
     case recommended = "為您精選", basic = "基礎 2000", middle = "進階 4000", advanced = "學測 6000+"
     case elementary = "國中小 1200", toeic = "多益 TOEIC", ielts = "雅思 IELTS", toefl = "托福 TOEFL"
     var id: String { rawValue }
@@ -158,7 +158,7 @@ enum Deck: String, CaseIterable, Identifiable {
 }
 
 /// 大考中心《高中英文參考詞彙表》levels.
-let examLevels = ["1", "2", "3", "4", "5", "6"]
+nonisolated let examLevels = ["1", "2", "3", "4", "5", "6"]
 func levelLabel(_ lv: String) -> String { examLevels.contains(lv) ? "第\(lv)級" : lv }
 /// Words saved before the 7000-word list used CEFR levels.
 let cefrToExam = ["A1": "1", "A2": "2", "B1": "3", "B2": "4", "C1": "5", "C2": "6"]
@@ -168,7 +168,7 @@ nonisolated enum Dictionary_ {
         guard let url = Bundle.main.url(forResource: "words", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let list = try? JSONDecoder().decode([DictEntry].self, from: data) else { return [] }
-        return ContentPatch.saved?.apply(to: list) ?? list
+        return ContentPatch.downloaded?.apply(to: list) ?? list
     }()
     private static let index: [String: DictEntry] = {
         var m = [String: DictEntry]()
@@ -361,13 +361,11 @@ nonisolated enum Dictionary_ {
     /// entries per level and per deck, built once (filtering 10k entries inside view bodies dropped frames)
     private static let byLevel: [String: [DictEntry]] = Dictionary(grouping: all, by: \.lv)
     static func entries(level: String) -> [DictEntry] { byLevel[level] ?? [] }
-    @MainActor private static var deckCache: [Deck: [DictEntry]] = [:]
-    @MainActor static func entries(deck: Deck) -> [DictEntry] {
-        if let e = deckCache[deck] { return e }
-        let e = all.filter(deck.contains)
-        deckCache[deck] = e
-        return e
-    }
+    private static let byDeck: [Deck: [DictEntry]] = Dictionary(uniqueKeysWithValues: Deck.allCases.map { d in (d, all.filter(d.contains)) })
+    static func entries(deck: Deck) -> [DictEntry] { byDeck[deck] ?? [] }
+    /// 首頁和查字要用的先建好，其他的（搜尋、出題）跟著；都在背景做（DictionaryLoad）
+    static func load() { _ = (all.count, index.count, byLevel.count, byDeck.count) }
+    static func loadRest() { _ = (lowered.count, byPos.count, phrases.count) }
     /// entries grouped by part of speech, for picking quiz distractors
     static let byPos: [String: [DictEntry]] = Dictionary(grouping: all.filter { !$0.zh.isEmpty }, by: \.pos)
     /// The few multi-word entries (ice cream, account for), kept apart so quizzes don't scan all 10k words for them.
@@ -574,6 +572,8 @@ struct ExamPlan {
     let perDay: Int
     /// more than 100 a day would be needed to finish, so the day is held at 100
     let capped: Bool
+    /// 剛開 App、字典還在背景讀：剩幾天知道，字數還不知道（都是 0），畫面先留白
+    let waiting: Bool
     var reviewOnly: Bool { daysLeft <= Self.reviewDays }
 
     /// nil when the countdown is off or the exam day has passed
@@ -583,6 +583,12 @@ struct ExamPlan {
         let cal = Calendar.current
         let days = cal.dateComponents([.day], from: cal.startOfDay(for: .now), to: cal.startOfDay(for: settings.examDate)).day ?? -1
         guard days >= 0 else { return nil }
+        waiting = !DictionaryLoad.shared.ready
+        guard !waiting else {
+            name = settings.examName; top = goal ?? settings.examTop; daysLeft = days
+            remaining = 0; perDay = 0; capped = false
+            return
+        }
         let targets = Self.targets(top: goal ?? settings.examTop)
         let learned = words.count { !$0.isNew && targets.contains($0.term) }
         name = settings.examName
@@ -1585,8 +1591,8 @@ enum Library {
 /// Everything the home and profile screens show, worked out in one pass when it's made (the old computed
 /// properties re-scanned every log and word on each access, several times per frame).
 struct Stats {
-    let logs: [ReviewLog]
-    let words: [Word]
+    let logCount: Int
+    let wordCount: Int
     let activeDays: Set<Date>
     let streak: Int
     let newToday: Int
@@ -1600,9 +1606,24 @@ struct Stats {
     private let perDay: [Date: Int]
 
     init(logs: [ReviewLog], words: [Word]) {
-        self.logs = logs
-        self.words = words
-        let day = Self.logPart(logs)
+        self.init(LogTally.of(logs), logCount: logs.count, words: words)
+    }
+
+    /// 練完一輪用的：紀錄只從資料庫讀上次算過之後新增的，不把幾萬筆全部拿出來
+    @MainActor init(_ ctx: ModelContext) {
+        let count = (try? ctx.fetchCount(FetchDescriptor<ReviewLog>())) ?? 0
+        let words = (try? ctx.fetch(FetchDescriptor<Word>())) ?? []
+        if let last = LogTally.memo?.last {
+            let fresh = (try? ctx.fetch(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.date > last }, sortBy: [SortDescriptor(\.date)]))) ?? []
+            if let t = LogTally.adding(fresh, total: count) { self.init(t, logCount: count, words: words); return }
+        }
+        self.init(logs: (try? ctx.fetch(FetchDescriptor<ReviewLog>(sortBy: [SortDescriptor(\.date)]))) ?? [], words: words)
+    }
+
+    private init(_ tally: LogTally, logCount: Int, words: [Word]) {
+        self.logCount = logCount
+        wordCount = words.count
+        let day = tally.part
         activeDays = day.activeDays; perDay = day.perDay; newToday = day.newToday
         studiedToday = day.studiedToday; streak = day.streak; habits = day.habits
 
@@ -1622,32 +1643,75 @@ struct Stats {
     }
 
     func count(on day: Date) -> Int { perDay[Calendar.current.startOfDay(for: day)] ?? 0 }
+}
 
-    private struct LogPart { var activeDays: Set<Date>; var perDay: [Date: Int]; var newToday: Int; var studiedToday: Int; var streak: Int; var habits: Habits }
-    /// Logs only ever grow, so the day-by-day part is reused until another log is added or the day changes.
-    nonisolated(unsafe) private static var logMemo: (key: String, part: LogPart)?
-    private static func logPart(_ logs: [ReviewLog]) -> LogPart {
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: .now)
-        let key = "\(logs.count)|\(logs.first?.date.timeIntervalSince1970 ?? 0)|\(logs.last?.date.timeIntervalSince1970 ?? 0)|\(today.timeIntervalSince1970)"
-        if Thread.isMainThread, let m = logMemo, m.key == key { return m.part }
-        var termsByDay: [Date: Set<String>] = [:]
-        var newTerms: Set<String> = []
-        for l in logs {
-            let d = cal.startOfDay(for: l.date)
-            termsByDay[d, default: []].insert(l.term)
-            if d == today && l.wasNew { newTerms.insert(l.term) }
+/// 每天練過的字，從練習紀錄一筆一筆加出來。紀錄只會往後加，所以上次的結果留著，之後只加新的幾筆；
+/// 筆數對不上（同步帶進舊紀錄、復原、重設進度）或換了一天就全部重算。
+struct LogTally {
+    struct Part { var activeDays: Set<Date>; var perDay: [Date: Int]; var newToday: Int; var studiedToday: Int; var streak: Int; var habits: Habits }
+
+    private(set) var count = 0
+    private(set) var last: Date?
+    private var first: Date?
+    private let today: Date
+    private let cal = Calendar.current
+    private var termsByDay: [Date: Set<String>] = [:]
+    private var newTerms: Set<String> = []
+    private var night = Set<Date>(), early = Set<Date>(), missed = Set<Date>()
+    private(set) var part = Part(activeDays: [], perDay: [:], newToday: 0, studiedToday: 0, streak: 0, habits: Habits())
+
+    nonisolated(unsafe) private(set) static var memo: LogTally?
+
+    private init() { today = Calendar.current.startOfDay(for: .now) }
+
+    /// `logs` 依日期排好，新到舊或舊到新都可以
+    static func of(_ logs: [ReviewLog]) -> LogTally {
+        let a = logs.first?.date, b = logs.last?.date
+        let newestFirst = (a ?? .distantPast) > (b ?? .distantPast)
+        let oldest = newestFirst ? b : a
+        if Thread.isMainThread, let m = memo, let last = m.last, m.first == oldest {
+            let fresh = newestFirst ? Array(logs.prefix { $0.date > last }) : Array(logs.reversed().prefix { $0.date > last })
+            if let t = adding(fresh, total: logs.count) { return t }
         }
+        var t = LogTally()
+        for l in logs { t.add(l) }
+        t.finish()
+        if Thread.isMainThread { memo = t }
+        return t
+    }
+
+    /// 上次的結果加上新的幾筆；對不上回傳 nil
+    static func adding(_ fresh: [ReviewLog], total: Int) -> LogTally? {
+        guard Thread.isMainThread, var t = memo, t.count + fresh.count == total, t.today == Calendar.current.startOfDay(for: .now) else { return nil }
+        if fresh.isEmpty { return t }
+        memo = nil   // 只留一份，加的時候才不用整個複製
+        for l in fresh { t.add(l) }
+        t.finish()
+        memo = t
+        return t
+    }
+
+    private mutating func add(_ l: ReviewLog) {
+        let date = l.date, term = l.term, day = cal.startOfDay(for: date), hour = cal.component(.hour, from: date)
+        count += 1
+        first = min(first ?? date, date); last = max(last ?? date, date)
+        termsByDay[day, default: []].insert(term)
+        if day == today && l.wasNew { newTerms.insert(term) }
+        // 過了午夜還在練，算前一天晚上
+        if hour >= 22 { night.insert(day) } else if hour < 4 { night.insert(cal.date(byAdding: .day, value: -1, to: day)!) }
+        if (5..<8).contains(hour) { early.insert(day) }
+        if l.result != 2 { missed.insert(day) }
+    }
+
+    private mutating func finish() {
         let active = Set(termsByDay.keys)
         var day = today
         if !active.contains(day) { day = cal.date(byAdding: .day, value: -1, to: day)! }
         var n = 0
         while active.contains(day) { n += 1; day = cal.date(byAdding: .day, value: -1, to: day)! }
         let perDay = termsByDay.mapValues(\.count)
-        let part = LogPart(activeDays: active, perDay: perDay, newToday: newTerms.count,
-                           studiedToday: termsByDay[today]?.count ?? 0, streak: n, habits: Habits(logs, perDay: perDay))
-        if Thread.isMainThread { logMemo = (key, part) }
-        return part
+        part = Part(activeDays: active, perDay: perDay, newToday: newTerms.count, studiedToday: termsByDay[today]?.count ?? 0,
+                    streak: n, habits: Habits(perDay: perDay, night: night.count, early: early.count, missed: missed, calendar: cal))
     }
 }
 

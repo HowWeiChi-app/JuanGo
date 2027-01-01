@@ -19,6 +19,8 @@ struct JuanGoApp: App {
     }()
 
     init() {
+        LaunchClock.begin()
+        DictionaryLoad.shared.start()
         if ChunkerMode.measure { DispatchQueue.main.async { FPSProbe.shared.start() } }
         AppFont.shared.applyAppearance()   // before the first screen, so its segmented controls pick it up
         #if DEBUG
@@ -110,7 +112,6 @@ struct RootView: View {
         #if DEBUG
         .task { if ProcessInfo.processInfo.environment["JUANGO_TOUR"] != nil { Tour.shared.start(after: 2) } }
         #endif
-        .modifier(WordRepair())
         .modifier(QuotaReminders())
         .modifier(UpdateNotices())
         .modifier(PushNotices())
@@ -150,7 +151,6 @@ struct RootView: View {
         }
         .modifier(ReminderPrompt(wait: askCloudAI))
         .modifier(PasskeyOffer(wait: askCloudAI || (!settings.reminderAsked && !settings.reminderOn)))
-        .task { ContentPatch.updateSaved(ctx) }
         .task(id: phase) { if phase == .active { raiseLevel() } }
         .modifier(ContentPatchPrompt())
         .task {
@@ -311,12 +311,12 @@ struct MainTabs: View {
             select(.explore)
         }
         .task {
-            migrateLevels()
-            tidyScannedWords()
-            redoExamplesWithoutTheWord()
+            await DictionaryLoad.shared.wait()
+            LaunchClock.time("例句快取") { _ = ExampleStore.shared }
             ExampleStore.shared.container = ctx.container
             ExampleStore.shared.warmUp()   // load the model now, not when the first card asks for a sentence
             SenseStore.shared.refreshIfNeeded()   // 對照字與片語：本機有就用，超過 6 小時再向伺服器要
+            await LaunchRepair.run(ctx)
             await BattleBalance.refresh()   // 對戰規則資源包：伺服器的新值，失敗就用本機或內建
             // saved words are filled in a moment later, so a card opened right away isn't queued behind them
             try? await Task.sleep(for: .seconds(3))
@@ -325,65 +325,6 @@ struct MainTabs: View {
     }
 
     @Environment(\.modelContext) private var ctx
-    /// Word-list scans used to save OCR leftovers: level marks and legends in the meanings ("藝術形式 *5"),
-    /// half-width 、, cut-off brackets, and phonetics glued onto the word ("accuracy takjoresi"). Clean those up.
-    private func tidyScannedWords() {
-        guard let words = try? ctx.fetch(FetchDescriptor<Word>()) else { return }
-        let terms = Set(words.map(\.term))
-        var changed = false
-        for w in words {
-            let meanings = w.meanings   // a colon between two meanings ("重要性:意義") is a separator, like ；
-                .flatMap { $0.components(separatedBy: CharacterSet(charactersIn: ":：")) }
-                .map { GlossaryParser.tidy($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            let deduped = meanings.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-            if deduped != w.meanings { w.meanings = deduped; changed = true }
-            // the dictionary's phonetics were cleaned up (^ɔd → ɡɔd, ' → ˈ, Cyrillic ә → ə): copies saved
-            // in the old notation take the new one
-            if w.ipa.contains(where: { "'ә^\\є".contains($0) }), let e = Dictionary_.lookup(w.term),
-               e.w.lowercased() == w.term.lowercased(), !e.ipa.isEmpty, e.ipa != w.ipa {
-                w.ipa = e.ipa; changed = true
-            }
-            let fixed = GlossaryParser.cleanTerm(w.term)
-            guard fixed != w.term, !terms.contains(fixed) else { continue }
-            let old = w.term
-            w.term = fixed
-            for log in (try? ctx.fetch(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.term == old }))) ?? [] { log.term = fixed }
-            if let e = Dictionary_.lookup(fixed) {
-                if w.meanings.isEmpty { w.meanings = e.zh }
-                if w.ipa.isEmpty { w.ipa = e.ipa }
-                if w.pos.isEmpty { w.pos = e.pos }
-            }
-            changed = true
-        }
-        if changed { try? ctx.save() }
-    }
-
-    /// Examples written under the old, looser check may not use the word at all ("famed": "She gained fame…"),
-    /// which also leaves cloze questions without a blank. Clear those so the backfill below writes new ones
-    /// (only where this device can write them), and trim the run-on junk some translations ended with.
-    private func redoExamplesWithoutTheWord() {
-        guard let words = try? ctx.fetch(FetchDescriptor<Word>(predicate: #Predicate { $0.example != "" })) else { return }
-        var changed = false
-        for w in words {
-            let zh = ExampleStore.cleanZh(w.exampleZh)
-            if zh != w.exampleZh { w.exampleZh = zh; changed = true }
-            if (ExampleStore.onDevice && !WordMatch.found(w.term, in: w.example)) || GlossaryParser.cleanTerm(w.term) != w.term {
-                w.example = ""; w.exampleZh = ""; changed = true
-            }
-        }
-        if changed { try? ctx.save() }
-    }
-
-    /// Words saved before v1.1 carry CEFR levels; move them onto the 大考 1–6 scale.
-    private func migrateLevels() {
-        guard let words = try? ctx.fetch(FetchDescriptor<Word>()) else { return }
-        var changed = false
-        for w in words where cefrToExam[w.cefr] != nil || w.cefr == "—" {
-            if let e = Dictionary_.lookup(w.term) { w.cefr = e.lv } else if let lv = cefrToExam[w.cefr] { w.cefr = lv } else { continue }
-            changed = true
-        }
-        if changed { try? ctx.save() }
-    }
 }
 
 /// The widest a column of content gets: iPhone Duo's inner screen is wider than this.
@@ -634,55 +575,5 @@ struct FontLoadingMask: View {
         if let t = vc as? UITabBarController { return t }
         for c in vc.children { if let t = find(c) { return t } }
         return nil
-    }
-}
-
-/// Tidies saved words once the app opens:
-/// - meanings a word-list photo was misread with are fixed against the dictionary (once per repair version)
-/// - words saved with no meaning at all get one, from the AI translator when it's on, otherwise from
-///   Apple Translation when its English→Chinese files are already on the device (no download prompt)
-struct WordRepair: ViewModifier {
-    @Environment(\.modelContext) private var ctx
-    private static let version = 1
-
-    func body(content: Content) -> some View {
-        content
-            .task { await start() }
-    }
-
-    /// Apple Translation without .translationTask (its remote sheet crashes iOS 27.2.1): installed languages only, no UI
-    private func translate(_ words: [Word], from: Locale.Language, to: Locale.Language) async {
-                let session = TranslationSession(installedSource: from, target: to)
-                let requests = words.map { TranslationSession.Request(sourceText: $0.term, clientIdentifier: $0.term) }
-                guard let replies = try? await session.translations(from: requests) else { return }
-                var done: [Word] = []
-                for r in replies {
-                    let m = r.targetText.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "。.")))
-                    guard !m.isEmpty, m.lowercased() != r.sourceText.lowercased(),
-                          let w = words.first(where: { $0.term == r.clientIdentifier }), w.meanings.isEmpty else { continue }
-                    w.meanings = [m]
-                    done.append(w)
-                }
-                try? ctx.save()
-                if !done.isEmpty { ExampleStore.shared.backfill(done) }
-    }
-
-    private func start() async {
-        guard let words = try? ctx.fetch(FetchDescriptor<Word>()) else { return }
-        let key = "wordRepair.misread"
-        if UserDefaults.standard.integer(forKey: key) < Self.version {
-            for w in words {
-                let fixed = Dictionary_.repairMisread(w.meanings, term: w.term)
-                if fixed != w.meanings && !fixed.isEmpty { w.meanings = fixed }
-            }
-            try? ctx.save()
-            UserDefaults.standard.set(Self.version, forKey: key)
-        }
-        let missing = words.filter { $0.meanings.isEmpty }
-        guard !missing.isEmpty else { return }
-        if WordTranslator.shared.provider != .none { WordTranslator.shared.fill(missing, in: ctx); return }
-        let from = Locale.Language(identifier: "en"), to = Locale.Language(identifier: "zh-Hant")
-        guard await LanguageAvailability().status(from: from, to: to) == .installed else { return }
-        await translate(missing, from: from, to: to)
     }
 }

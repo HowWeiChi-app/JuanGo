@@ -4,7 +4,7 @@ import SwiftData
 // MARK: - Past papers (考古題)
 
 /// 收錄的三種考試；出處和授權在 tools/exams/來源.json
-enum ExamKind: String, CaseIterable {
+nonisolated enum ExamKind: String, CaseIterable {
     case gsat, tve, cap
     var name: String { switch self { case .gsat: "學測"; case .tve: "統測"; case .cap: "會考" } }
     var org: String { switch self { case .gsat: "大考中心"; case .tve: "技專校院入學測驗中心"; case .cap: "臺師大心測中心" } }
@@ -12,7 +12,7 @@ enum ExamKind: String, CaseIterable {
 
 /// One paper's English multiple-choice part, from exams.json (tools/exams/解析歷屆.py): the official papers and
 /// their answers. Questions that need a picture, the 混合題 and the written part are left out.
-struct Exam: Decodable, Identifiable, Hashable {
+nonisolated struct Exam: Decodable, Identifiable, Hashable {
     /// 沒有寫的是學測：1.1.0 以前只有學測，那時的分數、進度和線上修正檔都只記年份
     let exam: String?
     let year: Int
@@ -27,7 +27,7 @@ struct Exam: Decodable, Identifiable, Hashable {
     var questionCount: Int { groups.reduce(0) { $0 + $1.questions.count } }
 }
 
-struct ExamGroup: Decodable, Hashable {
+nonisolated struct ExamGroup: Decodable, Hashable {
     let section: String
     let kind: String          // vocab, dialog, cloze, fill, structure, reading
     /// paragraphs split by a blank line; a numbered blank is written ⟨n⟩, underlined words ‹like this›
@@ -37,7 +37,7 @@ struct ExamGroup: Decodable, Hashable {
     let questions: [ExamQuestion]
 }
 
-struct ExamQuestion: Decodable, Hashable {
+nonisolated struct ExamQuestion: Decodable, Hashable {
     let n: Int
     let stem: String
     let options: [String]
@@ -45,11 +45,11 @@ struct ExamQuestion: Decodable, Hashable {
 }
 
 @MainActor enum ExamStore {
-    static let all: [Exam] = {
+    nonisolated static let all: [Exam] = {
         guard let url = Bundle.main.url(forResource: "exams", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let list = try? JSONDecoder().decode([Exam].self, from: data) else { return [] }
-        return ContentPatch.saved?.apply(to: list) ?? list
+        return ContentPatch.downloaded?.apply(to: list) ?? list
     }()
 
     /// 學測 only: the years a word was an option in a 詞彙, 綜合測驗 or 文意選填 question (the words the papers test).

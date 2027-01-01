@@ -8,7 +8,7 @@ import FoundationModels
 
 // MARK: - OCR with word boxes
 
-struct ScanToken: Identifiable {
+nonisolated struct ScanToken: Identifiable {
     let id: Int
     let text: String
     /// normalized, top-left origin
@@ -63,7 +63,7 @@ nonisolated enum TextRecognition {
 
 enum PhotoScanner {
     /// Redraws the photo upright (so Vision boxes map straight onto it) and caps its size.
-    static func upright(_ image: UIImage, maxSide: CGFloat = 2400) -> UIImage {
+    nonisolated static func upright(_ image: UIImage, maxSide: CGFloat = 2400) -> UIImage {
         let s = image.size
         let scale = min(1, maxSide / max(s.width, s.height))
         let size = CGSize(width: (s.width * scale).rounded(), height: (s.height * scale).rounded())
@@ -72,26 +72,42 @@ enum PhotoScanner {
         return UIGraphicsImageRenderer(size: size, format: fmt).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
     }
 
+    /// 放正、辨識、整理都在背景做，轉圈圈和關相機的動畫才不會停住。
+    /// 只有系統的拼字檢查（UITextChecker 規定）和比對片語在主執行緒，都很快。
     static func scan(_ raw: UIImage) async -> ScanResult? {
+        guard let page = await Task.detached(priority: .userInitiated, operation: { await read(raw) }).value else { return nil }
+        var glossary = page.glossary
+        if !glossary.isEmpty {
+            let list = glossary
+            let known = Set(ScanCheck.unknownWords(list).filter { OCRFixer.spelledRight($0) })
+            glossary = await Task.detached(priority: .userInitiated) {
+                // 單字表上有可疑的字，才用英文辨識器再讀一次來比對
+                guard let cg = page.image.cgImage, list.contains(where: { ScanCheck.doubtful($0, isWord: known.contains) }) else { return list }
+                let others = await latinReadings(cg).map { GlossaryParser.rows(from: GlossaryParser.secondReading(page.lines, latin: $0)) }
+                return clean(GlossaryParser.parse(rows: page.rows, others: others))
+            }.value
+        }
+        return ScanResult(image: page.image, tokens: page.tokens, phrases: phrases(in: page.printed, listed: glossary), glossary: glossary)
+    }
+
+    nonisolated private struct Reading: @unchecked Sendable {
+        let image: UIImage, printed: [Printed], tokens: [ScanToken], lines: [(text: String, box: CGRect)], rows: [String], glossary: [GlossaryEntry]
+    }
+
+    nonisolated private static func read(_ raw: UIImage) async -> Reading? {
         let image = upright(raw)
         guard let cg = image.cgImage else { return nil }
         let (printed, text, lines) = await recognizeWords(cg)
         let words = printed.filter { $0.text.count >= 2 }
         let used = partsOfSpeech(in: text, at: words.map(\.loc))
         let tokens = words.enumerated().map { i, w in
-            ScanToken(id: i, text: w.text, rect: w.rect, entry: w.text.count >= 2 ? Dictionary_.lookup(w.text) : nil, context: used[i])
+            ScanToken(id: i, text: w.text, rect: w.rect, entry: Dictionary_.lookup(w.text), context: used[i])
         }
         let rows = GlossaryParser.rows(from: lines)
-        var glossary = clean(GlossaryParser.parse(rows: rows))
-        // 單字表上有可疑的字，才用英文辨識器再讀一次來比對
-        if glossary.contains(where: { ScanCheck.doubtful($0, isWord: { OCRFixer.spelledRight($0) }) }) {
-            let others = await latinReadings(cg).map { GlossaryParser.rows(from: GlossaryParser.secondReading(lines, latin: $0)) }
-            glossary = clean(GlossaryParser.parse(rows: rows, others: others))
-        }
-        return ScanResult(image: image, tokens: tokens, phrases: phrases(in: printed, listed: glossary), glossary: glossary)
+        return Reading(image: image, printed: printed, tokens: tokens, lines: lines, rows: rows, glossary: clean(GlossaryParser.parse(rows: rows)))
     }
 
-    private static func clean(_ list: [GlossaryEntry]) -> [GlossaryEntry] {
+    nonisolated private static func clean(_ list: [GlossaryEntry]) -> [GlossaryEntry] {
         list.map { g in
             var g = g
             g.term = GlossaryParser.cleanTerm(g.term)

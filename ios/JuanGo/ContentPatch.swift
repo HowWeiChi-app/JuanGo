@@ -25,7 +25,7 @@ nonisolated struct ContentPatch: Decodable, Sendable {
     /// 整年的考古題；rev 比 App 內建的大才換
     var exams: [Exam]?
 
-    @MainActor func apply(to list: [Exam]) -> [Exam] {
+    func apply(to list: [Exam]) -> [Exam] {
         var out = list
         for e in exams ?? [] {
             if let i = out.firstIndex(where: { $0.id == e.id }) {
@@ -75,54 +75,64 @@ nonisolated struct ContentPatch: Decodable, Sendable {
     private static func read(_ url: URL?) -> ContentPatch? {
         url.flatMap { try? JSONDecoder().decode(ContentPatch.self, from: Data(contentsOf: $0)) }
     }
-    private static var bundled: ContentPatch? { read(Bundle.main.url(forResource: "content_patch", withExtension: "json")) }
+    private static let bundledURL = Bundle.main.url(forResource: "content_patch", withExtension: "json")
 
+    /// 只讀檔案開頭的版本號（發布修正.py 固定寫在最前面），不用解整份
+    private static func headVersion(_ url: URL?) -> Int {
+        guard let url, let h = try? FileHandle(forReadingFrom: url) else { return 0 }
+        defer { try? h.close() }
+        let head = String(decoding: (try? h.read(upToCount: 64)) ?? Data(), as: UTF8.self)
+        if let m = head.firstMatch(of: /^\s*\{\s*"version"\s*:\s*(\d+)/) { return Int(m.1) ?? 0 }
+        return read(url)?.version ?? 0
+    }
+    private static let bundledVersion = headVersion(bundledURL)
+    private static let downloadedVersion = headVersion(file)
     /// 內建和下載的兩份取版本新的
-    static let saved: ContentPatch? = [bundled, read(file)].compactMap { $0 }.max { $0.version < $1.version }
+    static let currentVersion = max(bundledVersion, downloadedVersion)
+    /// 下載的修正檔，比內建的新才有。內建那份的內容發版時就已經在 words.json、exams.json 裡，平常不用讀
+    static let downloaded: ContentPatch? = downloadedVersion > bundledVersion ? read(file) : nil
+    /// 修已存的單字用的那一份。內建的很大，不要在主執行緒呼叫
+    static func newest() -> ContentPatch? { downloaded ?? read(bundledURL) }
 
     /// 下載當時雲端紀錄的版本號。不看檔案裡寫的，兩邊填得不一樣也不會一直重問
     private static let downloadedKey = "contentPatchVersion2"
     private static let resetKey = "contentPatchReset"
     private static var have: Int64 {
-        max(Int64(UserDefaults.standard.integer(forKey: downloadedKey)), Int64(saved?.version ?? 0))
+        max(Int64(UserDefaults.standard.integer(forKey: downloadedKey)), Int64(currentVersion))
     }
 
-    /// 已存的單字：還是舊內建內容的才跟著換；`reset` 有新的就把例句全部換一次（意思和解釋不受 reset 影響）。
-    @MainActor static func updateSaved(_ ctx: ModelContext) {
-        guard let patch = saved, let words = try? ctx.fetch(FetchDescriptor<Word>()), !words.isEmpty else { return }
-        let terms = Set(words.map(\.term))
-        var entries: [String: Entry] = [:]
-        var changes: [String: (old: [String], ex: String, exZh: String)] = [:]
-        var second: [String: (old: [String], ex: String, exZh: String)] = [:]
-        for p in patch.entries where terms.contains(p.w) {
-            entries[p.w] = p
-            if let old = p.was?.ex2, let ex = p.set.ex2 { second[p.w] = (old, ex, p.set.ex2Zh ?? "") }
-            if let old = p.was?.ex, let ex = p.set.ex { changes[p.w] = (old, ex, p.set.exZh ?? "") }
-        }
-        guard !entries.isEmpty else { return }
-        var changed = false
-        let overwrite = (patch.reset ?? 0) > UserDefaults.standard.integer(forKey: resetKey)
-        for w in words {
-            if w.senseID == nil, let p = entries[w.term] {   // 對照字的意思是另外選的，不動
-                let now = SavedWordFix(meanings: w.meanings, definition: w.definition, pos: w.pos, ipa: w.ipa, example: w.example, exampleZh: w.exampleZh)
-                let new = now.applying(.init(zh: p.set.zh, def: p.set.def, pos: p.set.pos, ipa: p.set.ipa, ex: p.set.ex, exZh: p.set.exZh),
-                                       was: p.was.map { .init(zh: $0.zh, def: $0.def) })
-                if new != now {
-                    w.meanings = new.meanings; w.definition = new.definition; w.pos = new.pos; w.ipa = new.ipa
-                    w.example = new.example; w.exampleZh = new.exampleZh; changed = true
-                }
-            }
-            // 按「換一句」換成第二句的字，跟著第二句的修正走
-            if !overwrite, let c = second[w.term], !w.example.isEmpty, w.example != c.ex, c.old.contains(w.example) {
-                w.example = c.ex; w.exampleZh = c.exZh; changed = true; continue
-            }
-            guard let c = changes[w.term], w.example != c.ex,
-                  overwrite || (!w.example.isEmpty && c.old.contains(w.example)) else { continue }
-            w.example = c.ex; w.exampleZh = c.exZh; changed = true
-        }
-        if changed { do { try ctx.save() } catch { return } }
-        if overwrite { UserDefaults.standard.set(patch.reset, forKey: resetKey) }
+    /// 修已存單字用的索引，在背景建好再用
+    struct Fixes: Sendable {
+        let byWord: [String: Entry]
+        /// 例句要不要不管是什麼都換一次；全部的字都換完才呼叫 `didReset`
+        let reset: Int?
     }
+    var fixes: Fixes {
+        Fixes(byWord: Dictionary(entries.map { ($0.w, $0) }, uniquingKeysWith: { _, b in b }),
+              reset: (reset ?? 0) > UserDefaults.standard.integer(forKey: Self.resetKey) ? reset : nil)
+    }
+
+    /// 已存的單字：還是舊內建內容的才跟著換；`reset` 有新的就把例句全部換一次（意思和解釋不受 reset 影響）。不存檔。
+    @MainActor static func update(_ w: Word, with fixes: Fixes) {
+        guard let p = fixes.byWord[w.term] else { return }
+        if w.senseID == nil {   // 對照字的意思是另外選的，不動
+            let now = SavedWordFix(meanings: w.meanings, definition: w.definition, pos: w.pos, ipa: w.ipa, example: w.example, exampleZh: w.exampleZh)
+            let new = now.applying(.init(zh: p.set.zh, def: p.set.def, pos: p.set.pos, ipa: p.set.ipa, ex: p.set.ex, exZh: p.set.exZh),
+                                   was: p.was.map { .init(zh: $0.zh, def: $0.def) })
+            if new != now {
+                w.meanings = new.meanings; w.definition = new.definition; w.pos = new.pos; w.ipa = new.ipa
+                w.example = new.example; w.exampleZh = new.exampleZh
+            }
+        }
+        // 按「換一句」換成第二句的字，跟著第二句的修正走
+        if fixes.reset == nil, let old = p.was?.ex2, let ex = p.set.ex2, !w.example.isEmpty, w.example != ex, old.contains(w.example) {
+            w.example = ex; w.exampleZh = p.set.ex2Zh ?? ""; return
+        }
+        guard let old = p.was?.ex, let ex = p.set.ex, w.example != ex,
+              fixes.reset != nil || (!w.example.isEmpty && old.contains(w.example)) else { return }
+        w.example = ex; w.exampleZh = p.set.exZh ?? ""
+    }
+    static func didReset(_ n: Int) { UserDefaults.standard.set(n, forKey: resetKey) }
 
     /// 雲端上比本機新的修正檔（欄位 size (Int64)、summary (String) 給詢問視窗用）
     struct Offer {

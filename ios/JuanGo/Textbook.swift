@@ -949,7 +949,7 @@ enum OCRFixer {
         let cands = candidates(c)
         guard !cands.isEmpty else { return [] }
         if ai, aiAvailable, let fixes = await aiFixes(cands) { return fixes }
-        return dictionarySuggestions(c, cands)
+        return await dictionarySuggestions(cands)
     }
 
     /// Words worth checking: not in words.json nor the system's English dictionary, or read with low
@@ -1026,22 +1026,24 @@ enum OCRFixer {
     }
 
     /// Without Apple Intelligence: the closest common word in the dictionary, for words no dictionary knows.
-    static func dictionarySuggestions(_ c: TBContent, _ given: [Candidate]? = nil) -> [TBCorrection] {
-        (given ?? candidates(c)).filter(\.unknown).compactMap { cand in
-            guard let s = dictionaryFix(cand.word) else { return nil }
-            return TBCorrection(p: cand.pos.p, s: cand.pos.s, w: cand.pos.w, original: cand.word,
-                                suggestion: matchCase(s, like: cand.word), source: "dictionary", status: "pending")
+    static func dictionarySuggestions(_ cands: [Candidate]) async -> [TBCorrection] {
+        var out: [TBCorrection] = []
+        for cand in cands where cand.unknown {
+            guard let s = await dictionaryFix(cand.word) else { continue }
+            out.append(TBCorrection(p: cand.pos.p, s: cand.pos.s, w: cand.pos.w, original: cand.word,
+                                    suggestion: matchCase(s, like: cand.word), source: "dictionary", status: "pending"))
         }
+        return out
     }
 
     private static let confusions: [(String, String)] = [("rn", "m"), ("m", "rn"), ("cl", "d"), ("vv", "w"), ("1", "l"), ("1", "i"),
                                                           ("0", "o"), ("5", "s"), ("l", "i"), ("i", "l"), ("I", "l"), ("li", "h"), ("ii", "u")]
     /// single words from words.json, by length, for the edit-distance search
-    private static let byLength: [Int: [DictEntry]] = Dictionary(grouping: Dictionary_.all.filter { !$0.w.contains(" ") && !$0.zh.isEmpty },
+    nonisolated private static let byLength: [Int: [DictEntry]] = Dictionary(grouping: Dictionary_.all.filter { !$0.w.contains(" ") && !$0.zh.isEmpty },
                                                                  by: { $0.w.count })
-    private static func rank(_ e: DictEntry) -> Int { Int(e.lv) ?? 7 }
+    nonisolated private static func rank(_ e: DictEntry) -> Int { Int(e.lv) ?? 7 }
 
-    static func dictionaryFix(_ raw: String) -> String? {
+    static func dictionaryFix(_ raw: String) async -> String? {
         let w = raw.lowercased()
         // 1. the usual OCR confusions, one at a time ("srnall" → "small", "1ike" → "like")
         for (from, to) in confusions {
@@ -1061,7 +1063,12 @@ enum OCRFixer {
                 }
             }
         }
-        // 3. the nearest common word, only when one stands out
+        // 3. 和同長度的幾千個字一個一個比，在背景做
+        return await Task.detached(priority: .userInitiated) { nearest(w) }.value
+    }
+
+    /// the nearest common word, only when one stands out
+    nonisolated private static func nearest(_ w: String) -> String? {
         var best: [(DictEntry, Int)] = []
         for len in max(2, w.count - 2)...(w.count + 2) {
             for e in byLength[len] ?? [] {
@@ -1105,9 +1112,11 @@ enum PageImporter {
         for (i, img) in images.enumerated() {
             guard shelf.pagesLeft > 0 else { break }
             progress(i + 1, images.count)
-            let up = PhotoScanner.upright(img)
-            guard let cg = up.cgImage else { continue }
-            let content = await PageReader.read(cg)
+            // 放正和讀整頁都在背景；直接 await 的話，讀頁面的運算會留在主執行緒
+            guard let content = await Task.detached(priority: .userInitiated, operation: { () -> TBContent? in
+                guard let cg = PhotoScanner.upright(img).cgImage else { return nil }
+                return await PageReader.read(cg)
+            }).value else { continue }
             let fixes = content.isVocab ? [] : await OCRFixer.suggest(content, ai: shelf.aiFixes)
             shelf.addPage(to: lesson, content: content, corrections: fixes)
             if shelf.lesson(lesson)?.title == Shelf.untitledLesson, let head = content.paragraphs.first(where: { $0.style == "title" }) {

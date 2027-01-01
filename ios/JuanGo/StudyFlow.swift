@@ -31,7 +31,8 @@ struct StudyFlow: View {
             switch phase {
             case .setup:
                 SessionSetupView(request: order, onClose: { dismiss() }) { words, types, listening, endless in
-                    studiedBefore = Stats(logs: fetchLogs(), words: []).studiedToday > 0
+                    let today = Calendar.current.startOfDay(for: .now)
+                    studiedBefore = ((try? ctx.fetchCount(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.date >= today }))) ?? 0) > 0
                     engine = SessionEngine(words: words, types: types, listening: listening, endless: endless)
                     phase = .running
                 }
@@ -86,8 +87,7 @@ struct StudyFlow: View {
     /// Fetched when a round ends instead of kept live with @Query: a live query re-fetched every word and log
     /// on each answer (and each example sentence saved) and re-rendered the whole round.
     @State private var endStats: Stats?
-    private func fetchLogs() -> [ReviewLog] { (try? ctx.fetch(FetchDescriptor<ReviewLog>())) ?? [] }
-    private func currentStats() -> Stats { Stats(logs: fetchLogs(), words: (try? ctx.fetch(FetchDescriptor<Word>())) ?? []) }
+    private func currentStats() -> Stats { Stats(ctx) }
 
     private func finish(_ engine: SessionEngine) {
         endStats = currentStats()
