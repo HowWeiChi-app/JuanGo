@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:juango/account_page.dart';
 import 'package:juango/cloud.dart';
 import 'package:juango/main.dart';
 import 'package:juango/settings.dart';
@@ -77,7 +78,7 @@ void main() {
     await _wait(t);
     expect(added, hasLength(1));
     expect(find.text('已新增通行密鑰'), findsOneWidget);
-    expect(await Cloud.shared.shouldOfferPasskey(), isFalse);
+    expect(await Cloud.shared.passkeyOffer(), isNull);
     await _close(t);
   });
 
@@ -88,7 +89,7 @@ void main() {
     await _wait(t);
     expect(find.text('新增通行密鑰？'), findsNothing);
     expect(added, isEmpty);
-    expect(await Cloud.shared.shouldOfferPasskey(), isFalse);
+    expect(await Cloud.shared.passkeyOffer(), isNull);
     await _close(t);
   });
 
@@ -103,6 +104,76 @@ void main() {
     expect(find.text('新增通行密鑰？'), findsNothing);
     await _close(t);
   });
+
+  for (final (names, asks) in [
+    (['Apple Passwords'], true),
+    (['iCloud Keychain (Managed)'], true),
+    (['1Password'], false),
+    (['Passkey'], false),
+    (['Apple Passwords', 'Google Password Manager'], false),
+  ]) {
+    testWidgets('登入後已有 ${names.join('、')}：${asks ? '請他補這個系統的' : '不問'}', (
+      t,
+    ) async {
+      await open(
+        t,
+        keys: [
+          for (final n in names)
+            {'id': n, 'friendly_name': n, 'created_at': '2027-01-01T00:00:00Z'},
+        ],
+        added: [],
+      );
+      expect(
+        find.textContaining('這個帳號在 iPhone 加過通行密鑰'),
+        asks ? findsOneWidget : findsNothing,
+      );
+      expect(find.text('新增通行密鑰？'), asks ? findsOneWidget : findsNothing);
+      await _close(t);
+    });
+  }
+
+  for (final (name, shown) in [
+    ('Google Password Manager', false),
+    ('Samsung Pass', false),
+    ('Apple Passwords', true),
+    ('1Password', true),
+  ]) {
+    testWidgets('帳號頁已有 $name：${shown ? '仍可' : '不再'}新增', (t) async {
+      await open(
+        t,
+        keys: [
+          {
+            'id': 'k1',
+            'friendly_name': name,
+            'created_at': '2027-01-01T00:00:00Z',
+          },
+        ],
+        added: [],
+      );
+      if (find.text('暫不').evaluate().isNotEmpty) {
+        await t.tap(find.text('暫不'));
+        await _wait(t);
+      }
+      appNavigator.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => const AccountPage()),
+      );
+      await _wait(t);
+      await t.scrollUntilVisible(
+        find.text(name),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(AccountPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await _wait(t);
+      expect(find.text(name), findsOneWidget);
+      expect(find.text('新增通行密鑰'), shown ? findsOneWidget : findsNothing);
+      await _close(t);
+    });
+  }
 }
 
 Future<void> _wait(WidgetTester t) async {

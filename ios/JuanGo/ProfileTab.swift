@@ -896,19 +896,23 @@ struct AccountView: View {
                     if cloud.passkeysEnabled {
                         SectionBox(header: "通行密鑰", footer: "下次可用 Face ID 或 Touch ID 登入，不用收驗證碼。") {
                             VStack(spacing: 0) {
-                                ForEach(passkeys) { k in
+                                ForEach(Array(passkeys.enumerated()), id: \.element.id) { i, k in
+                                    if i > 0 { Divider() }
                                     Button { openPasskey = k } label: {
                                         LabeledContent(k.name) { Text(PasskeyPrompt.day(k.created_at)) }
                                             .foregroundStyle(.primary).sectionRow().contentShape(Rectangle())
                                     }
                                     .buttonStyle(.press)
-                                    Divider()
                                 }
-                                Button { Task { await addPasskey() } } label: {
-                                    HStack { Text(passkeyBusy ? "處理中…" : "新增通行密鑰").foregroundStyle(Color.themeAccent); Spacer() }
-                                        .sectionRow().contentShape(Rectangle())
+                                // 這個系統已經有一個就不用再加；刪掉後會再出現
+                                if !passkeys.contains(where: \.onThisSystem) {
+                                    if !passkeys.isEmpty { Divider() }
+                                    Button { Task { await addPasskey() } } label: {
+                                        HStack { Text(passkeyBusy ? "處理中…" : "新增通行密鑰").foregroundStyle(Color.themeAccent); Spacer() }
+                                            .sectionRow().contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.press).disabled(passkeyBusy)
                                 }
-                                .buttonStyle(.press).disabled(passkeyBusy)
                             }
                         }
                     }

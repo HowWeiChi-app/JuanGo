@@ -244,6 +244,10 @@ final class Cloud {
         var friendly_name: String?
         var created_at: String
         var name: String { friendly_name.flatMap { $0.isEmpty ? nil : $0 } ?? "通行密鑰" }
+        /// 存在 Apple「密碼」裡的。名稱是 Supabase 依存放的工具自動取的；有了就不用再新增（Android 的 onThisSystem 看 Google、三星）
+        var onThisSystem: Bool { ["Apple Passwords", "iCloud Keychain"].contains { name.hasPrefix($0) } }
+        /// 存在 Android 內建密碼工具裡的，iPhone 用不到。1Password 這類兩邊都能用，不算
+        var onOtherSystem: Bool { ["Google Password Manager", "Samsung Pass"].contains(name) }
     }
     /// Shows the system passkey sheet for the server's WebAuthn options and returns the credential to send back.
     typealias PasskeyAnswer = @MainActor (_ options: [String: Any]) async throws -> [String: Any]
@@ -287,13 +291,16 @@ final class Cloud {
 
     private static let passkeyAskedKey = "cloud.passkeyAsked"
 
-    /// 要不要提醒這個帳號新增通行密鑰：每個帳號在這支手機問一次，已經有的人不問，連不上就下次再說
-    func shouldOfferPasskey() async -> Bool {
+    /// 提醒這個帳號新增通行密鑰時的說明；nil 就是不用問。每個帳號在這支手機問一次：
+    /// 完全沒有，或只在 Android 加過的人才問，連不上就下次再說
+    func passkeyOffer() async -> String? {
         guard let id = session?.userID,
-              !(UserDefaults.standard.stringArray(forKey: Self.passkeyAskedKey) ?? []).contains(id) else { return false }
+              !(UserDefaults.standard.stringArray(forKey: Self.passkeyAskedKey) ?? []).contains(id) else { return nil }
         await loadPasskeysEnabled()
-        guard passkeysEnabled, let keys = try? await passkeys(), session?.userID == id else { return false }
-        return keys.isEmpty
+        guard passkeysEnabled, let keys = try? await passkeys(), session?.userID == id,
+              keys.allSatisfy(\.onOtherSystem) else { return nil }
+        return (keys.isEmpty ? "" : "這個帳號在 Android 手機加過通行密鑰，這支裝置要另外新增一個。")
+            + "下次可用 Face ID 或 Touch ID 登入，不用收驗證碼。之後也可在「設定 › 帳號」新增。"
     }
 
     func passkeyAsked() {

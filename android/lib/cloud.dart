@@ -32,9 +32,8 @@ typedef PasskeyPrompt = Future<String?> Function(String method, String options);
 
 Future<String?> _systemPasskey(String method, String options) async {
   try {
-    return await const MethodChannel(
-      'juango/passkey',
-    ).invokeMethod<String>(method, options);
+    return await const MethodChannel('juango/passkey')
+        .invokeMethod<String>(method, options);
   } on PlatformException catch (e) {
     if (e.code == 'cancel') return null;
     DevLog.add('cloud', '通行密鑰：${e.code} ${e.message ?? ''}');
@@ -441,18 +440,24 @@ class Cloud extends ChangeNotifier {
 
   static const _passkeyAskedKey = 'cloud.passkeyAsked';
 
-  /// 要不要提醒這個帳號新增通行密鑰：每個帳號在這支手機問一次，已經有的人不問，連不上就下次再說
-  Future<bool> shouldOfferPasskey() async {
+  /// 提醒這個帳號新增通行密鑰時的說明；null 就是不用問。每個帳號在這支手機問一次：
+  /// 完全沒有，或只在 iPhone 加過的人才問，連不上就下次再說
+  Future<String?> passkeyOffer() async {
     final id = session?.userId;
-    if (id == null) return false;
+    if (id == null) return null;
     final prefs = await SharedPreferences.getInstance();
-    if ((prefs.getStringList(_passkeyAskedKey) ?? []).contains(id)) return false;
+    if ((prefs.getStringList(_passkeyAskedKey) ?? []).contains(id)) return null;
     await loadPasskeysEnabled();
-    if (!passkeysEnabled || session?.userId != id) return false;
+    if (!passkeysEnabled || session?.userId != id) return null;
     try {
-      return (await passkeys()).isEmpty && session?.userId == id;
+      final keys = await passkeys();
+      if (session?.userId != id || !keys.every((k) => k.onOtherSystem)) {
+        return null;
+      }
+      return '${keys.isEmpty ? '' : '這個帳號在 iPhone 加過通行密鑰，這支手機要另外新增一個。'}'
+          '下次可用指紋、臉部或螢幕鎖定登入，不用收驗證碼。之後也可在「設定 › 帳號」新增。';
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
@@ -1155,6 +1160,14 @@ class Passkey {
   final String friendlyName;
   final DateTime? createdAt;
   String get name => friendlyName.isEmpty ? '通行密鑰' : friendlyName;
+
+  /// 存在 Android 內建密碼工具裡的。名稱是 Supabase 依存放的工具自動取的；有了就不用再新增（iPhone 的 onThisSystem 看 Apple）
+  bool get onThisSystem =>
+      const ['Google Password Manager', 'Samsung Pass'].contains(friendlyName);
+
+  /// 存在 Apple「密碼」裡的，Android 用不到。1Password 這類兩邊都能用，不算
+  bool get onOtherSystem =>
+      const ['Apple Passwords', 'iCloud Keychain'].any(friendlyName.startsWith);
 }
 
 /// 雲端 AI 額度用完（{error: {code: "quota", message}}）：伺服器會說是今天還是本週

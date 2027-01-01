@@ -395,25 +395,23 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
   Future<void>? _passkeyAsk;
 
   /// 登入後還沒有通行密鑰的人：提醒一次，之後登入就不用收信。正在問的話等同一次問完
-  Future<void> _askPasskey() => _passkeyAsk ??= _offerPasskey().whenComplete(
-    () => _passkeyAsk = null,
-  );
+  Future<void> _askPasskey() =>
+      _passkeyAsk ??= _offerPasskey().whenComplete(() => _passkeyAsk = null);
 
   Future<void> _offerPasskey() async {
     final cloud = Cloud.shared;
-    if (!_greeted || !mounted || !await cloud.shouldOfferPasskey()) return;
+    if (!_greeted || !mounted || await cloud.passkeyOffer() == null) return;
     final user = cloud.session?.userId;
     if (!await _quiet() || !mounted) return;
     // 等的時候可能登出，或已經自己到設定裡加了
-    if (cloud.session?.userId != user || !await cloud.shouldOfferPasskey()) {
-      return;
-    }
+    final offer = await cloud.passkeyOffer();
+    if (offer == null || cloud.session?.userId != user) return;
     if (!mounted || (appNavigator.currentState?.canPop() ?? true)) return;
     var add = false;
     await showAlert(
       appNavigator.currentContext ?? context,
       '新增通行密鑰？',
-      message: '下次可用指紋、臉部或螢幕鎖定登入，不用收驗證碼。之後也可在「設定 › 帳號」新增。',
+      message: offer,
       actions: [
         AlertAction('暫不', onTap: () => unawaited(cloud.passkeyAsked())),
         AlertAction(

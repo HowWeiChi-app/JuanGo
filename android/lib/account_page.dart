@@ -103,11 +103,13 @@ class _AccountPageState extends State<AccountPage> {
               : '${k.createdAt!.year}/${k.createdAt!.month}/${k.createdAt!.day}',
           onTap: () => _openPasskey(k),
         ),
-      RowTile(
-        title: _passkeyBusy ? '處理中…' : '新增通行密鑰',
-        titleColor: _passkeyBusy ? p.sec : p.accent,
-        onTap: _passkeyBusy ? null : () => _passkey(_addPasskey),
-      ),
+      // 這個系統已經有一個就不用再加；刪掉後會再出現
+      if (!_passkeys.any((k) => k.onThisSystem))
+        RowTile(
+          title: _passkeyBusy ? '處理中…' : '新增通行密鑰',
+          titleColor: _passkeyBusy ? p.sec : p.accent,
+          onTap: _passkeyBusy ? null : () => _passkey(_addPasskey),
+        ),
     ],
   );
 
