@@ -10,6 +10,7 @@ import 'ink.dart';
 import 'models.dart';
 import 'settings.dart';
 import 'sheets.dart';
+import 'store.dart';
 import 'study_flow.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -284,12 +285,16 @@ class SummaryView extends StatelessWidget {
   Widget _resultsCard(BuildContext context, Palette p) {
     int rank(Grade g) =>
         const {Grade.again: 0, Grade.unsure: 1, Grade.good: 2}[g]!;
-    final sorted = results.indexed.toList()
+    // 從這裡打開單字頁刪掉的字不再列出（照 iOS）
+    final live = results
+        .where((r) => AppStore.shared.word(r.word.term) != null)
+        .toList();
+    final sorted = live.indexed.toList()
       ..sort((a, b) {
         final c = rank(a.$2.grade).compareTo(rank(b.$2.grade));
         return c != 0 ? c : a.$1.compareTo(b.$1);
       });
-    final missed = results
+    final missed = live
         .where((r) => r.grade == Grade.again)
         .map((r) => r.word)
         .toList();
@@ -387,7 +392,7 @@ class SummaryView extends StatelessWidget {
     final p = Palette.of(context);
     final media = MediaQuery.of(context);
     return ListenableBuilder(
-      listenable: AppSettings.shared,
+      listenable: Listenable.merge([AppSettings.shared, AppStore.shared]),
       builder: (context, _) {
         final s = AppSettings.shared;
         final left = s.goal - stats.newToday;

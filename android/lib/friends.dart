@@ -786,10 +786,17 @@ class _FriendsPageState extends State<FriendsPage> {
       return NavPage(
         title: '好友與群組',
         large: true,
-        close: widget.addCode != null,
+        close: widget.addCode != null || widget.groupCode != null,
         slivers: [
           Sec(
-            children: [NoteRow('登入後即可新增好友、查看好友積分榜，並與群組共用單字清單。', font: F.sub)],
+            children: [
+              NoteRow(
+                widget.groupCode == null
+                    ? '登入後即可新增好友、查看好友積分榜，並與群組共用單字清單。'
+                    : '請先到「我的 › 設定」登入，再打開一次邀請連結加入群組。',
+                font: F.sub,
+              ),
+            ],
           ),
         ],
       );
@@ -801,7 +808,7 @@ class _FriendsPageState extends State<FriendsPage> {
     return NavPage(
       title: '好友與群組',
       large: true,
-      close: widget.addCode != null,
+      close: widget.addCode != null || widget.groupCode != null,
       slivers: [
         // 個人資料卡：和單字對戰首頁的戰績相同
         Sec(
