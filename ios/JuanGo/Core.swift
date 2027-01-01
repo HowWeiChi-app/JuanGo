@@ -82,7 +82,7 @@ import UserNotifications
 
 // MARK: - Built-in dictionary
 
-struct DictEntry: Codable, Hashable, Identifiable {
+nonisolated struct DictEntry: Codable, Hashable, Identifiable, Sendable {
     var w: String
     var ipa: String
     var pos: String
@@ -163,7 +163,7 @@ func levelLabel(_ lv: String) -> String { examLevels.contains(lv) ? "第\(lv)級
 /// Words saved before the 7000-word list used CEFR levels.
 let cefrToExam = ["A1": "1", "A2": "2", "B1": "3", "B2": "4", "C1": "5", "C2": "6"]
 
-enum Dictionary_ {
+nonisolated enum Dictionary_ {
     static let all: [DictEntry] = {
         guard let url = Bundle.main.url(forResource: "words", withExtension: "json"),
               let data = try? Data(contentsOf: url),
@@ -1388,7 +1388,7 @@ struct OutlinedCardButtonStyle: ButtonStyle {
 // MARK: - Speech
 
 @MainActor enum Speech {
-    private static let synth = AVSpeechSynthesizer()
+    private static var synth = AVSpeechSynthesizer()
     private static var voice: AVSpeechSynthesisVoice?
     /// Latest request while the voice is still loading (only the newest one is spoken).
     private static var pending: (text: String, rate: Double?, ipa: String?)?
@@ -1432,6 +1432,8 @@ struct OutlinedCardButtonStyle: ButtonStyle {
             return
         }
         synth.stopSpeaking(at: .immediate)
+        // 帶音標念時系統引擎偶爾會卡住不出聲（對照字時有時無），每次換一個新的
+        if ipa?.isEmpty == false { synth = AVSpeechSynthesizer() }
         let u: AVSpeechUtterance
         if let ipa, !ipa.isEmpty {
             let s = NSMutableAttributedString(string: spoken(text))

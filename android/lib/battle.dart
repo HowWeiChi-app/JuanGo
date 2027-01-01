@@ -20,6 +20,7 @@ import 'package:share_plus/share_plus.dart';
 import 'account_page.dart';
 import 'battle_rules.dart';
 import 'battle_season.dart';
+import 'clock.dart';
 import 'cloud.dart';
 import 'dictionary.dart';
 import 'exam.dart' show AnswerOption, AnswerState;
@@ -4122,6 +4123,18 @@ class PlayerMenu extends StatelessWidget {
 }
 
 /// 上賽季前 20 名和本賽季的預估排名
+/// 離賽季最後一天 30 天以內（台北時間）。和 iPhone 版 TierDetail.resetSoon 相同
+bool seasonResetSoon(DateTime? end, DateTime now) {
+  if (end == null) return false;
+  final t = now.toUtc().add(const Duration(hours: 8));
+  return DateTime.utc(
+        end.year,
+        end.month,
+        end.day,
+      ).difference(DateTime.utc(t.year, t.month, t.day)).inDays <=
+      30;
+}
+
 /// 段位詳細：自己的勝率和名次百分比、這個賽季的分數分布、各段位的人數和平均勝率。
 /// 點單字對戰首頁戰績卡上的段位名稱打開。和 iPhone 版 TierDetailView 相同。
 class TierDetailPage extends StatefulWidget {
@@ -4278,19 +4291,20 @@ class _TierDetailPageState extends State<TierDetailPage> {
               ),
           ],
         ),
-        // 重置分數：和伺服器的 battle_season_reset 同一條規則（依賽季最後的積分所在段位）
-        Sec(
-          header: end == null ? '賽季重置' : '賽季重置 ${end.month}/${end.day}',
-          children: [
-            for (final t in tiers)
-              if (t['reset'] != null)
-                RowTile(
-                  title: t['name'] as String,
-                  titleColor: t['index'] == myTier ? p.accent : null,
-                  value: '${t['reset']} 分',
-                ),
-          ],
-        ),
+        // 重置分數：和伺服器的 battle_season_reset 同一條規則（依賽季最後的積分所在段位）。賽季剩一個月才顯示
+        if (seasonResetSoon(end, ServerClock.now()))
+          Sec(
+            header: end == null ? '賽季重置' : '賽季重置 ${end.month}/${end.day}',
+            children: [
+              for (final t in tiers)
+                if (t['reset'] != null)
+                  RowTile(
+                    title: t['name'] as String,
+                    titleColor: t['index'] == myTier ? p.accent : null,
+                    value: '${t['reset']} 分',
+                  ),
+            ],
+          ),
       ],
     );
   }

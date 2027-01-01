@@ -33,6 +33,15 @@ struct TierDetail: Decodable {
     /// 1 是最低的段位；用和伺服器一樣的規則（from 小於等於積分的最後一個）
     func tier(of rating: Int) -> Int { (tiers.lastIndex { rating >= $0.from } ?? 0) + 1 }
 
+    /// 離賽季最後一天 30 天以內（台北時間）。和 Android 版 seasonResetSoon 相同
+    func resetSoon(now: Date = ServerClock.now()) -> Bool {
+        let p = (seasonEnd ?? "").split(separator: "-").compactMap { Int($0) }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        guard p.count == 3, let end = cal.date(from: DateComponents(year: p[0], month: p[1], day: p[2])) else { return false }
+        return (cal.dateComponents([.day], from: cal.startOfDay(for: now), to: end).day ?? 0) <= 30
+    }
+
     #if DEBUG
     /// 示範模式（截圖用，數字是假的），和 Android 版 demoTierDetail 相同
     static let demo = TierDetail(season: "2026 S6", seasonEnd: "2026-12-31", players: 214, tiers: [
@@ -150,18 +159,20 @@ struct TierDetailView: View {
             }
         }
 
-        // 重置分數：和伺服器的 battle_season_reset 同一條規則（依賽季最後的積分所在段位）
-        SectionBox(header: end.map { "賽季重置 \($0)" } ?? "賽季重置") {
-            let resets = d.tiers.filter { $0.reset != nil }
-            VStack(spacing: 0) {
-                ForEach(Array(resets.enumerated()), id: \.element.id) { i, t in
-                    if i > 0 { Divider() }
-                    HStack {
-                        Text(t.name).foregroundStyle(t.index == myTier ? Color.themeAccent : .primary)
-                        Spacer()
-                        Text(verbatim: "\(t.reset ?? 0) 分").foregroundStyle(.textSecondary).monospacedDigit()
+        // 重置分數：和伺服器的 battle_season_reset 同一條規則（依賽季最後的積分所在段位）。賽季剩一個月才顯示
+        if d.resetSoon() {
+            SectionBox(header: end.map { "賽季重置 \($0)" } ?? "賽季重置") {
+                let resets = d.tiers.filter { $0.reset != nil }
+                VStack(spacing: 0) {
+                    ForEach(Array(resets.enumerated()), id: \.element.id) { i, t in
+                        if i > 0 { Divider() }
+                        HStack {
+                            Text(t.name).foregroundStyle(t.index == myTier ? Color.themeAccent : .primary)
+                            Spacer()
+                            Text(verbatim: "\(t.reset ?? 0) 分").foregroundStyle(.textSecondary).monospacedDigit()
+                        }
+                        .sectionRow()
                     }
-                    .sectionRow()
                 }
             }
         }

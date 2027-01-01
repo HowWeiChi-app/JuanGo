@@ -116,6 +116,13 @@ final class Cloud {
     /// that very backup, so it can't overwrite one that was never merged here or that another device wrote since.
     private var cloudStamp: String?
     private var syncTask: Task<String, Error>?
+    /// the upload started on the way to the background
+    @ObservationIgnored private var pushTask: Task<Void, Never>?
+    /// saves to the word store since launch, and how many of them the cloud copy includes
+    @ObservationIgnored private var edits = 0
+    @ObservationIgnored private var uploadedEdits = -1
+    /// the account whose backup was merged here since launch
+    @ObservationIgnored private var mergedFor: String?
     private var signingOut = false
     /// 開 App 時該有登入資料卻沒讀到（`recoverSession`）
     @ObservationIgnored private var unread = false
@@ -159,6 +166,11 @@ final class Cloud {
         if session == nil, status != errSecItemNotFound || lastSync != nil {
             unread = true
             DevLog.add("cloud", "session unread at launch: \(status)")
+        }
+        NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { _ in
+            // counted right away on the main thread, where the word store is saved, so an upload knows what it includes
+            if Thread.isMainThread { MainActor.assumeIsolated { Cloud.shared.edits += 1 } }
+            else { Task { @MainActor in Cloud.shared.edits += 1 } }
         }
     }
 
@@ -273,6 +285,23 @@ final class Cloud {
         _ = try await send(authURL("passkeys/\(id)"), method: "DELETE")
     }
 
+    private static let passkeyAskedKey = "cloud.passkeyAsked"
+
+    /// 要不要提醒這個帳號新增通行密鑰：每個帳號在這支手機問一次，已經有的人不問，連不上就下次再說
+    func shouldOfferPasskey() async -> Bool {
+        guard let id = session?.userID,
+              !(UserDefaults.standard.stringArray(forKey: Self.passkeyAskedKey) ?? []).contains(id) else { return false }
+        await loadPasskeysEnabled()
+        guard passkeysEnabled, let keys = try? await passkeys(), session?.userID == id else { return false }
+        return keys.isEmpty
+    }
+
+    func passkeyAsked() {
+        guard let id = session?.userID else { return }
+        let old = UserDefaults.standard.stringArray(forKey: Self.passkeyAskedKey) ?? []
+        if !old.contains(id) { UserDefaults.standard.set(old + [id], forKey: Self.passkeyAskedKey) }
+    }
+
     private func authURL(_ path: String) -> URL { CloudConfig.url.appendingPathComponent("auth/v1/" + path) }
 
     private static func passkeyMessage(_ code: String?) -> String? {
@@ -330,7 +359,11 @@ final class Cloud {
         if signedIn {
             // a sync already running may have read the phone before the latest changes: let it finish, then sync again
             if let syncTask { _ = try? await syncTask.value }
-            do { _ = try await runSync(ctx) }
+            do {
+                _ = try await runSync(ctx)
+                // the app stays usable while it uploads: what was changed meanwhile goes up too
+                if edits != uploadedEdits || ctx.hasChanges { _ = try await runSync(ctx) }
+            }
             catch { throw Failure(message: "尚未登出：資料尚未上傳至雲端（\(error.localizedDescription)）。請連接網路後再試一次。") }
         }
         // the textbook shelf syncs apart from the words: upload it too, then clear it
@@ -467,12 +500,36 @@ final class Cloud {
         return try await runSync(ctx)
     }
 
+    /// Back from the background: nothing to read or merge when the cloud copy is the one this phone wrote last.
+    func syncOnReturn(_ ctx: ModelContext) async {
+        _ = await pushTask?.value   // a quick switch away and back: the upload may still be on its way
+        guard signedIn, !signingOut, syncTask == nil else { return }
+        if (try? await upToDate(ctx)) == true { await EventBadges.shared.refresh() } else { _ = try? await sync(ctx) }
+    }
+
+    /// Whether nothing has to be merged: the cloud still holds this phone's own copy. Uploads what changed here since.
+    /// Only after a full merge since launch, so a phone that lost its words can't be taken for the newest copy.
+    private func upToDate(_ ctx: ModelContext) async throws -> Bool {
+        guard let owner = session?.userID, mergedFor == owner, let seen = cloudStamp else { return false }
+        if edits != uploadedEdits || ctx.hasChanges { return try await replaceCopy(ctx, owner: owner, seen: seen) }
+        var c = URLComponents(url: rest("juango_user_backups"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "user_id", value: "eq.\(owner)"),
+                        URLQueryItem(name: "updated_at", value: "eq.\(seen)"),
+                        URLQueryItem(name: "select", value: "user_id")]
+        let d = try await send(c.url!, method: "GET", timeout: 10)
+        guard let rows = try JSONSerialization.jsonObject(with: d) as? [[String: Any]], !rows.isEmpty,
+              session?.userID == owner, cloudStamp == seen else { return false }
+        markSynced(seen)
+        return true
+    }
+
     private func runSync(_ ctx: ModelContext) async throws -> String {
         if let syncTask { return try await syncTask.value }
         syncing = true
         let task = Task {
             // 成不成功都問一次活動徽章：剛上傳的練習紀錄、對戰都可能讓人拿到
             defer { syncTask = nil; syncing = false; Task { await EventBadges.shared.refresh() } }
+            _ = await pushTask?.value
             return try await mergeAndUpload(ctx)
         }
         syncTask = task
@@ -486,13 +543,19 @@ final class Cloud {
             // signed out or switched accounts while waiting: this backup no longer belongs on the phone
             try stillSignedIn(owner)
             // the first sync after signing in takes the account's settings; later ones keep this phone's
-            let r = Backup.restore(remote, into: ctx, settings: lastSync == nil, sync: true)
+            let r = try await Backup.merge(remote, into: ctx, settings: lastSync == nil) { try self.stillSignedIn(owner) }
             result = "已同步（\(r)）"
         }
         try stillSignedIn(owner)
         let stamp = Self.stamp()
-        try await upload(Backup.full(ctx), owner: owner, stamp: stamp)
+        try Backup.settle(ctx)
+        let included = edits
+        let file = try await Backup.snapshot(ctx)
         try stillSignedIn(owner)
+        try await upload(file, owner: owner, stamp: stamp)
+        try stillSignedIn(owner)
+        uploadedEdits = included
+        mergedFor = owner
         if account == nil { Task { await loadAccount() } }
         SyncRecords.claim(owner)
         markSynced(stamp)
@@ -507,21 +570,39 @@ final class Cloud {
     /// first successful sync, or after another device uploaded, it does nothing and the next sync merges instead.
     /// An expired token also waits for the next launch, because iOS may suspend the app before the new one arrives.
     func backgroundPush(_ ctx: ModelContext) {
-        guard let s = session, s.expiresAt > .now, !syncing, !signingOut, let seen = cloudStamp else { return }
-        let file = Backup.full(ctx)
-        Task {
-            var c = URLComponents(url: rest("juango_user_backups"), resolvingAgainstBaseURL: false)!
-            c.queryItems = [URLQueryItem(name: "user_id", value: "eq.\(s.userID)"),
-                            URLQueryItem(name: "updated_at", value: "eq.\(seen)"),
-                            URLQueryItem(name: "select", value: "user_id")]
-            let stamp = Self.stamp()
-            guard let data = try? Self.json(file),
-                  let d = try? await send(c.url!, method: "PATCH", json: ["data": data, "updated_at": stamp],
-                                          prefer: "return=representation"),
-                  let rows = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]], !rows.isEmpty,
-                  session?.userID == s.userID, cloudStamp == seen else { return }
-            markSynced(stamp)
+        guard let s = session, s.expiresAt > .now, !syncing, !signingOut, pushTask == nil, let seen = cloudStamp else { return }
+        // without asking for time iOS may suspend the app before the reply, and coming back would merge everything
+        var time = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            if time != .invalid { UIApplication.shared.endBackgroundTask(time); time = .invalid }
         }
+        time = UIApplication.shared.beginBackgroundTask(withName: "backup") { end() }
+        pushTask = Task {
+            defer { pushTask = nil; end() }
+            _ = try? await replaceCopy(ctx, owner: s.userID, seen: seen)
+        }
+    }
+
+    /// Uploads this phone's data over the backup it wrote last; false when that isn't the one in the cloud any more.
+    private func replaceCopy(_ ctx: ModelContext, owner: String, seen: String) async throws -> Bool {
+        guard session?.userID == owner, cloudStamp == seen else { return false }   // signed out meanwhile
+        try Backup.settle(ctx)
+        let included = edits
+        let file = try await Backup.snapshot(ctx)
+        // signing out syncs again and then clears the words: a file read halfway through that must not be sent
+        guard session?.userID == owner, cloudStamp == seen, !signingOut else { return false }
+        var c = URLComponents(url: rest("juango_user_backups"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "user_id", value: "eq.\(owner)"),
+                        URLQueryItem(name: "updated_at", value: "eq.\(seen)"),
+                        URLQueryItem(name: "select", value: "user_id")]
+        let stamp = Self.stamp()
+        let d = try await sendRaw(c.url!, method: "PATCH", body: await BackupRow(data: file, updated_at: stamp).json(),
+                                  prefer: "return=representation")
+        guard let rows = try JSONSerialization.jsonObject(with: d) as? [[String: Any]], !rows.isEmpty,
+              session?.userID == owner, cloudStamp == seen else { return false }
+        uploadedEdits = included
+        markSynced(stamp)
+        return true
     }
 
     private static func stamp() -> String {
@@ -531,17 +612,21 @@ final class Cloud {
     }
 
     private func upload(_ f: BackupFile, owner: String, stamp: String) async throws {
-        _ = try await send(rest("juango_user_backups"), method: "POST",
-                           json: ["user_id": owner, "data": try Self.json(f), "updated_at": stamp],
-                           prefer: "resolution=merge-duplicates,return=minimal")
+        _ = try await sendRaw(rest("juango_user_backups"), method: "POST",
+                              body: await BackupRow(user_id: owner, data: f, updated_at: stamp).json(),
+                              prefer: "resolution=merge-duplicates,return=minimal")
     }
 
     private func download() async throws -> BackupFile? {
         var c = URLComponents(url: rest("juango_user_backups"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "select", value: "data")]
         let d = try await send(c.url!, method: "GET")
-        guard let rows = try JSONSerialization.jsonObject(with: d) as? [[String: Any]], let data = rows.first?["data"] else { return nil }
-        return try Self.decode(data)
+        let f: BackupFile?
+        do { f = try await BackupRow.read(d) } catch { throw Failure(message: "雲端資料格式錯誤") }
+        guard let f else { return nil }
+        guard f.app == "JuanGo" else { throw Failure(message: "雲端資料格式錯誤") }
+        guard f.format <= 2 else { throw Failure(message: "雲端備份由較新版本的 JuanGo 建立，請先更新 App") }
+        return f
     }
 
     // MARK: Share codes
@@ -700,6 +785,28 @@ final class Cloud {
         else { throw Failure(message: "雲端資料格式錯誤") }
         guard f.format <= 2 else { throw Failure(message: "雲端備份由較新版本的 JuanGo 建立，請先更新 App") }
         return f
+    }
+}
+
+/// A row of juango_user_backups. Written and read off the main thread: with thousands of words it takes a while.
+nonisolated struct BackupRow: Codable, Sendable {
+    var user_id: String?
+    var data: BackupFile
+    var updated_at: String?
+
+    func json() async throws -> Data {
+        try await Task.detached(priority: .userInitiated) {
+            let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
+            return try e.encode(self)
+        }.value
+    }
+
+    /// nil when the account has no backup yet
+    static func read(_ rows: Data) async throws -> BackupFile? {
+        try await Task.detached(priority: .userInitiated) {
+            let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
+            return try d.decode([BackupRow].self, from: rows).first?.data
+        }.value
     }
 }
 

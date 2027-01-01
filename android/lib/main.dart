@@ -307,6 +307,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
       await _raiseLevel();
       await _askReminders();
       await _askCloudAI();
+      await _askPasskey();
       await _celebrateBadge();
     });
     ProStore.shared.addListener(_askCloudAI);
@@ -391,6 +392,67 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     await CloudAI.ask(() => appNavigator.currentContext ?? context);
   }
 
+  Future<void>? _passkeyAsk;
+
+  /// 登入後還沒有通行密鑰的人：提醒一次，之後登入就不用收信。正在問的話等同一次問完
+  Future<void> _askPasskey() => _passkeyAsk ??= _offerPasskey().whenComplete(
+    () => _passkeyAsk = null,
+  );
+
+  Future<void> _offerPasskey() async {
+    final cloud = Cloud.shared;
+    if (!_greeted || !mounted || !await cloud.shouldOfferPasskey()) return;
+    final user = cloud.session?.userId;
+    if (!await _quiet() || !mounted) return;
+    // 等的時候可能登出，或已經自己到設定裡加了
+    if (cloud.session?.userId != user || !await cloud.shouldOfferPasskey()) {
+      return;
+    }
+    if (!mounted || (appNavigator.currentState?.canPop() ?? true)) return;
+    var add = false;
+    await showAlert(
+      appNavigator.currentContext ?? context,
+      '新增通行密鑰？',
+      message: '下次可用指紋、臉部或螢幕鎖定登入，不用收驗證碼。之後也可在「設定 › 帳號」新增。',
+      actions: [
+        AlertAction('暫不', onTap: () => unawaited(cloud.passkeyAsked())),
+        AlertAction(
+          '新增',
+          bold: true,
+          onTap: () {
+            add = true;
+            unawaited(cloud.passkeyAsked());
+          },
+        ),
+      ],
+    );
+    if (!add) return;
+    String? message;
+    try {
+      if (await cloud.addPasskey()) message = '已新增通行密鑰';
+    } catch (e) {
+      message = '$e';
+    }
+    if (message == null || !mounted) return;
+    await showAlert(appNavigator.currentContext ?? context, message);
+  }
+
+  /// 等到連續兩秒沒有別的視窗、App 也在前景：視窗一個關掉、下一個還沒跳出來的空檔不算。
+  /// 這一頁已經不在了回 false
+  Future<bool> _quiet() async {
+    for (var quiet = 0; quiet < 4;) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!mounted) return false;
+      final free =
+          !(appNavigator.currentState?.canPop() ?? true) &&
+          (WidgetsBinding.instance.lifecycleState ??
+                  AppLifecycleState.resumed) ==
+              AppLifecycleState.resumed;
+      quiet = free ? quiet + 1 : 0;
+    }
+    return true;
+  }
+
   bool _celebrating = false;
 
   /// 拿到活動徽章時播一次慶祝動畫。等導覽、提醒、練習和對戰都關掉才播，不打斷人
@@ -398,17 +460,7 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     if (_celebrating || !_greeted || Cloud.shared.freshBadge == null) return;
     _celebrating = true;
     try {
-      // 連續兩秒沒有別的視窗才播：視窗一個關掉、下一個還沒跳出來的空檔不算
-      for (var quiet = 0; quiet < 4;) {
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-        if (!mounted) return;
-        final free =
-            !(appNavigator.currentState?.canPop() ?? true) &&
-            (WidgetsBinding.instance.lifecycleState ??
-                    AppLifecycleState.resumed) ==
-                AppLifecycleState.resumed;
-        quiet = free ? quiet + 1 : 0;
-      }
+      if (!await _quiet()) return;
       final k = Cloud.shared.freshBadge; // 等的時候可能登出了
       if (k == null || !mounted) return;
       unawaited(Cloud.shared.badgeCelebrated(k));
@@ -440,7 +492,9 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     if (key == _quotaKey) return;
     _quotaKey = key;
     _checkQuota();
-    unawaited(_askCloudAI().then((_) => _celebrateBadge()));
+    unawaited(
+      _askCloudAI().then((_) => _askPasskey()).then((_) => _celebrateBadge()),
+    );
   }
 
   @override
@@ -464,7 +518,10 @@ class _MainTabsState extends State<MainTabs> with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.resumed) {
       _checkQuota();
       unawaited(
-        _raiseLevel().then((_) => _askCloudAI()).then((_) => _celebrateBadge()),
+        _raiseLevel()
+            .then((_) => _askCloudAI())
+            .then((_) => _askPasskey())
+            .then((_) => _celebrateBadge()),
       );
       WordReport.flush();
       Cloud.shared.syncQuietly();

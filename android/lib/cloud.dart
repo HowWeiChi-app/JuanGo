@@ -439,6 +439,33 @@ class Cloud extends ChangeNotifier {
     await _send(_authUrl('passkeys/$id'), 'DELETE');
   }
 
+  static const _passkeyAskedKey = 'cloud.passkeyAsked';
+
+  /// 要不要提醒這個帳號新增通行密鑰：每個帳號在這支手機問一次，已經有的人不問，連不上就下次再說
+  Future<bool> shouldOfferPasskey() async {
+    final id = session?.userId;
+    if (id == null) return false;
+    final prefs = await SharedPreferences.getInstance();
+    if ((prefs.getStringList(_passkeyAskedKey) ?? []).contains(id)) return false;
+    await loadPasskeysEnabled();
+    if (!passkeysEnabled || session?.userId != id) return false;
+    try {
+      return (await passkeys()).isEmpty && session?.userId == id;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> passkeyAsked() async {
+    final id = session?.userId;
+    if (id == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    final old = prefs.getStringList(_passkeyAskedKey) ?? [];
+    if (!old.contains(id)) {
+      await prefs.setStringList(_passkeyAskedKey, [...old, id]);
+    }
+  }
+
   Uri _authUrl(String path) => Uri.parse('${CloudConfig.url}/auth/v1/$path');
 
   static String? _passkeyMessage(Object? code) => switch (code) {

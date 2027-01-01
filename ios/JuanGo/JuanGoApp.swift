@@ -149,6 +149,7 @@ struct RootView: View {
             Text(CloudAI.disclosure)
         }
         .modifier(ReminderPrompt(wait: askCloudAI))
+        .modifier(PasskeyOffer(wait: askCloudAI || (!settings.reminderAsked && !settings.reminderOn)))
         .task { ContentPatch.updateSaved(ctx) }
         .task(id: phase) { if phase == .active { raiseLevel() } }
         .modifier(ContentPatchPrompt())
@@ -170,7 +171,7 @@ struct RootView: View {
             if p == .active {
                 Task {
                     await cloud.recoverSession()   // 平常什麼都不做
-                    if cloud.signedIn { _ = try? await cloud.sync(ctx) } else { await EventBadges.shared.refresh() }   // 登入的人同步完會問
+                    if cloud.signedIn { await cloud.syncOnReturn(ctx) } else { await EventBadges.shared.refresh() }   // 登入的人同步完會問
                 }
             }
             if p == .active { Task { await WordReport.flush() } }
@@ -178,6 +179,54 @@ struct RootView: View {
         .appAlert(cloud.notice ?? "", isPresented: Binding(get: { cloud.notice != nil }, set: { if !$0 { cloud.notice = nil } })) {
             Button("好") { cloud.notice = nil }
         }
+    }
+}
+
+/// 登入後還沒有通行密鑰的人：提醒一次，之後登入就不用收信。和 Android 的 _askPasskey 同樣的條件
+private struct PasskeyOffer: ViewModifier {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.authorizationController) private var authorization
+    /// 別的詢問還沒回答完
+    let wait: Bool
+    @State private var show = false
+    @State private var message: String?
+
+    private var user: String? { settings.onboarded && !wait ? Cloud.shared.session?.userID : nil }
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: user) {
+                guard let user, await Cloud.shared.shouldOfferPasskey() else { return }
+                // 比通知的詢問和徽章動畫多等一下，讓它們先跳
+                var quiet = 0
+                while quiet < 10 {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    if Task.isCancelled { return }
+                    let busy = ContentPatchPrompt.somethingPresented || TabBarSlide.shared.hidden || Tour.shared.index != nil
+                        || UIApplication.shared.applicationState != .active
+                    quiet = busy ? 0 : quiet + 1
+                }
+                // 等的時候可能已經自己到設定裡加了
+                guard await Cloud.shared.shouldOfferPasskey(), !Task.isCancelled, Cloud.shared.session?.userID == user,
+                      !ContentPatchPrompt.somethingPresented else { return }
+                show = true
+            }
+            .appAlert("新增通行密鑰？", isPresented: $show) {
+                Button("新增") { Cloud.shared.passkeyAsked(); Task { await add() } }
+                Button("暫不", role: .cancel) { Cloud.shared.passkeyAsked() }
+            } message: {
+                Text("下次可用 Face ID 或 Touch ID 登入，不用收驗證碼。之後也可在「設定 › 帳號」新增。")
+            }
+            .appAlert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+                Button("好") { message = nil }
+            }
+    }
+
+    private func add() async {
+        do {
+            try await Cloud.shared.addPasskey { try await PasskeyPrompt.create($0, using: authorization) }
+            message = "已新增通行密鑰"
+        } catch { message = PasskeyPrompt.message(error) }
     }
 }
 

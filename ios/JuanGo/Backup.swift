@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// A JuanGo file: either a full backup (words with progress, lists, review history, settings)
 /// or one shared word list (words only, no one's progress). Plain JSON so it survives LINE / AirDrop / 檔案.
-struct BackupFile: Codable {
+nonisolated struct BackupFile: Codable, Sendable {
     enum Kind: String, Codable { case backup, list }
 
     var app = "JuanGo"
@@ -139,7 +139,7 @@ struct BackupFile: Codable {
 }
 
 // Decoding lives in an extension so the struct keeps its memberwise initializer.
-extension BackupFile.WordRecord {
+nonisolated extension BackupFile.WordRecord {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         term = try c.decode(String.self, forKey: .term)
@@ -183,15 +183,24 @@ enum Backup {
         let words = (try? ctx.fetch(FetchDescriptor<Word>(sortBy: [SortDescriptor(\.addedAt)]))) ?? []
         let lists = (try? ctx.fetch(FetchDescriptor<WordList>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
         let logs = (try? ctx.fetch(FetchDescriptor<ReviewLog>(sortBy: [SortDescriptor(\.date)]))) ?? []
-        return BackupFile(format: 2, kind: .backup,
-                          words: words.map { record($0, progress: true) },
-                          lists: lists.map { .init(name: $0.name, createdAt: $0.createdAt, terms: $0.words.map(\.term),
-                                                   folder: $0.folderAt == nil ? nil : $0.folder, folderAt: $0.folderAt) },
-                          logs: logs.map { .init(term: $0.term, date: $0.date, result: $0.result, wasNew: $0.wasNew) },
-                          settings: AppSettings.shared.backupValues,
-                          removed: SyncRecords.removed.isEmpty ? nil : SyncRecords.removed.map { .init(term: $0.key, at: $0.value) }
-                            .sorted { $0.at < $1.at },
-                          changes: SyncRecords.changes.isEmpty ? nil : SyncRecords.changes)
+        return file(words: words.map { record($0, progress: true) }, lists: lists.map { record($0) }, logs: logs.map { record($0) },
+                    settings: AppSettings.shared.backupValues, removed: SyncRecords.removed, changes: SyncRecords.changes)
+    }
+
+    private static func file(words: [BackupFile.WordRecord], lists: [BackupFile.ListRecord], logs: [BackupFile.LogRecord],
+                             settings: [String: BackupFile.SettingValue], removed: [String: Date],
+                             changes: [BackupFile.ChangeRecord]) -> BackupFile {
+        BackupFile(format: 2, kind: .backup, words: words, lists: lists, logs: logs, settings: settings,
+                   removed: removed.isEmpty ? nil : removed.map { .init(term: $0.key, at: $0.value) }.sorted { $0.at < $1.at },
+                   changes: changes.isEmpty ? nil : changes)
+    }
+
+    private static func record(_ l: WordList) -> BackupFile.ListRecord {
+        .init(name: l.name, createdAt: l.createdAt, terms: l.words.map(\.term), folder: l.folderAt == nil ? nil : l.folder, folderAt: l.folderAt)
+    }
+
+    private static func record(_ l: ReviewLog) -> BackupFile.LogRecord {
+        .init(term: l.term, date: l.date, result: l.result, wasNew: l.wasNew)
     }
 
     /// One list to give to someone else: the words and their meanings, without progress.
@@ -250,22 +259,64 @@ enum Backup {
     }
 
     /// Merges a file into this device. Words already saved keep whichever progress was reviewed more recently.
-    /// With `sync` (the cloud backup) what was deleted somewhere else is deleted here too; importing a file
-    /// never deletes anything.
+    /// Importing a file never deletes anything; the cloud backup goes through `merge`.
     /// `only`: the terms of a shared list that fit under the free word limit (nil: all of them).
     @discardableResult
-    static func restore(_ f: BackupFile, into ctx: ModelContext, settings: Bool = true, only: Set<String>? = nil,
-                        sync: Bool = false) -> String {
-        if sync { SyncRecords.reconcile(ctx) }
-        var existing: [String: Word] = [:]
-        for w in (try? ctx.fetch(FetchDescriptor<Word>())) ?? [] { existing[w.term] = w }
+    static func restore(_ f: BackupFile, into ctx: ModelContext, settings: Bool = true, only: Set<String>? = nil) -> String {
+        let n = (try? take(f, into: ctx, settings: settings, only: only, as: .file)) ?? Tally()
+        var parts = [n.text]
+        if f.kind == .list, let name = f.lists.first?.name { parts.append("加入清單「\(name)」") }
+        return parts.joined(separator: "，")
+    }
+
+    struct Tally {
+        var added = 0, updated = 0, logs = 0
+        var text: String {
+            var parts = ["新增 \(added) 個單字"]
+            if updated > 0 { parts.append("更新 \(updated) 個單字的進度") }
+            if logs > 0 { parts.append("還原 \(logs) 筆複習紀錄") }
+            return parts.joined(separator: "，")
+        }
+    }
+
+    /// The saved words with these spellings, without reading the whole collection.
+    static func saved(_ terms: some Sequence<String>, in ctx: ModelContext) throws -> [String: Word] {
+        let all = Array(Set(terms))
+        var out: [String: Word] = [:]
+        for i in stride(from: 0, to: all.count, by: 400) {
+            let part = Array(all[i..<min(i + 400, all.count)])
+            for w in try ctx.fetch(FetchDescriptor<Word>(predicate: #Predicate { part.contains($0.term) })) { out[w.term] = w }
+        }
+        return out
+    }
+
+    private enum Source {
+        /// picked by the user: what it brings back stays
+        case file
+        /// part of the cloud backup that no deletion is about
+        case plain
+        /// the part of the cloud backup with what was taken away on any device, taken away here too
+        case records
+    }
+
+    private static func take(_ f: BackupFile, into ctx: ModelContext, settings: Bool, only: Set<String>?, as source: Source) throws -> Tally {
+        // everything that can fail is read first: records of deleted words kept without deleting the words would
+        // look like words that were put back
+        let named = f.words.map(\.term) + f.lists.flatMap(\.terms)
+        var existing = try saved(source == .records ? named + (f.removed ?? []).map(\.term) + SyncRecords.removed.keys : named, in: ctx)
+        let logKey = { (t: String, d: Date) in "\(t)|\(Int(d.timeIntervalSince1970))" }
+        var have: Set<String> = []
+        if let first = f.logs?.map(\.date).min() {
+            // only records from the same time on can be the same ones
+            let from = Date(timeIntervalSince1970: first.timeIntervalSince1970.rounded(.down) - 1)
+            have = Set(try ctx.fetch(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.date >= from })).map { logKey($0.term, $0.date) })
+        }
+        if source == .records { SyncRecords.merge(f) }
         var added = 0, updated = 0
 
         // words another device deleted: delete them here too, and don't take them back
-        var gone: [String: Date] = [:]
-        if sync {
-            SyncRecords.merge(f)
-            gone = SyncRecords.removed
+        let gone = source == .file ? [:] : SyncRecords.removed
+        if source == .records {
             for (t, at) in gone { if let w = existing[t], SyncRecords.notAfter(w.addedAt, at) { ctx.delete(w); existing[t] = nil } }
         }
 
@@ -282,9 +333,10 @@ enum Backup {
                 if f.kind == .backup, (r.lastReviewed ?? .distantPast) > (e.lastReviewed ?? .distantPast) {
                     applyProgress(r, to: e); updated += 1
                 }
-                if r.favorite == true { e.favorite = true }
-                if f.kind == .backup, r.fromExam == true { e.fromExam = true }
-                if r.inMyWords == true || f.kind == .list { e.inMyWords = true }
+                // only when it changes: writing the same value still marks the word as edited and redraws every list
+                if r.favorite == true, !e.favorite { e.favorite = true }
+                if f.kind == .backup, r.fromExam == true, !e.fromExam { e.fromExam = true }
+                if r.inMyWords == true || f.kind == .list, !e.inMyWords { e.inMyWords = true }
             } else {
                 w = Word(entry: DictEntry(w: r.term, ipa: r.ipa, pos: r.pos, zh: r.meanings, def: r.definition,
                                           ex: r.example, exZh: r.exampleZh, lv: r.cefr, sense: r.senseID))
@@ -305,7 +357,7 @@ enum Backup {
         for l in (try? ctx.fetch(FetchDescriptor<WordList>())) ?? [] { lists[l.name] = l }
         for r in f.lists {
             if WordList.builtInNames.contains(r.name) {   // the built-in list, not a folder with the same name
-                for t in r.terms { if let w = existing[t] { if r.name == "喜歡" { w.favorite = true } else { w.inMyWords = true } } }
+                for t in r.terms { if let w = existing[t] { if r.name == "喜歡" { if !w.favorite { w.favorite = true } } else if !w.inMyWords { w.inMyWords = true } } }
                 continue
             }
             let l: WordList
@@ -323,23 +375,21 @@ enum Backup {
 
         var logCount = 0
         if let logs = f.logs, !logs.isEmpty {
-            let key = { (t: String, d: Date) in "\(t)|\(Int(d.timeIntervalSince1970))" }
-            var have = Set(((try? ctx.fetch(FetchDescriptor<ReviewLog>())) ?? []).map { key($0.term, $0.date) })
-            let reset = sync ? SyncRecords.progressReset : nil
-            for r in logs where !have.contains(key(r.term, r.date)) {
+            let reset = source == .file ? nil : SyncRecords.progressReset
+            for r in logs where !have.contains(logKey(r.term, r.date)) {
                 // records from before a progress reset stay gone
                 if let reset, SyncRecords.notAfter(r.date, reset) { continue }
                 let log = ReviewLog(term: r.term, result: r.result, wasNew: r.wasNew)
                 log.date = r.date
-                ctx.insert(log); have.insert(key(r.term, r.date)); logCount += 1
+                ctx.insert(log); have.insert(logKey(r.term, r.date)); logCount += 1
             }
         }
 
         if f.kind == .backup, settings, let s = f.settings { AppSettings.shared.apply(backup: s) }
-        try? ctx.save()
-        if sync {
+        if ctx.hasChanges { try? ctx.save() }
+        if source == .records {
             SyncRecords.apply(ctx)
-        } else {
+        } else if source == .file {
             // a file the user imported: what it brought back must survive the next sync
             if f.kind == .backup, let reset = SyncRecords.progressReset,
                (f.logs ?? []).contains(where: { SyncRecords.notAfter($0.date, reset) }) {
@@ -349,11 +399,7 @@ enum Backup {
             SyncRecords.reconcile(ctx)
         }
 
-        var parts = ["新增 \(added) 個單字"]
-        if updated > 0 { parts.append("更新 \(updated) 個單字的進度") }
-        if logCount > 0 { parts.append("還原 \(logCount) 筆複習紀錄") }
-        if f.kind == .list, let name = f.lists.first?.name { parts.append("加入清單「\(name)」") }
-        return parts.joined(separator: "，")
+        return Tally(added: added, updated: updated, logs: logCount)
     }
 
     private static func applyProgress(_ r: BackupFile.WordRecord, to w: Word) {
@@ -361,6 +407,149 @@ enum Backup {
         w.dueDate = r.dueDate
         w.lastReviewed = r.lastReviewed
         if let v = r.reviewCount { w.reviewCount = v }
+    }
+}
+
+// MARK: - Sync without stopping the screen
+
+/// The cloud sync does the same as `Backup.full` and `Backup.restore`, spread out: the word store is read a few
+/// milliseconds at a time, files are compared and turned into JSON off the main thread, and only what differs is written.
+extension Backup {
+    /// Lets the screen draw after every 5 ms of work, however slow the phone is.
+    private struct Pace {
+        private var began = ContinuousClock.now
+        mutating func rest() async {
+            guard ContinuousClock.now - began > .milliseconds(5) else { return }
+            try? await Task.sleep(for: .milliseconds(4))
+            began = .now
+        }
+    }
+
+    /// Reads models a few at a time. By identifier, so one that is deleted meanwhile is left out instead of read.
+    /// Throws when a read fails: taking that for "no words" would upload an empty backup.
+    private static func read<M: PersistentModel, R>(_ sort: [SortDescriptor<M>], by size: Int, in ctx: ModelContext, pace: inout Pace,
+                                                    _ page: ([PersistentIdentifier]) -> FetchDescriptor<M>, _ record: (M) -> R) async throws -> [R] {
+        var all = FetchDescriptor<M>(sortBy: sort)
+        all.includePendingChanges = false   // sorting them by identifier isn't supported; `settle` has saved them
+        let ids = try ctx.fetchIdentifiers(all)
+        var out: [R] = []
+        out.reserveCapacity(ids.count)
+        for i in stride(from: 0, to: ids.count, by: size) {
+            var d = page(Array(ids[i..<min(i + size, ids.count)]))
+            d.sortBy = sort
+            out += try ctx.fetch(d).map(record)
+            await pace.rest()
+        }
+        return out
+    }
+
+    /// Call right before `snapshot`: what it changes belongs to the snapshot.
+    static func settle(_ ctx: ModelContext) throws {
+        SyncRecords.reconcile(ctx)
+        if ctx.hasChanges { try ctx.save() }
+    }
+
+    /// The same file as `full`.
+    static func snapshot(_ ctx: ModelContext) async throws -> BackupFile {
+        let removed = SyncRecords.removed, changes = SyncRecords.changes, settings = AppSettings.shared.backupValues
+        var pace = Pace()
+        let lists = try await read([SortDescriptor(\WordList.createdAt)], by: 1, in: ctx, pace: &pace, { ids in
+            FetchDescriptor(predicate: #Predicate { ids.contains($0.persistentModelID) })
+        }, { record($0) })
+        let words = try await read([SortDescriptor(\Word.addedAt)], by: 40, in: ctx, pace: &pace, { ids in
+            FetchDescriptor(predicate: #Predicate { ids.contains($0.persistentModelID) })
+        }, { record($0, progress: true) })
+        let logs = try await read([SortDescriptor(\ReviewLog.date)], by: 150, in: ctx, pace: &pace, { ids in
+            FetchDescriptor(predicate: #Predicate { ids.contains($0.persistentModelID) })
+        }, { record($0) })
+        return file(words: words, lists: lists, logs: logs, settings: settings, removed: removed, changes: changes)
+    }
+
+    /// Merges the cloud backup: what was deleted somewhere else is deleted here too. `check` throws when the merge
+    /// must stop (signed out).
+    static func merge(_ remote: BackupFile, into ctx: ModelContext, settings: Bool, check: () throws -> Void) async throws -> String {
+        try settle(ctx)
+        let local = try await snapshot(ctx)
+        let news = await Task.detached(priority: .userInitiated) { remote.news(for: local) }.value
+        try check()
+        var n = Tally()
+        for (i, part) in news.parts(words: 200, logs: 400, about: local).enumerated() {
+            if i > 0 { try? await Task.sleep(for: .milliseconds(8)) }
+            try check()
+            let t = try take(part.file, into: ctx, settings: settings && part.records, only: nil, as: part.records ? .records : .plain)
+            n.added += t.added; n.updated += t.updated; n.logs += t.logs
+        }
+        return n.text
+    }
+}
+
+nonisolated extension BackupFile {
+    /// What of this backup would change the phone `local` was read from. It may keep too much, never too little:
+    /// `Backup.take` looks at the phone again.
+    func news(for local: BackupFile) -> BackupFile {
+        var out = self
+        // a deleted word can be taken away here and brought back by its newer record, so those are always looked at
+        let removedTerms = Set(((removed ?? []) + (local.removed ?? [])).map(\.term))
+        let mine = Dictionary(local.words.map { ($0.term, $0) }, uniquingKeysWith: { a, _ in a })
+        out.words = words.filter { r in
+            guard !removedTerms.contains(r.term), let e = mine[r.term] else { return true }
+            return (e.meanings.isEmpty && !r.meanings.isEmpty) || (e.pos.isEmpty && !r.pos.isEmpty)
+                || (e.definition.isEmpty && !r.definition.isEmpty) || (e.ipa.isEmpty && !r.ipa.isEmpty)
+                || (e.example.isEmpty && !(r.example.isEmpty && r.exampleZh == e.exampleZh))
+                || (r.lastReviewed ?? .distantPast) > (e.lastReviewed ?? .distantPast)
+                || (r.favorite == true && e.favorite != true) || (r.fromExam == true && e.fromExam != true)
+                || (r.inMyWords == true && e.inMyWords != true)
+        }
+        let known = Set(words.map(\.term)).union(mine.keys)
+        // two lists with the same name: only what both have counts as being there
+        var have: [String: Set<String>] = [:], filed: [String: Date] = [:]
+        for l in local.lists {
+            have[l.name] = have[l.name].map { $0.intersection(l.terms) } ?? Set(l.terms)
+            filed[l.name] = min(filed[l.name] ?? .distantFuture, l.folderAt ?? .distantPast)
+        }
+        out.lists = lists.compactMap { r in
+            var l = r
+            if r.name == "喜歡" {
+                l.terms = r.terms.filter { removedTerms.contains($0) || (mine[$0]?.favorite != true && known.contains($0)) }
+                return l.terms.isEmpty ? nil : l
+            }
+            if r.name == "我的單字" {
+                l.terms = r.terms.filter { removedTerms.contains($0) || (mine[$0]?.inMyWords != true && known.contains($0)) }
+                return l.terms.isEmpty ? nil : l
+            }
+            guard let there = have[r.name] else { return r }
+            l.terms = r.terms.filter { removedTerms.contains($0) || (!there.contains($0) && known.contains($0)) }
+            return l.terms.isEmpty && (r.folderAt ?? .distantPast) <= (filed[r.name] ?? .distantPast) ? nil : l
+        }
+        if let logs {
+            let key = { (l: LogRecord) in "\(l.term)|\(Int(l.date.timeIntervalSince1970))" }
+            let seen = Set((local.logs ?? []).map(key))
+            out.logs = logs.filter { !seen.contains(key($0)) }
+        }
+        return out
+    }
+
+    /// Cut into files that are quick to take in one by one. What a deletion is about stays in one piece with the
+    /// records and the lists: taking those apart brought deleted lists back. Review records come last, when a reset
+    /// of all progress is known.
+    func parts(words size: Int, logs logSize: Int, about local: BackupFile) -> [(file: BackupFile, records: Bool)] {
+        let touched = Set(((removed ?? []) + (local.removed ?? [])).map(\.term)
+            + ((changes ?? []) + (local.changes ?? [])).compactMap(\.term))
+        let easy = words.filter { !touched.contains($0.term) }
+        var bare = self
+        bare.words = []; bare.lists = []; bare.logs = nil; bare.removed = nil; bare.changes = nil
+        var out: [(file: BackupFile, records: Bool)] = []
+        for i in stride(from: 0, to: easy.count, by: size) {
+            var p = bare; p.words = Array(easy[i..<min(i + size, easy.count)]); out.append((p, false))
+        }
+        var main = self
+        main.words = words.filter { touched.contains($0.term) }; main.logs = nil
+        out.append((main, true))
+        let logs = logs ?? []
+        for i in stride(from: 0, to: logs.count, by: logSize) {
+            var p = bare; p.logs = Array(logs[i..<min(i + logSize, logs.count)]); out.append((p, false))
+        }
+        return out
     }
 }
 
@@ -505,8 +694,7 @@ enum SyncRecords {
     static func reconcile(_ ctx: ModelContext) {
         let gone = removed, changed = changes.filter { !$0.on }
         guard !gone.isEmpty || !changed.isEmpty else { return }
-        var words: [String: Word] = [:]
-        for w in (try? ctx.fetch(FetchDescriptor<Word>())) ?? [] { words[w.term] = w }
+        let words = (try? Backup.saved(Array(gone.keys) + changed.compactMap(\.term), in: ctx)) ?? [:]
         let lists = (try? ctx.fetch(FetchDescriptor<WordList>())) ?? []
         for (t, at) in gone { if let w = words[t], notAfter(w.addedAt, at) { w.addedAt = at.addingTimeInterval(1) } }
         for c in changed {
@@ -520,7 +708,7 @@ enum SyncRecords {
             }
             if back { mark(c.kind, on: true, term: c.term ?? "", list: c.list ?? "") }
         }
-        try? ctx.save()
+        if ctx.hasChanges { try? ctx.save() }
     }
 
     /// Takes away what the records say was taken away. Words and lists created after a record are left alone.
@@ -528,8 +716,7 @@ enum SyncRecords {
     static func apply(_ ctx: ModelContext) {
         let changed = changes.filter { !$0.on }
         guard !changed.isEmpty else { return }
-        var words: [String: Word] = [:]
-        for w in (try? ctx.fetch(FetchDescriptor<Word>())) ?? [] { words[w.term] = w }
+        let words = (try? Backup.saved(changed.compactMap(\.term), in: ctx)) ?? [:]
         var lists = (try? ctx.fetch(FetchDescriptor<WordList>())) ?? []
         for c in changed {
             switch c.kind {
@@ -540,17 +727,19 @@ enum SyncRecords {
                 }
                 lists.removeAll { $0.name == c.list && notAfter($0.createdAt, c.at) }
             case "progress":
-                for log in (try? ctx.fetch(FetchDescriptor<ReviewLog>())) ?? [] where notAfter(log.date, c.at) { ctx.delete(log) }
+                let after = Date(timeIntervalSince1970: seconds(c.at) + 1)
+                for log in (try? ctx.fetch(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.date < after }))) ?? [] { ctx.delete(log) }
                 if let r = MistakeAnalyzer.shared.report, notAfter(r.date, c.at) { MistakeAnalyzer.shared.clear() }
-                for w in words.values { if let d = w.lastReviewed, notAfter(d, c.at) { w.resetProgress() } }
+                let old = #Predicate<Word> { w in if let d = w.lastReviewed { d < after } else { false } }
+                for w in (try? ctx.fetch(FetchDescriptor<Word>(predicate: old))) ?? [] { w.resetProgress() }
             default:
                 guard let w = c.term.flatMap({ words[$0] }), notAfter(w.addedAt, c.at) else { continue }
-                if c.kind == "fav" { w.favorite = false }
-                if c.kind == "my" { w.inMyWords = false }
-                if c.kind == "in" { w.lists.removeAll { $0.name == c.list } }
+                if c.kind == "fav", w.favorite { w.favorite = false }
+                if c.kind == "my", w.inMyWords { w.inMyWords = false }
+                if c.kind == "in", w.lists.contains(where: { $0.name == c.list }) { w.lists.removeAll { $0.name == c.list } }
             }
         }
-        try? ctx.save()
+        if ctx.hasChanges { try? ctx.save() }
     }
 
     /// Call on sign-in. Records of another account (or made before ever signing in) are dropped;

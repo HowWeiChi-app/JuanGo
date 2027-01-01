@@ -24,7 +24,6 @@ case "$name" in *Dev) echo "名稱：$name";; *) echo "名稱不是 Dev（$name�
 for i in $(seq 1 12); do
   if xcrun devicectl device install app --device "$UDID" "$APP" 2>&1 | grep -q "App installed"; then
     echo installed
-    xcrun devicectl device process launch --terminate-existing --device "$UDID" $ID 2>&1 | grep -iE "launched|error" || true
     exit 0
   fi
   sleep 5

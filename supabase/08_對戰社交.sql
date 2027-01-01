@@ -310,7 +310,7 @@ begin
   -- 勝率只看真人（電腦互打是另一套加減分，勝率會全擠在五成附近，不能代表真人）。
   -- 理論值＝長期不加不減分時的勝率：贏一場 +win、輸一場 −loss，所以是 loss ÷ (win + loss)。
   -- 顯示值＝(真人贏的場數 + 理論值 × 30) ÷ (真人勝敗場數 + 30)：真人打得少時接近理論值，打得越多越接近真人實際勝率。
-  -- 平手不算。這個段位真人勝敗不到 50 場時標成估計值（畫面上加「約」）。
+  -- 平手不算。這個段位真人勝敗不到 50 場時標成估計值（畫面上加「約」）；一場都沒有（沒人或只有電腦）就不給勝率，畫面顯示「—」。
   with r as (
     select p.rating, p.games, p.user_id is not null as real,
            (select count(*) from jsonb_array_elements(tiers) e where p.rating >= (e->>'from')::int) as t
@@ -332,8 +332,8 @@ begin
            'reset', (battle_rules()->'start_rating'->>(least(6, k + 1) - 1))::int,
            -- 人數含電腦，用來算分布
            'players', (select count(*) from r where r.t = k + 1),
-           'estimated', hg < 50,
-           'win_rate', round((hw + theory * 30) / (hg + 30), 3))
+           'estimated', hg between 1 and 49,
+           'win_rate', case when hg > 0 then round((hw + theory * 30) / (hg + 30), 3) end)
          order by k), '[]'::jsonb)
     into t_out
   from c;

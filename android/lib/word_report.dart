@@ -14,10 +14,10 @@ import 'widgets.dart';
 import 'sf_icons.dart';
 
 /// 和 pubspec.yaml 的 version 一致（test/word_report_test.dart 會檢查）
-const appVersion = '1.1.1';
+const appVersion = '1.2.0';
 
 /// 和 pubspec.yaml 版本號 + 後面的數字一致（同一個測試會檢查），用來比對有沒有新版
-const appBuild = 17;
+const appBuild = 18;
 
 /// Google Play 版（打包 AAB 時帶 --dart-define=PLAY=true）：更新提醒只開 Play 的頁面，不可以自己抓安裝檔
 const fromPlay = bool.fromEnvironment('PLAY');

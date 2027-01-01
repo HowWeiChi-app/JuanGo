@@ -164,8 +164,9 @@ struct OnboardingView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Radius.md).fill(Color.hsnuNavy.opacity(0.05)))
+            .background(Color.hsnuNavy.opacity(0.05))
             .overlay(alignment: .leading) { Rectangle().fill(Color.hsnuNavy).frame(width: 3).padding(.vertical, 8) }
+            .outlinedHardShadow(radius: Radius.md)
         }
     }
 
@@ -187,11 +188,9 @@ struct OnboardingView: View {
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 56)
-            .background(RoundedRectangle(cornerRadius: Radius.section, style: .continuous)
-                .fill(right ? Color.hsnuSkyFill : wrong ? Color.hsnuMagentaFill : Color.cardFill))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.press)
+        .buttonStyle(OutlinedCardButtonStyle(fill: right ? .hsnuSkyFill : wrong ? .hsnuMagentaFill : .cardFill, corner: Radius.section))
         .allowsHitTesting(shown == nil)
     }
 

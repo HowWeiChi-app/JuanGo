@@ -3,7 +3,7 @@ import AuthenticationServices
 
 /// The system passkey sheet: turns Supabase's WebAuthn options into an AuthenticationServices request and the
 /// answer back into the JSON the server verifies. The domain must list this app in
-/// https://howweichi.me/.well-known/apple-app-site-association (docs/通行密鑰.md).
+/// https://howweichi.me/.well-known/apple-app-site-association (docs/通行密鑰/設定.md).
 @MainActor
 enum PasskeyPrompt {
     static func create(_ options: [String: Any], using controller: AuthorizationController) async throws -> [String: Any] {

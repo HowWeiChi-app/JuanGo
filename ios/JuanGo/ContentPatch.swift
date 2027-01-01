@@ -8,7 +8,7 @@ import SwiftUI
 /// 下載後存在本機，下次開 App 時蓋在內建字典上。App 也內建發版當時的同一份（content_patch.json），
 /// 所以新版不會再問已經附帶的內容，已存單字也跟著換。欄位只有在目前內容還是舊版（`was`）時才換，
 /// 所以較新版 App 內建的內容不會被舊修正檔蓋回去。
-struct ContentPatch: Decodable {
+nonisolated struct ContentPatch: Decodable, Sendable {
     struct Entry: Decodable {
         var w: String
         var set: Fields
@@ -25,7 +25,7 @@ struct ContentPatch: Decodable {
     /// 整年的考古題；rev 比 App 內建的大才換
     var exams: [Exam]?
 
-    func apply(to list: [Exam]) -> [Exam] {
+    @MainActor func apply(to list: [Exam]) -> [Exam] {
         var out = list
         for e in exams ?? [] {
             if let i = out.firstIndex(where: { $0.id == e.id }) {
@@ -88,7 +88,7 @@ struct ContentPatch: Decodable {
     }
 
     /// 已存的單字：還是舊內建內容的才跟著換；`reset` 有新的就把例句全部換一次（意思和解釋不受 reset 影響）。
-    static func updateSaved(_ ctx: ModelContext) {
+    @MainActor static func updateSaved(_ ctx: ModelContext) {
         guard let patch = saved, let words = try? ctx.fetch(FetchDescriptor<Word>()), !words.isEmpty else { return }
         let terms = Set(words.map(\.term))
         var entries: [String: Entry] = [:]
