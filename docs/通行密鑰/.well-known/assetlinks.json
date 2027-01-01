@@ -8,7 +8,9 @@
       "namespace": "android_app",
       "package_name": "me.howweichi.juango",
       "sha256_cert_fingerprints": [
-        "BF:4F:B2:4D:75:FE:68:4F:5B:99:42:E9:FE:B0:33:10:ED:6C:A6:5A:13:BC:F1:19:65:40:AD:DB:A5:A5:9A:37"
+        "BF:4F:B2:4D:75:FE:68:4F:5B:99:42:E9:FE:B0:33:10:ED:6C:A6:5A:13:BC:F1:19:65:40:AD:DB:A5:A5:9A:37",
+        "BB:3C:5F:21:55:1B:65:FA:71:86:08:5F:71:E9:00:18:76:8A:09:6A:DD:85:64:24:BD:AD:5D:54:3A:64:EA:34",
+        "1A:1C:2B:A4:17:62:B7:4F:E8:CB:82:F4:9D:21:B0:C7:C7:40:A8:23:38:9B:0C:03:7C:FE:DF:10:AA:C1:17:1C"
       ]
     }
   }
