@@ -91,15 +91,26 @@ test("連結規則：其他平台的公開貼文也收，首頁、限動、官�
   assert.equal((parsePost("https://www.dcard.tw/f/sh/p/255555555") as any).platform, "dcard");
   assert.equal((parsePost("https://blog.example.com/post/1") as any).platform, "other");
   assert.match((parsePost("https://www.facebook.com/") as any).error, /首頁/);
-  assert.match((parsePost("https://www.facebook.com/stories/123") as any).error, /限動/);
+  assert.match((parsePost("https://www.facebook.com/stories/123") as any).error, /限時動態/);
   assert.match((parsePost("https://howweichi.me/free-year/") as any).error, /官網/);
   assert.equal((checkApplication({ ...good, post_url: "https://blog.example.com/post/1", platform: "dcard" }) as any).post_platform, "dcard");
   assert.equal((checkApplication({ ...good, post_url: "https://www.tiktok.com/@a/video/123456", platform: "dcard" }) as any).post_platform, "tiktok");
   assert.equal((checkApplication({ ...good, post_url: "https://blog.example.com/post/1", platform: "evil" }) as any).post_platform, "other");
 });
 
+test("連結規則：各平台分享出來的網址不誤擋", () => {
+  const url = (s: string) => (parsePost(s) as { url?: string }).url;
+  assert.equal(url("https://m.facebook.com/story.php?story_fbid=123&id=456"), "https://m.facebook.com/story.php?story_fbid=123&id=456");
+  assert.equal(url("https://www.instagram.com/reels/DAbCdEf1234/"), "https://www.instagram.com/reel/DAbCdEf1234/");
+  assert.equal(url("https://www.instagram.com/share/p/BAabc123xy"), "https://www.instagram.com/share/p/BAabc123xy", "分享短網址照原樣");
+  assert.equal(url("https://www.threads.com/t/DAbCdEf1234"), "https://www.threads.com/t/DAbCdEf1234");
+  assert.match(url("https://www.xiaohongshu.com/explore/65abc?xsec_token=AB")!, /xsec_token=AB/);
+  assert.equal(url("一篇小红书笔记 http://xhslink.com/a/AbCd123，复制本条信息"), "https://xhslink.com/a/AbCd123");
+  assert.equal(url("https://example.com/story/juango"), "https://example.com/story/juango");
+});
+
 test("連結規則：限動、一般貼文、Threads", () => {
-  assert.match((parsePost("https://www.instagram.com/stories/a/123456/") as any).error, /限動/);
+  assert.match((parsePost("https://www.instagram.com/stories/a/123456/") as any).error, /限時動態/);
   assert.deepEqual(parsePost("instagram.com/reel/AbCdE12/"), { url: "https://www.instagram.com/reel/AbCdE12/", platform: "instagram" });
   assert.deepEqual(parsePost("https://www.instagram.com/some.user/p/AbCdE12"), { url: "https://www.instagram.com/p/AbCdE12/", platform: "instagram" });
   assert.equal((parsePost("https://threads.net/@a.b/post/C1a2b3") as any).platform, "threads");
@@ -209,7 +220,7 @@ test("promo-claim：過期、同一個帳號領第二次；寄信失敗會退回
   assert.equal((await (await claim(post("promo-claim", { token: "t".repeat(43), email: "a@x.co" }), db, env())).json()).error, "expired");
   assert.equal((await (await claim(post("promo-claim", { token: "t".repeat(43), peek: true }), db, env())).json()).error, "expired");
   const r = await (await claim(post("promo-claim", { token: "s".repeat(43), email: "a@x.co" }), db, env())).json();
-  assert.equal(r.error, "used_account"); assert.match(r.message, /領過/);
+  assert.equal(r.error, "used_account"); assert.match(r.message, /領取過/);
   assert.equal(s.claims[2].status, "sent");
   s.claims.push({ id: crypto.randomUUID(), email: "d@x.co", post_url: "u4", app: "juango", status: "approved" });
   const m = await send(post("promo-send", { action: "send" }, "1.1.1.1", { "x-admin-secret": "a-very-long-admin-secret-123" }),
@@ -220,10 +231,10 @@ test("promo-claim：過期、同一個帳號領第二次；寄信失敗會退回
 
 test("Email 範本有 App 名稱和連結", () => {
   const m = email("lingo", "https://howweichi-app.github.io/redeem/?t=abc");
-  assert.equal(m.subject, "你的零記 LinGo Pro 免費一年");
+  assert.equal(m.subject, "【零記 LinGo】一年期 Pro 啟用通知");
   assert.ok(m.text.includes("https://howweichi-app.github.io/redeem/?t=abc"));
   assert.ok(!/兌換碼|App Store|Google Play|續訂/.test(m.text + m.html), "不再提商店兌換和續訂");
-  assert.match(m.text, /登入用的 Email/); assert.match(m.text, /不會扣款/);
+  assert.match(m.text, /登入捲字所用的 Email/); assert.match(m.text, /不會扣款/);
 });
 
 test("CORS 預檢", async () => {

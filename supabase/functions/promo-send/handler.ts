@@ -21,30 +21,31 @@ function same(a: string, b: string): boolean {
 }
 
 // Email 範本（website-next.md 3.4）。Pro 由伺服器直接開（73_活動直接開Pro.sql），一年後自動結束，不經過商店、不會扣款。
-export const RENEW_LINE = "一年後自動結束，不會轉成付費訂閱，也不會扣款。";
+export const RENEW_LINE = "一年期滿後自動結束，不會轉為付費訂閱，也不會扣款。";
 export function email(app: string, url: string) {
   const name = APP_NAME[app] ?? "HowWeiChi";
-  const text = `謝謝你幫我們介紹給同學！
-點下面的連結就能啟用一年免費的${name} Pro：
+  const text = `您好：
+
+感謝您向同學介紹捲字。您的申請已通過審核，請開啟下方連結，啟用一年期的${name} Pro：
 
 ${url}
 
-打開連結後，填你在捲字登入用的 Email，Pro 就會直接開到那個帳號。還沒登入過的話，先在 App 裡用這個 Email 登入。
-連結 30 天內有效，只能用一次。
+開啟連結後，請填寫您登入捲字所用的 Email，Pro 將直接開通至該帳號。若您尚未登入過捲字，請先於 App 內以該 Email 登入。
+連結 30 天內有效，且僅能使用一次。
 ${RENEW_LINE}
 
-有問題到 ${SITE}/contact/ 告訴我們。這封信是自動寄出的，請不要直接回覆。
+如有問題，請至 ${SITE}/contact/ 聯絡我們。此信件由系統自動寄出，請勿直接回覆。
 
 HowWeiChi`;
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const html = `<div style="font:16px/1.6 -apple-system,'PingFang TC',sans-serif;color:#262421">
-<p>謝謝你幫我們介紹給同學！<br>點下面的按鈕就能啟用一年免費的${esc(name)} Pro：</p>
+<p>您好：</p><p>感謝您向同學介紹捲字。您的申請已通過審核，請點選下方按鈕，啟用一年期的${esc(name)} Pro：</p>
 <p><a href="${esc(url)}" style="display:inline-block;padding:12px 22px;border-radius:999px;background:#960e25;color:#fff;text-decoration:none">啟用免費一年</a></p>
-<p style="font-size:14px;color:#5f5a50">按鈕打不開的話，複製這個網址：<br>${esc(url)}</p>
-<p>打開連結後，填你在捲字登入用的 Email，Pro 就會直接開到那個帳號。還沒登入過的話，先在 App 裡用這個 Email 登入。<br>連結 30 天內有效，只能用一次。<br>${esc(RENEW_LINE)}</p>
-<p style="font-size:14px;color:#5f5a50">有問題到<a href="${esc(SITE)}/contact/">聯絡表單</a>告訴我們。這封信是自動寄出的，請不要直接回覆。</p>
+<p style="font-size:14px;color:#5f5a50">若按鈕無法開啟，請複製以下網址：<br>${esc(url)}</p>
+<p>開啟連結後，請填寫您登入捲字所用的 Email，Pro 將直接開通至該帳號。若您尚未登入過捲字，請先於 App 內以該 Email 登入。<br>連結 30 天內有效，且僅能使用一次。<br>${esc(RENEW_LINE)}</p>
+<p style="font-size:14px;color:#5f5a50">如有問題，請透過<a href="${esc(SITE)}/contact/">聯絡表單</a>聯絡我們。此信件由系統自動寄出，請勿直接回覆。</p>
 <p>HowWeiChi</p></div>`;
-  return { subject: `你的${name} Pro 免費一年`, text, html };
+  return { subject: `【${name}】一年期 Pro 啟用通知`, text, html };
 }
 
 type Claim = { id: string; email: string; app: string };

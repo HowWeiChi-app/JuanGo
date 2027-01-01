@@ -22,18 +22,18 @@ export function json(req: Request, body: unknown, status = 200): Response {
 }
 
 export const MESSAGES: Record<string, string> = {
-  duplicate: "已經申請過了。同一個 Email 或同一篇貼文只能申請一次。",
-  closed: "活動已經結束了，謝謝你的參與。",
-  rate: "送出太多次了，請一個小時後再試。",
-  invalid: "有欄位不符合規則，請回去檢查。",
-  bot: "沒有通過機器人檢查，請重新整理再試一次。",
-  expired: "這個啟用連結已經過期了（寄出後 30 天內有效）。",
+  duplicate: "此 Email 或貼文已提出申請。同一個 Email、同一篇貼文僅能申請一次。",
+  closed: "本活動已停止受理申請（名額已滿或活動期間已結束），感謝您的支持。",
+  rate: "嘗試次數過多，請於一小時後再試。",
+  invalid: "部分欄位不符合規定，請返回檢查。",
+  bot: "未通過真人驗證，請重新整理頁面後再試。",
+  expired: "此啟用連結已過期（寄出後 30 天內有效）。",
   redeemed: "這個連結的代碼已經兌換過了。",
   sold_out: "這個平台的兌換碼發完了。",
-  not_found: "找不到這個啟用連結，請確認網址跟信裡的一樣。",
-  server: "伺服器出了一點問題，請稍後再試。",
-  no_account: "找不到用這個 Email 登入的捲字帳號。請先在 App 裡用這個 Email 登入，再回來按一次。",
-  used_account: "這個捲字帳號已經領過這次活動的 Pro 了。",
+  not_found: "查無此啟用連結，請確認網址與信件中的連結相同。",
+  server: "伺服器發生錯誤，請稍後再試。",
+  no_account: "查無以此 Email 登入的捲字帳號。請先於 App 內以此 Email 登入，再返回本頁啟用。",
+  used_account: "此捲字帳號已領取過本活動的 Pro。",
 };
 const STATUS: Record<string, number> = {
   duplicate: 409, closed: 410, rate: 429, invalid: 400, bot: 403, expired: 410, redeemed: 410, sold_out: 409, not_found: 404, server: 500,
