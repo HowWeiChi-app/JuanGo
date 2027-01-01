@@ -15,8 +15,8 @@ iPhone 版已在 [App Store](https://apps.apple.com/tw/app/id6842293590) 上架�
 - **對照字發音**（iPhone）：修正偶爾沒有聲音的問題
 
 - **主頁**：每日目標進度環、待複習數、連續天數，一鍵開始今日學習；「我的清單」每列顯示幾個字待複習，還有自動產生的「最近答錯」列表
-- **例句**：內建字庫多數都附有離線的例句和中文翻譯，不喜歡的例句可以「換一句」
-- **探索**：左右滑動的單字卡，點兩下收進「我的單字」
+- **例句**：內建字庫每個字都有兩句離線例句和中文翻譯，不喜歡的例句可以「換一句」
+- **探索**：左右滑動的單字卡，按「加入我的單字」收藏
 - **相似字詞**：字卡的例句下方列出約 3 個意思相近的字
 - **新手導覽**：第一次進主頁時逐一介紹主推功能（今日學習、單字對戰、考古題、探索、拍照加入、課本專區、AI），設定 › 說明 可以重看
 - **程度測驗**：初始設定的 18 題適應性測驗，推定第 1 到第 6 級
@@ -25,7 +25,7 @@ iPhone 版已在 [App Store](https://apps.apple.com/tw/app/id6842293590) 上架�
 - **AI 翻譯**：字典沒有的字會自動翻成繁體中文。可使用裝置上的 Apple Intelligence、捲字 Pro 的雲端 AI，或自己填的 OpenAI 相容 API，設定裡可以選優先使用哪一個，無法使用時自動改用其他。關閉時用 Apple 翻譯
 - **對照字與片語**：同拼字的兩個意思（例：record 紀錄／錄製）各自念出資料庫的讀音，加入單字時選一個；清單匯入或拍照遇到時請你選，不替你猜。搜尋片語（take off）會列出片語卡：成分角色、可分離形式（find it out）和例句，貼上的句子裡的片語會自動標出
 - **對照字練習**：從主頁的練習區（自由練習與學習紀錄之間）進入；例句挖空選意思、聽音選意思，每次 10 題；資料存在本機，離線也能查
-- **字庫外查字**：內建字庫沒有時，先看拼字是否只差一個字母，再交給 AI；AI 的結果標示「AI 生成・非內建字庫」
+- **字庫外查字**：內建字庫沒有時，先看拼字是否只差一個字母，再交給 AI；AI 的結果標示「由 AI 產生，可能有誤」
 - **字庫**：我的單字、清單以及內建字庫。「全部」照清單分組，資料夾裡可以再放資料夾和清單：
     - 大考詞彙：基礎 2000、進階 4000、學測 6000+
     - 國中小 1200：教育部國中小基本字彙
@@ -35,18 +35,18 @@ iPhone 版已在 [App Store](https://apps.apple.com/tw/app/id6842293590) 上架�
     - 選擇題可以按「不知道」直接看答案
     - 拼單字直接在字母格裡打字，「提示」會補下一個字母；拼錯可以「再打一次」照著正確拼法打一遍
     - 聽力題可以「慢速再聽」
-    - 結算頁先列出這輪的字，點字可看單字頁，也可以「只練答錯的字」
+    - 結算頁先列出這輪的字，點字可看單字頁，也可以只練習答錯的單字
     - 複習以「天」為單位到期：昨晚練的字，今天早上就會出現在待複習
 - **回報單字問題**：單字頁的選單按「回報問題」，可以回報解釋、音標、詞性、例句、發音或分級錯誤；沒網路時先存著，下次打開 App 再送出
 - **考前倒數**：設定考試名稱和日期，主頁顯示倒數，並依剩下的天數調整每日新字
 - **我的**：連續天數、學習日曆、熟練階梯、成就勳章
-- **捲字 Pro 方案頁**：可以先看方案和價格（捲字 Pro、GOs PRO、180 天考前衝刺包），商店開通後才能購買
+- **捲字 Pro 方案頁**：可以先看方案和價格（捲字 Pro、GOs PRO、180 天考前衝刺包），再決定要不要購買
 - **單字對戰**：登入並做完 18 題程度測驗後，和積分相近的玩家即時對戰
     - 一局 10 題、每題 10 秒，英翻中和中翻英各半；答對越快分數越高
     - 排位賽有六個段位和賽季排行，題目難度跟著雙方積分走；等太久會改配電腦
     - 免費版每天 10 場排位賽，捲字 Pro 不限；用房間代碼和朋友對戰不計分、不限場次
     - 完整規則見 `docs/單字對戰規則.md`
-    - 首頁有賽季主題橫幅與考試倒數，主題和日期由伺服器決定，主題未啟用時不顯示
+    - 對戰頁有賽季主題橫幅與考試倒數，主題和日期由伺服器決定，主題未啟用時不顯示
     - 2027 年起一年 4 季、每季 3 個月；主題啟用時，出題的難度和考試字比例會跟著調整
 - **好友與群組**（我的 › 設定 › 好友與群組）：用好友代碼、連結或 QR code 加好友，看好友積分榜；好友在線上才能邀請對戰，房間裡看得到對方看到、拒絕或接受，也可以再次邀請
     - 群組用代碼加入，有群組積分榜和共同清單，成員都能加字，再存到自己的字庫
@@ -65,9 +65,9 @@ Android 版的功能和 iPhone 版相同，包含新手導覽、單字對戰、�
 
 ## 設計
 
-- iPhone 版以原生 SwiftUI 元件為主（List、Liquid Glass 按鈕），搜尋框是自製的玻璃膠囊，規則寫在 `docs/DESIGN.md`
+- iPhone 版以原生 SwiftUI 元件為主，卡片、按鈕和搜尋框用墨線加硬陰影的樣式，規則寫在 `docs/DESIGN.md`
 - Android 版用 Flutter 照同一套版面製作
-- iPhone 版的圖示使用 Apple 的 SF Symbols，Android 版使用 Material Icons
+- iPhone 版的圖示使用 Apple 的 SF Symbols，Android 版使用 Cupertino Icons，沒有的再用 Material Icons；分頁圖示、插圖、段位和成就徽章是自己設計的
 
 ## 專案結構
 
@@ -77,7 +77,7 @@ Android 版的功能和 iPhone 版相同，包含新手導覽、單字對戰、�
 |---|---|
 | `ios/` | iPhone App（原生 SwiftUI），程式碼在 `ios/JuanGo/`。主頁在 `StudyTab.swift`，練習流程拆成 `StudyFlow`（設定）、`SessionEngine`（出題與排程）、`SessionView`、`Questions`（各題型）、`Summary`（結算、學習紀錄） |
 | `android/` | Android App（Flutter），程式碼在 `android/lib/`、測試在 `android/test/`。內層的 `android/`（Gradle 外殼）和字典檔由 `tool/產生Android專案.sh` 產生，不進版本控制 |
-| `ios/JuanGo/words.json` | 內建字典（10,492 個字，含分級、標記、例句和相似字詞），兩個平台共用 |
+| `ios/JuanGo/words.json` | 內建字典（10,953 個字，含分級、標記、例句和相似字詞），兩個平台共用 |
 | `ios/JuanGo/exams.json` | 學測、統測、會考英文考古題，兩個平台共用；來源和授權依據在 `tools/exams/來源.json` |
 | `supabase/` | 雲端同步、單字對戰、好友、課文書架、訂閱和 AI 配額的資料表與權限規則；每個 SQL 檔的分類和執行順序寫在 [`supabase/README.md`](supabase/README.md) |
 | `supabase/functions/` | Edge Functions：雲端 AI、可疑異動通知、社群活動；部署和測試見 `supabase/functions/README.md` |
@@ -86,9 +86,9 @@ Android 版的功能和 iPhone 版相同，包含新手導覽、單字對戰、�
 | `tools/similar/` | 產生相似字詞，寫進 `words.json` |
 | `tools/battle/` | 從 `words.json` 產生對戰題庫 `supabase/06_對戰題庫.sql` |
 | `tools/發版.sh` | 編譯要發布的 APK 和 IPA |
-| `docs/` | 專案架構（`專案架構.md`）、介面設計規則（`DESIGN.md`）、單字對戰規則（`單字對戰規則.md`）、帳號與資料庫管理（`帳號與資料庫管理.md`）、iPhone 安裝教學（`iPhone安裝教學.md`）、通行密鑰開通與測試（`通行密鑰/設定.md`） |
+| `docs/` | 專案架構（`專案架構.md`）、介面設計規則（`DESIGN.md`）、單字對戰規則（`單字對戰規則.md`）、帳號與資料庫管理（`帳號與資料庫管理.md`）、iPhone 側載教學（`iPhone安裝教學.md`，上架 App Store 前用的）、通行密鑰開通與測試（`通行密鑰/設定.md`） |
 | `.github/workflows/` | 自動化流程：編譯 Android App、編譯 iPhone App |
-| `release/` | 更新資訊 `latest.json`：已經安裝的 App 讀它檢查有沒有新版，`tools/發版.sh` 發版時重寫 |
+| `release/` | 更新資訊 `latest.json`：只給舊版 App 檢查有沒有新版，現在的版本改讀 Supabase，`tools/發版.sh` 發版時重寫 |
 | `dist/` | 本機的發版輸出，不進 repo |
 | `*.command` | 本機的開發用捷徑（自動對戰、裝到手機並上傳），不進 repo |
 
@@ -103,7 +103,7 @@ Android 版的功能和 iPhone 版相同，包含新手導覽、單字對戰、�
 - 多益：[TOEIC Service List 1.2](https://newgeneralservicelist.com/toeic-service-list)（Browne, C. \& Culligan, B.），[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)；`words.json` 中由它而來的 `toeic` 標記同樣以 CC BY-SA 4.0 釋出。
 - 雅思、托福字表，以及中文解釋與音標：整理自 [ECDICT](https://github.com/skywind3000/ECDICT)（MIT License），並轉為繁體中文（台灣用語），內容可能有誤。
 - 片語模型（iPhone）：HWC Chunker 2.1 起，部分訓練例句取自 [Tatoeba](https://tatoeba.org)，[CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)。
-- 圖示：Apple SF Symbols（iPhone）、Material Icons（Android，Apache 2.0）。
-- 學習資料預設只存在自己的裝置上；登入帳號後會同步到 JuanGo 的 Supabase 專案（每個人只能讀寫自己的資料，分享清單只能用代碼取得，資料表與權限規則見 `supabase/01_基礎資料表.sql`）。打開 API 翻譯並設定 key 後，字典沒有的單字會傳到該 API 的伺服器翻譯；key 存在裝置的鑰匙圈，不在程式碼裡。
+- 圖示：Apple SF Symbols（iPhone）、Cupertino Icons（Android，MIT）、Material Icons（Android，Apache 2.0）。
+- 學習資料預設只存在自己的裝置上；登入帳號後會同步到 JuanGo 的 Supabase 專案（每個人只能讀寫自己的資料，分享清單只能用代碼取得，資料表與權限規則見 `supabase/01_基礎資料表.sql`）。開啟雲端 AI 或使用自訂 API（iPhone）時，字典沒有的單字，以及 AI 錯因分析需要的練習紀錄，會傳到 Claude AI 或該 API。自訂 API 的 key 存在裝置的鑰匙圈，不在程式碼裡。
 
 這是一個高中自主學習專案。
